@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-11-29-alko-exact-size",
+    id: "2026-11-28-plezy-no-release",
     version: "current",
+    date: "2026-11-29",
+    title: ["Plezy : moins de recherches inutiles", "Plezy: fewer useless searches"],
+    items: [
+      [
+        "Quand aucune release n’existe pour un épisode (souvent un spécial), Plezy ne relance plus une recherche à chaque nouvel affichage de sa fiche ou de la page de la série. History n’affiche plus ces fausses lectures en échec. Lancer réellement l’épisode le recherche toujours.",
+        "When no release exists for an episode (often a special), Plezy no longer triggers a search each time its detail or the show page is shown again. History no longer lists these false failed plays. Actually playing the episode still searches for it.",
+      ],
+    ],
+  },
+  {
+    id: "2026-11-29-alko-exact-size",
+    version: "0.2.37-remix.162.1",
     date: "2026-11-29",
     title: [
       "Alkodiques sans MediaInfo : taille exacte",
@@ -52,6 +64,18 @@ export const REMIX_UPDATES = [
       [
         "Quand un titre a moins de releases que d’emplacements prévus dans « Lire la version », les lignes en trop ne s’appellent plus « Same-quality version 1 » ou « Other version 2 » avec un débit inventé : une fois la recherche terminée, elles indiquent « Pas d’autre version ». Le menu garde ses lignes et leur ordre ; en choisir une lance la version Auto, comme avant.",
         "When a title has fewer releases than the slots planned in “Play version”, the extra rows are no longer called “Same-quality version 1” or “Other version 2” with an invented bitrate: once the search is done, they read “No other version”. The menu keeps its rows and their order; picking one plays the Auto version, as before.",
+      ],
+    ],
+  },
+  {
+    id: "2026-11-28-final-episode-tag",
+    version: "0.2.37-remix.160.1",
+    date: "2026-11-28",
+    title: ["Plezy : moins de recherches inutiles", "Plezy: fewer useless searches"],
+    items: [
+      [
+        "Quand aucune release n’existe pour un épisode (souvent un spécial), Plezy ne relance plus une recherche à chaque nouvel affichage de sa fiche ou de la page de la série. History n’affiche plus ces fausses lectures en échec. Lancer réellement l’épisode le recherche toujours.",
+        "When no release exists for an episode (often a special), Plezy no longer triggers a search each time its detail or the show page is shown again. History no longer lists these false failed plays. Actually playing the episode still searches for it.",
       ],
     ],
   },
