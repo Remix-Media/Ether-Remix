@@ -2226,6 +2226,8 @@ func (s *Service) relink(ctx context.Context, e *entry, p Payload) (Payload, err
 		// right here — and ends before the save, because a stored link is
 		// reused verbatim and must not come back wearing the old marker.
 		p.URL, p.Expires, p.OnReplayEdge = dl.URL, dl.Expires, false
+		// PSE-HOOK: taille exacte des fichiers vérifiés — voir docs/pse/FORK.fr.md
+		p.Size = s.verifiedFileSize(p, dl)
 		e.count(func(st *ProviderStats) { st.LinksRefreshed++ })
 		s.savePayload(ctx, p)
 		return p, nil

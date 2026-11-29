@@ -26,8 +26,23 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-11-28-empty-version-slots",
+    id: "2026-11-29-alko-exact-size",
     version: "current",
+    date: "2026-11-29",
+    title: [
+      "Alkodiques sans MediaInfo : taille exacte",
+      "Alkodiques without MediaInfo: exact size",
+    ],
+    items: [
+      [
+        "Un fichier Alkodique ajouté sans MediaInfo n’est plus refusé « corrupt article or media data » à cause de sa taille arrondie dans le catalogue : la taille exacte renvoyée par AllDebrid au déverrouillage du lien la remplace, sans appel en plus. Un écart plus grand que l’arrondi garde le contrôle d’intégrité. Un lien déjà en cache se corrige à son renouvellement (6 h au plus).",
+        "An Alkodiques file added without MediaInfo is no longer refused as “corrupt article or media data” because of its rounded catalogue size: the exact size AllDebrid returns when unlocking the link replaces it, with no extra call. A gap larger than the rounding keeps the integrity check. A link already cached is corrected when it is renewed (6 h at most).",
+      ],
+    ],
+  },
+  {
+    id: "2026-11-28-empty-version-slots",
+    version: "0.2.37-remix.161.1",
     date: "2026-11-28",
     title: [
       "« Lire la version » : versions absentes signalées",
