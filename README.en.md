@@ -43,6 +43,8 @@ You supply the required sources and accounts. For debrid and Usenet, Remix finds
 | **Viewers and tracking** | Private or shared access, parental controls and stream limits; cross-app resume, new episodes in Continue Watching, Scrob, Last.fm and statistics. |
 | **Console** | French interface, eight-step setup assistant with a preview before applying, Simple/Expert modes, diagnostics and appearance settings. |
 
+In Plex, **Categories** lets you browse available genres, with counts and pagination compatible with recent clients.
+
 Use **Recommendations** to arrange home and library rows for your viewers. Templates save and reapply layouts. Sharing also applies to Remix libraries in Plex, Stremio and Jellyfin; Jellyfin offers exclusion rules for latest additions. [Detailed features](docs/pse/FEATURES.en.md).
 
 Local folders and iBroadcast accounts are private by default, with optional sharing. Remix reports missing or problematic files without deleting originals. Light lists avoid enrichment while browsing; details load when opening an item or starting playback.

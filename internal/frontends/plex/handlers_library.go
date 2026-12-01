@@ -1642,6 +1642,13 @@ func (s *Server) sectionFacet(w http.ResponseWriter, r *http.Request, sec Sectio
 	}
 	if sub == "categories" {
 		mc.Meta = &model.Meta{Type: []model.MetaType{{Key: "/library/sections/" + id + "/categories", Type: "directory", Title: "Categories", Active: true}}}
+		// Categories is a browsable list, unlike the genre filter choices.
+		// Modern Plex list clients interpret an absent totalSize as zero,
+		// even when Directory is populated. Count before applying the page.
+		total := len(mc.Directory)
+		lo, hi := FromContext(ctx).window(total)
+		mc.Directory = mc.Directory[lo:hi]
+		mc.SetPage(lo, total)
 	}
 	if sub == "year" || sub == "decade" {
 		sort.SliceStable(mc.Directory, func(i, j int) bool { return mc.Directory[i].Title > mc.Directory[j].Title })

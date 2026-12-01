@@ -8,6 +8,7 @@
 
 ### Films, séries et animés selon vos préférences
 
+- **Catégories Plex** : navigation par genre dans les bibliothèques, avec total explicite et pagination pour les clients récents, dont Plex pour Linux. Une liste de genres présente n’est plus interprétée comme une bibliothèque vide.
 - **Qualité en Direct Stream** : les nouvelles configurations ne proposent plus de variantes réencodées par défaut lorsque la vidéo peut être copiée. Dans Lecture → Transcodage, réactivez-les pour les connexions limitées ou désactivez aussi le démarrage accéléré pour préserver l’image dès le début. Les réglages enregistrés restent conservés.
 - **Profils de qualité** : formats, codecs, résolutions, HDR/Dolby Vision, taille, langues et regex, globalement ou par bibliothèque/collection. Mode profils ou critères simples, sans cumul ; formats détaillés, résolution inconnue, langue originale et cache debrid annoncé. Import AIOStreams par JSON ou manifest/source enregistrée avec le mot de passe de configuration, aperçu et modification avant enregistrement (variantes non reproduites).
 - **Catalogue orienté français** : choisissez vos langues et variantes — VFF, VFQ, VFi, MULTi… — et vos exigences de disponibilité en cache. Un film pas encore disponible en français n’apparaît ni sur l’accueil (Tendances comprises) ni dans les collections.

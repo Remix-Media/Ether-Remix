@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-01-remix-library-visibility",
+    id: "2026-12-01-plex-categories-count",
     version: "current",
+    date: "2026-12-01",
+    title: ["Catégories visibles dans Plex", "Visible categories in Plex"],
+    items: [
+      [
+        "Les onglets Catégories annoncent désormais le total des genres et respectent la pagination. Les clients Plex récents, dont Plex pour Linux, ne présentent plus une liste remplie comme une bibliothèque vide.",
+        "Categories tabs now report the total genre count and respect pagination. Recent Plex clients, including Plex for Linux, no longer present a populated list as an empty library.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-01-remix-library-visibility",
+    version: "0.2.37-remix.168.1",
     date: "2026-12-01",
     title: [
       "Choisir les contenus visibles de chaque bibliothèque Remix",
