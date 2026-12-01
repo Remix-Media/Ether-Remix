@@ -46,9 +46,11 @@ export function PseVersionLink({
 }
 
 /** Liens distincts vers le projet d’origine et le fork. */
-export function RemixRepositoryLinks() {
+export function RemixRepositoryLinks({ align = "center" }: { align?: "start" | "center" }) {
   return (
-    <div className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-[10px] text-fg-subtle">
+    <div
+      className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-fg-subtle ${align === "start" ? "justify-start" : "justify-center"}`}
+    >
       <a
         href="https://github.com/braedonsaunders/ether"
         target="_blank"
