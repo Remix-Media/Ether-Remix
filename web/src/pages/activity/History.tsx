@@ -6,6 +6,7 @@ import { ErrorPanel, LoadingRows } from "../../components/feedback";
 import { Kpi, KpiRow } from "../../components/Kpi";
 import { LiveChannelArtwork } from "../../components/SessionArtwork";
 import { formatDateTime, fixed, formatNumber, formatPercent } from "../../lib/format";
+import { LiveProvider } from "./LiveProvider";
 import { channelLabel } from "../../lib/health";
 import { DASH, formatSeconds } from "./experience-format";
 import { getLocale, t, tn } from "../../i18n";
@@ -197,6 +198,8 @@ export function PlayHistory({
                   p.username,
                   p.music?.artist,
                   p.music?.album,
+                  p.liveSourceName,
+                  p.liveLoginLabel,
                 ]
                   .filter(Boolean)
                   .join(" "),
@@ -220,6 +223,15 @@ export function PlayHistory({
                       <div className="min-w-0">
                         <p className="truncate font-medium text-fg">{channel}</p>
                         <p className="truncate text-xs text-fg-muted">{sub}</p>
+                        {p.liveSourceName && (
+                          <LiveProvider
+                            provider={{
+                              sourceName: p.liveSourceName,
+                              loginLabel: p.liveLoginLabel,
+                              loginNumber: p.liveLoginNumber,
+                            }}
+                          />
+                        )}
                       </div>
                     </div>
                   );

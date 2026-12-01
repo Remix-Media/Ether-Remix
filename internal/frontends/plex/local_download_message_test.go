@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/frontend"
 )
 
 // Ether-Remix : un téléchargement sur le client torrent n'est plus annoncé
@@ -15,7 +16,8 @@ func TestPlaybackMessageLocalTorrentClient(t *testing.T) {
 	if msg := playbackMessage(err); !strings.Contains(msg, "client torrent") || !strings.Contains(msg, "25 %") {
 		t.Fatalf("message %q", msg)
 	}
-	if msg := playbackMessage(fmt.Errorf("x: %w", core.ErrDownloadQueued)); msg != msgDownloadQueued {
+	_, want, _ := frontend.PlaybackPending(core.ErrDownloadQueued)
+	if msg := playbackMessage(fmt.Errorf("x: %w", core.ErrDownloadQueued)); msg != want {
 		t.Fatalf("debrid : %q", msg)
 	}
 }

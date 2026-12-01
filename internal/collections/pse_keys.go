@@ -60,13 +60,8 @@ func WithPSEDiscovery(fn func(context.Context, []core.RatingKey) ([]core.RatingK
 // sorties à venir montre par nature des titres pas encore disponibles :
 // elle échappe au filtre.
 func (s *Service) serve(ctx context.Context, row *specRow, user *core.User, wait bool) ([]core.RatingKey, error) {
-	keys, err := s.pseServeMembers(ctx, row, user, wait)
-	if err != nil || s.pseDiscovery == nil || row.spec.ReleaseMode == "upcoming" || row.spec.ReleaseMode == "mixed" {
-		return keys, err
-	}
-	// Le filtre sait ainsi si la collection est une exception de langue
-	// (VOSTFR, concerts, SeerrCatalog), dont les titres restent visibles.
-	return s.pseDiscovery(core.WithPSECollection(ctx, pseRowID(row)), keys)
+	keys, _, err := s.serveWithMembers(ctx, row, user, wait)
+	return keys, err
 }
 
 // pseRowID renvoie l'identifiant public d'une collection (celui des
@@ -102,4 +97,12 @@ func (s *Service) pseFilterTitles(ctx context.Context, items []core.Title) ([]co
 		}
 	}
 	return out, nil
+}
+
+func (s *Service) serveWithMembers(ctx context.Context, row *specRow, user *core.User, wait bool) ([]core.RatingKey, *memberSet, error) {
+	keys, ms, err := s.rawServeWithMembers(ctx, row, user, wait)
+	if err == nil && s.pseDiscovery != nil && !includesFuture(row.spec) {
+		keys, err = s.pseDiscovery(core.WithPSECollection(ctx, pseRowID(row)), keys)
+	}
+	return keys, ms, err
 }

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -72,33 +74,33 @@ func TestProviderOriginalLifecycle(t *testing.T) {
 	}
 	raw, _ := providerURL(opts.Posters().Selected(), title)
 	expire := func() {
-		original, err := im.providerOriginal(context.Background(), raw)
+		original, err := im.providerOriginal(context.Background(), raw, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		original.Expires = time.Now().Add(-time.Second)
-		data, _ := json.Marshal(original)
+		stale := *original
+		stale.Expires = time.Now().Add(-time.Second)
+		data, _ := json.Marshal(stale)
 		// Find the original's stable disk key without depending on file layout.
-		sum := providerCacheKey(raw)
+		sum := providerCacheKey(raw, 0)
 		im.writeDisk(sum, data)
 		im = NewImages(opts)
 	}
 	expire()
 	get(200)
-	if hits.Load() != 2 {
-		t.Fatal("missing conditional revalidation", hits.Load())
-	}
-	get(200)
-	if hits.Load() != 2 {
-		t.Fatal("304 did not renew freshness")
+	im.Wait()
+	renewed, err := im.providerOriginal(context.Background(), raw, 0)
+	if err != nil || !im.now().Before(renewed.Expires) {
+		t.Fatal("304 did not renew freshness", err)
 	}
 	version.Store(2)
 	expire()
+	if !bytes.Equal(before, get(200)) {
+		t.Fatal("expired original was not served while refreshing")
+	}
+	im.Wait()
 	if bytes.Equal(before, get(200)) {
 		t.Fatal("changed original reused stale local resize")
-	}
-	if hits.Load() != 3 {
-		t.Fatal("missing changed upstream revalidation")
 	}
 }
 
@@ -108,31 +110,35 @@ func TestProviderFreshnessPolicy(t *testing.T) {
 	for _, policy := range []struct {
 		control      string
 		fresh, store bool
+		hours        int
 	}{
-		{"max-age=60", true, true},
-		{"max-age=999999", true, true},
-		{"no-cache, max-age=60", false, true},
-		{"max-age=0", false, true},
-		{"no-store", true, false},
+		{"max-age=60", true, true, 6},
+		{"max-age=999999", true, true, 6},
+		{"no-cache, max-age=60", false, true, 6},
+		{"max-age=0", false, true, 6},
+		{"no-store", true, false, 6},
+		{"max-age=999999", true, true, 24},
+		{"max-age=999999", true, true, 1},
 	} {
-		t.Run(policy.control, func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s/%dh", policy.control, policy.hours), func(t *testing.T) {
+			t.Setenv("PSE_POSTER_REFRESH_HOURS", strconv.Itoa(policy.hours))
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Cache-Control", policy.control)
 				w.Write(data.Bytes())
 			}))
 			defer srv.Close()
 			im := NewImages(ImagesOptions{Dir: t.TempDir()})
-			img, err := im.providerOriginal(context.Background(), srv.URL)
+			img, err := im.providerOriginal(context.Background(), srv.URL, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if time.Now().Before(img.Expires) != policy.fresh || img.NoStore == policy.store {
 				t.Fatalf("bad policy: %+v", img)
 			}
-			if time.Until(img.Expires) > 6*time.Hour {
-				t.Fatal("upstream extended refresh beyond six hours")
+			if time.Until(img.Expires) > time.Duration(policy.hours)*time.Hour {
+				t.Fatal("provider extended refresh beyond configured hours")
 			}
-			_, _, stored := im.readDisk(providerCacheKey(srv.URL))
+			_, _, stored := im.readDisk(providerCacheKey(srv.URL, 0))
 			if stored != policy.store {
 				t.Fatal("wrong persistence", stored)
 			}

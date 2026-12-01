@@ -14,6 +14,8 @@ export interface UsenetProvider {
   priority: number;
   backfill: boolean;
   enabled: boolean;
+  /** Article store shared with other accounts; "" or absent = its own. */
+  backbone?: string;
 }
 
 export interface SourceProxy {
@@ -220,6 +222,8 @@ export interface DebridProvider {
   /** Lower is tried first. */
   priority: number;
   enabled: boolean;
+  /** Fixed account capacity in Mbps. 0 uses automatic measurement. */
+  throughputMbps?: number;
 }
 
 export interface DebridConfig {
@@ -259,7 +263,7 @@ export interface UploadBudgetExternalServer {
 /** GET /status/upload-budget. */
 export interface UploadBudgetStatus {
   enabled: boolean;
-  source: "override" | "measured" | "learning";
+  source: "override" | "learning";
   overrideKbps: number;
   measuredKbps: number;
   measuredSamples: number;
@@ -307,6 +311,19 @@ export interface DebridProviderStatus {
   /** Cleared by the server at the account's next success. */
   lastError?: string;
   backoffUntil?: string;
+  rateLimitedUntil?: string;
+  api?: {
+    attempts: number;
+    endpoints: Record<string, number> | null;
+    retries: number;
+    limited: number;
+    http429: number;
+    listHits: number;
+    reuseHits: number;
+    rememberedHits: number;
+    firstPlays: number;
+    firstPlayCalls: number;
+  };
   requests?: number;
   failures?: number;
   cached?: number;
@@ -381,6 +398,7 @@ export interface EtherConfig {
     clusterWeight?: number;
     /** Reverse proxies (IP, CIDR or host/container name) whose forwarded client address is trusted. */
     trustedProxyCIDRs?: string[] | null;
+    homeNetworks?: string[] | null;
   };
   plex: {
     token: string;
@@ -388,7 +406,7 @@ export interface EtherConfig {
     ownerPlexId: number;
     ownerUsername: string;
     claimed: boolean;
-    usePlexMetadata?: boolean;
+    usePlexMetadata?: boolean | null;
     remoteAccess: boolean;
     useUpnp: boolean;
     publicPort: number;
@@ -505,6 +523,8 @@ export interface EtherConfig {
       content?: Record<string, string[]>;
     };
     sourceAlwaysFirst?: boolean;
+    /** Play a file a source plugin serves from a granted folder before any fetched release. */
+    preferLocalFiles?: boolean;
     customFormats?: CustomFormatDefinition[] | null;
     /** Let a detail page's file-availability check open on-demand add-on streams. */
     openOnDemandAddonStreams?: boolean;
@@ -575,6 +595,7 @@ export interface EtherConfig {
   };
   liveTV?: {
     timeshiftMinutes?: number;
+    offerToApps?: boolean;
     latencyProfile?: "auto" | "low" | "stable";
     logoIndexUrl?: string;
     healthSweepMinutes?: number;
@@ -827,6 +848,7 @@ export interface Bootstrap {
   setupComplete: boolean;
   ownerConfigured?: boolean;
   signInMethods?: ("local" | "plex")[];
+  viewerSignInMethods?: ("local" | "plex")[];
   authenticated: boolean;
   authRequired: boolean;
   serverName: string;
@@ -892,6 +914,7 @@ export interface UpdateNotes {
   version: string;
   markdown?: string;
   notesUrl?: string;
+  published?: string;
   unseen?: boolean;
   installed?: UpdateStatus["installed"];
 }
@@ -1024,6 +1047,7 @@ export interface CandidateTrace {
   route?: string;
 }
 export interface ResolverTrace {
+  pluginKind?: boolean;
   downgrade?: string;
   discovery?: { path: string; count: number; rescue?: boolean }[];
   limits?: {

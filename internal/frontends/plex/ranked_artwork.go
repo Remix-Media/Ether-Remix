@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/braedonsaunders/ether/internal/frontend"
+	kitimages "github.com/braedonsaunders/ether/internal/frontend/kit/images"
 	"github.com/braedonsaunders/ether/internal/frontends/plex/model"
 )
 
@@ -50,13 +51,14 @@ func (s *Server) serveRankedArtwork(w http.ResponseWriter, r *http.Request, key 
 		writeHTTPError(w, 404)
 		return
 	}
+	r = r.WithContext(kitimages.TrackCachePolicy(r.Context()))
 	pr := FromContext(r.Context())
 	req := frontend.ArtworkRequest{Viewer: pr.User, Item: key, Device: frontend.Device{Language: pr.Language, Product: pr.Product, Platform: pr.Platform}}
 	images, complete, err := art.List(r.Context(), req)
 	if err != nil || !complete {
 		// Upcoming titles use collection authorization instead of the
 		// released-title artwork list, including canonical Home image URLs.
-		if s.serveRankedPlaceholder(w, r, key, rank, shape == "wide", width) {
+		if s.serveRankedPlaceholder(w, r, key, rank, shape == "wide") {
 			return
 		}
 		writeHTTPError(w, 404)
@@ -75,7 +77,7 @@ func (s *Server) serveRankedArtwork(w http.ResponseWriter, r *http.Request, key 
 					continue
 				}
 				data, ct, err := discovery.Overlays.Ranked(r.Context(), data, rank, true)
-				if err == nil && s.writeRankedImage(w, r, data, ct, width) {
+				if err == nil && s.writeRankedImage(w, r, data, ct) {
 					return
 				}
 			}
@@ -85,8 +87,8 @@ func (s *Server) serveRankedArtwork(w http.ResponseWriter, r *http.Request, key 
 		if img.Kind != frontend.ImagePoster {
 			continue
 		}
-		data, ct, err := art.Read(r.Context(), req, frontend.RankedArtwork(img, rank, false), frontend.ArtworkTransform{Width: width})
-		if err == nil && len(data) > 0 && s.writeRankedImage(w, r, data, ct, 0) {
+		data, ct, err := art.Read(r.Context(), req, frontend.RankedArtwork(img, rank, false), frontend.ArtworkTransform{})
+		if err == nil && len(data) > 0 && s.writeRankedImage(w, r, data, ct) {
 			return
 		}
 	}
@@ -134,7 +136,7 @@ func paintRankedCollection(pr *Request, mc *model.MediaContainer, offset int) {
 // flow. rv contributes only an optional collection proof, never a fetch URL.
 // Home uses canonical URLs: resolve those through the same bounded, viewer-
 // authorized membership lookup as ordinary artwork.
-func (s *Server) serveRankedPlaceholder(w http.ResponseWriter, r *http.Request, key frontend.RatingKey, rank int, wide bool, width int) bool {
+func (s *Server) serveRankedPlaceholder(w http.ResponseWriter, r *http.Request, key frontend.RatingKey, rank int, wide bool) bool {
 	original, err := url.Parse(r.URL.Query().Get("rv"))
 	if err != nil {
 		return false
@@ -152,7 +154,7 @@ func (s *Server) serveRankedPlaceholder(w http.ResponseWriter, r *http.Request, 
 		img, err := s.svc().images.Get(r.Context(), s.svc().imageURL(title.BackdropPath, "w1280"), s.now())
 		if err == nil && rankedBackdrop(img.Data) {
 			data, ct, err := discovery.Overlays.Ranked(r.Context(), img.Data, rank, true)
-			if err == nil && s.writeRankedImage(w, r, data, ct, width) {
+			if err == nil && s.writeRankedImage(w, r, data, ct) {
 				return true
 			}
 		}
@@ -175,7 +177,7 @@ func (s *Server) serveRankedPlaceholder(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		return false
 	}
-	return s.writeRankedImage(w, r, data, ct, width)
+	return s.writeRankedImage(w, r, data, ct)
 }
 
 func rankedBackdrop(data []byte) bool {
@@ -183,24 +185,13 @@ func rankedBackdrop(data []byte) bool {
 	return err == nil && cfg.Width > cfg.Height && cfg.Height > 0
 }
 
-func (s *Server) writeRankedImage(w http.ResponseWriter, r *http.Request, data []byte, ct string, width int) bool {
-	var err error
-	// The standard transform respects this request's output bound.
-	if width < 0 || width > 4000 {
+func (s *Server) writeRankedImage(w http.ResponseWriter, r *http.Request, data []byte, ct string) bool {
+	data, ct, err := s.transformPhoto(r, data, ct)
+	if err != nil {
 		return false
 	}
-	if width > 0 {
-		data, err = frontend.ResizePoster(data, width)
-		if err != nil {
-			return false
-		}
-	}
-	setArtworkHeaders(w.Header(), ct)
-	w.Header().Set("Cache-Control", "private, max-age=3600")
 	w.Header().Add("Vary", "X-Plex-Token")
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(data)
-	}
+	w.Header().Add("Vary", "X-Plex-Product")
+	writeArtworkBytes(w, r, data, ct, kitimages.Revalidate)
 	return true
 }

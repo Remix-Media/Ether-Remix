@@ -40,8 +40,9 @@ func leadDefaults(rows []core.HomeRow, pl *pagePlan, maxRows int) (lead string, 
 	defaults = map[string]*rule{}
 	covered := func(r core.HomeRow) bool { return pl.match(r) != nil }
 	reserved := map[int]bool{}
+	availableWatchlists := visibleWatchlistCompanions(rows)
 	for _, r := range rows {
-		p := pl.match(r)
+		p := matchPlacement(pl, r, availableWatchlists)
 		if p != nil && p.Status != "off" {
 			if p.Slot > 0 {
 				reserved[p.Slot] = true
@@ -87,9 +88,10 @@ func leadDefaults(rows []core.HomeRow, pl *pagePlan, maxRows int) (lead string, 
 			}
 		}
 	}
+	// Keep the feed near the bottom even when fewer than eight rows qualify.
 	for _, r := range rows {
 		if r.Kind == KindRecentlyAdded && !covered(r) {
-			defaults[r.HubID] = &rule{Row: r.HubID, Status: "eligible", MinSlot: max(1, min(recentlyAddedMinSlot, maxRows))}
+			defaults[r.HubID] = &rule{Row: r.HubID, Status: "eligible", MinSlot: max(1, min(recentlyAddedMinSlot, maxRows, len(rows)))}
 		}
 	}
 	return lead, defaults

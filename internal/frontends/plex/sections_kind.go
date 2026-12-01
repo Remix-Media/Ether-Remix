@@ -56,6 +56,26 @@ func (s *Server) publishedKindSections(ctx context.Context) []Section {
 		if err != nil || id <= 0 {
 			continue
 		}
+		var tabKinds []string
+		if v.TabsCustomized {
+			tabKinds = make([]string, 0, 3)
+			for _, tab := range v.Tabs {
+				switch tab.Kind {
+				case frontend.TabRecommended, frontend.TabLibrary:
+					tabKinds = append(tabKinds, tab.Kind)
+				case frontend.TabCollections:
+					if tab.Facet == "" {
+						tabKinds = append(tabKinds, tab.Kind)
+					}
+				}
+			}
+		}
+		var pluginSorts []string
+		for _, sort := range v.Sorts {
+			if !strings.HasPrefix(sort, "field:") {
+				pluginSorts = append(pluginSorts, sort)
+			}
+		}
 		out = append(out, Section{
 			ID:           id,
 			Type:         frontend.MediaType(base),
@@ -64,8 +84,10 @@ func (s *Server) publishedKindSections(ctx context.Context) []Section {
 			PluginID:     v.PluginID,
 			KindKey:      v.KindKey,
 			Subset:       v.Subset,
-			PluginSorts:  append([]string(nil), v.Sorts...),
+			PluginSorts:  pluginSorts,
 			PluginFacets: append([]frontend.ViewFacet(nil), v.Facets...),
+			ListLevels:   v.ListLevels,
+			TabKinds:     tabKinds,
 		})
 	}
 	return out

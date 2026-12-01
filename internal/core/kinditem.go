@@ -412,7 +412,7 @@ type KindBrowseRequest struct {
 	Level    string `json:"level,omitempty"`
 	Cursor   string `json:"cursor,omitempty"`
 	Limit    int    `json:"limit,omitempty"`
-	Sort     string `json:"sort,omitempty"`
+	Sort     string `json:"sort,omitempty"` // declared sort, including field:<key>; optional :asc or :desc suffix
 	Desc     bool   `json:"desc,omitempty"`
 	// Facets requires any of the listed values per field (OR within a
 	// field, AND across fields). AllFacets requires every listed value
@@ -474,6 +474,8 @@ func (r KindExpandResponse) EffectiveCursor() string {
 // KindChangePage is one delta page returned by POST /ether/v1/kinds/{kind}/changes
 // during pull sync (spec §3.5).
 type KindChangePage struct {
+	// Checkpoint marks an upsert-only page whose next cursor can resume in a later sync.
+	Checkpoint bool       `json:"checkpoint,omitempty"`
 	Upserts    []KindItem `json:"upserts,omitempty"`
 	Deletes    []string   `json:"deletes,omitempty"` // externalIDs
 	NextCursor string     `json:"nextCursor,omitempty"`
@@ -505,7 +507,7 @@ type KindMatchResponse struct {
 // SourceQuery asks Ether to find sources for a kind resolver
 // (spec §4.5).
 type SourceQuery struct {
-	Kind  string `json:"kind"` // indexer_search|indexer_search_results|indexer_search_cancel|indexers|debrid_check|debrid_acquire|release_files|usenet_check|nzb_request
+	Kind  string `json:"kind"` // indexer_search|indexer_search_results|indexer_search_cancel|indexers|debrid|debrid_check|debrid_acquire|release_files|usenet_check|nzb_request
 	Query string `json:"query,omitempty"`
 	// Category accepts comma-separated Newznab IDs or standard family names.
 	// When set with an empty Query, indexer_search requests recent releases.
@@ -533,6 +535,9 @@ type SourceQuery struct {
 	// back for release_files or usenet_check, so an NZB or torrent link is
 	// resolved through its originating indexer.
 	Candidate *SourceCandidate `json:"candidate,omitempty"`
+	// Probe asks usenet_check to read container facts after the article check
+	// passes, using the candidate's fileIndex when present.
+	Probe bool `json:"probe,omitempty"`
 	// FileCount optionally hints how many files a torrent contains when Ether
 	// has not seen its file list yet (e.g. a magnet for a large collection),
 	// so zip-only debrid caches are checked via cached-only add.
@@ -676,35 +681,45 @@ func (s IndexerSearchStatus) MarshalJSON() ([]byte, error) {
 	})
 }
 
-// SourceResolveResult is the full wire response envelope returned by
-// sources.resolve: Candidates for every query kind, plus per-indexer outcomes
-// or listings in Indexers, pending indexers in Pending, and streaming state
-// (SearchID, Done) when streaming.
+// SourceResolveResult is the full wire response returned by sources.resolve.
+// The debrid query returns policy. Other queries return candidates and may
+// include per-indexer outcomes, streaming state, or the cache policy.
 type SourceResolveResult struct {
-	Candidates []SourceCandidate     `json:"candidates"`
+	// Enabled is the owner's debrid availability (kind "debrid").
+	Enabled *bool `json:"enabled,omitempty"`
+	// CachedOnly is the owner policy (kinds "debrid" and "debrid_check").
+	CachedOnly *bool                 `json:"cachedOnly,omitempty"`
+	Candidates []SourceCandidate     `json:"candidates,omitempty"`
 	Indexers   []IndexerSearchStatus `json:"indexers,omitempty"`
 	Pending    []IndexerRef          `json:"pending,omitempty"`
 	SearchID   string                `json:"searchId,omitempty"`
 	Done       *bool                 `json:"done,omitempty"`
 }
 
-// MarshalJSON always emits candidates (as [] when nil), omits nil Indexers and
-// Pending slices (for non-search kinds), and preserves non-nil empty Indexers
-// and Pending slices as [] (for kind:"indexers" with zero indexers and
-// finished streaming searches).
+// MarshalJSON emits the debrid policy by itself for the debrid query.
+// Candidate queries always emit candidates and preserve non-nil empty search
+// slices as [].
 func (r SourceResolveResult) MarshalJSON() ([]byte, error) {
+	if r.Enabled != nil {
+		return json.Marshal(struct {
+			Enabled    bool  `json:"enabled"`
+			CachedOnly *bool `json:"cachedOnly"`
+		}{Enabled: *r.Enabled, CachedOnly: r.CachedOnly})
+	}
 	cands := r.Candidates
 	if cands == nil {
 		cands = []SourceCandidate{}
 	}
 	wire := struct {
 		Candidates []SourceCandidate      `json:"candidates"`
+		CachedOnly *bool                  `json:"cachedOnly,omitempty"`
 		Indexers   *[]IndexerSearchStatus `json:"indexers,omitempty"`
 		Pending    *[]IndexerRef          `json:"pending,omitempty"`
 		SearchID   string                 `json:"searchId,omitempty"`
 		Done       *bool                  `json:"done,omitempty"`
 	}{
 		Candidates: cands,
+		CachedOnly: r.CachedOnly,
 		SearchID:   r.SearchID,
 		Done:       r.Done,
 	}
@@ -750,6 +765,11 @@ type UsenetCheckResult struct {
 	// CheckedAt is the Unix timestamp (seconds) when this verdict or
 	// playback failure was recorded.
 	CheckedAt int64 `json:"checkedAt,omitempty"`
+	// Probe contains the measured container facts when requested and available.
+	Probe *MediaProbeResult `json:"probe,omitempty"`
+	// ProbeError reports "budget_exhausted", "timeout", or "unavailable"
+	// when a requested probe could not complete after an available verdict.
+	ProbeError string `json:"probeError,omitempty"`
 }
 
 // ReleaseFile is one file inside a candidate release, as returned by a
@@ -893,11 +913,13 @@ func libraryKeySlug(s string) string {
 // PlayableSource is one candidate way to acquire bytes for a KindItem or one of
 // its parts (spec §4.1). Multiple sources are tried in order.
 type PlayableSource struct {
-	Path    string `json:"path,omitempty"`
-	ID      string `json:"id"`
-	Label   string `json:"label,omitempty"`
-	Pattern string `json:"pattern"` // "range" | "download" | "direct" | "container" | "release" | "file"
-	MIME    string `json:"mime"`
+	// Connections requests up to six parallel reads of a range source. Zero uses one.
+	Connections int    `json:"connections,omitempty"`
+	Path        string `json:"path,omitempty"`
+	ID          string `json:"id"`
+	Label       string `json:"label,omitempty"`
+	Pattern     string `json:"pattern"` // "range" | "download" | "direct" | "container" | "release" | "file"
+	MIME        string `json:"mime"`
 	// Tier optionally marks interchangeable sources of the same quality tier.
 	// Sources sharing a non-nil Tier may be reordered by Ether's source routing
 	// (owner preference, measured startup, and stall demotion) and may overtake
@@ -1017,6 +1039,7 @@ type KindResolveRequest struct {
 // KindResolveResponse is the response returned by a plugin's kind_resolve
 // handler (spec §4.1).
 type KindResolveResponse struct {
+	// With sources, Pending is a fallback if cache policy blocks every source.
 	Pending   bool             `json:"pending,omitempty"`
 	RetryInMS int64            `json:"retryInMs,omitempty"`
 	Job       string           `json:"job,omitempty"`

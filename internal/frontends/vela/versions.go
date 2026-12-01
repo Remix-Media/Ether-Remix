@@ -2,10 +2,8 @@ package vela
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -84,6 +82,9 @@ func (i *instance) versions(w http.ResponseWriter, r *http.Request) {
 	if proj.rememberedChoice != nil {
 		out["rememberedChoice"] = proj.rememberedChoice
 	}
+	if proj.autoSelectionReason != nil {
+		out["autoSelectionReason"] = proj.autoSelectionReason
+	}
 	cache(w, r, out)
 }
 
@@ -156,6 +157,9 @@ func (i *instance) clearVersionChoice(w http.ResponseWriter, r *http.Request) {
 		}
 		out["selectedVersionId"] = proj.selectedVersionID
 		out["versions"] = proj.versions
+		if proj.autoSelectionReason != nil {
+			out["autoSelectionReason"] = proj.autoSelectionReason
+		}
 		if proj.rememberedChoice != nil {
 			out["rememberedChoice"] = proj.rememberedChoice
 		}
@@ -170,9 +174,10 @@ func (i *instance) clearVersionChoice(w http.ResponseWriter, r *http.Request) {
 }
 
 type versionsProjection struct {
-	selectedVersionID any
-	versions          []object
-	rememberedChoice  object
+	autoSelectionReason object
+	selectedVersionID   any
+	versions            []object
+	rememberedChoice    object
 	// playingVersionID and playingLabel name the release an active session
 	// reads now (after any failover); unset outside a session.
 	playingVersionID any
@@ -186,9 +191,11 @@ type versionsProjection struct {
 // with ("" for Auto) and the release it reads now, which moves on a failover.
 // Release carries at least its ID; Media is the session's media when known.
 type activeVersion struct {
-	handle  string
-	release frontend.Release
-	media   frontend.MediaInfo
+	autoReason  frontend.AutoSelectionReason
+	handle      string
+	release     frontend.Release
+	releaseName string
+	media       frontend.MediaInfo
 }
 
 // versionFactFields describe a version's release; an Auto row that is
@@ -196,11 +203,16 @@ type activeVersion struct {
 var versionFactFields = []string{"resolution", "dynamicRange", "videoCodec", "audio", "source", "edition", "sizeBytes", "languages"}
 
 // versionPlanFields are the plan fields attachPlaybackVersions owns.
-var versionPlanFields = []string{"selectedVersionId", "versions", "rememberedChoice", "playingVersionId", "playingLabel"}
+var versionPlanFields = []string{"selectedVersionId", "versions", "rememberedChoice", "playingVersionId", "playingLabel", "autoSelectionReason"}
 
 // attachPlaybackVersions sets the plan's version menu and reports whether it
 // is still cold (placeholder slots), so the session can refresh it.
 func (i *instance) attachPlaybackVersions(ctx context.Context, v *frontend.Viewer, dev frontend.Device, item frontend.RatingKey, caps frontend.ClientCaps, active activeVersion, plan object) bool {
+	if reason := autoSelectionReason(active.autoReason, dev.Language); reason != nil {
+		plan["autoSelectionReason"] = reason
+	} else {
+		delete(plan, "autoSelectionReason")
+	}
 	if !i.versionsAvailable() || item == 0 || item.Kind() == frontend.KindShow || item.Kind() == frontend.KindSeason {
 		return false
 	}
@@ -218,6 +230,11 @@ func (i *instance) attachPlaybackVersions(ctx context.Context, v *frontend.Viewe
 		plan["rememberedChoice"] = proj.rememberedChoice
 	} else {
 		delete(plan, "rememberedChoice")
+	}
+	if proj.autoSelectionReason != nil {
+		plan["autoSelectionReason"] = proj.autoSelectionReason
+	} else {
+		delete(plan, "autoSelectionReason")
 	}
 	if proj.playingLabel != "" {
 		plan["playingVersionId"] = proj.playingVersionID
@@ -243,6 +260,9 @@ func applyVersionPlan(plan, from object) {
 
 func (i *instance) titleVersionsProjection(ctx context.Context, v *frontend.Viewer, dev frontend.Device, title frontend.Title, caps frontend.ClientCaps, active activeVersion) (versionsProjection, error) {
 	activeHandle, activeReleaseID := active.handle, active.release.ID
+	if dev.ID != "" {
+		caps.ClientID = frontend.PlaybackClientID("vela", dev.ID)
+	}
 	req := frontend.ResolveRequest{Title: &title, Client: caps, User: v}
 	var variants []frontend.ReleaseVariant
 	var err error
@@ -355,7 +375,11 @@ func (i *instance) titleVersionsProjection(ctx context.Context, v *frontend.View
 		}
 	}
 	playingLabel, _ := playingItem["label"].(string)
+	autoReason := active.autoReason
 	if autoIdx >= 0 {
+		if activeReleaseID == "" {
+			autoReason = listed[autoIdx].AutoSelectionReason
+		}
 		auto := items[autoIdx]
 		pickLabel, _ := auto["label"].(string)
 		label := "Auto (best available)"
@@ -378,6 +402,10 @@ func (i *instance) titleVersionsProjection(ctx context.Context, v *frontend.View
 					delete(auto, field)
 				}
 			}
+			delete(auto, "releaseName")
+			if active.releaseName != "" {
+				auto["releaseName"] = active.releaseName
+			}
 		}
 		auto["label"] = label
 	}
@@ -393,12 +421,13 @@ func (i *instance) titleVersionsProjection(ctx context.Context, v *frontend.View
 		}
 	}
 	return versionsProjection{
-		selectedVersionID: selectedID,
-		versions:          items,
-		rememberedChoice:  rememberedChoice,
-		playingVersionID:  playingID,
-		playingLabel:      playingLabel,
-		cold:              cold,
+		autoSelectionReason: autoSelectionReason(autoReason, dev.Language),
+		selectedVersionID:   selectedID,
+		versions:            items,
+		rememberedChoice:    rememberedChoice,
+		playingVersionID:    playingID,
+		playingLabel:        playingLabel,
+		cold:                cold,
 	}, nil
 }
 
@@ -440,17 +469,9 @@ func (i *instance) issueVersionHandles(ctx context.Context, scope frontend.Versi
 	return out
 }
 
-func versionPreparing(w http.ResponseWriter, err error) {
-	secs := 5
-	var prep *frontend.PreparingError
-	if errors.As(err, &prep) && prep.RetryAfter > 0 {
-		secs = min(300, max(1, int((prep.RetryAfter+time.Second-1)/time.Second)))
-	}
-	msg := "version preparing"
-	if detail := frontend.DownloadQueuedDetail(err); detail != "" {
-		msg = detail
-	}
-	w.Header().Set("Retry-After", strconv.Itoa(secs))
+func versionPreparing(w http.ResponseWriter, err error, locale string) {
+	_, msg, secs := frontend.PlaybackPending(err, locale)
+	frontend.SetPlaybackRetry(w, "version_preparing", secs)
 	send(w, 503, object{"error": object{
 		"class":   "source",
 		"code":    "version_preparing",
@@ -498,6 +519,11 @@ func formatVersionItem(handle string, v frontend.ReleaseVariant) object {
 		"label":        label,
 		"recommended":  v.Auto && !v.Remembered,
 		"availability": string(avail),
+	}
+	if !placeholder {
+		if name := frontend.ReleaseDisplayName(v.Release); name != "" {
+			item["releaseName"] = name
+		}
 	}
 	if v.Remembered {
 		item["remembered"] = true
@@ -922,7 +948,7 @@ func pickListed(listed []frontend.ReleaseVariant, autoIdx int) bool {
 }
 
 func planActiveVersion(plan frontend.PlayPlan) activeVersion {
-	return activeVersion{handle: plan.VersionHandle, release: frontend.Release{ID: plan.ReleaseID}, media: plan.Media}
+	return activeVersion{autoReason: plan.AutoSelectionReason, handle: plan.VersionHandle, release: frontend.Release{ID: plan.ReleaseID}, releaseName: plan.ReleaseName, media: plan.Media}
 }
 
 // pollPlayingRelease reads the release the session's playback reads now and,
@@ -946,7 +972,10 @@ func (i *instance) pollPlayingRelease(ctx context.Context, viewer *frontend.View
 	if err != nil || rel.ID == "" || rel.ID == before.release.ID {
 		return false
 	}
-	next := activeVersion{handle: before.handle, release: rel, media: media}
+	next := activeVersion{handle: before.handle, release: rel, releaseName: frontend.ReleaseDisplayName(rel), media: media}
+	if before.autoReason != "" {
+		next.autoReason = frontend.AutoSourceSelection
+	}
 	versionPlan := object{}
 	cold := i.attachPlaybackVersions(ctx, viewer, device, item, caps, next, versionPlan)
 	s.mu.Lock()
@@ -955,11 +984,12 @@ func (i *instance) pollPlayingRelease(ctx context.Context, viewer *frontend.View
 		return false // a command or another refresh moved the session meanwhile
 	}
 	s.active = next
-	if _, ok := versionPlan["versions"]; !ok {
+	if _, ok := versionPlan["versions"]; ok {
+		applyVersionPlan(s.plan, versionPlan)
+		s.versionsCold = cold
+	} else if next.releaseName == before.releaseName {
 		return false
 	}
-	applyVersionPlan(s.plan, versionPlan)
-	s.versionsCold = cold
 	s.publish("plan")
 	return true
 }

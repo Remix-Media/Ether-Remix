@@ -34,8 +34,7 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 			s.logPlayDecision(trace)
 		}
 		s.addTrace(trace)
-		history := compactTrace(trace)
-		s.persistBookkeeping(ctx, func(ctx context.Context) { s.recordHistory(ctx, history) })
+		s.queueHistory(trace, nil)
 	}()
 	seenSources := map[string]bool{}
 	seen := map[string]bool{}

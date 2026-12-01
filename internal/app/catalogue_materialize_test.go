@@ -19,14 +19,15 @@ import (
 )
 
 type demandCatalogueKind struct {
-	catID   string
-	catType string
-	tmdbID  int64
-	calls   int
-	fail    bool
-	errMsg  string
-	name    string
-	hook    func(context.Context)
+	catID        string
+	catType      string
+	tmdbID       int64
+	calls        int
+	fail         bool
+	errMsg       string
+	name         string
+	hook         func(context.Context)
+	beforeGather func(context.Context) error
 }
 
 func (k *demandCatalogueKind) ID() string {
@@ -48,6 +49,12 @@ func (k *demandCatalogueKind) Gather(g *collections.Gather) {
 	k.calls++
 	if k.hook != nil {
 		k.hook(g.Ctx)
+	}
+	if k.beforeGather != nil {
+		if err := k.beforeGather(g.Ctx); err != nil {
+			g.Fail(err)
+			return
+		}
 	}
 	if k.fail {
 		msg := k.errMsg
@@ -85,7 +92,26 @@ func TestCatalogueMaterializationDemandCacheAndFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kind := &demandCatalogueKind{}
+	started, release := make(chan struct{}), make(chan struct{})
+	released := false
+	t.Cleanup(func() {
+		if !released {
+			close(release)
+		}
+	})
+	kind := &demandCatalogueKind{beforeGather: func(ctx context.Context) error {
+		select {
+		case <-started:
+		default:
+			close(started)
+		}
+		select {
+		case <-release:
+			return ctx.Err()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}}
 	if err = cols.RegisterSourceKind(kind); err != nil {
 		t.Fatal(err)
 	}
@@ -103,11 +129,35 @@ func TestCatalogueMaterializationDemandCacheAndFailure(t *testing.T) {
 	}
 	a := &App{db: db, catalog: cat, collections: cols, pluginsRT: &pluginRuntime{mgr: mgr}}
 	a.wireCatalogueSources()
+	t.Cleanup(a.Close)
 	if kind.calls != 0 {
 		t.Fatal("eager source work")
 	}
 	id := "stremio:catalogue-test:" + plugins.StremioCatalogKey(plugins.StremioCat{Type: "movie", ID: "test"})
 	query := core.BrowseQuery{Filter: core.Filter{Type: core.TypeMovie, LocalOnly: true, CatalogueSources: []string{id}}, Limit: 10}
+	requestCtx, disconnect := context.WithCancel(ctx)
+	defer disconnect()
+	requestDone := make(chan error, 1)
+	go func() {
+		_, err := cat.Browse(requestCtx, query)
+		requestDone <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("catalogue sync did not start")
+	}
+	disconnect()
+	select {
+	case err := <-requestDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("disconnected browse returned %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("disconnected browse kept waiting")
+	}
+	close(release)
+	released = true
 	for i := 0; i < 2; i++ {
 		page, err := cat.Browse(ctx, query)
 		if err != nil {

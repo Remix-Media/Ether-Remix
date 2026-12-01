@@ -273,8 +273,9 @@ func TestBuildArgsVAAPI(t *testing.T) {
 	d := Decide(info, plexWeb, allow(), Policy{})
 	s := baseSpec(info, d)
 	s.Accel = core.HWAccel{Name: AccelVAAPI, Encoders: []string{"h264_vaapi"}, Device: "/dev/dri/renderD129"}
+	s.Features.vaapiToneMap = func(vaapiToneKey) vaapiToneMethod { return vaapiToneVPP }
 	args := buildArgs(s)
-	mustContain(t, args, "-hwaccel vaapi -hwaccel_device /dev/dri/renderD129 -hwaccel_output_format vaapi",
+	mustContain(t, args, "-init_hw_device vaapi=va:/dev/dri/renderD129 -filter_hw_device va -hwaccel vaapi -hwaccel_device va -hwaccel_output_format vaapi",
 		"tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709,scale_vaapi=w=1920:h=1080:format=nv12", "-c:v h264_vaapi", "-rc_mode VBR")
 	// Bitmap burn scales on the GPU, overlays in software and uploads again.
 	pgs := mustParse(t, "mkv_pgs.json")
@@ -283,6 +284,7 @@ func TestBuildArgsVAAPI(t *testing.T) {
 	d = Decide(pgs, appleTV, o, Policy{})
 	s = baseSpec(pgs, d)
 	s.Accel = core.HWAccel{Name: AccelVAAPI, Encoders: []string{"h264_vaapi"}, Device: "/dev/dri/renderD128"}
+	s.Features.filters["scale_vaapi"] = true
 	args = buildArgs(s)
 	mustContain(t, args, "-init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va -hwaccel vaapi -hwaccel_device va -hwaccel_output_format vaapi", "[0:0]scale_vaapi=w=1920:h=800:format=nv12,hwdownload,format=nv12[base];[0:2]scale=1920:800[sub];[base][sub]overlay=eof_action=pass,format=nv12,hwupload[vout]", "-c:v h264_vaapi")
 	mustNotContain(t, args, "-color_primaries", "-color_trc", "-colorspace")
@@ -372,19 +374,21 @@ func TestBuildArgsMatroskaTextTrackSeeksWithTheVideo(t *testing.T) {
 	for i := range info.Streams {
 		if info.Streams[i].Index == 5 {
 			info.Streams[i].External = true
-			info.Streams[i].ExternalURL = "http://subs/spa.srt"
+			info.Streams[i].ExternalURL = stagedSubtitlePath("/tmp/sess", 5)
 			info.Streams[i].Codec = "srt"
 		}
 	}
-	ext := buildArgs(baseSpec(info, d))
-	mustContain(t, ext, "-ss 200.000 -i http://127.0.0.1:32400/ether/source/1", "-ss 200.000 -i http://subs/spa.srt", "-map 1:0", "-c:s copy")
+	extSpec := baseSpec(info, d)
+	extSpec.SubtitleDir = extSpec.Dir
+	ext := buildArgs(extSpec)
+	mustContain(t, ext, "-ss 200.000 -i http://127.0.0.1:32400/ether/source/1", "-ss 200.000 -i "+stagedSubtitlePath("/tmp/sess", 5), "-map 1:0", "-c:s copy")
 	mustNotContain(t, ext, "-sn")
 
 	ts := d
 	ts.Container = ContainerMPEGTS
 	mpegts := buildArgs(baseSpec(info, ts))
 	mustContain(t, mpegts, "-sn")
-	mustNotContain(t, mpegts, "http://subs/spa.srt")
+	mustNotContain(t, mpegts, stagedSubtitlePath("/tmp/sess", 5))
 }
 
 func TestBuildArgsTextSubtitleStaysSidecar(t *testing.T) {
@@ -547,6 +551,7 @@ func TestBuildArgsVAAPIRCModesAndNoGPUTonemap(t *testing.T) {
 		Device:       "/dev/dri/renderD128",
 		NoGPUTonemap: true,
 	}
+	sTonemap.Features.vaapiToneMap = func(vaapiToneKey) vaapiToneMethod { return vaapiToneVPP }
 	tmArgs := buildArgs(sTonemap)
 	mustContain(t, tmArgs, "-vaapi_device /dev/dri/renderD128", "tonemap=tonemap=hable", "hwupload", "-c:v h264_vaapi")
 	mustNotContain(t, tmArgs, "tonemap_vaapi", "scale_vaapi")

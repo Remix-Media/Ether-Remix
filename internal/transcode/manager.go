@@ -26,6 +26,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/events"
+	"github.com/braedonsaunders/ether/internal/frontend/kit/subtext"
 )
 
 // ErrTooManyTranscodes is returned by StartHLS when config MaxTranscodes
@@ -43,6 +44,7 @@ var ErrImageSubtitle = errors.New("transcode: bitmap subtitles cannot be convert
 type Option func(*options)
 
 type options struct {
+	cpuLoad        func() float64
 	decodeDB       *sql.DB
 	runtimeDir     string
 	runner         Runner
@@ -137,6 +139,9 @@ func WithRuntimeDir(dir string) Option { return func(o *options) { o.runtimeDir 
 // WithDecodeStore persists device decode capability results across restarts.
 func WithDecodeStore(db *sql.DB) Option { return func(o *options) { o.decodeDB = db } }
 
+// WithCPULoad supplies the latest host CPU percentage without triggering sampling.
+func WithCPULoad(f func() float64) Option { return func(o *options) { o.cpuLoad = f } }
+
 // WithRunner replaces the process runner (tests).
 func WithRunner(r Runner) Option { return func(o *options) { o.runner = r } }
 
@@ -206,52 +211,53 @@ func WithSubtitleOpener(f func(id, format, source string) (io.ReadCloser, string
 	return func(o *options) { o.openSubtitle = f }
 }
 
-func (m *Manager) stageExternalSubtitles(dir string, info core.MediaInfo, source string) core.MediaInfo {
-	if m == nil || m.opts.openSubtitle == nil || dir == "" || len(info.Streams) == 0 {
+func (m *Manager) stageExternalSubtitle(dir string, info core.MediaInfo, source string, decision core.Decision) core.MediaInfo {
+	// Client-rendered sidecars are served separately. Stage only the track
+	// the encoder will read so opening playback doesn't fetch every sidecar.
+	if m == nil || m.opts.openSubtitle == nil || dir == "" || decision.SubtitleStream < 0 ||
+		(!decision.BurnSubtitles && decision.Container != ContainerMatroska) {
 		return info
 	}
-	cloned := false
 	const maxStagedSubtitle = 32 << 20
 	for i := range info.Streams {
 		st := info.Streams[i]
-		if st.Type != "subtitle" || !st.External || !strings.HasPrefix(st.ExternalURL, "ether-subtitle:") {
+		if st.Index != decision.SubtitleStream || st.Type != "subtitle" || !st.External || !strings.HasPrefix(st.ExternalURL, "ether-subtitle:") {
 			continue
 		}
-		rc, actual, err := m.opts.openSubtitle(st.ExternalURL, "srt", source)
+		rc, _, err := m.opts.openSubtitle(st.ExternalURL, "srt", source)
 		if err != nil || rc == nil {
 			if rc != nil {
 				_ = rc.Close()
 			}
-			continue
+			return info
 		}
 		data, readErr := io.ReadAll(io.LimitReader(rc, maxStagedSubtitle+1))
 		_ = rc.Close()
 		if readErr != nil || len(data) == 0 || len(data) > maxStagedSubtitle {
-			continue
+			return info
 		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			continue
+			return info
 		}
-		ext := "srt"
-		if actual == "vtt" {
-			ext = "vtt"
+		cues, err := subtext.ParseCues(string(data))
+		if err != nil || len(cues) == 0 {
+			return info
 		}
-		target := filepath.Join(dir, fmt.Sprintf("sidecar-%d.%s", st.Index, ext))
-		if err := os.WriteFile(target, data, 0o600); err != nil {
-			continue
+		target := stagedSubtitlePath(dir, st.Index)
+		if err := os.WriteFile(target, []byte(subtext.RenderSRT(cues)), 0o600); err != nil {
+			return info
 		}
-		if !cloned {
-			info = core.CloneMediaInfo(info)
-			cloned = true
-		}
+		info = core.CloneMediaInfo(info)
 		info.Streams[i].ExternalURL = target
-		info.Streams[i].Codec = ext
+		info.Streams[i].Codec = "srt"
+		break
 	}
 	return info
 }
 
 // Manager runs ffmpeg for Ether. It implements core.Transcoder.
 type Manager struct {
+	vaapiSpeed   *vaapiSpeedCache
 	textCues     textCueStore
 	slotChanged  chan struct{}
 	slotViewers  list.List
@@ -387,11 +393,20 @@ func New(cfg config.Transcode, logger *slog.Logger, opts ...Option) (*Manager, e
 	qsvTM := newQSVToneMapCache(m.runner, m.ffmpeg, m.ffprobe, m.tempDir, m.feat.encoders)
 	qsvTM.db, qsvTM.log, qsvTM.onChange = o.decodeDB, m.log, o.onChange
 	m.feat.qsvToneMap = qsvTM
+	if m.hw.Name == AccelVAAPI && !m.hw.NoGPUTonemap && m.feat.hwaccels["vulkan"] && m.feat.hasFilter("libplacebo") {
+		m.feat.vaapiVulkan = vaapiVulkanStateFor(m.hw, m.log)
+		detector.vaapiVulkan = m.feat.vaapiVulkan
+	}
+	m.feat.vaapiToneMap = newVAAPIToneMapper(detector, m.feat, m.hw, m.ffprobe, m.tempDir)
+	if m.feat.vaapiToneMap != nil {
+		m.feat.vaapiMeasured = true
+		m.vaapiSpeed = newVAAPISpeedCache(m)
+	}
 	m.cleanStale()
 	m.log.Info("ffmpeg features", "ffmpeg", m.ffmpeg, "version", m.version,
 		"filters", featureLine(m.feat), "encoders", encoderLine(m.feat),
 		"filtersProbed", m.feat.filtersProbed, "probe", probeState(m.feat))
-	if notice := m.limitation(); notice != "" {
+	if notice := m.limitation(m.feat.vaapiToneMap != nil); notice != "" {
 		m.log.Warn("transcoder limitation", "notice", notice)
 	}
 	m.log.Info("transcoder ready", "ffmpeg", m.ffmpeg, "ffprobe", m.ffprobe, "version", m.version,
@@ -517,6 +532,11 @@ type Capability struct {
 	Colour          []string `json:"colour,omitempty"`
 }
 
+func (m *Manager) vaapiHardwareToneMap() bool {
+	return m.hw.Name == AccelVAAPI && !m.hw.NoGPUTonemap && m.feat.vaapiToneMap != nil &&
+		m.feat.vaapiToneMap(vaapiToneKey{source: rangeHDR10, encoder: "h264_vaapi"}) != ""
+}
+
 // Capability reports probed filters and any owner-visible limitation.
 func (m *Manager) Capability() Capability {
 	if m == nil {
@@ -530,7 +550,7 @@ func (m *Manager) Capability() Capability {
 		avail := false
 		switch m.hw.Name {
 		case AccelVAAPI:
-			avail = !m.hw.NoGPUTonemap && m.feat.hasFilter("tonemap_vaapi")
+			avail = m.vaapiHardwareToneMap()
 		case AccelVideoToolbox:
 			avail = m.feat.hasFilter("tonemap_videotoolbox") || m.feat.hasFilter("scale_vt")
 		case AccelNVENC:
@@ -542,12 +562,17 @@ func (m *Manager) Capability() Capability {
 		}
 		hwToneMap = &avail
 	}
+	paths := toneMapPaths(m.feat, m.hw)
+	vaapiHDR := m.hw.Name == AccelVAAPI && hwToneMap != nil && *hwToneMap
+	if vaapiHDR {
+		paths = append(paths, "vaapi")
+	}
 	return Capability{
-		Notice:          m.limitation(),
+		Notice:          m.limitation(vaapiHDR),
 		PlaybackError:   playback,
 		FiltersProbed:   m.feat.filtersProbed,
 		HardwareToneMap: hwToneMap,
-		ToneMap:         toneMapPaths(m.feat, m.hw),
+		ToneMap:         paths,
 		Colour:          colourPaths(m.feat),
 	}
 }
@@ -566,7 +591,7 @@ func (m *Manager) noteGraphError(err error) {
 	}
 }
 
-func (m *Manager) limitation() string {
+func (m *Manager) limitation(vaapiHDR bool) string {
 	if m == nil {
 		return ""
 	}
@@ -578,7 +603,7 @@ func (m *Manager) limitation() string {
 		}
 		parts = append(parts, detail)
 	}
-	if len(toneMapPaths(m.feat, m.hw)) == 0 && !qsvToneMapPendingCandidate(m.feat, m.hw) {
+	if !vaapiHDR && len(toneMapPaths(m.feat, m.hw)) == 0 && !qsvToneMapPendingCandidate(m.feat, m.hw) {
 		parts = append(parts, toneMapUnavailableMessage())
 	}
 	if !m.feat.hasFilter("zscale") && !m.feat.hasFilter("colorspace") {
@@ -943,7 +968,7 @@ func (m *Manager) startHLS(ctx context.Context, req core.HLSRequest, life *encod
 	}
 	if proto == core.ProtocolHTTP {
 		if v != nil {
-			d.Container = ContainerMatroska
+			d.Container = httpVideoContainer(d.Container)
 		} else if c := normalizeHTTPAudioContainer(d.Container); c != "" {
 			d.Container = c
 		} else {
@@ -1027,13 +1052,33 @@ func (m *Manager) startHLS(ctx context.Context, req core.HLSRequest, life *encod
 	if ValidCopyTimeline(req) {
 		adapt.FastStart, adapt.Governor, adapt.Ladder = false, false, false
 	}
+	req.AdaptiveHLS = req.AdaptiveHLS && proto == core.ProtocolHLS && !req.LiveInput && v != nil
+	if req.AdaptiveHLS {
+		req.LazyStart, req.Continuous = true, true
+		adapt.FastStart, adapt.Governor = false, false
+	}
 	if req.QualityRungs && !videoOff {
 		adapt.Ladder, adapt.LadderUnderCopy = true, true
 	}
+	var basePeak int
+	if req.AdaptiveHLS && req.AdaptiveMaxKbps > 0 && d.EncodesVideo(req.Info) {
+		audio := decisionAudioKbps(req.Info, d)
+		video := qualityPeakVideoKbps(req.AdaptiveMaxKbps, audio)
+		if video >= minRungVideoKbps {
+			d.BitrateKbps = min(decisionTotalKbps(req.Info, d), video+audio)
+			basePeak = req.AdaptiveMaxKbps
+		}
+	}
 	rungs := buildRungs(req.Info, d, adapt)
+	if basePeak > 0 {
+		rungs[0].peakKbps = min(rungs[0].peakKbps, basePeak)
+	}
 	if req.QualityRungs && !videoOff {
 		rungs = rungs[:1]
 		for _, variant := range req.QualityVariants {
+			if req.AdaptiveHLS {
+				variant = adaptiveQualityVariant(req.Info, d.Container, variant)
+			}
 			rungs = append(rungs, qualityRung(req.Info, variant))
 		}
 	}
@@ -1060,6 +1105,12 @@ func (m *Manager) startHLS(ctx context.Context, req core.HLSRequest, life *encod
 			}
 		}
 		rungs = allowed
+	}
+	if req.AdaptiveHLS {
+		for i := range rungs {
+			setAdaptiveRungCodecs(req.Info, &rungs[i], v)
+		}
+		d = rungs[0].decision
 	}
 	if proto == core.ProtocolHLS && d.Container == ContainerMatroska && len(rungs) > 1 {
 		// Plex's native player probes every rendition's initialization and
@@ -1123,16 +1174,19 @@ func (m *Manager) startHLS(ctx context.Context, req core.HLSRequest, life *encod
 		}
 	}
 
+	requestedOffset := offset
 	// Continuous clients rebase their first video presentation packet to zero.
 	// Resolve the true copy origin before authoring the playlist and audio cut.
-	copyOrigin := req.Continuous && req.Info.Duration > 0 && proto == core.ProtocolHLS && d.VideoCopy && v != nil && !req.LiveInput && len(slateData) == 0 && req.Resume == nil && !enhancementSelected(d)
-	copyOpeningEnd := time.Duration(0)
+	copyOverCap := req.AdaptiveHLS && req.AdaptiveEncodeTop && d.VideoCopy && req.AdaptiveMaxKbps > 0 &&
+		max(rungs[0].peakKbps, HLSCopyPeakKbps(req.Info, segDur)) > req.AdaptiveMaxKbps
+	copyOrigin := !copyOverCap && req.Continuous && req.Info.Duration > 0 && proto == core.ProtocolHLS && d.VideoCopy && v != nil && !req.LiveInput && len(slateData) == 0 && req.Resume == nil && !enhancementSelected(d)
+	var copyStart copyOpening
 	if copyOrigin {
 		scope, err := encoderScopeHeaders(req.InputLease, req.InputURL)
 		if err != nil {
 			return nil, err
 		}
-		measured, next, err := m.continuousCopyOrigin(ctx, runSpec{Input: req.InputURL, InputHeaders: inputHeaders, InputScopeHeaders: scope, Info: req.Info, Start: offset})
+		sample, err := m.continuousCopyOrigin(ctx, runSpec{Input: req.InputURL, InputHeaders: inputHeaders, InputScopeHeaders: scope, Info: req.Info, Start: offset, AdaptiveHLS: req.AdaptiveHLS})
 		if err != nil {
 			// An inconclusive bounded probe must not prevent playback. Keep the
 			// requested clock and the ordinary demuxer/keyframe seek behavior;
@@ -1140,8 +1194,33 @@ func (m *Manager) startHLS(ctx context.Context, req core.HLSRequest, life *encod
 			m.log.Debug("copy presentation origin unavailable; using requested start", "session", req.SessionID, "err", err)
 			copyOrigin = false
 		} else {
-			offset = measured
-			copyOpeningEnd = next
+			offset = sample.origin
+			copyStart = sample
+		}
+	}
+
+	var copySample copyPacketSample
+	sampledCopy := req.AdaptiveEncodeTop && req.AdaptiveHLS && req.AdaptiveUnavailable == "" && d.VideoCopy &&
+		copyStart.closed && len(req.Info.Keyframes) == 0 && !req.ArchiveInput
+	if sampledCopy {
+		// A bounded sample can prove a short source without container index
+		// metadata. A partial read must never authorize a copied variant.
+		copySample = m.sampleCopyIndex(ctx, req, offset, life)
+		if copySample.complete {
+			req.Info.Keyframes = copySample.points
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	if req.AdaptiveEncodeTop && req.AdaptiveHLS && req.AdaptiveUnavailable == "" && d.VideoCopy &&
+		(!copyStart.closed || !adaptiveCopyIndex(req.Info, offset, copyStart.next, segDur)) {
+		if top := adaptiveEncodedTop(req.Info, rungs, req.AdaptiveMaxKbps); top > 0 {
+			// Keep the original quality ID available to explicit quality selection.
+			rungs[0] = rungs[top]
+			rungs[0].id = "base"
+			d = rungs[0].decision
+			offset, copyOrigin, copyStart = requestedOffset, false, copyOpening{}
 		}
 	}
 
@@ -1152,8 +1231,8 @@ func (m *Manager) startHLS(ctx context.Context, req core.HLSRequest, life *encod
 	if req.Continuous && proto == core.ProtocolHLS && req.Resume == nil && req.Info.Duration > 0 && !req.LiveInput && v != nil && !enhancementSelected(d) {
 		if !d.VideoCopy {
 			opening = []time.Duration{500 * time.Millisecond, 500 * time.Millisecond, time.Second}
-		} else if copyOpeningEnd > base {
-			opening = []time.Duration{copyOpeningEnd - base}
+		} else if copyStart.next > base {
+			opening = []time.Duration{copyStart.next - base}
 		}
 	}
 	if req.Resume != nil {
@@ -1163,6 +1242,7 @@ func (m *Manager) startHLS(ctx context.Context, req core.HLSRequest, life *encod
 	var tracks int
 	var reps []dashRep
 	var plan *Timeline
+	adaptiveCopyAligned := req.AdaptiveHLS && copyStart.closed && adaptiveCopyIndex(req.Info, base, copyStart.next, segDur)
 	if proto == core.ProtocolDASH {
 		base = 0
 		// Copy DASH cuts video only at source keyframes; build the shared
@@ -1263,7 +1343,7 @@ func (m *Manager) startHLS(ctx context.Context, req core.HLSRequest, life *encod
 			keyframes:       req.Info.Keyframes,
 			base:            base,
 			snap:            d.VideoCopy && len(req.Info.Keyframes) > 0,
-			strictKeyframes: d.AndroidMatroskaHLS && d.Container == ContainerMatroska,
+			strictKeyframes: adaptiveCopyAligned || (d.AndroidMatroskaHLS && d.Container == ContainerMatroska),
 		})
 		total = plan.Total()
 		tracks = len(rungs) // one segment track per rung
@@ -1277,7 +1357,10 @@ func (m *Manager) startHLS(ctx context.Context, req core.HLSRequest, life *encod
 	// the bitrate of future unseen scenes or change a published timeline.
 	if proto == core.ProtocolHLS && req.Resume == nil && req.Ramp.Version == 0 && !ValidCopyTimeline(req) && !req.LiveInput && !req.ArchiveInput &&
 		d.VideoCopy && len(req.Info.Keyframes) == 0 && plan != nil {
-		sample := m.sampleCopyIndex(ctx, req, offset, life)
+		sample := copySample
+		if !sampledCopy {
+			sample = m.sampleCopyIndex(ctx, req, offset, life)
+		}
 		points := sample.points
 		nominal := time.Duration(adapt.RampSegs) * adapt.RampDur
 		// A TS copy's encoded ramp needs a sampled keyframe to hand over at
@@ -1287,9 +1370,10 @@ func (m *Manager) startHLS(ctx context.Context, req core.HLSRequest, life *encod
 		sampledRamp := offset > 0 && rampBoundary
 		if sample.complete || sampledRamp {
 			req.Info.Keyframes = points
+			adaptiveCopyAligned = req.AdaptiveHLS && copyStart.closed && sample.complete && adaptiveCopyIndex(req.Info, base, copyStart.next, segDur)
 			plan = buildTimeline(plan.span, segDur, timelineOptions{steadyMode: ModeCopy, opening: opening,
 				fastStart: rampBoundary, rampSegs: adapt.RampSegs, rampDur: adapt.RampDur,
-				keyframes: points, base: base, snap: true, strictKeyframes: d.AndroidMatroskaHLS && d.Container == ContainerMatroska && sample.complete})
+				keyframes: points, base: base, snap: true, strictKeyframes: adaptiveCopyAligned || (sample.complete && d.AndroidMatroskaHLS && d.Container == ContainerMatroska)})
 			total = plan.Total()
 		}
 		if len(rungs) > 0 {
@@ -1317,7 +1401,7 @@ func (m *Manager) startHLS(ctx context.Context, req core.HLSRequest, life *encod
 			startSeg = at
 		}
 	}
-	if err := m.admitStartEncoding(ctx, req, life, d.EncodesVideo(req.Info)); err != nil {
+	if err := m.admitStartEncoding(ctx, req, life, !req.AdaptiveHLS && d.EncodesVideo(req.Info)); err != nil {
 		return nil, err
 	}
 
@@ -1346,7 +1430,12 @@ func (m *Manager) startHLS(ctx context.Context, req core.HLSRequest, life *encod
 		archiveInput:            req.ArchiveInput,
 		archiveTrim:             req.ArchiveTrim,
 		openArchiveRange:        req.OpenArchiveRange,
-		serialRungs:             req.QualityRungs,
+		serialRungs:             req.QualityRungs || req.AdaptiveHLS,
+		adaptiveHLS:             req.AdaptiveHLS,
+		adaptiveUnavailable:     req.AdaptiveUnavailable,
+		adaptiveCopyAligned:     adaptiveCopyAligned,
+		adaptiveCopyDecodeLead:  copyStart.decodeLead,
+		adaptiveMaxKbps:         req.AdaptiveMaxKbps,
 		copyOrigin:              copyOrigin,
 		androidMatroskaHLS:      d.AndroidMatroskaHLS,
 		healTimestamps:          healTimestamps,
@@ -1416,7 +1505,7 @@ func (m *Manager) startHLS(ctx context.Context, req core.HLSRequest, life *encod
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("transcode: session dir: %w", err)
 	}
-	req.Info = m.stageExternalSubtitles(dir, req.Info, req.ReleaseID)
+	req.Info = m.stageExternalSubtitle(dir, req.Info, req.ReleaseID, d)
 	s.info = req.Info
 	if len(slateData) > 0 {
 		if err := os.WriteFile(req.InputURL, slateData, 0o600); err != nil {
@@ -1637,6 +1726,9 @@ func (m *Manager) Close() error {
 		setupDone = m.rtxSetup.done
 	}
 	m.mu.Unlock()
+	if m.vaapiSpeed != nil {
+		m.vaapiSpeed.close()
+	}
 	if cache, ok := m.feat.decode.(*decodeProbeCache); ok {
 		cache.close()
 	}
@@ -1719,6 +1811,13 @@ func (m *Manager) indexedSubtitle(ctx context.Context, streamIndex int, codec st
 	if open == nil || !IsTextSubtitle(codec) {
 		return nil, false
 	}
+	var key string
+	if source, _ := ctx.Value(subtitleSourceKey{}).(string); source != "" {
+		key = subtitleCacheKey(source, codec, streamIndex)
+		if m.subtitles.indexUnavailable(key) {
+			return nil, false
+		}
+	}
 	src, size, release, ok := open()
 	if !ok {
 		return nil, false
@@ -1727,6 +1826,9 @@ func (m *Manager) indexedSubtitle(ctx context.Context, streamIndex int, codec st
 	started := time.Now()
 	data, err := indexedSubtitleVTT(ctx, src, size, streamIndex, codec)
 	if err != nil {
+		if key != "" && ctx.Err() == nil && (errors.Is(err, errNoSubtitleIndex) || errors.Is(err, ErrProbeIncomplete)) {
+			m.subtitles.rememberIndexMiss(key)
+		}
 		if m.log != nil && ctx.Err() == nil {
 			m.log.Debug("indexed subtitle read unavailable; extracting with ffmpeg", "stream", streamIndex, "err", err)
 		}

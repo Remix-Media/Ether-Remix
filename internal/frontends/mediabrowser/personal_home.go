@@ -164,7 +164,7 @@ func (i *instance) policyGeneration(ctx context.Context) int64 {
 }
 
 func personalCacheKey(protocol string, v *frontend.Viewer, dev frontend.Device, cfg personalHomeConfig) string {
-	return fmt.Sprintf("%s\n%d\n%s\n%s", protocol, v.ID, dev.ID, personalConfigKey(cfg))
+	return fmt.Sprintf("%s\n%d\n%s\n%s\n%s", protocol, v.ID, dev.ID, dev.Language, personalConfigKey(cfg))
 }
 
 // personalShelves is the cached identity list. It never builds row items and
@@ -235,6 +235,23 @@ func (i *instance) warmPersonalIdentities(key string, gen int64, v *frontend.Vie
 		}
 		i.storePersonalIdentities(key, gen, &viewer, identities)
 	}()
+}
+
+func (i *instance) expirePersonalShelves(viewerID int64) {
+	prefix := fmt.Sprintf("%s\n%d\n", i.protocol, viewerID)
+	i.personal.mu.Lock()
+	defer i.personal.mu.Unlock()
+	for key, slot := range i.personal.items {
+		if strings.HasPrefix(key, prefix) {
+			slot.at = time.Time{}
+			i.personal.items[key] = slot
+		}
+	}
+	for key := range i.personal.loaded {
+		if strings.HasPrefix(key, prefix) {
+			delete(i.personal.loaded, key)
+		}
+	}
 }
 
 func cloneShelves(in []personalShelf) []personalShelf {
@@ -409,9 +426,7 @@ func (i *instance) loadPersonalLibraryShelves(ctx context.Context, v *frontend.V
 		return nil, nil
 	}
 	cfg := i.personalConfig()
-	if budget > cfg.count {
-		cfg.count = budget
-	}
+	cfg.count = max(cfg.count, min(budget, personalRowMax))
 	rows, err := i.personalLibraryRows(ctx, v, dev, viewID)
 	if err != nil {
 		return nil, err
@@ -437,9 +452,9 @@ func shelvesFromRows(cfg personalHomeConfig, v *frontend.Viewer, rows []frontend
 	}
 	optionalBudget := max(0, cfg.count-alwaysCount)
 	optionalUsed := 0
-	out := make([]personalShelf, 0, max(cfg.count, alwaysCount))
+	out := make([]personalShelf, 0, min(len(rows), max(cfg.count, alwaysCount)))
 	seen := map[string]bool{}
-	var pinned *personalShelf
+	var pinned []personalShelf
 	for _, row := range rows {
 		if row.ID == "" || seen[row.ID] {
 			continue
@@ -472,8 +487,7 @@ func shelvesFromRows(cfg personalHomeConfig, v *frontend.Viewer, rows []frontend
 			}
 		}
 		if available {
-			copy := shelf
-			pinned = &copy
+			pinned = append(pinned, shelf)
 			continue
 		}
 		if !always {
@@ -481,17 +495,12 @@ func shelvesFromRows(cfg personalHomeConfig, v *frontend.Viewer, rows []frontend
 		}
 		out = append(out, shelf)
 	}
-	if pinned != nil {
-		out = append(out, *pinned)
-	}
-	return out
+	return append(out, pinned...)
 }
 
-// nowAvailableExperienceRow is the watchlist hub the library-features work
-// fills. Its id stays watchlist.available so Jellyfin, Emby and Silo publish
-// the same shelf. It does not consume the owner's personalized-row count.
+// The available half of a split watchlist does not consume the personalized-row count.
 func nowAvailableExperienceRow(row frontend.Row) bool {
-	return row.ID == "watchlist.available" || row.Title == "Now available"
+	return frontend.WatchlistHubAvailable(row.ID)
 }
 
 // personalShelfCompatible reports whether a Recommendations row becomes a
@@ -542,6 +551,9 @@ func personalTitles(row frontend.Row) []frontend.Title {
 
 func personalLibraryName(row frontend.Row) string {
 	title := strings.TrimSpace(row.Title)
+	if row.Purpose == frontend.RowWatchlist && title != "" {
+		return title
+	}
 	if seed, ok := personalSeed(title, "because you watched ", "because you've watched "); ok {
 		return seed + " and Similar"
 	}
@@ -679,7 +691,7 @@ func (i *instance) rememberLoaded(key string, gen int64, v *frontend.Viewer, loa
 
 func (i *instance) personalFolder(r *http.Request, v *frontend.Viewer, shelf personalShelf) map[string]any {
 	item := map[string]any{
-		"Id": shelf.wireID, "Name": shelf.name, "Type": "CollectionFolder", "CollectionType": shelf.kind,
+		"Id": shelf.wireID, "Name": shelf.name, "Type": "CollectionFolder", "CollectionType": i.collectionTypeDTO(shelf.kind),
 		"IsFolder": true, "ServerId": i.info.ID, "SortName": shelf.name, "DisplayPreferencesId": shelf.wireID,
 		"CanDelete": false, "CanDownload": false, "ProviderIds": map[string]string{}, "ChildCount": personalChildCount(shelf),
 	}
@@ -1404,9 +1416,16 @@ func (i *instance) recommendations(w http.ResponseWriter, r *http.Request, want 
 	} else {
 		shelves = i.loadPersonalShelves(r.Context(), v, device(r))
 	}
-	categories := make([]any, 0, len(shelves))
+	type category struct {
+		shelf  personalShelf
+		titles []frontend.Title
+	}
+	selected := make([]category, 0, min(max(categoryLimit, 0), len(shelves)))
+	var allTitles, unranked []frontend.Title
+	var keys, genreKeys []frontend.RatingKey
+	seen := map[frontend.RatingKey]bool{}
 	for _, shelf := range shelves {
-		if len(categories) >= categoryLimit {
+		if len(selected) >= categoryLimit {
 			break
 		}
 		titles := make([]frontend.Title, 0, len(shelf.titles))
@@ -1424,35 +1443,53 @@ func (i *instance) recommendations(w http.ResponseWriter, r *http.Request, want 
 		if itemLimit >= 0 && len(titles) > itemLimit {
 			titles = titles[:itemLimit]
 		}
-		i.notePersonalDelivery(r, v, shelf, titles)
-		keys := make([]frontend.RatingKey, len(titles))
-		for n, title := range titles {
-			keys[n] = title.Key
+		selected = append(selected, category{shelf, titles})
+		if !shelf.row.RankedTop10 {
+			unranked = append(unranked, titles...)
 		}
-		states, err := i.host.Experience.UserData(r.Context(), v, keys)
-		if err != nil {
-			http.Error(w, "Unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		// Genre wire IDs still use per-title authorization, but load the page's
-		// current policy/genre facts once instead of two cold reads per title.
-		if facets, ok := i.host.Experience.(interface {
-			PrefetchNamedFacetIDs(context.Context, *frontend.Viewer, []frontend.RatingKey, string) error
-		}); ok && (fieldSet(r)["genres"] || !jellyfinListFile(r)) {
-			var genreKeys []frontend.RatingKey
-			for _, title := range titles {
-				if len(title.Genres) > 0 {
-					genreKeys = append(genreKeys, title.Key)
-				}
+		for _, title := range titles {
+			if seen[title.Key] {
+				continue
 			}
-			// Prefetch is optional; a failure keeps the scalar authorization path.
-			_ = facets.PrefetchNamedFacetIDs(r.Context(), v, genreKeys, "genre")
+			seen[title.Key] = true
+			keys = append(keys, title.Key)
+			allTitles = append(allTitles, title)
+			if len(title.Genres) > 0 {
+				genreKeys = append(genreKeys, title.Key)
+			}
 		}
+	}
+	if len(selected) == 0 {
+		jsonReply(w, []any{})
+		return
+	}
+	states, err := i.host.Experience.UserData(r.Context(), v, keys)
+	if err != nil {
+		http.Error(w, "Unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if facets, ok := i.host.Experience.(interface {
+		PrefetchNamedFacetIDs(context.Context, *frontend.Viewer, []frontend.RatingKey, string) error
+	}); ok && len(genreKeys) > 0 && (fieldSet(r)["genres"] || !jellyfinListFile(r)) {
+		_ = facets.PrefetchNamedFacetIDs(r.Context(), v, genreKeys, "genre")
+	}
+	r = i.noteLocalUnplayedCounts(r, v, allTitles)
+	if i.protocol == "jellyfin" {
+		i.prefetchSeriesFacts(r, v, allTitles)
+	}
+	i.prefetchParentArtwork(r, allTitles)
+	ratingFacts := i.pageRatingFacts(r, v, allTitles)
+	i.primeTitleLibraries(r, v, allTitles)
+	unrankedImages := i.gridImagesFor(r, unranked)
+	categories := make([]any, 0, len(selected))
+	for _, category := range selected {
+		shelf, titles := category.shelf, category.titles
+		i.notePersonalDelivery(r, v, shelf, titles)
 		items := make([]any, 0, len(titles))
-		images := i.gridImagesFor(withRankedRow(r, shelf.row.RankedTop10, titles, 0), titles)
-		i.prefetchParentArtwork(r, titles)
-		ratingFacts := i.pageRatingFacts(r, v, titles)
-		i.primeTitleLibraries(r, v, titles)
+		images := unrankedImages
+		if shelf.row.RankedTop10 {
+			images = i.gridImagesFor(withRankedRow(r, true, titles, 0), titles)
+		}
 		for _, title := range titles {
 			item := i.itemDTO(title, states[title.Key])
 			for key, value := range images[title.Key] {

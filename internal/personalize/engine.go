@@ -53,6 +53,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/homefilter"
 	"github.com/braedonsaunders/ether/internal/recommend"
+	"github.com/braedonsaunders/ether/internal/reqmemo"
 	"github.com/braedonsaunders/ether/internal/state"
 )
 
@@ -309,13 +310,14 @@ type Engine struct {
 
 	rk *rankerState // learned ranker (ranker.go); nil when disabled
 
-	queue  chan int64
-	events chan state.Event
-	evSync chan chan struct{}
-	unsub  func()
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	queue      chan int64
+	events     chan state.Event
+	deliveries chan deliveredPlay
+	evSync     chan chan struct{}
+	unsub      func()
+	ctx        context.Context
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
 }
 
 type flight struct {
@@ -323,6 +325,9 @@ type flight struct {
 	// started: a worker is building; again: a request arrived after the
 	// build read its inputs, so it must run once more (guarded by e.mu).
 	started, again bool
+	// fresh marks a cold viewer whose owner just saved a taste correction.
+	// Their first Home must see the rebuilt model instead of the generic one.
+	fresh bool
 }
 
 var (
@@ -350,7 +355,7 @@ func New(opts Options) (*Engine, error) {
 		models: map[int64]*userModel{}, users: map[int64]core.User{}, lastCtx: map[int64]core.HubContext{},
 		flights: map[int64]*flight{}, debounce: map[int64]*time.Timer{}, owner: map[string]*ownerEntry{},
 		hubKinds: map[string]string{}, active: map[playKey]*activePlay{}, memo: map[memoKey]*memoEntry{},
-		queue: make(chan int64, 1024), events: make(chan state.Event, 4096), evSync: make(chan chan struct{}),
+		queue: make(chan int64, 1024), events: make(chan state.Event, 4096), deliveries: make(chan deliveredPlay, 256), evSync: make(chan chan struct{}),
 	}
 	e.rec = newRecorder(st, e.log, opts.ImpressionBuffer, opts.FlushEvery)
 	var err error
@@ -749,7 +754,10 @@ func (e *Engine) homeWithPolicy(ctx context.Context, user *core.User, hc core.Hu
 	var inprog []core.WatchStatus
 	if section == "" && !m.generic && e.state != nil {
 		var err error
-		if inprog, err = e.state.InProgress(ctx, u.ID, 50); err != nil {
+		inprog, err = reqmemo.Do(ctx, fmt.Sprintf("personalize:in-progress:%p:%d", e, u.ID), func() ([]core.WatchStatus, error) {
+			return e.state.InProgress(ctx, u.ID, 50)
+		})
+		if err != nil {
 			e.log.Debug("personalize: in progress failed", "err", err)
 		}
 	}
@@ -764,8 +772,11 @@ func (e *Engine) homeWithPolicy(ctx context.Context, user *core.User, hc core.Hu
 				model.rows = append(model.rows, row)
 			}
 		}
-		b := builder{e: e, ctx: core.WithLocalResponse(ctx), user: u, now: hc.Now}
-		for _, row := range b.genUpNext() {
+		rows, _ := reqmemo.Do(ctx, fmt.Sprintf("personalize:up-next:%p:%#v:%d", e, u, hc.Now.Unix()), func() ([]*candRow, error) {
+			b := builder{e: e, ctx: core.WithLocalResponse(ctx), user: u, now: hc.Now}
+			return b.genUpNext(), nil
+		})
+		for _, row := range rows {
 			model.rows = append(model.rows, row)
 			for _, item := range row.items {
 				nextUp.WriteString(item.t.Key.String())

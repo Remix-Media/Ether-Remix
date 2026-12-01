@@ -122,6 +122,9 @@ var capabilityKinds = map[Capability]map[Kind]bool{
 	CapMatcher:         {KindContent: true},
 	CapFrontendAdapter: {KindContent: true, KindExtension: true},
 	CapEvents:          nil, CapFlowActions: nil, CapTools: nil, CapUI: nil, CapLiveEvents: nil, CapScreens: nil,
+
+	// Says which torrents a debrid service holds (docs/plugin-debrid.md).
+	CapDebridCacheHints: {KindSource: true, KindIntegration: true},
 }
 
 var knownKinds = map[Kind]bool{
@@ -337,7 +340,18 @@ func isAnyKindCap(c Capability) bool {
 }
 
 func unsafePath(p string) bool {
-	return p != "" && (strings.HasPrefix(p, "/") || strings.Contains(p, ".."))
+	if p == "" {
+		return false
+	}
+	if strings.HasPrefix(p, "/") || strings.ContainsAny(p, ":\\\x00") {
+		return true
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // validateSidecar checks the ether.sidecar block. It is additive and only
@@ -395,6 +409,7 @@ func validatePermissions(p Permissions, add func(string, string)) {
 	level("ether.permissions.folders", normLevel(p.Folders), "none", "read")
 	level("ether.permissions.sources", normLevel(p.Sources), "none", "search", "search+check", "acquire", "acquire+check")
 	level("ether.permissions.ai", normLevel(p.AI), "none", "complete", "complete+search")
+	level("ether.permissions.storage", normLevel(string(p.Storage)), "none", "durable")
 	level("ether.permissions.media", normLevel(p.Media), "none", "probe")
 	level("ether.permissions.viewers.identity", normLevel(p.Viewers.Identity), "none", "granted_viewers", "all")
 	level("ether.permissions.viewers.watch_history", normLevel(p.Viewers.WatchHistory), "none", "granted_viewers", "all")
@@ -619,6 +634,10 @@ func validateContributes(m Manifest, add func(string, string)) {
 	}
 	if c.Source != nil && c.Source.Search != nil {
 		validateSourceSearch(c.Source.Search, m.HasCapability(CapStreamSource), e.Stremio, add)
+	}
+	if c.Source != nil && c.Source.FileCoverage &&
+		(!m.HasCapability(CapStreamSource) || !declaresFolderRead(m)) {
+		add("ether.contributes.source.fileCoverage", "needs a hosted stream_source with folders: read")
 	}
 	if m.HasCapability(CapDebridProvider) && (c.Source == nil || c.Source.Class != "debrid") {
 		add("ether.contributes.source.class", "must be debrid for debrid_provider")

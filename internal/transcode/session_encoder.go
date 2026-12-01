@@ -107,7 +107,11 @@ func (s *Session) throttleLocked() {
 	limit := s.aheadLimit()
 	r := s.cur
 	if r == nil || r.finished {
-		if s.resumeAt >= 0 && s.endSeg < 0 && s.resumeAt-s.lastReq <= limit/2 && !s.closed {
+		// A text subtitle request waiting past the window stretches it: a
+		// native HLS player buffers subtitles ahead of video and stalls
+		// playback when a subtitle fragment fails (subtitleDemandLocked).
+		want := s.subtitleDemandLocked(s.wantTrack)
+		if s.resumeAt >= 0 && s.endSeg < 0 && (s.resumeAt-s.lastReq <= limit/2 || want >= s.resumeAt) && !s.closed {
 			at := s.resumeAt
 			s.log.Debug("throttle: restarting ffmpeg", "segment", at)
 			if err := s.startRunForLocked(at, false, "throttle resume"); err != nil {
@@ -125,6 +129,10 @@ func (s *Session) throttleLocked() {
 	backlogOver := r.dashBacklogBytes >= backlogPause
 	backlogHard := r.dashBacklogBytes >= backlogStop
 	starved := r.hasMinDrained && r.minDrainedSeg < s.lastReq
+	// The subtitle demand only stretches the lead window: the chunk backlog
+	// limits still pause and stop the run as before.
+	want := s.subtitleDemandLocked(r.track)
+	subtitlePending := want > r.maxDone
 
 	// SIGSTOP on the ffmpeg pid does not always stop a VideoToolbox encode.
 	// One extra segment can land after the signal; a run that keeps
@@ -142,7 +150,7 @@ func (s *Session) throttleLocked() {
 		}
 	}
 	switch {
-	case !r.paused && ((ahead > limit || backlogOver) && (!starved || backlogHard)):
+	case !r.paused && (((ahead > limit && !subtitlePending) || backlogOver) && (!starved || backlogHard)):
 		if !s.noPause {
 			err := r.proc.Pause()
 			if err == nil {
@@ -171,12 +179,80 @@ func (s *Session) throttleLocked() {
 		if ahead > max(2*limit, limit+8) || backlogHard {
 			s.stopForLeadLocked(r, ahead)
 		}
-	case r.paused && ((ahead <= limit/2 && !backlogOver) || (starved && !backlogHard)):
+	case r.paused && ((ahead <= limit/2 && !backlogOver) || (starved && !backlogHard) || (subtitlePending && !backlogOver)):
 		if err := r.proc.Resume(); err == nil {
 			r.paused = false
-			s.log.Debug("throttle: resumed ffmpeg", "ahead", ahead, "backlogBytes", r.dashBacklogBytes, "starved", starved)
+			s.log.Debug("throttle: resumed ffmpeg", "ahead", ahead, "backlogBytes", r.dashBacklogBytes, "starved", starved, "subtitleWant", want)
 		}
 	}
+}
+
+// subtitleDemandTTL is how long a text subtitle request keeps pulling the
+// encoder after it was last asked. AVPlayer abandons a subtitle fetch after
+// about four seconds and asks again a few seconds later; the demand must
+// survive that gap or the throttle pauses the run between attempts.
+const subtitleDemandTTL = 15 * time.Second
+
+// subtitleLeadLimit bounds how far ahead of the playhead a text subtitle
+// request may pull the encoder: twice the copy read-ahead. AVPlayer usually
+// asks for subtitles a few segments past its video, but after recovering
+// from a stall it requests every subtitle fragment it can (up to 65
+// segments past its video in the field). An unbounded window would let one
+// request for the last fragment remux or encode the rest of the title.
+func (s *Session) subtitleLeadLimit() int {
+	limit := s.aheadLimit()
+	if s.m != nil && s.m.opts.maxAhead > 0 && s.segDur > 0 {
+		if n := int(s.m.opts.maxAhead / s.segDur); n > limit {
+			limit = n
+		}
+	}
+	return 2 * limit
+}
+
+// subtitleDemandLocked is the segment a waiting text subtitle request needs
+// the encoder producing track to reach, or -1. Subtitle fragments are cut
+// from the cues the playback ffmpeg reads with the video, so a subtitle
+// request past the encoder's throttled lead is answered only once the
+// encoder gets there. The demand belongs to the video rendition the player
+// was on when it asked: a run producing another rendition (a probe, or the
+// rendition being replaced) is never steered by it, and a rendition switch
+// ends it. It ends too once the wanted segment exists.
+func (s *Session) subtitleDemandLocked(track int) int {
+	if s.subtitleWantAt.IsZero() || time.Since(s.subtitleWantAt) > subtitleDemandTTL {
+		return -1
+	}
+	if track != s.subtitleTrack || track != s.wantTrack || track < 0 || track >= len(s.done) {
+		return -1
+	}
+	if s.subtitleWant <= s.lastReq || s.subtitleWant > s.lastReq+s.subtitleLeadLimit() || s.done[track][s.subtitleWant] {
+		return -1
+	}
+	return s.subtitleWant
+}
+
+// subtitleKeepLocked is the range of a rendition that pruning keeps for the
+// last text subtitle request, whether or not that request still waits: the
+// segments between the playhead and the subtitle's segment. Where ffmpeg
+// cannot be paused, the throttle stops a run once it has answered the
+// request; without this the far-ahead eviction deleted the segments it had
+// just produced, and the video requests that reached them restarted the
+// encoder to produce them again. It is bounded like the demand itself
+// (subtitleLeadLimit) and follows the playhead, not a timer.
+func (s *Session) subtitleKeepLocked() (track, from, to int) {
+	if s.subtitleWantAt.IsZero() || s.subtitleTrack != s.wantTrack || s.subtitleWant <= s.lastReq || s.subtitleWant > s.lastReq+s.subtitleLeadLimit() {
+		return -1, 0, -1
+	}
+	return s.subtitleTrack, s.lastReq + 1, s.subtitleWant
+}
+
+// leadLimitLocked is the throttle window in segments past the playhead for
+// a run producing track, stretched to a waiting subtitle request.
+func (s *Session) leadLimitLocked(track int) int {
+	limit := s.aheadLimit()
+	if want := s.subtitleDemandLocked(track); want-s.lastReq > limit {
+		limit = want - s.lastReq
+	}
+	return limit
 }
 
 // stopForLeadLocked stops a run that got ahead of the playhead and resumes
@@ -199,7 +275,7 @@ func (s *Session) leadOverLocked(r *run) bool {
 	if s.archiveInput || s.m == nil || s.m.opts.maxAhead <= 0 || s.segDur <= 0 || r == nil || r.produced == 0 {
 		return false
 	}
-	return r.maxDone-s.lastReq > s.aheadLimit()
+	return r.maxDone-s.lastReq > s.leadLimitLocked(r.track)
 }
 
 // aheadLimit is how many segments ffmpeg may run ahead of the player.
@@ -243,11 +319,38 @@ func (s *Session) pruneLocked() {
 	if s.m.opts.maxAhead > 0 {
 		farAhead = 2*s.aheadLimit() + 8
 	}
+	// The current run's own lead is never stale. A copy that resumes from a
+	// throttle pause can publish far past the window in one poll (its
+	// source refilled while it was stopped), and the throttle pauses it
+	// only after that batch. Evicting the far end of that batch left holes
+	// the paused run had already passed and would not write again: video
+	// fetched them again with a restart, while a subtitle fragment for a
+	// hole waited until the player reached it (AVPlayer then stalled).
+	// A source fast enough to remux minutes per poll still meets a ceiling
+	// for disk use, twice the far-ahead window: past it the eviction applies
+	// as before. The ceiling reaches at least as far as a text subtitle
+	// request may pull the encoder (subtitleLeadLimit), or a transcode's
+	// short window deleted the segments that request had just waited for.
+	leadTrack, leadFrom, leadTo := -1, 0, -1
+	if r := s.cur; r != nil && !r.stopped && r.produced > 0 && farAhead >= 0 {
+		ceiling := max(2*farAhead, s.subtitleLeadLimit())
+		leadTrack, leadFrom, leadTo = r.track, max(r.startSeg, s.lastReq), min(r.maxDone, s.lastReq+ceiling)
+		if leadTrack < 0 || leadTrack >= len(s.done) {
+			leadTrack = 0
+		}
+	}
+	keepTrack, keepFrom, keepTo := s.subtitleKeepLocked()
 	for t, done := range s.done {
 		if s.total == 0 && !s.isDASH() {
 			s.listedLocked(t) // keep pruned segments in the EVENT playlist
 		}
 		for n := range done {
+			if t == leadTrack && n >= leadFrom && n <= leadTo {
+				continue
+			}
+			if t == keepTrack && n >= keepFrom && n <= keepTo {
+				continue
+			}
 			if n < s.lastReq-behind || (farAhead >= 0 && n > s.lastReq+farAhead) {
 				if err := os.Remove(s.trackSegPath(t, n)); err == nil || errors.Is(err, os.ErrNotExist) {
 					delete(done, n)
@@ -264,6 +367,14 @@ func (s *Session) traceOn() bool {
 
 // startRunForLocked starts a run and, when playback tracing is on, records why.
 func (s *Session) startRunForLocked(seg int, bigProbe bool, reason string) error {
+	err := s.tryStartRunForLocked(seg, bigProbe, reason)
+	if err == errStartSuperseded {
+		return nil // The newer run owns this session's encoder.
+	}
+	return err
+}
+
+func (s *Session) tryStartRunForLocked(seg int, bigProbe bool, reason string) error {
 	s.traceCause = reason
 	return s.startRunLocked(seg, bigProbe)
 }
@@ -303,7 +414,9 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		return errSegmentExhausted
 	}
 
-	s.encoder.decisionEncoding(s.decision.EncodesVideo(s.info))
+	if !s.adaptiveHLS {
+		s.encoder.decisionEncoding(s.decision.EncodesVideo(s.info))
+	}
 	// Keep a delivered rendition alive while a replacement starts at the exact
 	// requested segment. A second switch retires the preceding overlap first.
 	s.stopHandoffLocked()
@@ -321,12 +434,6 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		s.stopRunLocked()
 	}
 	started := false
-	defer func() {
-		if !started && s.cur == nil && s.handoff != nil {
-			s.cur = s.handoff
-			s.handoff = nil
-		}
-	}()
 
 	// This start replaces any throttle resume. Clear it before waiting on
 	// the old process: a collector can take the lock during that wait and
@@ -339,6 +446,10 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 	s.pendingStart, s.pendingSegment, s.pendingTrack = true, seg, s.wantTrack
 	defer func() {
 		if sequence == s.runSeq {
+			if !started && s.cur == nil && s.handoff != nil {
+				s.cur = s.handoff
+				s.handoff = nil
+			}
 			s.pendingStart = false
 			s.broadcastLocked()
 		}
@@ -358,11 +469,8 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		case <-canceled:
 		}
 		s.mu.Lock()
-		if s.closed || (s.encoder != nil && s.encoder.isSealed()) {
-			return errors.New("transcode: session closed")
-		}
-		if sequence != s.runSeq {
-			return nil
+		if err := s.startOwnershipLocked(sequence, seg); err != nil {
+			return err
 		}
 		if s.reaping == barrier {
 			s.reaping = nil
@@ -405,6 +513,9 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		return ErrVideoTranscodingDisabled
 	}
 	s.boundHLSRateLocked(&rp)
+	if s.sourceLimitKbps > 0 && rp.decision.EncodesVideo(s.info) {
+		rp.rate = boundedHLSRate(s.info, rp.decision, rp.rate, s.sourceLimitKbps, s.hlsPeakWindowLocked())
+	}
 	s.seekRampSeg = -1
 	rampClock := len(s.rungs) <= 1 && s.plan != nil && s.plan.rampSegs > 0
 	spec := runSpec{
@@ -427,6 +538,7 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		InputHeaders:         s.inputHeaders,
 		Input:                s.input,
 		Info:                 s.info,
+		SubtitleDir:          s.dir,
 		Decision:             rp.decision,
 		Start:                s.segStart(seg),
 		SegDur:               rp.hlsDur,
@@ -438,10 +550,15 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		Accel:                accel,
 		Features:             s.featuresLocked(),
 		BigProbe:             bigProbe,
-		InBandHeaders:        (s.forceCPU || rampClock) && s.container == ContainerFMP4,
+		InBandHeaders:        (s.forceCPU || rampClock || s.sourceLimitKbps > 0) && s.container == ContainerFMP4,
 		Protocol:             s.proto,
 		FastStart:            rp.fastStart,
 		Rate:                 rp.rate,
+	}
+	if s.adaptiveHLS {
+		spec.AdaptiveHLS = true
+		spec.AdaptiveCopyDecodeLead = s.adaptiveCopyDecodeLead
+		spec.AdaptiveHEVCLevel = s.rungs[s.wantTrack].hevcLevel
 	}
 	if spec.Decision.VideoCodec == s.qsvCodec && spec.Rate.Quality == s.qsvQuality {
 		spec.QSVMode = s.qsvMode
@@ -480,8 +597,11 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 	if s.container == ContainerMatroska {
 		spec.InitName = fmt.Sprintf("header-%d.mkv", s.runSeq)
 	}
-	if s.contract != nil && rp.decision.EncodesVideo(s.info) {
+	if rp.decision.EncodesVideo(s.info) {
 		spec.Target = s.contract
+		if s.sourceLimitPicture != nil {
+			spec.Target = s.sourceLimitPicture
+		}
 		spec.PictureCrop = s.inputCrop
 	}
 	var dr *dashRun
@@ -587,6 +707,11 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 	if err := graphFailure(spec); err != nil {
 		return s.reportGraphLocked(err)
 	}
+	if spec.AdaptiveHLS && spec.Decision.EncodesVideo(s.info) && spec.Decision.VideoCodec == "hevc" {
+		if enc, _ := spec.videoEncoder(); enc == "libx264" {
+			return errors.New("transcode: adaptive HEVC rendition requires a compatible HEVC encoder")
+		}
+	}
 	if spec.Decision.EncodesVideo(s.info) && !s.hevcFallbackWarned {
 		// Caller holds s.mu (startRunLocked), guarding hevcFallbackWarned.
 		s.hevcFallbackWarned = warnVideoEncoderFallback(s.log, spec.Decision.VideoCodec, spec.Accel, spec.Features)
@@ -631,8 +756,34 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		r.stderr.add(l)
 		runLog.Debug("ffmpeg", "line", l)
 	}}
-	work, err := s.encoder.runWork(s.decision.EncodesVideo(s.info) || rp.mode != ModeCopy || s.wantTrack != 0)
+	encoding := s.decision.EncodesVideo(s.info) || rp.mode != ModeCopy || s.wantTrack != 0
+	if s.adaptiveHLS {
+		encoding = rp.decision.EncodesVideo(s.info)
+	}
+	if s.adaptiveHLS && encoding {
+		// Reserve under the same manager lock that admits other viewers.
+		// runWork takes over the charge until the process and stop fence drain.
+		s.m.mu.Lock()
+		if s.m.transcodeFullLocked(s.encoder.multiviewGroup, s.id) || s.m.slotViewers.Len() > 0 {
+			s.m.mu.Unlock()
+			return core.ErrStreamLimit
+		}
+		s.encoder.encoding.Store(true)
+		s.m.mu.Unlock()
+		defer func() {
+			s.encoder.encoding.Store(false)
+			if s.encoder.runs.Load() == 0 {
+				s.m.mu.Lock()
+				s.m.notifySlotsLocked()
+				s.m.mu.Unlock()
+			}
+		}()
+	}
+	work, err := s.encoder.runWork(encoding)
 	if err != nil {
+		if ownershipErr := s.startOwnershipLocked(sequence, seg); ownershipErr != nil {
+			return ownershipErr
+		}
 		return err
 	}
 	r.watchWork, r.stopWork = work[0], work[1]
@@ -643,6 +794,9 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 			r.watchWork.finish()
 			r.stopWork.finish()
 			work[2].finish()
+			if ownershipErr := s.startOwnershipLocked(sequence, seg); ownershipErr != nil {
+				return ownershipErr
+			}
 			return reserveErr
 		}
 		hintWork = reserved[0]
@@ -687,6 +841,18 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		// may make a previously valid bounded AAC seek unsuitable.
 		err = graphFailure(spec)
 	}
+	var finishTone func(Process)
+	if err == nil {
+		finishTone = s.m.admitVAAPITone(&spec)
+		if spec.vaapiToneDecision != nil && spec.vaapiToneDecision.Route == "unavailable" {
+			s.m.recordVAAPITone(spec.vaapiToneDecision, s.log, &s.vaapiToneLogged)
+			if spec.vaapiToneDecision.contended {
+				err = core.ErrStreamLimit
+			} else {
+				err = graphFailure(spec)
+			}
+		}
+	}
 	if err == nil {
 		if !spec.ArchiveInput && needsCopyKeyframe(spec) {
 			probeCtx, cancelProbe := stopContext(stopping)
@@ -725,7 +891,11 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		}
 	}
 	if err == nil && proc == nil {
-		proc, err = s.m.runner.Start(Command{Path: s.m.ffmpeg, Args: args, Dir: runDir, Stdout: stdout, Stderr: stderr, Background: !s.liveInput && !spec.Decision.EncodesVideo(s.info)})
+		proc, err = s.m.runner.Start(Command{Path: s.m.ffmpeg, Args: args, Dir: runDir, Stdout: stdout,
+			Stderr: spec.Features.vaapiVulkan.watch(args, stderr), Background: !s.liveInput && !spec.Decision.EncodesVideo(s.info)})
+	}
+	if finishTone != nil {
+		finishTone(proc)
 	}
 	if proc == nil && r.releaseArchiveInput != nil {
 		r.releaseArchiveInput()
@@ -737,38 +907,42 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		s.starting = nil
 	}
 	close(starting)
-	stale := s.closed || sequence != s.runSeq || (s.encoder != nil && s.encoder.isSealed())
+	ownershipErr := s.startOwnershipLocked(sequence, seg)
 	if proc != nil {
 		s.encoder.markStarted()
 	}
-	if err != nil || stale || proc == nil {
+	if err != nil || ownershipErr != nil || proc == nil {
 		if proc != nil {
 			s.reapUnpublishedLocked(r, proc)
 		} else {
 			r.watchWork.finish()
 			r.stopWork.finish()
 		}
-		if err != nil {
+		if err != nil || proc == nil {
 			if dr != nil {
 				_ = os.RemoveAll(dr.dir)
 			}
 			if cr != nil {
 				_ = os.RemoveAll(cr.dir)
 			}
+		}
+		if ownershipErr != nil {
+			return ownershipErr
+		}
+		if err != nil {
 			s.noteEncoder(false, args)
 			return fmt.Errorf("transcode: start ffmpeg: %w", err)
 		}
-		// A newer seek or swap owns the session. Match the wait above: this
-		// start is not a failure, and the caller keeps serving the new run.
-		if sequence != s.runSeq && !s.closed && (s.encoder == nil || !s.encoder.isSealed()) {
-			return nil
-		}
-		return errors.New("transcode: start superseded or returned no process")
+		return errors.New("transcode: runner returned no process")
 	}
 	if r.rtx {
 		s.decision.Enhancement = spec.Decision.Enhancement
 		s.decision.Enhancement.State = "starting"
 		s.decision.Enhancement.Reason = "waiting for enhanced segments from NVEncC/NGX"
+	}
+	s.m.recordVAAPITone(spec.vaapiToneDecision, s.log, &s.vaapiToneLogged)
+	if s.adaptiveHLS {
+		s.adaptiveLastRequest = s.m.now()
 	}
 	s.preparationLocked("encoder-start", r.track)
 	r.proc = proc
@@ -801,6 +975,20 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 	return nil
 }
 
+// startOwnershipLocked classifies a displaced start before inspecting any
+// runner error, which may have been caused by canceling that start.
+func (s *Session) startOwnershipLocked(sequence, segment int) error {
+	if s.closed || (s.encoder != nil && s.encoder.isSealed()) {
+		s.log.Debug("encoder start interrupted", "run", sequence, "segment", segment)
+		return errStartInterrupted
+	}
+	if sequence != s.runSeq {
+		s.log.Debug("encoder start superseded", "run", sequence, "replacement", s.runSeq, "segment", segment)
+		return errStartSuperseded
+	}
+	return nil
+}
+
 // chunkedLocked reports whether an HLS run producing decision d must cut
 // at every keyframe into chunks the session regroups onto the plan
 // (chunks.go), because ffmpeg's segmenters cannot be told where to cut:
@@ -819,7 +1007,7 @@ func (s *Session) chunkedLocked(d core.Decision) bool {
 	if s.liveInput || s.isDASH() || s.plan == nil || s.info.Video() == nil {
 		return false
 	}
-	return s.plan.shortOpening || s.plan.Keyframed() || d.VideoCopy || s.copyFallback || s.container == ContainerMatroska
+	return s.plan.shortOpening || s.plan.Keyframed() || d.VideoCopy || s.copyFallback || s.sourceLimitKbps > 0 || s.container == ContainerMatroska
 }
 
 // stopRunLocked detaches the current run immediately. Process reaping happens

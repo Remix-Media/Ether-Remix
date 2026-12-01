@@ -33,6 +33,10 @@ func queueFlag(q url.Values, name string) (bool, bool) {
 	return n == 1, err == nil && n <= 1
 }
 
+type playlistQueueWindowReader interface {
+	QueueWindow(context.Context, int64, frontend.RatingKey, frontend.RatingKey, int) (*frontend.Playlist, int, int, error)
+}
+
 func (s *Server) handlePlayQueueCreate(w http.ResponseWriter, r *http.Request) {
 	// URI expansion and visibility reads also repeat viewer and show facts.
 	r = r.WithContext(reqmemo.With(r.Context()))
@@ -71,20 +75,38 @@ func (s *Server) handlePlayQueueCreate(w http.ResponseWriter, r *http.Request) {
 	var keys []frontend.RatingKey
 	var plKey frontend.RatingKey
 	var plTitle string
+	var playlistBefore, playlistAfter int
 	uri := q.Get("uri")
+	playlistID := q.Get("playlistID")
+	if playlistID == "" && uri != "" {
+		if path, err := uriPath(uri); err == nil {
+			if match := rePlaylistPath.FindStringSubmatch(path); len(match) > 0 {
+				playlistID = match[1]
+			}
+		}
+	}
 	switch {
-	case q.Get("playlistID") != "":
-		k, err := frontend.ParseRatingKey(q.Get("playlistID"))
+	case playlistID != "":
+		k, err := frontend.ParseRatingKey(playlistID)
 		if err != nil {
 			writeHTTPError(w, http.StatusBadRequest)
 			return
 		}
-		pl, err := s.playlist(ctx, pr.User, k)
+		var pl *frontend.Playlist
+		if load, ok := s.playlists().(playlistQueueWindowReader); ok && k.Kind() == frontend.KindPlaylist {
+			pl, playlistBefore, playlistAfter, err = load.QueueWindow(ctx, pr.User.ID, k, start, maxExpand)
+		} else {
+			pl, err = s.queuePlaylist(ctx, pr, k)
+		}
 		if err != nil {
 			s.writeErr(w, r, err)
 			return
 		}
-		keys, err = s.expandKey(ctx, pr, pl.Key)
+		if pl.Key.IsPluginKey() {
+			keys, err = s.expandKey(ctx, pr, pl.Key)
+		} else {
+			keys, err = s.expandPlaylist(ctx, pr, pl)
+		}
 		if err != nil {
 			s.writeErr(w, r, err)
 			return
@@ -99,7 +121,7 @@ func (s *Server) handlePlayQueueCreate(w http.ResponseWriter, r *http.Request) {
 		if path, e := uriPath(uri); e == nil {
 			if m := rePlaylistPath.FindStringSubmatch(path); len(m) > 0 {
 				if k, e := frontend.ParseRatingKey(m[1]); e == nil {
-					if pl, e := s.playlist(ctx, pr.User, k); e == nil {
+					if pl, e := s.queuePlaylist(ctx, pr, k); e == nil {
 						plKey, plTitle = pl.Key, pl.Title
 					}
 				}
@@ -161,6 +183,9 @@ func (s *Server) handlePlayQueueCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	keys, baseOffset, tailCount := windowKeys(keys, startIdx)
 	selectedIdx := startIdx - baseOffset
+
+	baseOffset += playlistBefore
+	tailCount += playlistAfter
 
 	// Cinema Trailers and the owner's pre-roll: prepend them before the
 	// feature and warm the feature while they play. A pre-roll needs no
@@ -228,6 +253,17 @@ func (s *Server) handlePlayQueueCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writePlayQueue(w, r, snap, true)
+}
+
+func (s *Server) queuePlaylist(ctx context.Context, pr *Request, key frontend.RatingKey) (*frontend.Playlist, error) {
+	if key.IsPluginKey() {
+		t, err := s.pluginPlaylistTitle(ctx, pr, key)
+		if err != nil {
+			return nil, err
+		}
+		return &frontend.Playlist{Key: key, Title: t.Title}, nil
+	}
+	return s.playlist(ctx, pr.User, key)
 }
 
 func (s *Server) queueStartPlayable(ctx context.Context, pr *Request, key frontend.RatingKey) bool {
@@ -439,7 +475,7 @@ func (s *Server) handlePlayQueueMutate(op string) http.HandlerFunc {
 				p.Selected = 0
 				p.BaseOffset = 0
 				p.TailCount = 0
-				p.Original = nil
+				p.Original, p.Shuffled = nil, false
 				p.Version++
 			case "remove":
 				idx := frontend.QueueItemIndex(p.Items, itemID)
@@ -566,7 +602,8 @@ func (s *Server) writePlayQueue(w http.ResponseWriter, r *http.Request, pq playQ
 	if pq.Selected >= 0 && pq.Selected < len(pq.Items) && !pq.SuppressMetadata {
 		keys = append(keys, pq.Items[pq.Selected].Key)
 	}
-	titles := s.visibleTitles(pr.User, s.getTitles(ctx, dedupeKeys(keys)))
+	titles := s.visibleTitlesWith(s.visibilityCtx(ctx), pr.User, s.getTitles(withStoredPolicy(ctx), dedupeKeys(keys)))
+	ctx = s.withSeriesRows(ctx, pr.User, titles)
 	byKey := make(map[frontend.RatingKey]*frontend.Title, len(titles))
 	for i := range titles {
 		byKey[titles[i].Key] = &titles[i]
@@ -595,7 +632,7 @@ func (s *Server) writePlayQueue(w http.ResponseWriter, r *http.Request, pq playQ
 	// A plugin item is prepared by its own resolver when the client asks for
 	// the playback decision; the catalogue warm-up below does not apply to it.
 	if targetTitle, ok := byKey[targetItem.Key]; ok && !targetItem.Key.IsPluginKey() {
-		if !(playIntent && s.probePlayIntent(ctx, pr, targetTitle)) {
+		if !(playIntent && s.probePlayIntent(ctx, pr, targetTitle, targetItem.ID)) {
 			if pr != nil && pr.detailWaitUntil.IsZero() {
 				startDetailPageWait(pr)
 			}
@@ -666,15 +703,14 @@ func (s *Server) writePlayQueue(w http.ResponseWriter, r *http.Request, pq playQ
 		lo, hi := pr.window(len(rows))
 		rows = rows[lo:hi]
 	}
-	// The rows' remembered tracks, languages and backdrop colours in a few
-	// batches, as renderTitles reads them, not per row.
-	if len(rows) > 1 {
-		page := make([]frontend.Title, 0, len(rows))
-		for _, row := range rows {
-			if row.t != nil {
-				page = append(page, *row.t)
-			}
+	page := make([]frontend.Title, 0, len(rows))
+	for _, row := range rows {
+		if row.t != nil {
+			page = append(page, *row.t)
 		}
+	}
+	ctx = s.withCachedPlexMeta(ctx, page)
+	if len(rows) > 1 {
 		o := renderOpts{detail: true, media: true}
 		s.preloadUltraBlur(ctx, page)
 		s.preloadShowLanguages(ctx, pr, page, o)

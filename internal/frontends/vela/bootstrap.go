@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/frontend"
+	"github.com/braedonsaunders/ether/internal/frontend/kit/reqmemo"
 )
 
 // Keep wire grants comfortably inside the row cursor (10m), row visit (15m)
@@ -35,6 +38,15 @@ type bootstrapDeadlineKey struct{}
 type bootstrapDeadline struct {
 	expires time.Time
 	rows    []frontend.RowViewPageRequest
+	partial bool
+}
+
+func logDroppedHomeRow(r *http.Request, rowID, stage string, err error) {
+	if lease, ok := r.Context().Value(bootstrapDeadlineKey{}).(*bootstrapDeadline); ok {
+		lease.partial = true
+	}
+	// Source errors can contain provider URLs and credentials.
+	slog.WarnContext(r.Context(), "Vela row omitted", "row", rowID, "stage", stage, "error_class", fmt.Sprintf("%T", err))
 }
 
 func noteBootstrapDeadline(r *http.Request, expiry time.Time) {
@@ -89,15 +101,6 @@ func (i *instance) viewerSpoilerFree(ctx context.Context, v *frontend.Viewer) (b
 }
 
 func (i *instance) bootstrap(w http.ResponseWriter, r *http.Request) {
-	v, token, err := i.viewer(r)
-	if err != nil {
-		fail(w, err, r)
-		return
-	}
-	downloads := i.downloadsFeature(r.Context(), v)
-	r = r.WithContext(context.WithValue(r.Context(), downloadCapabilityKey{}, downloads))
-	dev := requestDevice(r)
-	avatar := i.viewerAvatar(r, v, token, dev)
 	if local, ok := i.host.Experience.(interface {
 		NoProviderWait(context.Context) context.Context
 	}); ok {
@@ -105,21 +108,46 @@ func (i *instance) bootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 	source, hasRevision := i.host.Experience.(homeRevisionSource)
 	refresh := false
-	for attempt := 0; attempt < bootstrapAttempts; attempt++ {
+	request := r
+	for attempt := 0; attempt < bootstrapAttempts && request.Context().Err() == nil; attempt++ {
+		// A rejected visit's authorization and catalogue reads must not
+		// survive into the replacement visit.
+		ctx := frontend.WithFreshRequestMemo(reqmemo.With(request.Context()))
+		r := request.WithContext(ctx)
+		v, token, err := i.viewer(r)
+		if err != nil {
+			fail(w, err, r)
+			return
+		}
+		plexHomeSwitchAllowed := i.plexHomeSwitchAllowed(v)
+		live := i.liveTVAvailable(r.Context(), v)
+		r = r.WithContext(context.WithValue(r.Context(), liveTVCapabilityKey{}, live))
+		downloads := i.downloadsFeature(r.Context(), v)
+		r = r.WithContext(context.WithValue(r.Context(), downloadCapabilityKey{}, downloads))
+		dev := requestDevice(r)
+		avatar := i.viewerAvatar(r, v, token, dev)
 		spoilerFree, err := i.viewerSpoilerFree(r.Context(), v)
 		if err != nil {
+			if retryBootstrap(err) {
+				refresh = true
+				continue
+			}
 			fail(w, err, r)
 			return
 		}
 		// Credentials scope the image grants and cursor scope includes the complete
 		// viewer policy. Do not reuse wire responses between refresh families/devices,
 		// certificate-region preferences, or viewer spoiler-free preferences.
-		scope := hashJSON([]any{v, dev, token, avatar, spoilerFree, downloads, r.URL.RequestURI(), i.appearanceDocument().etag, i.livePreviewMode(), i.liveEventsAvailable(), i.extrasAvailable(), i.extraPlaybackAvailable(), i.previewAvailable(), i.themeAvailable(), i.capabilitiesRevision(), i.signInMethods(), i.preferredRatingRegions(r), i.screensGeneration(), screenClient(r), frontend.ScreenPreviewFrom(r.Context())})
+		scope := hashJSON([]any{v, dev, token, avatar, spoilerFree, downloads, live, plexHomeSwitchAllowed, r.URL.RequestURI(), i.appearanceDocument().etag, i.livePreviewMode(), i.trailerPlaybackMode(), i.liveEventsAvailable(), i.extrasAvailable(), i.extraPlaybackAvailable(), i.previewAvailable(), i.themeAvailable(), i.capabilitiesRevision(), i.signInMethods(), i.preferredRatingRegions(r), i.screensGeneration(), screenClient(r), frontend.ScreenPreviewFrom(r.Context())})
 		freshness := i.bootstrapFreshness()
 		var before frontend.HomeRevision
 		cacheable := false
 		if hasRevision {
 			before, cacheable, err = source.HomeRevision(r.Context(), v)
+			if retryBootstrap(err) {
+				refresh = true
+				continue
+			}
 			if err != nil {
 				fail(w, bootstrapTransientError(err), r)
 				return
@@ -146,10 +174,10 @@ func (i *instance) bootstrap(w http.ResponseWriter, r *http.Request) {
 				err := i.validateBootstrapRows(r.Context(), entry.rows, entry.expires)
 				if err == nil {
 					varyLanguage(w)
-					cache(w, r, entry.payload)
+					cacheWithRevision(w, r, entry.payload, before.Viewer)
 					return
 				}
-				if !errors.Is(err, frontend.ErrRowViewStale) {
+				if !retryBootstrap(err) {
 					fail(w, bootstrapTransientError(err), r)
 					return
 				}
@@ -190,26 +218,26 @@ func (i *instance) bootstrap(w http.ResponseWriter, r *http.Request) {
 				buildRequest = buildRequest.WithContext(source.BeginBootstrapRead(buildRequest.Context(), v, before))
 			}
 		}
-		out, buildErr := i.buildBootstrap(buildRequest, v, token, avatar, spoilerFree, refresh)
+		out, buildErr := i.buildBootstrap(buildRequest, v, token, avatar, spoilerFree, refresh, plexHomeSwitchAllowed)
 		var payload json.RawMessage
 		if buildErr == nil {
 			payload, buildErr = json.Marshal(out)
 		}
 		if buildErr == nil && cacheable {
-			after, available, revisionErr := source.HomeRevision(r.Context(), v)
-			afterSpoilerFree, sfErr := i.viewerSpoilerFree(r.Context(), v)
+			after, available, revisionErr := source.HomeRevision(request.Context(), v)
+			afterSpoilerFree, sfErr := i.viewerSpoilerFree(request.Context(), v)
 			if revisionErr != nil {
 				buildErr = revisionErr
 			} else if sfErr != nil {
 				buildErr = sfErr
-			} else if !available || before != after || freshness != i.bootstrapFreshness() || afterSpoilerFree != spoilerFree {
+			} else if !available || before != after || freshness != i.bootstrapFreshness() || afterSpoilerFree != spoilerFree || i.plexHomeSwitchAllowed(v) != plexHomeSwitchAllowed {
 				buildErr = frontend.ErrRowViewStale
 			}
 		}
 		if buildErr == nil {
 			// Use the original context so the final check reads current
 			// policy rather than the proof memoized during assembly.
-			buildErr = i.validateBootstrapRows(r.Context(), lease.rows, lease.expires)
+			buildErr = i.validateBootstrapRows(request.Context(), lease.rows, lease.expires)
 		}
 		if pending != nil {
 			i.bootstrapMu.Lock()
@@ -219,7 +247,7 @@ func (i *instance) bootstrap(w http.ResponseWriter, r *http.Request) {
 					total += len(old.payload)
 				}
 			}
-			if buildErr == nil && total <= bootstrapBytes {
+			if buildErr == nil && !lease.partial && total <= bootstrapBytes {
 				pending.payload = payload
 				pending.expires = lease.expires
 				pending.rows = lease.rows
@@ -229,22 +257,29 @@ func (i *instance) bootstrap(w http.ResponseWriter, r *http.Request) {
 			close(pending.ready)
 			i.bootstrapMu.Unlock()
 		}
+		if retryBootstrap(buildErr) {
+			refresh = true
+			continue
+		}
 		if buildErr != nil {
-			if errors.Is(buildErr, frontend.ErrRowViewStale) || errors.Is(buildErr, frontend.ErrLiveGuideStale) {
-				if attempt+1 < bootstrapAttempts {
-					refresh = true
-					continue
-				}
-				buildErr = &bootstrapChangedError{}
-			}
 			fail(w, bootstrapTransientError(buildErr), r)
 			return
 		}
 		varyLanguage(w)
-		cache(w, r, payload)
+		// Preference changes also invalidate bootstrap when the affected title
+		// was only on a library row and the Home payload is otherwise identical.
+		cacheWithRevision(w, r, payload, before.Viewer)
+		return
+	}
+	if err := request.Context().Err(); err != nil {
+		fail(w, err, request)
 		return
 	}
 	fail(w, &bootstrapChangedError{}, r)
+}
+
+func retryBootstrap(err error) bool {
+	return errors.Is(err, frontend.ErrRowViewStale) || errors.Is(err, frontend.ErrLiveGuideStale)
 }
 
 // bootstrapTransientError prevents transient unavailability during bootstrap

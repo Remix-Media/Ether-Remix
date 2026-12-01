@@ -262,7 +262,11 @@ func (i *instance) heroFallback(r *http.Request, viewer *frontend.Viewer, token 
 		}
 		converted, err := i.titles(r, viewer, token, titles)
 		if err != nil {
-			return nil, err
+			if retryBootstrap(err) || r.Context().Err() != nil {
+				return nil, err
+			}
+			logDroppedHomeRow(r, row.ID, "hero render", err)
+			continue
 		}
 		byID := map[string]object{}
 		for _, title := range converted {
@@ -274,7 +278,7 @@ func (i *instance) heroFallback(r *http.Request, viewer *frontend.Viewer, token 
 				continue
 			}
 			title := byID[ids.RatingKeyGUID(entry.Title.Key)]
-			if title != nil {
+			if title != nil && !rowTitleExcluded(title) {
 				entries = append(entries, object{"kind": "title", "title": title, "receiptToken": entry.Handle})
 			}
 		}
