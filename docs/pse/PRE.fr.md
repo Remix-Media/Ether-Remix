@@ -19,9 +19,17 @@ Dans la console : **Remix → Indexation → Pre (bêta)**, puis **Activer** et 
 | Flux publics | [predb.net](https://api.predb.net/feed/) (flux général) et son [API animés](https://api.predb.net/?type=section&q=ANiME), puis predb.me : [films](https://predb.me/?cats=movies&rss=1), [séries](https://predb.me/?cats=tv&rss=1), [animés](https://predb.me/?cats=anime&rss=1). Décochez pour n’utiliser que vos propres sites. |
 | Langues gardées | FRENCH / VF, MULTi, VOSTFR / SUBFRENCH. Les releases « autre langue + MULTi » et les corrections (FIX) sont toujours écartées. |
 | Autres sites (flux RSS ou API) | Autant de sites que vous voulez (20 au plus) : un nom facultatif, l’adresse d’un flux RSS ou d’une API JSON, et une clé d’API facultative par site (envoyée en en-tête `X-API-Key` à ce seul site, jamais réaffichée, non renvoyée après une redirection vers un autre hôte). Adresses `http` ou `https` sans identifiants dedans. Dans les statistiques, ils s’appellent « Site 1 », « Site 2 »… (ou le nom donné). |
-| Proxy pour les appels PRE | Aucun (lecture directe), **Proxy HTTP/SOCKS** (`http://`, `https://`, `socks5://`) ou **Relais MediaFlow** (ex. `https://mediaflow.example`). Identifiants `utilisateur:mot de passe` du proxy, ou mot de passe API de MediaFlow. S’applique aux flux publics comme à vos sites personnels. Utile quand le serveur est chez un hébergeur dont les adresses sont refusées par predb.me. |
+| Proxy pour les appels PRE | Aucun (lecture directe), **Proxy HTTP/SOCKS** (`http://`, `https://`, `socks5://`) ou **Relais MediaFlow** (ex. `https://mediaflow.example`). Identifiants `utilisateur:mot de passe` du proxy, ou mot de passe API de MediaFlow. S’applique aux flux publics et aux sources ajoutées réglées sur « global ». Utile quand le serveur est chez un hébergeur dont les adresses sont refusées par predb.me. |
 | Délai avant prise en compte (avancé) | 1 h par défaut : une pre n’est comptée que ce temps après son annonce. `0s` : tout de suite. |
 | Intervalle de lecture (avancé) | 1 min par défaut (le flux predb.net ne garde que les 20 dernières annonces), 30 s au minimum. |
+
+## Sortie réseau par source ajoutée
+
+Chaque source ajoutée choisit **Réglage global PRE**, **Connexion directe depuis Remix**, **Proxy HTTP / HTTPS / SOCKS5** ou **Relais MediaFlow** avec sa propre adresse et ses identifiants. Le test et les lectures automatiques suivent exactement ce choix, sans repli vers une connexion directe ou le proxy global si le proxy de la source échoue.
+
+Les nouvelles sources sont proposées en **connexion directe** ; les sources déjà enregistrées sans choix explicite conservent le réglage global. Vérifiez ce choix pour chaque source existante : une source qui hérite du global suit aussi ses changements futurs. Le site voit l’IP de sortie du serveur Remix en direct, ou celle du proxy/relais choisi. Un relais installé chez vous peut donc exposer votre IP personnelle au site interrogé.
+
+Les identifiants du proxy sont masqués après enregistrement et doivent être ressaisis si la source, le type ou l’adresse du proxy change. « Tester les flux » émet de vrais appels avec les réglages affichés, même sans les enregistrer.
 
 ## Fonctionnement
 

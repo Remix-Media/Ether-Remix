@@ -12,13 +12,17 @@ import (
 	"unicode"
 
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 )
 
 // feedEntry est un flux personnel saisi dans la console (réglage PSE_PREDB_FEEDS).
 type feedEntry struct {
-	Name string `json:"name,omitempty"`
-	URL  string `json:"url"`
-	Key  string `json:"key,omitempty"`
+	Name      string `json:"name,omitempty"`
+	URL       string `json:"url"`
+	Key       string `json:"key,omitempty"`
+	ProxyType string `json:"proxyType,omitempty"`
+	ProxyURL  string `json:"proxyUrl,omitempty"`
+	ProxyAuth string `json:"proxyAuth,omitempty"`
 }
 
 const maxFeedEntries = 20
@@ -79,6 +83,27 @@ func validateFeeds(v string) (string, error) {
 		if len(f.Key) > 256 || strings.IndexFunc(f.Key, unicode.IsControl) >= 0 {
 			return "", fmt.Errorf("site %d : clé de 256 caractères au plus, sur une ligne", n)
 		}
+		f.ProxyType, f.ProxyURL, f.ProxyAuth = strings.TrimSpace(f.ProxyType), strings.TrimSpace(f.ProxyURL), strings.TrimSpace(f.ProxyAuth)
+		switch f.ProxyType {
+		case "", "global", "direct":
+			f.ProxyURL, f.ProxyAuth = "", ""
+		case "proxy", "mediaflow":
+			if strings.Contains(f.ProxyAuth, mask) || strings.Contains(f.ProxyURL, mask) {
+				return "", fmt.Errorf("site %d : ressaisissez le proxy et ses identifiants", n)
+			}
+			if len(f.ProxyAuth) > 1024 || strings.IndexFunc(f.ProxyAuth, unicode.IsControl) >= 0 {
+				return "", fmt.Errorf("site %d : identifiants du proxy invalides", n)
+			}
+			if problem := (releasedb.PreProxy{Type: f.ProxyType, URL: f.ProxyURL, Auth: f.ProxyAuth}).Problem(); problem != "" {
+				return "", fmt.Errorf("site %d : %s", n, problem)
+			}
+			proxyURL, _ := url.Parse(f.ProxyURL)
+			if proxyURL.RawQuery != "" || proxyURL.Fragment != "" {
+				return "", fmt.Errorf("site %d : proxy sans paramètres ni fragment attendu", n)
+			}
+		default:
+			return "", fmt.Errorf("site %d : type de proxy invalide", n)
+		}
 		out = append(out, f)
 	}
 	return marshalFeedEntries(out), nil
@@ -91,6 +116,9 @@ func displayFeeds(v string) string {
 		return ""
 	}
 	for i := range list {
+		if list[i].ProxyAuth != "" {
+			list[i].ProxyAuth = mask
+		}
 		if list[i].Key != "" {
 			list[i].Key = mask
 		}
@@ -123,6 +151,15 @@ func restoreFeeds(v, prev string) string {
 		}
 	}
 	for i := range list {
+		if list[i].ProxyAuth == mask {
+			// Identifiants liés à cette source, à ce type et à cette adresse de proxy.
+			for _, prior := range old {
+				if strings.TrimSpace(list[i].URL) == prior.URL && list[i].ProxyType == prior.ProxyType && strings.TrimSpace(list[i].ProxyURL) == prior.ProxyURL {
+					list[i].ProxyAuth = prior.ProxyAuth
+					break
+				}
+			}
+		}
 		if list[i].Key != mask {
 			continue
 		}
