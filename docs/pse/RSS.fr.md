@@ -8,6 +8,10 @@ Dans **Catalogues RSS**, cliquez sur **Créer**. Un catalogue accepte plusieurs 
 4. Activez les destinations souhaitées : **Accueil**, **Films — Recommandations**, **Séries — Recommandations**. Pour créer des bibliothèques séparées, renseignez leurs noms : « Dernières releases — Films » et « Dernières releases — Séries », par exemple. Les mêmes flux alimentent les deux ; chaque bibliothèque ne contient que son type de contenu.
 5. Réglez la limite d’affiches et la fréquence, puis **Enregistrer**. Les lignes sont proposées en tête une fois ; **Recommandations** permet ensuite de les déplacer ou de les retirer sans qu’une actualisation annule vos choix.
 
+La page défile indépendamment de la console. **Tester les flux RSS**, **Enregistrer** et **Fermer** restent accessibles dans la barre du bas, même avec plusieurs sources.
+
+Avant d’enregistrer, utilisez **Tester ce flux** sous une URL ou **Tester les flux RSS** pour toutes les sources. Chaque flux affiche son propre résultat : erreur d’accès ou de format, nombre de titres identifiés dans l’aperçu, exemples de titres et avertissements. Le test examine au maximum 20 releases par flux ; un résultat vide ne signifie pas que le flux est inaccessible. Il ne crée ni catalogue ni bibliothèque et ne télécharge aucun média ou fichier NZB/torrent. Les URL déjà enregistrées sont testables sans les ressaisir. Modifier le formulaire efface les résultats devenus obsolètes.
+
 Vous pouvez renommer une bibliothèque sans changer son identifiant. Vider son nom ou désactiver le catalogue la masque ; la réactiver conserve son identifiant. Supprimer le catalogue masque ses bibliothèques gérées et retire ses lignes gérées, sans supprimer les médias. La visibilité des bibliothèques peut également être administrée dans Bibliothèques. Le catalogue n’apparaît pas dans les collections des applications et sa gestion ne nécessite pas l’éditeur de collections. La source RSS reste disponible dans cet éditeur pour les usages avancés.
 
 ## Découverte et lecture

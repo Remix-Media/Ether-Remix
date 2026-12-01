@@ -8,6 +8,10 @@ Open **RSS catalogues** and select **Create**. Each named catalogue combines mul
 4. Enable **Home**, **Movies — Recommendations** and/or **TV Shows — Recommendations**. Enter separate movie and TV library names to publish dedicated libraries. Both can use the same feeds, each showing only its own media type.
 5. Set the poster limit and refresh frequency, then **Save**. Rows are offered at the top once; reorder or remove them in **Recommendations**. Refreshes preserve your placement.
 
+The page scrolls independently of the console. **Test RSS feeds**, **Save** and **Close** remain accessible in the bottom action bar, even with multiple sources.
+
+Before saving, choose **Test feed** below one URL or **Test RSS feeds** for every source. Each feed has its own result: access/format errors, the number of identified preview titles, title examples and warnings. Testing examines up to 20 releases per feed; an empty result does not mean the feed is unreachable. It creates no catalogue or library and downloads no media or NZB/torrent file. Saved URLs can be tested without entering them again. Editing the form clears outdated results.
+
 Renaming keeps library IDs. Clearing a library name or disabling the catalogue hides its managed library; reactivation retains the ID. Deleting the catalogue hides its managed libraries and removes its managed rows without deleting media. Library visibility can also be administered in Libraries. Managed catalogues do not appear in client collection grids and do not require the collection editor. The RSS source remains available there for advanced use.
 
 ## Discovery and playback
