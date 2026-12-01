@@ -3,9 +3,11 @@ package experience
 import (
 	"context"
 	"errors"
+	"github.com/braedonsaunders/ether/internal/reqmemo"
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -293,5 +295,51 @@ func TestPSEJellyfinThemeDiscoveryUsesRowLanguageScope(t *testing.T) {
 	}
 	if normalCalls != 2 || allLanguageCalls != 1 {
 		t.Errorf("discovery calls normal = %d, all languages = %d", normalCalls, allLanguageCalls)
+	}
+}
+
+func TestPSEThemeVisibilityBeforePaginationAndAcrossLibraries(t *testing.T) {
+	viewer := &core.User{ID: 17, AllowedLibraries: []core.LibraryID{5100, 5101, 5102}, MaxContentRating: "PG"}
+	s := jellyfinThemeViewsFixture(t, viewer)
+	src := frontend.CurrentPSEThemes().(jellyfinThemeViewsSource)
+	// The same source collection appears in two libraries with opposite policies.
+	src.parts[0].FilterKeys = func(_ context.Context, keys []core.RatingKey) []core.RatingKey {
+		out := []core.RatingKey{}
+		for _, k := range keys {
+			if k != core.MovieKey(1) {
+				out = append(out, k)
+			}
+		}
+		return out
+	}
+	src.parts[2].Rows = []frontend.PSEThemeRow{{ID: "mixed", Title: "Même collection"}}
+	frontend.SetPSEThemes(src)
+	ctx := reqmemo.With(t.Context())
+	page, err := s.LibraryItems(ctx, viewer, core.Device{}, "5101", frontend.ItemQuery{Limit: 1})
+	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].Key != core.ShowKey(5) {
+		t.Fatalf("filtered page %+v %v", page, err)
+	}
+	page, err = s.LibraryItems(ctx, viewer, core.Device{}, "5102", frontend.ItemQuery{Limit: 1})
+	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].Key != core.MovieKey(1) {
+		t.Fatalf("shared row cache leaked policy %+v %v", page, err)
+	}
+	// The parental gate still removes the adult movie in both libraries.
+	catalogs, err := s.PSEThemeCatalogs(ctx, viewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range catalogs {
+		titles, err := s.PSEThemeCatalogTitles(ctx, viewer, c.Type, c.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, title := range titles {
+			if title.Key == core.MovieKey(2) {
+				t.Fatal("parental control bypassed")
+			}
+			if strings.Contains(c.Name, "Découverte") && title.Key == core.MovieKey(1) {
+				t.Fatal("Stremio bypassed local rule")
+			}
+		}
 	}
 }

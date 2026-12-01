@@ -1,3 +1,8 @@
+import {
+  ThemeVisibility,
+  validThemeVisibility,
+  type ThemeVisibilityPolicy,
+} from "./ThemeVisibility";
 import { Badge, Button, Input, Select, toast } from "@braedonsaunders/appkit-ui";
 import { SettingsSection } from "../components/CollapsibleSections";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
@@ -16,6 +21,7 @@ import { PseAddonCatalogImport } from "./AddonCatalogImport";
 type Kind = "movie" | "show" | "mixed";
 
 export interface ThemeLibrary {
+  visibility?: ThemeVisibilityPolicy;
   users?: "all" | number[];
   id: number;
   preset?: string;
@@ -87,6 +93,7 @@ const mixedHint = () =>
   );
 
 interface Draft {
+  visibility?: ThemeVisibilityPolicy;
   sourceIds?: string[];
   users?: "all" | number[];
   name: string;
@@ -112,6 +119,12 @@ function Editor({
   const choices = collectionsFor(collections, draft.type, draft.collections);
   return (
     <div className="space-y-2">
+      <ThemeVisibility
+        policy={draft.visibility}
+        onChange={(visibility) => setDraft({ ...draft, visibility })}
+        collections={draft.collections}
+        type={draft.type}
+      />
       <div className="flex flex-wrap gap-2">
         <Input
           className="h-9 w-56"
@@ -501,8 +514,10 @@ export function ThemeLibraries({
               collections: lib.collections,
               allLanguages: !!lib.allLanguages,
               users: lib.users ?? "all",
+              visibility: lib.visibility,
             };
             const changed =
+              JSON.stringify(draft.visibility) !== JSON.stringify(lib.visibility) ||
               JSON.stringify(draft.users ?? "all") !== JSON.stringify(lib.users ?? "all") ||
               (draft.sourceIds?.length ?? 0) > 0 ||
               draft.name !== lib.name ||
@@ -590,7 +605,7 @@ export function ThemeLibraries({
                 />
                 <Button
                   size="sm"
-                  disabled={busy || !changed}
+                  disabled={busy || !changed || !validThemeVisibility(draft.visibility)}
                   onClick={() =>
                     void send(
                       String(lib.id),
@@ -637,6 +652,7 @@ export function ThemeLibraries({
                 busy ||
                 full ||
                 !creating.name.trim() ||
+                !validThemeVisibility(creating.visibility) ||
                 (creating.collections.length === 0 && !creating.sourceIds?.length)
               }
               onClick={() =>

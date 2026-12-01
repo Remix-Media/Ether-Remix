@@ -104,9 +104,9 @@ func pseJellyfinThemeRowID(themeID, rowID string) string {
 	return strconv.FormatInt(id, 10)
 }
 
-func pseJellyfinRowKeys(ctx context.Context, themes frontend.PSEThemes, v *core.User, row string) []core.RatingKey {
-	keys, _ := reqmemo.Do(ctx, "experience:theme-row:"+strconv.FormatInt(v.ID, 10)+":"+row, func() ([]core.RatingKey, error) {
-		return themes.RowKeys(ctx, row, frontend.ThemeKeyViewer(v)), nil
+func pseJellyfinRowKeys(ctx context.Context, themes frontend.PSEThemes, v *core.User, part frontend.PSETheme, row string) []core.RatingKey {
+	keys, _ := reqmemo.Do(ctx, "experience:theme-row:"+strconv.FormatInt(v.ID, 10)+":"+strconv.Itoa(part.Section)+":"+row, func() ([]core.RatingKey, error) {
+		return frontend.PSEThemeRowKeys(ctx, themes, part, row, frontend.ThemeKeyViewer(v)), nil
 	})
 	return keys
 }
@@ -151,7 +151,7 @@ func pseJellyfinRowLangFree(part frontend.PSETheme, row frontend.PSEThemeRow) bo
 func (s *Service) pseJellyfinRowHasAllowed(ctx context.Context, themes frontend.PSEThemes, v *core.User, part frontend.PSETheme, row frontend.PSEThemeRow) bool {
 	membership := pseJellyfinMembership{keys: map[core.RatingKey]bool{}, langFree: map[core.RatingKey]bool{}}
 	var keys []core.RatingKey
-	for _, key := range pseJellyfinRowKeys(ctx, themes, v, row.ID) {
+	for _, key := range pseJellyfinRowKeys(ctx, themes, v, part, row.ID) {
 		if !pseJellyfinThemePartKey(part.Type, key) || membership.keys[key] {
 			continue
 		}
@@ -259,7 +259,7 @@ func (s *Service) pseJellyfinThemeMembership(ctx context.Context, v *core.User, 
 				if !allRows && viewID != pseJellyfinThemeRowID(theme.view.ID, row.ID) {
 					continue
 				}
-				keys := pseJellyfinRowKeys(ctx, themes, v, row.ID)
+				keys := pseJellyfinRowKeys(ctx, themes, v, part, row.ID)
 				for _, key := range keys {
 					if !pseJellyfinThemePartKey(part.Type, key) {
 						continue

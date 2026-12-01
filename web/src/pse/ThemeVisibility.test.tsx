@@ -1,0 +1,38 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { expect, it, vi } from "vitest";
+import { ThemeVisibility, type ThemeVisibilityPolicy } from "./ThemeVisibility";
+const apiFetch = vi.fn();
+vi.mock("../lib/api", async (original) => ({
+  ...(await original<typeof import("../lib/api")>()),
+  apiFetch: (...args: unknown[]) => apiFetch(...args),
+}));
+function Editor() {
+  const [policy, setPolicy] = useState<ThemeVisibilityPolicy>({ default: "show", rules: [] });
+  return <ThemeVisibility policy={policy} onChange={setPolicy} collections={["1"]} type="mixed" />;
+}
+it("previews the draft without saving and invalidates a stale preview", async () => {
+  apiFetch.mockResolvedValue({ visible: 4, hidden: 2, total: 6 });
+  render(<Editor />);
+  fireEvent.click(screen.getByText(/Visible content|Contenus visibles/));
+  fireEvent.click(screen.getByRole("button", { name: /^(Preview|Prévisualiser)$/ }));
+  await screen.findByRole("status");
+  expect(apiFetch).toHaveBeenCalledWith(
+    "/pse/themes/visibility/preview",
+    expect.objectContaining({ method: "POST" }),
+  );
+  expect(JSON.parse(apiFetch.mock.calls[0]![1].body)).toEqual({
+    collections: ["1"],
+    type: "mixed",
+    visibility: { default: "show", rules: [] },
+  });
+  fireEvent.click(screen.getByLabelText(/Default visibility|Visibilité par défaut/));
+  fireEvent.click(await screen.findByRole("option", { name: /^(Hide|Masquer)$/ }));
+  expect(screen.queryByRole("status")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^(Add rule|Ajouter une règle)$/ }));
+  expect(screen.getByRole("button", { name: /^(Preview|Prévisualiser)$/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: /^(Show all|Tout afficher)$/ }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: /^(Preview|Prévisualiser)$/ })).not.toBeDisabled(),
+  );
+});
