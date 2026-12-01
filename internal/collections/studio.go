@@ -303,6 +303,15 @@ func (s *Service) DeleteSpec(ctx context.Context, id string) error {
 	if row.builtin {
 		return conflictError{ErrBuiltIn}
 	}
+	sp := row.view()
+	sp.Enabled = false
+	sp.RSSHome = false
+	if sp.RSSCatalog != nil {
+		sp.RSSCatalog = &core.RSSDestinations{}
+	}
+	if err := s.syncRSSHome(ctx, sp); err != nil {
+		return err
+	}
 	if err := s.deleteRow(ctx, row.id); err != nil {
 		return err
 	}

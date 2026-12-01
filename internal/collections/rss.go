@@ -174,6 +174,9 @@ func (rssKind) Gather(g *Gather) {
 	}
 }
 
+func WithRSSPublish(fn func(context.Context, core.CollectionSpec) error) Option {
+	return func(s *Service) { s.opts.rssPublish = fn }
+}
 func (s *Service) syncRSSHome(ctx context.Context, sp core.CollectionSpec) error {
 	hasRSS := false
 	for _, src := range sp.Sources {
@@ -181,8 +184,17 @@ func (s *Service) syncRSSHome(ctx context.Context, sp core.CollectionSpec) error
 			hasRSS = true
 		}
 	}
-	if !hasRSS && !sp.RSSHome {
+	if !hasRSS && !sp.RSSHome && sp.RSSCatalog == nil {
 		return nil
+	}
+	if !hasRSS {
+		sp.RSSHome = false
+		sp.RSSCatalog = nil
+	}
+	if s.opts.rssPublish != nil {
+		if err := s.opts.rssPublish(ctx, sp); err != nil {
+			return err
+		}
 	}
 	if p, ok := s.personalScorer().(interface {
 		SetRSSHome(context.Context, core.CollectionSpec) error

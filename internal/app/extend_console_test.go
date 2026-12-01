@@ -16,14 +16,14 @@ func TestConsoleDescriptorsRegister(t *testing.T) {
 		t.Fatal(err)
 	}
 	pages := r.List(extend.KindPage)
-	if len(pages) != 25 {
-		t.Fatalf("pages = %d, want 25", len(pages))
+	if len(pages) != 26 {
+		t.Fatalf("pages = %d, want 26", len(pages))
 	}
 	// Sidebar order and grouping.
 	wantNav := []struct{ id, group, route string }{
 		{"overview", "", "/"}, {"activity", "", "/activity"}, {"viewers", "", "/viewers"},
 		{"libraries", "library", "/libraries"}, {"collections", "library", "/collections"},
-		{"recommendations", "library", "/recommendations"}, {"livetv", "library", "/livetv"},
+		{"rss-catalogues", "library", "/rss-catalogues"}, {"recommendations", "library", "/recommendations"}, {"livetv", "library", "/livetv"},
 		{"calendar", "library", "/calendar"}, {"metadata", "library", "/metadata"},
 		{"sources", "streaming", "/sources"}, {"releases", "streaming", "/releases"},
 		{"cache", "streaming", "/cache"}, {"playback", "streaming", "/playback"},
@@ -44,7 +44,7 @@ func TestConsoleDescriptorsRegister(t *testing.T) {
 	}
 	for group, ids := range map[string][]string{
 		"":          {"overview", "activity", "viewers"},
-		"library":   {"libraries", "collections", "recommendations", "livetv", "calendar", "metadata"},
+		"library":   {"libraries", "collections", "rss-catalogues", "recommendations", "livetv", "calendar", "metadata"},
 		"streaming": {"sources", "playback", "releases", "cache"},
 		"connect":   {"apps", "integrations", "plugins"},
 		"automate":  {"notifications", "flows"},

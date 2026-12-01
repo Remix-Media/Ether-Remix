@@ -180,6 +180,7 @@ export type DeviceClass = "tv" | "mobile" | "web" | "desktop";
 
 export interface CollectionSpec {
   rssHome?: boolean;
+  rssCatalog?: { movies?: boolean; shows?: boolean; movieLibrary?: string; showLibrary?: string };
   users?: number[] | "all";
   navigationGroup?: "studios" | "services" | "genres" | `services-${string}`;
   navigationOrder?: number;

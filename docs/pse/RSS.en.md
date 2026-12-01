@@ -1,12 +1,14 @@
 # RSS discovery catalogues
 
-In **Collections**, **RSS feeds** starts a mixed collection, sorted by source order (latest RSS publication dates first), refreshed hourly and limited to 100 posters. You can also add an **RSS feeds** source to an existing collection.
+Open **RSS catalogues** and select **Create**. Each named catalogue combines multiple feeds and destinations. Defaults are hourly refresh, 100 posters and newest RSS publication first.
 
-1. Choose any display name, such as “New on my sites”.
-2. Enter the complete feed URL, including authentication parameters supplied by the site. An optional feed name identifies the source in the console.
-3. Add more RSS sources to combine sites. Each film or series appears once, with multiple releases or episodes associated with it.
-4. Select movies, shows or mixed content, the poster limit and refresh schedule. RSS refreshes run in the background, no more frequently than hourly.
-5. Under **Used on**, enable **Show this RSS collection on Home**, then publish. Its row is offered at the top once. Move or remove it in **Recommendations**; later refreshes respect your choices.
+1. Choose any display name, such as “Latest releases”.
+2. Enter complete feed URLs and optional labels. Site authentication parameters are preserved.
+3. Choose Movies, TV Shows or both. Works are deduplicated across feeds.
+4. Enable **Home**, **Movies — Recommendations** and/or **TV Shows — Recommendations**. Enter separate movie and TV library names to publish dedicated libraries. Both can use the same feeds, each showing only its own media type.
+5. Set the poster limit and refresh frequency, then **Save**. Rows are offered at the top once; reorder or remove them in **Recommendations**. Refreshes preserve your placement.
+
+Renaming keeps library IDs. Clearing a library name or disabling the catalogue hides its managed library; reactivation retains the ID. Deleting the catalogue hides its managed libraries and removes its managed rows without deleting media. Library visibility can also be administered in Libraries. Managed catalogues do not appear in client collection grids and do not require the collection editor. The RSS source remains available there for advanced use.
 
 ## Discovery and playback
 

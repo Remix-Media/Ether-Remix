@@ -1,12 +1,14 @@
 # Catalogues de nouveautés RSS
 
-Dans **Collections**, le bouton **Flux RSS** prépare une collection mixte, triée par ordre des sources (dates de publication RSS, les plus récentes en premier), actualisée chaque heure et limitée à 100 affiches. Vous pouvez aussi ajouter une source **Flux RSS** dans l’éditeur d’une collection existante.
+Dans **Catalogues RSS**, cliquez sur **Créer**. Un catalogue accepte plusieurs flux, un nom libre et des destinations cumulables. Il est actualisé chaque heure par défaut et limité à 100 affiches, triées par date de publication RSS décroissante.
 
-1. Choisissez le nom affiché, par exemple « Quoi de neuf sur mes sites ».
-2. Saisissez l’URL complète du RSS. Les paramètres d’authentification fournis par le site sont conservés. Le nom facultatif du flux sert à l’identifier dans la console.
-3. Ajoutez d’autres sources RSS pour réunir plusieurs sites. Une seule affiche représente un film ou une série ; plusieurs releases et épisodes peuvent lui être associés.
-4. Choisissez Films, Séries ou Mixte, le nombre d’affiches et la fréquence dans les réglages de la collection. Les RSS sont actualisés en arrière-plan, au minimum toutes les heures.
-5. Dans **Utilisée sur**, activez **Afficher cette collection RSS sur l’accueil**, puis publiez. La ligne est ajoutée en tête une fois. **Recommandations** permet ensuite de la déplacer ou de la retirer ; les actualisations respectent ces choix.
+1. Choisissez le nom affiché, par exemple « Dernières releases ».
+2. Saisissez les URL complètes des flux ; vous pouvez leur donner un libellé. Les paramètres d’authentification fournis par les sites sont conservés.
+3. Choisissez Films, Séries ou Films + Séries. Les œuvres sont dédupliquées entre les flux.
+4. Activez les destinations souhaitées : **Accueil**, **Films — Recommandations**, **Séries — Recommandations**. Pour créer des bibliothèques séparées, renseignez leurs noms : « Dernières releases — Films » et « Dernières releases — Séries », par exemple. Les mêmes flux alimentent les deux ; chaque bibliothèque ne contient que son type de contenu.
+5. Réglez la limite d’affiches et la fréquence, puis **Enregistrer**. Les lignes sont proposées en tête une fois ; **Recommandations** permet ensuite de les déplacer ou de les retirer sans qu’une actualisation annule vos choix.
+
+Vous pouvez renommer une bibliothèque sans changer son identifiant. Vider son nom ou désactiver le catalogue la masque ; la réactiver conserve son identifiant. Supprimer le catalogue masque ses bibliothèques gérées et retire ses lignes gérées, sans supprimer les médias. La visibilité des bibliothèques peut également être administrée dans Bibliothèques. Le catalogue n’apparaît pas dans les collections des applications et sa gestion ne nécessite pas l’éditeur de collections. La source RSS reste disponible dans cet éditeur pour les usages avancés.
 
 ## Découverte et lecture
 

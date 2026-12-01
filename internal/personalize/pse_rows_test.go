@@ -62,3 +62,37 @@ func TestRSSHomePlacementRespectsRemovalAndToggle(t *testing.T) {
 		t.Fatal("explicit re-enable failed")
 	}
 }
+
+func TestRSSLibraryRecommendations(t *testing.T) {
+	h := newHarness(t, nil)
+	sp := core.CollectionSpec{ID: "42", Name: "RSS news", MediaType: "mixed", Enabled: true, RSSCatalog: &core.RSSDestinations{Movies: true, Shows: true}}
+	if err := h.e.SetRSSHome(t.Context(), sp); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []core.LibraryID{1, 2} {
+		page, _ := h.e.Page(t.Context(), core.LibraryPage(id, "recommended"))
+		if len(page.Offered) == 0 {
+			t.Fatalf("RSS not offered in library %d", id)
+		}
+	}
+	sp.MediaType = "movie"
+	if err := h.e.SetRSSHome(t.Context(), sp); err != nil {
+		t.Fatal(err)
+	}
+	page, _ := h.e.Page(t.Context(), core.LibraryPage(2, "recommended"))
+	for _, offer := range page.Offered {
+		if offer == "rss:collection:42" {
+			t.Fatal("movie feed remains in shows")
+		}
+	}
+	sp.Enabled = false
+	if err := h.e.SetRSSHome(t.Context(), sp); err != nil {
+		t.Fatal(err)
+	}
+	page, _ = h.e.Page(t.Context(), core.LibraryPage(1, "recommended"))
+	for _, offer := range page.Offered {
+		if offer == "rss:collection:42" {
+			t.Fatal("disabled RSS remains offered")
+		}
+	}
+}
