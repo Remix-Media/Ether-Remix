@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-01-music-explorer",
+    id: "2026-12-01-reference-prune-on-change",
     version: "current",
+    date: "2026-12-01",
+    title: ["Moins de CPU pour les références", "Less CPU for references"],
+    items: [
+      [
+        "Le nettoyage des références hors critères ne relit plus tout le catalogue toutes les 15 minutes : il n’a lieu qu’au démarrage et quand les profils qualité, leurs collections, les exceptions de langue ou les filtres changent. Les gros catalogues n’ont plus de pointes de CPU régulières ; la durée de chaque nettoyage est journalisée.",
+        "Pruning references that no longer match your criteria no longer rescans the whole catalogue every 15 minutes: it runs at startup and when quality profiles, their collections, language exceptions or filters change. Large catalogues no longer get regular CPU spikes; each pass logs its duration.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-01-music-explorer",
+    version: "0.2.37-remix.172.1",
     date: "2026-12-01",
     title: ["Explorer la musique et lire une discographie", "Explore music and play an artist"],
     items: [
