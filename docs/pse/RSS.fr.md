@@ -30,3 +30,11 @@ Un titre annoncé ne garantit ni un NZB encore complet, ni un torrent disponible
 - En cas d’échec d’un RSS, le dernier catalogue complet réussi est conservé. Un flux valide réellement vide peut vider sa sélection.
 - Les URL sont chiffrées dans la base et ne sont pas réaffichées en clair dans l’éditeur après enregistrement. Pour changer une URL, saisissez la nouvelle. Les requêtes utilisent les règles de sortie réseau des indexeurs Remix.
 - La collection et sa ligne utilisent les mécanismes existants de Remix. Leur présentation et leur position effective dépendent de l’application Plex, Jellyfin, Emby ou autre ; tous les clients ne rendent pas les lignes personnalisées de la même façon.
+
+## API compatibles
+
+La page est accessible dans **Remix → Catalogues RSS** et **Bibliothèque → Catalogues RSS**, en mode simple comme en mode expert. Les deux accès ouvrent les mêmes catalogues.
+
+Une API Newznab/Torznab peut servir directement de flux : collez son URL complète de recherche avec ses paramètres et sa clé, si elle renvoie du XML RSS 2.0. Aucun adaptateur propre à un site n’est nécessaire. Une réponse JSON, HTML ou une erreur API ne constitue pas un flux compatible. Utilisez **Tester ce flux** avant d’enregistrer.
+
+Pour une source qui doit passer par un VPN, configurez le proxy Gluetun dans **Réglages → Général → Proxy pour les sources** et activez la route **Indexeurs** avant tout test ou actualisation. Le relais MediaFlow réservé à AllDebrid ne couvre pas automatiquement les flux RSS.

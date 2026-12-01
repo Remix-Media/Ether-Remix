@@ -314,4 +314,14 @@ export const remixDescriptors: Descriptor[] = [
     order: 10 + i,
     meta: { route: remixHref(e.tab), page: "pse" },
   })),
+  {
+    kind: "navItem",
+    id: "pse-rss",
+    owner: "builtin",
+    label: { source: "RSS catalogues" },
+    icon: "Rss",
+    group: "remix",
+    order: 15,
+    meta: { route: "/rss-catalogues", page: "rss-catalogues" },
+  },
 ];

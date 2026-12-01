@@ -30,3 +30,11 @@ An announcement does not guarantee a complete NZB, an available torrent or a deb
 - A feed failure preserves the last complete successful catalogue. A valid empty feed can clear its selection.
 - URLs are encrypted in the database and are not displayed in plain text after saving. Enter a replacement URL to change it. Requests follow Remix indexer egress rules.
 - The collection and row use existing Remix mechanisms. Presentation and effective ordering depend on the Plex, Jellyfin, Emby or other app; clients do not all render custom rows identically.
+
+## Compatible APIs
+
+Open **Remix → RSS catalogues** or **Library → RSS catalogues**, in simple or expert mode. Both entries open the same catalogues.
+
+A Newznab/Torznab API can serve as a feed: paste its complete search URL with its parameters and API key, provided it returns RSS 2.0 XML. No site-specific adapter is needed. JSON, HTML or an API error is not a compatible feed. Use **Test feed** before saving.
+
+For a source that requires VPN routing, configure the Gluetun proxy under **Settings → General → Source proxy** and enable **Indexers** before testing or refreshing. The AllDebrid MediaFlow relay does not automatically cover RSS feeds.
