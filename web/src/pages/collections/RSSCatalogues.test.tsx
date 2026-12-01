@@ -72,4 +72,70 @@ describe("RSS catalogue editor", () => {
     expect(save.mock.calls[0]![1].sources[0]).toMatchObject({ url: "ether-sealed:fixture" });
     expect(screen.getByLabelText("Name")).toHaveValue("Renamed");
   });
+  it("keeps Save outside the scroller and tests each feed without saving", async () => {
+    vi.spyOn(api, "collections").mockResolvedValue([]);
+    const save = vi.spyOn(api, "createCollection");
+    const preview = vi
+      .spyOn(api, "previewCollection")
+      .mockRejectedValueOnce(new Error("RSS unavailable"))
+      .mockResolvedValueOnce({
+        total: 0,
+        items: [],
+        warnings: ["No matching releases"],
+        tookMs: 12,
+      });
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    fireEvent.change(screen.getByLabelText("RSS feed URL"), {
+      target: { value: "https://example.test/a" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add RSS feed" }));
+    fireEvent.change(screen.getAllByLabelText("RSS feed URL")[1]!, {
+      target: { value: "https://example.test/b" },
+    });
+    const scroll = screen.getByRole("region", { name: "RSS catalogues" });
+    expect(scroll).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
+    const saveButton = screen.getByRole("button", { name: "Save" });
+    expect(scroll.contains(saveButton)).toBe(false);
+    expect(saveButton).toHaveAttribute("form", "rss-catalogue-form");
+    fireEvent.click(screen.getByRole("button", { name: "Test RSS feeds" }));
+    await screen.findByText("RSS unavailable");
+    await screen.findByText("No matching releases");
+    expect(preview).toHaveBeenCalledTimes(2);
+    expect(preview.mock.calls[0]![0].sources).toEqual([
+      { kind: "rss", url: "https://example.test/a" },
+    ]);
+    expect(preview.mock.calls[1]![0].sources).toEqual([
+      { kind: "rss", url: "https://example.test/b" },
+    ]);
+    expect(save).not.toHaveBeenCalled();
+    await waitFor(() => expect(saveButton).not.toBeDisabled());
+    fireEvent.change(screen.getAllByLabelText("RSS feed URL")[0]!, {
+      target: { value: "https://example.test/c" },
+    });
+    expect(screen.queryByText("RSS unavailable")).not.toBeInTheDocument();
+  });
+  it("tests a saved sealed URL individually and shows the identified titles", async () => {
+    vi.spyOn(api, "collections").mockResolvedValue([
+      {
+        ...newRSSCatalogue(),
+        id: "42",
+        name: "News",
+        sources: [{ kind: "rss", url: "ether-sealed:fixture" }],
+      },
+    ]);
+    const preview = vi
+      .spyOn(api, "previewCollection")
+      .mockResolvedValue({
+        total: 1,
+        items: [{ key: "movie:42", title: "Example film", type: "movie", year: 2020 }],
+        warnings: [],
+        tookMs: 5,
+      });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /News/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Test feed" }));
+    await screen.findByText("Example film");
+    expect(preview.mock.calls[0]![0].sources[0]).toMatchObject({ url: "ether-sealed:fixture" });
+  });
 });

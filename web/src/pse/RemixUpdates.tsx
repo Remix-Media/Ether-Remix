@@ -26,8 +26,23 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-01-plex-categories-count",
+    id: "2026-12-01-rss-scroll-and-test",
     version: "current",
+    date: "2026-12-01",
+    title: [
+      "Catalogues RSS : défilement et test des flux",
+      "RSS catalogues: scrolling and feed tests",
+    ],
+    items: [
+      [
+        "Le formulaire RSS défile correctement, même avec plusieurs sources. Tester les flux RSS, Enregistrer et Fermer restent accessibles en bas. Testez chaque flux ou tous les flux avant d’enregistrer : titres identifiés, avertissements et erreurs sont affichés par source, sans créer de catalogue ni télécharger de média.",
+        "The RSS form scrolls correctly, even with multiple sources. Test RSS feeds, Save and Close remain accessible at the bottom. Test one or all feeds before saving: identified titles, warnings and errors appear for each source, without creating a catalogue or downloading media.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-01-plex-categories-count",
+    version: "0.2.37-remix.170.1",
     date: "2026-12-01",
     title: ["Catégories visibles dans Plex", "Visible categories in Plex"],
     items: [
