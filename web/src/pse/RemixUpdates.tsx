@@ -26,8 +26,28 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-01-remix-library-visibility",
+    id: "2026-12-01-rss-collections",
     version: "current",
+    date: "2026-12-01",
+    title: ["Vos catalogues de nouveautés par RSS", "Your RSS discovery catalogues"],
+    items: [
+      [
+        "Dans Collections, choisissez Flux RSS : donnez un nom à votre catalogue et ajoutez un ou plusieurs flux de releases. Films et séries sont réunis sans doublons, dans l’ordre des dernières publications du flux.",
+        "In Collections, choose RSS feeds: name your catalogue and add one or more release feeds. Films and series are merged without duplicates, ordered by the latest feed publications.",
+      ],
+      [
+        "Ajoutez la ligne en haut de l’accueil à la publication, puis déplacez-la dans Recommandations. La lecture utilise vos sources habituelles ; les liens NZB/torrent reconnus dans le RSS sont des candidats supplémentaires, soumis aux mêmes filtres.",
+        "Add the row at the top of Home when publishing, then move it in Recommendations. Playback uses your usual sources; recognised RSS NZB/torrent links are additional candidates subject to the same filters.",
+      ],
+      [
+        "Les URL des flux sont chiffrées à l’enregistrement. L’actualisation ne télécharge aucun média ; un flux en panne conserve le dernier catalogue réussi. L’affichage exact dépend du client utilisé.",
+        "Feed URLs are encrypted when saved. Refreshing never downloads media; a failed feed preserves the last successful catalogue. Exact presentation depends on your client.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-01-remix-library-visibility",
+    version: "0.2.37-remix.168.1",
     date: "2026-12-01",
     title: [
       "Choisir les contenus visibles de chaque bibliothèque Remix",

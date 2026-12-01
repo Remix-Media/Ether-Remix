@@ -42,6 +42,7 @@ export function SchedulePanel({
       <PseRefreshField
         label={t("Refresh")}
         refresh={spec.refresh}
+        allowLive={!spec.sources.some(s=>s.kind==="rss")}
         onChange={(refresh) => update({ refresh })}
       />
 
@@ -606,6 +607,16 @@ export function UsedOnPanel({
               : "Use Xperience or custom collections in the Nuvio-inspired cards preset too. This collection's content and sources stay unchanged."}
           </span>
         </label>
+        {spec.sources.some((s) => s.kind === "rss") && (
+          <ToggleRow
+            title={t("Show this RSS collection on Home")}
+            description={t(
+              "Adds the row at the top when published. Use Recommendations to move it; refreshes preserve your placement.",
+            )}
+            checked={spec.rssHome ?? false}
+            onChange={(rssHome) => update({ rssHome })}
+          />
+        )}
         <UsedOn collectionId={spec.id} usage={usage} />
       </section>
       <section className="space-y-2" aria-labelledby="who-h">

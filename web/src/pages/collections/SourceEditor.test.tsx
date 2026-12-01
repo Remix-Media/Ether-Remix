@@ -120,3 +120,46 @@ describe("catalogue lookup options", () => {
     });
   });
 });
+
+describe("RSS source credentials", () => {
+  it("keeps the saved URL opaque and replaces it only when edited", () => {
+    const rssDescriptor: SourceDescriptor = {
+      kind: "collectionSource",
+      id: "rss",
+      label: { resolved: "RSS feeds" },
+      meta: { editor: "rss" },
+    };
+    function Harness() {
+      const [source, setSource] = useState<Source>({
+        kind: "rss",
+        url: "ether-sealed:v2:fixture",
+        label: "My site",
+      });
+      return (
+        <>
+          <SourceEditor
+            source={source}
+            onChange={setSource}
+            onRemove={() => {}}
+            index={0}
+            region="FR"
+            removable
+            descriptor={rssDescriptor}
+            descriptors={[rssDescriptor]}
+          />
+          <output>{JSON.stringify(source)}</output>
+        </>
+      );
+    }
+    render(<Harness />);
+    const url = screen.getByLabelText("RSS feed URL") as HTMLInputElement;
+    expect(url.type).toBe("password");
+    expect(url.value).toBe("");
+    fireEvent.change(screen.getByLabelText("Feed name"), { target: { value: "Renamed" } });
+    expect(screen.getByRole("status").textContent).toContain("ether-sealed:v2:fixture");
+    fireEvent.change(url, { target: { value: "https://example.test/rss?key=fixture" } });
+    expect(screen.getByRole("status").textContent).toContain(
+      "https://example.test/rss?key=fixture",
+    );
+  });
+});

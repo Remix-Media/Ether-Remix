@@ -26,6 +26,7 @@ describe("collection source kinds from the registry", () => {
         "localFiles",
         "mdblist",
         "releaseSource",
+        "rss",
         "stevenlu",
         "titles",
         "tmdbCollection",
@@ -80,4 +81,9 @@ describe("collection source kinds from the registry", () => {
       region: "GB",
     });
   });
+});
+
+it("accepts saved encrypted RSS URLs without treating an empty URL as complete", () => {
+  expect(isSourceComplete({ kind: "rss", url: "ether-sealed:v2:fixture" })).toBe(true);
+  expect(isSourceComplete({ kind: "rss", url: "" })).toBe(false);
 });

@@ -1,0 +1,190 @@
+package collections
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/braedonsaunders/ether/internal/config"
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/extend"
+	"github.com/braedonsaunders/ether/internal/newznab"
+)
+
+type rssKind struct{}
+
+func (rssKind) ID() string                { return "rss" }
+func (rssKind) MinRefresh() time.Duration { return time.Hour }
+func (rssKind) Describe() KindDescribe {
+	return KindDescribe{Label: extend.T("RSS feeds"), Hint: extend.T("Discover films and series from a release feed; playback uses your configured sources"), Icon: "rss", Order: 25, Editor: "rss", Defaults: `{"url":""}`, MediaTypes: []string{"movie", "show", "mixed"}, Params: []extend.ParamField{
+		{Name: "url", Kind: "text", Label: extend.T("RSS feed URL"), Required: true},
+		{Name: "label", Kind: "text", Label: extend.T("Feed name")},
+	}}
+}
+func validRSSURL(raw string) bool {
+	u, e := url.Parse(raw)
+	return e == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil && u.Fragment == ""
+}
+func (rssKind) Validate(ve *ValidationError, path string, src core.CollectionSource) {
+	if !config.IsSealed(src.URL) && !validRSSURL(src.URL) {
+		ve.add(path+".url", "use an HTTP(S) RSS feed URL without userinfo or fragment")
+	}
+	if src.MaxItems < 0 || src.MaxItems > 500 {
+		ve.add(path+".maxItems", "use at most 500 entries per feed")
+	}
+}
+
+// RSSSourceID is an opaque origin identity; neither credentials nor URL paths
+// may be exposed to clients, release diagnostics or event logs.
+func RSSSourceID(raw string) string {
+	h := sha256.Sum256([]byte(raw))
+	return "rss:" + hex.EncodeToString(h[:])
+}
+func (s *Service) rssURL(src core.CollectionSource) (string, error) {
+	raw, _, err := config.OpenWith(s.sealer, src.URL, "collections", "rss-url")
+	if err != nil || !validRSSURL(raw) {
+		return "", fmt.Errorf("RSS URL unavailable; enter the feed URL again")
+	}
+	return raw, nil
+}
+func (s *Service) sealRSSSources(sp core.CollectionSpec) (core.CollectionSpec, error) {
+	sp = cloneSpec(sp)
+	for i, src := range sp.Sources {
+		if src.Kind != "rss" {
+			continue
+		}
+		if _, err := s.rssURL(src); err != nil {
+			return sp, err
+		}
+		if config.IsSealed(src.URL) {
+			continue
+		}
+		sealed, err := config.SealWith(s.sealer, src.URL, "collections", "rss-url")
+		if err != nil {
+			return sp, err
+		}
+		sp.Sources[i].URL = sealed
+	}
+	return sp, nil
+}
+
+// RSSIndexer resolves only feeds still present in an enabled owner collection.
+// A deleted/disabled feed can no longer resolve even previously retained links.
+func (s *Service) RSSIndexer(ctx context.Context, id string) (config.Indexer, bool) {
+	rows, err := s.loadRows(ctx)
+	if err != nil {
+		return config.Indexer{}, false
+	}
+	for _, row := range rows {
+		if !row.enabled || row.owner != 0 {
+			continue
+		}
+		for _, src := range row.spec.Sources {
+			if src.Kind != "rss" {
+				continue
+			}
+			raw, err := s.rssURL(src)
+			if err != nil || RSSSourceID(raw) != id {
+				continue
+			}
+			return rssIndexer(raw, src.Label), true
+		}
+	}
+	return config.Indexer{}, false
+}
+func rssIndexer(raw, label string) config.Indexer {
+	if strings.TrimSpace(label) == "" {
+		label = "RSS"
+	}
+	return config.Indexer{ID: RSSSourceID(raw), Name: label, URL: raw, Enabled: true}
+}
+func WithRSSRetain(fn func(context.Context, core.Title, []core.Release) error) Option {
+	return func(s *Service) { s.opts.rssRetain = fn }
+}
+func (rssKind) Gather(g *Gather) {
+	raw, err := g.Svc.rssURL(g.Src)
+	if err != nil {
+		g.Fail(err)
+		return
+	}
+	client := newznab.New(rssIndexer(raw, g.Src.Label), g.Svc.db, newznab.Options{HTTPClient: g.Svc.opts.httpClient})
+	rs, err := client.ReadRSS(g.Ctx)
+	if err != nil {
+		g.Fail(err)
+		return
+	}
+	limit := 100
+	if g.Src.MaxItems > 0 {
+		limit = g.Src.MaxItems
+	}
+	if IsPreview(g.Ctx) {
+		limit = min(limit, PreviewItems)
+	}
+	if len(rs) > limit {
+		g.Warn("RSS feed limited to %d releases per refresh", limit)
+		rs = rs[:limit]
+	}
+	g.Res.rssDates = map[core.RatingKey]int64{}
+	g.Res.rssReleases = map[core.RatingKey][]core.Release{}
+	// One metadata lookup per distinct work, while retaining every release of it.
+	type match struct{ title *core.Title }
+	matched := map[string]match{}
+	for _, r := range rs {
+		if g.Ctx.Err() != nil {
+			g.Fail(g.Ctx.Err())
+			return
+		}
+		typ := "movie"
+		if len(r.Info.Seasons) > 0 || len(r.Info.Episodes) > 0 || r.Info.FullSeason || r.Category/1000 == 5 || r.TitleIDs.TVDB > 0 {
+			typ = "show"
+		}
+		if g.Spec.MediaType != "mixed" && g.Spec.MediaType != typ {
+			continue
+		}
+		ref := ExternalRef{Type: typ, TMDB: r.TitleIDs.TMDB, IMDB: r.TitleIDs.IMDB, TVDB: r.TitleIDs.TVDB, Title: r.Info.Title, Year: r.Info.Year}
+		if ref.TMDB == 0 && ref.IMDB == "" && ref.TVDB == 0 && (ref.Title == "" || (typ == "movie" && ref.Year == 0)) {
+			g.Warn("An RSS release could not be identified reliably")
+			continue
+		}
+		identity := fmt.Sprintf("%s|%d|%s|%d|%s|%d", typ, ref.TMDB, ref.IMDB, ref.TVDB, ref.Title, ref.Year)
+		m, seen := matched[identity]
+		if !seen {
+			ts, _ := g.ResolveExternal("RSS", []ExternalRef{ref}, 0)
+			if len(ts) == 1 {
+				t := ts[0]
+				m.title = &t
+			}
+			matched[identity] = m
+		}
+		if m.title == nil {
+			continue
+		}
+		key := m.title.Key
+		if d := r.PubDate.Unix(); !r.PubDate.IsZero() && d > g.Res.rssDates[key] {
+			g.Res.rssDates[key] = d
+		}
+		g.Res.rssReleases[key] = append(g.Res.rssReleases[key], r)
+	}
+}
+
+func (s *Service) syncRSSHome(ctx context.Context, sp core.CollectionSpec) error {
+	hasRSS := false
+	for _, src := range sp.Sources {
+		if src.Kind == "rss" {
+			hasRSS = true
+		}
+	}
+	if !hasRSS && !sp.RSSHome {
+		return nil
+	}
+	if p, ok := s.personalScorer().(interface {
+		SetRSSHome(context.Context, core.CollectionSpec) error
+	}); ok {
+		return p.SetRSSHome(ctx, sp)
+	}
+	return nil
+}

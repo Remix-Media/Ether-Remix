@@ -161,6 +161,9 @@ func (s *Service) UpdateSpec(ctx context.Context, id string, sp core.CollectionS
 		return nil, err
 	}
 	if keepBuild {
+		if err := s.syncRSSHome(ctx, row.view()); err != nil {
+			return nil, err
+		}
 		v := row.view()
 		return &v, nil
 	}
@@ -259,6 +262,9 @@ func (s *Service) remoteBuildGate() chan struct{} {
 }
 
 func (s *Service) afterSave(ctx context.Context, row *specRow) (*core.CollectionSpec, error) {
+	if err := s.syncRSSHome(ctx, row.view()); err != nil {
+		return nil, err
+	}
 	if row.enabled {
 		if hasRemoteListSource(row.spec) || row.spec.NavigationGroup != "" {
 			gate := s.remoteBuildGate()

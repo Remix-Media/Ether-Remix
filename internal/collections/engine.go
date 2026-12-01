@@ -63,6 +63,7 @@ type evalOptions struct {
 // cand is a candidate title with the rules a source already guarantees.
 type cand struct {
 	e       *entry
+	rssDate int64
 	order   int
 	airDate int64 // selected TV date, 0 when unknown
 	assured map[*rule]bool
@@ -129,7 +130,7 @@ func (s *Service) evaluate(ctx context.Context, spIn core.CollectionSpec, opt ev
 	}
 	for i, r := range results {
 		if r.err != nil {
-			if len(results) > 1 && anySourceOK {
+			if len(results) > 1 && anySourceOK && sp.Sources[i].Kind != "rss" {
 				res.warnings = append(res.warnings, fmt.Sprintf("%s: %v", sourceName(sp.Sources[i]), r.err))
 				continue
 			}
@@ -190,6 +191,18 @@ func (s *Service) evaluate(ctx context.Context, spIn core.CollectionSpec, opt ev
 	snap, err = s.join(ctx, snap, external, opt.persist)
 	if err != nil {
 		return nil, err
+	}
+
+	if opt.persist && s.opts.rssRetain != nil {
+		for _, result := range results {
+			for _, title := range result.titles {
+				if rs := result.rssReleases[title.Key]; len(rs) > 0 {
+					if err := s.opts.rssRetain(ctx, title, rs); err != nil {
+						return nil, fmt.Errorf("RSS release retention failed")
+					}
+				}
+			}
+		}
 	}
 
 	providerTitles := []core.Title{}
@@ -295,6 +308,11 @@ func (s *Service) evaluate(ctx context.Context, spIn core.CollectionSpec, opt ev
 			return
 		}
 		c := &cand{e: e, order: len(cands)}
+		for _, result := range results {
+			if d := result.rssDates[k]; d > c.rssDate {
+				c.rssDate = d
+			}
+		}
 		seen[k] = c
 		cands = append(cands, c)
 	}
@@ -548,6 +566,9 @@ func sortCands(cs []*cand, mode string, desc bool, seed uint64) {
 		case "added":
 			return a.e.added < b.e.added, a.e.added == b.e.added
 		case "source":
+			if a.rssDate != b.rssDate {
+				return a.rssDate > b.rssDate, false
+			}
 			return a.order < b.order, a.order == b.order
 		default: // popularity, personal (re-ranked per user when served)
 			return a.e.pop < b.e.pop, a.e.pop == b.e.pop

@@ -100,3 +100,17 @@ func TestAdmissionProtectsRetainedEarlyArrivalAndRescue(t *testing.T) {
 		}
 	}
 }
+
+func TestRSSRetainedCandidatesDoNotReplaceNormalSearch(t *testing.T) {
+	m := NewManager(nil, []config.Indexer{{ID: "source", Name: "Source", Kind: config.IndexerKindAddon, URL: "https://example.test", Enabled: true}}, Options{
+		Backend:        func(config.Indexer) (Backend, error) { return libraryBackend{}, nil },
+		ExpandRetained: func([]core.Release) bool { return true },
+	})
+	m.SetRetainedSearch(func(context.Context, core.SearchRequest) ([]core.Release, bool) {
+		return []core.Release{{ID: "rss", IndexerID: "rss:fixture", Name: "Sample.2026.1080p", Protocol: core.ProtocolUsenet, NZBURL: "https://example.test/file.nzb"}}, true
+	})
+	rs, err := m.Search(t.Context(), core.SearchRequest{Type: core.TypeMovie, Title: "Sample", Year: 2026})
+	if err != nil || len(rs) != 2 {
+		t.Fatalf("normal and RSS sources not combined: %+v %v", rs, err)
+	}
+}

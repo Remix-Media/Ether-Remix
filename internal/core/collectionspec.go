@@ -9,6 +9,7 @@ import (
 // Sources, filtered by Rules, sorted and limited. A collection is content
 // only; any Recommendations page can show it as a row.
 type CollectionSpec struct {
+	RSSHome         bool               `json:"rssHome,omitempty"`         // Offer an RSS collection on Home, once, at the top.
 	Users           *UserTargets       `json:"users,omitempty"`           // Remix: explicit collection access; nil means all.
 	NavigationGroup string             `json:"navigationGroup,omitempty"` // studios | services | genres
 	NavigationOrder int                `json:"navigationOrder,omitempty"`

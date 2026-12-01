@@ -35,6 +35,7 @@ func (a *App) collectionOptions(cfg config.Config) []collections.Option {
 	a.cfg.Subscribe(func(c config.Config) { chat.UpdateConfig(c.LLM) })
 	return append([]collections.Option{
 		collections.WithTMDB(a.tmdb),
+		collections.WithRSSRetain(a.retainRSSReleases),
 		collections.WithArtwork(renderer, a.images),
 		collections.WithCatalogConfig(func() config.Catalog { return a.cfg.Read().Catalog }),
 		// PSE-HOOK: filtre français et lisible — voir docs/pse/FORK.fr.md

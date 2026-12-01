@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -168,7 +169,30 @@ func (a *App) retainedReleaseLibrary(ctx context.Context, req core.SearchRequest
 		return nil, false
 	}
 	var out []core.Release
-	for _, r := range a.releaseLibrary().Candidates(ctx, key) {
+	candidates := a.releaseLibrary().Candidates(ctx, key)
+	if req.Type == core.TypeEpisode {
+		for _, r := range a.releaseLibrary().Candidates(ctx, core.ShowKey(req.IDs.TMDB)) {
+			if strings.HasPrefix(r.IndexerID, "rss:") && r.Info.FullSeason {
+				candidates = append(candidates, r)
+			}
+		}
+	}
+	for _, r := range candidates {
+		if strings.HasPrefix(r.IndexerID, "rss:") {
+			switch core.QuickSource(ctx) {
+			case "":
+			case "torrent":
+				if r.Protocol != core.ProtocolTorrent {
+					continue
+				}
+			case "usenet":
+				if r.Protocol != core.ProtocolUsenet {
+					continue
+				}
+			default:
+				continue
+			}
+		}
 		if releaseparse.AssociationReason(req, r) != "" || releaseparse.ReferenceReason(r) != "" {
 			continue
 		}
