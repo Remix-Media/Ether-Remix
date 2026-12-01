@@ -30,12 +30,12 @@ it("permet d'ajouter plusieurs sites puis d'en retirer un", () => {
   });
   fireEvent.change(screen.getByLabelText("Clé d’API du site 2"), { target: { value: "k2" } });
   expect(JSON.parse(onChange.mock.lastCall![0])).toEqual([
-    { url: "https://a.example/rss" },
-    { url: "https://b.example/api", key: "k2" },
+    { url: "https://a.example/rss", proxyType: "direct" },
+    { url: "https://b.example/api", key: "k2", proxyType: "direct" },
   ]);
   fireEvent.click(screen.getByRole("button", { name: "Retirer le site 1" }));
   expect(JSON.parse(onChange.mock.lastCall![0])).toEqual([
-    { url: "https://b.example/api", key: "k2" },
+    { url: "https://b.example/api", key: "k2", proxyType: "direct" },
   ]);
 });
 
@@ -95,4 +95,37 @@ it("affiche l'erreur quand le test échoue", async () => {
   render(<PreTest values={{}} />);
   fireEvent.click(screen.getByRole("button", { name: /Tester les flux/i }));
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("réseau coupé"));
+});
+
+it("conserve le proxy de chaque source et efface les identifiants en changeant de relais", () => {
+  const onChange = vi.fn();
+  render(
+    <PreFeedsControl
+      value={JSON.stringify([
+        {
+          url: "https://a.example/rss",
+          proxyType: "mediaflow",
+          proxyUrl: "https://relay.example",
+          proxyAuth: "••••••",
+        },
+        { url: "https://b.example/rss", proxyType: "direct" },
+      ])}
+      onChange={onChange}
+      label="Sources"
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("Nom du site 1"), { target: { value: "A" } });
+  expect(JSON.parse(onChange.mock.lastCall![0])[0].proxyAuth).toBe("••••••");
+  fireEvent.change(screen.getByLabelText("Adresse du proxy du site 1"), {
+    target: { value: "https://other.example" },
+  });
+  expect(JSON.parse(onChange.mock.lastCall![0])[0].proxyAuth).toBe("");
+  expect(JSON.parse(onChange.mock.lastCall![0])[1].proxyType).toBe("direct");
+  fireEvent.click(screen.getByLabelText("Proxy du site 1"));
+  fireEvent.click(screen.getByRole("option", { name: "Connexion directe depuis Remix" }));
+  expect(JSON.parse(onChange.mock.lastCall![0])[0]).toEqual({
+    name: "A",
+    url: "https://a.example/rss",
+    proxyType: "direct",
+  });
 });

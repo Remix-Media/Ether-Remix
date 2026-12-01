@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-01-alko-libraries-and-background-work",
+    id: "2026-12-01-pre-source-proxy",
     version: "current",
+    date: "2026-12-01",
+    title: ["Une sortie réseau par source PRE", "A network route per PRE source"],
+    items: [
+      [
+        "Chaque source PRE ajoutée choisit le réglage global, une connexion directe, son propre proxy HTTP/HTTPS/SOCKS5 ou relais MediaFlow. Les nouvelles sources sont proposées en direct ; les sources existantes conservent leur choix global. Test et lectures automatiques respectent ce choix, sans repli direct en cas d’échec. L’interface indique quelle sortie est utilisée et les identifiants restent masqués.",
+        "Each added PRE source chooses the global setting, a direct connection, its own HTTP/HTTPS/SOCKS5 proxy or MediaFlow relay. New sources default to direct access; existing sources retain global routing. Tests and automatic reads follow this choice without direct fallback on failure. The interface explains the route and credentials stay masked.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-01-alko-libraries-and-background-work",
+    version: "0.2.37-remix.178.1",
     date: "2026-12-01",
     title: [
       "Bibliothèques Alkodiques et traitements de fond",

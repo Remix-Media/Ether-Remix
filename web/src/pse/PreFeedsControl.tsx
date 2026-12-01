@@ -1,4 +1,4 @@
-import { Button, Input } from "@braedonsaunders/appkit-ui";
+import { Button, Input, Select } from "@braedonsaunders/appkit-ui";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getLocale } from "../i18n";
@@ -9,6 +9,9 @@ interface Row {
   name?: string;
   url: string;
   key?: string;
+  proxyType?: string;
+  proxyUrl?: string;
+  proxyAuth?: string;
 }
 
 const blank = (r: Row) => !r.url.trim() && !(r.name ?? "").trim() && !(r.key ?? "").trim();
@@ -18,7 +21,14 @@ function parse(value: string): Row[] {
   try {
     const list = JSON.parse(value) as Row[];
     return Array.isArray(list)
-      ? list.map((r) => ({ name: r.name ?? "", url: r.url ?? "", key: r.key ?? "" }))
+      ? list.map((r) => ({
+          name: r.name ?? "",
+          url: r.url ?? "",
+          key: r.key ?? "",
+          proxyType: r.proxyType ?? "",
+          proxyUrl: r.proxyUrl ?? "",
+          proxyAuth: r.proxyAuth ?? "",
+        }))
       : [];
   } catch {
     return [];
@@ -32,6 +42,10 @@ function serialize(rows: Row[]): string {
     .map((r) => ({
       ...(r.name?.trim() ? { name: r.name.trim() } : {}),
       url: r.url.trim(),
+      ...(r.proxyType ? { proxyType: r.proxyType } : {}),
+      ...(["proxy", "mediaflow"].includes(r.proxyType ?? "")
+        ? { proxyUrl: (r.proxyUrl ?? "").trim(), proxyAuth: (r.proxyAuth ?? "").trim() }
+        : {}),
       ...(r.key?.trim() ? { key: r.key.trim() } : {}),
     }));
   return kept.length ? JSON.stringify(kept) : "";
@@ -110,13 +124,85 @@ export function PreFeedsControl({
           >
             <Trash2 className="h-4 w-4" aria-hidden="true" />
           </Button>
+          <div className="space-y-2 md:col-span-4">
+            <label className="block text-sm">
+              {L("Sortie réseau de cette source", "Network route for this source")}
+              <Select
+                aria-label={L(`Proxy du site ${i + 1}`, `Site ${i + 1} proxy`)}
+                value={r.proxyType ?? ""}
+                onChange={(e) =>
+                  edit(i, { proxyType: e.target.value, proxyUrl: "", proxyAuth: "" })
+                }
+              >
+                <option value="">{L("Réglage global PRE", "Global PRE setting")}</option>
+                <option value="direct">
+                  {L("Connexion directe depuis Remix", "Direct connection from Remix")}
+                </option>
+                <option value="proxy">
+                  {L(
+                    "Proxy HTTP / HTTPS / SOCKS5 propre à cette source",
+                    "HTTP / HTTPS / SOCKS5 proxy for this source",
+                  )}
+                </option>
+                <option value="mediaflow">
+                  {L("Relais MediaFlow propre à cette source", "MediaFlow relay for this source")}
+                </option>
+              </Select>
+            </label>
+            {["proxy", "mediaflow"].includes(r.proxyType ?? "") && (
+              <div className="grid gap-2 md:grid-cols-2">
+                <Input
+                  aria-label={L(`Adresse du proxy du site ${i + 1}`, `Site ${i + 1} proxy address`)}
+                  placeholder="https://…"
+                  value={r.proxyUrl ?? ""}
+                  spellCheck={false}
+                  onChange={(e) =>
+                    edit(i, {
+                      proxyUrl: e.target.value,
+                      proxyAuth: r.proxyAuth?.includes("••") ? "" : r.proxyAuth,
+                    })
+                  }
+                />
+                <Input
+                  aria-label={L(
+                    `Identifiants du proxy du site ${i + 1}`,
+                    `Site ${i + 1} proxy credentials`,
+                  )}
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={L(
+                    "utilisateur:mot de passe ou mot de passe API MediaFlow",
+                    "user:password or MediaFlow API password",
+                  )}
+                  value={r.proxyAuth ?? ""}
+                  onChange={(e) => edit(i, { proxyAuth: e.target.value })}
+                />
+              </div>
+            )}
+            <p className="text-sm text-fg-muted">
+              {!r.proxyType || r.proxyType === "global"
+                ? L(
+                    "Cette source utilise la sortie globale ci-dessous, y compris si vous la modifiez. Elle verra l’IP de cette sortie.",
+                    "This source uses the global route below, including future changes. It will see that route’s IP.",
+                  )
+                : r.proxyType === "direct"
+                  ? L(
+                      "Cette source voit l’IP de sortie du serveur Remix. Le proxy global PRE ne s’applique pas.",
+                      "This source sees the Remix server’s outbound IP. The global PRE proxy does not apply.",
+                    )
+                  : L(
+                      "Cette source voit l’IP de sortie de ce proxy ou relais. Aucun repli direct en cas d’échec.",
+                      "This source sees this proxy or relay’s outbound IP. No direct fallback on failure.",
+                    )}
+            </p>
+          </div>
         </div>
       ))}
       <Button
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => setRows([...rows, { name: "", url: "", key: "" }])}
+        onClick={() => setRows([...rows, { name: "", url: "", key: "", proxyType: "direct" }])}
       >
         <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
         {L("Ajouter un site", "Add a site")}

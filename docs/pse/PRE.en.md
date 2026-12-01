@@ -19,9 +19,17 @@ In the console: **Remix → Indexing → Pre (beta)**, then **Enable** and save.
 | Public feeds | [predb.net](https://api.predb.net/feed/) (general feed) and its [anime API](https://api.predb.net/?type=section&q=ANiME), then predb.me: [movies](https://predb.me/?cats=movies&rss=1), [shows](https://predb.me/?cats=tv&rss=1), [anime](https://predb.me/?cats=anime&rss=1). Untick to use only your own sites. |
 | Languages kept | FRENCH / VF, MULTi, VOSTFR / SUBFRENCH. “Other language + MULTi” releases and fixes (FIX) are always dropped. |
 | Other sites (RSS feed or API) | As many sites as you like (20 at most): an optional name, the address of an RSS feed or JSON API, and an optional API key per site (sent as an `X-API-Key` header to that site only, never shown again, not resent after a redirect to another host). `http` or `https` addresses without credentials inside. In the statistics they are called “Site 1”, “Site 2”… (or the name you gave). |
-| Proxy for PRE calls | None (direct read), **HTTP/SOCKS proxy** (`http://`, `https://`, `socks5://`) or **MediaFlow relay** (e.g. `https://mediaflow.example`). `user:password` credentials for the proxy, or the MediaFlow API password. Applies to public feeds and your personal sites. Useful when the server is at a host whose addresses predb.me refuses. |
+| Proxy for PRE calls | None (direct read), **HTTP/SOCKS proxy** (`http://`, `https://`, `socks5://`) or **MediaFlow relay** (e.g. `https://mediaflow.example`). `user:password` credentials for the proxy, or the MediaFlow API password. Applies to public feeds and added sources set to “global”. Useful when the server is at a host whose addresses predb.me refuses. |
 | Delay before counting (advanced) | 1 h by default: a pre only counts this long after its announcement. `0s`: immediately. |
 | Read interval (advanced) | 1 min by default (the predb.net feed only keeps the 20 latest announcements), 30 s minimum. |
+
+## Network route for each added source
+
+Each added source chooses **Global PRE setting**, **Direct connection from Remix**, **HTTP / HTTPS / SOCKS5 proxy** or **MediaFlow relay** with its own address and credentials. Tests and automatic reads follow this choice without falling back to direct access or the global proxy when a source proxy fails.
+
+New sources default to **direct connections**; existing sources without an explicit choice keep the global setting. Review each existing source: inheriting sources also follow future global changes. Sites see the Remix server’s outbound IP for direct access, or the chosen proxy/relay’s outbound IP. A relay at home can therefore reveal your personal IP to the queried site.
+
+Proxy credentials are masked after saving and must be entered again if the source, proxy type or proxy address changes. “Test the feeds” makes real requests using the displayed settings, even without saving them.
 
 ## How it works
 

@@ -20,9 +20,12 @@ import (
 // PreFeedConf est un flux RSS ou une API personnels, avec sa clé facultative.
 // La clé n'est envoyée qu'en en-tête X-API-Key, à cette adresse seulement.
 type PreFeedConf struct {
-	Name string `json:"name,omitempty"`
-	URL  string `json:"url"`
-	Key  string `json:"key,omitempty"`
+	Name      string `json:"name,omitempty"`
+	URL       string `json:"url"`
+	Key       string `json:"key,omitempty"`
+	ProxyType string `json:"proxyType,omitempty"`
+	ProxyURL  string `json:"proxyUrl,omitempty"`
+	ProxyAuth string `json:"proxyAuth,omitempty"`
 }
 
 // PreProxy fait passer les appels PRE (flux publics et flux privés) par un proxy ou un
@@ -119,7 +122,9 @@ func parsePreFeeds(raw string) []PreFeedConf {
 		if !ok || len(out) >= preDBMaxFeeds {
 			continue
 		}
-		out = append(out, PreFeedConf{Name: strings.TrimSpace(f.Name), URL: u, Key: strings.TrimSpace(f.Key)})
+		f.Name, f.URL, f.Key = strings.TrimSpace(f.Name), u, strings.TrimSpace(f.Key)
+		f.ProxyType, f.ProxyURL, f.ProxyAuth = strings.TrimSpace(f.ProxyType), strings.TrimSpace(f.ProxyURL), strings.TrimSpace(f.ProxyAuth)
+		out = append(out, f)
 	}
 	return out
 }
@@ -147,14 +152,17 @@ func (p PreProxy) Problem() string {
 		if p.Auth == "" {
 			return "mot de passe API du relais manquant"
 		}
+	default:
+		return "type de proxy invalide"
 	}
 	return ""
 }
 
 // preFeed est un flux à lire : public ou personnel.
 type preFeed struct {
-	id, label, url, key string
-	public              bool
+	id, label, url, key            string
+	public                         bool
+	proxyType, proxyURL, proxyAuth string
 }
 
 func (c PreDBSettings) feeds() []preFeed {
@@ -165,7 +173,7 @@ func (c PreDBSettings) feeds() []preFeed {
 		}
 	}
 	for i, f := range c.Feeds {
-		out = append(out, preFeed{id: preFeedID(false, "", i+1), label: f.Name, url: f.URL, key: f.Key})
+		out = append(out, preFeed{id: preFeedID(false, "", i+1), label: f.Name, url: f.URL, key: f.Key, proxyType: f.ProxyType, proxyURL: f.ProxyURL, proxyAuth: f.ProxyAuth})
 	}
 	return out
 }
@@ -200,6 +208,14 @@ func preProxyTransport(p PreProxy) (*http.Transport, error) {
 // fetchPre lit un flux. Les flux publics comme les flux privés passent par le proxy ou le
 // relais choisi, s'il y en a un ; la clé d'un flux privé n'est envoyée qu'en en-tête.
 func fetchPre(ctx context.Context, f preFeed, cfg PreDBSettings) ([]PreItem, error) {
+	// Résoudre la sortie avant tout appel. Un type inconnu échoue sans repli.
+	switch f.proxyType {
+	case "", "global":
+	case "direct":
+		cfg.Proxy = PreProxy{}
+	default:
+		cfg.Proxy = PreProxy{Type: f.proxyType, URL: f.proxyURL, Auth: f.proxyAuth}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.url, nil)
 	if err != nil {
 		return nil, errors.New("adresse invalide")

@@ -123,6 +123,8 @@ Pour migrer depuis Ether, sauvegardez `/config`, arrêtez l’ancien serveur et 
 | Fonctions, bibliothèques, partage et clients | [Fonctionnalités détaillées](docs/pse/FEATURES.fr.md) |
 | Catalogue, recherche et priorités | [Catalogue](docs/pse/CATALOGUE.fr.md) · [Index des releases](docs/pse/RELEASE_LIBRARY.fr.md) · [Priorités](docs/pse/QUICK_SOURCES.fr.md) |
 | Enrichissement du catalogue | [StreamFusion](docs/pse/STREAMFUSION.fr.md) · [SeerrCatalog](docs/pse/SEERRCATALOG.fr.md) · [Pre](docs/pse/PRE.fr.md) |
+
+Les sources PRE ajoutées disposent chacune de leur sortie réseau : réglage global, connexion directe, proxy HTTP/HTTPS/SOCKS5 ou relais MediaFlow, sans repli direct en cas d’échec. [Guide PRE](docs/pse/PRE.fr.md).
 | Téléchargement et sources distantes | [Torrent](docs/pse/TORRENT.fr.md) · [Seedstrem](docs/pse/SEEDSTREM.fr.md) · [XDCC](docs/pse/XDCC.fr.md) · [FTP/SFTP](docs/pse/FTP.fr.md) · [aMule/slskd](docs/pse/PEER.fr.md) |
 | Musique, playlists et découverte | [Sources audio](docs/pse/AUDIO-SOURCES.fr.md) · [Playlists/AudioMuse](docs/pse/MUSIC-FLOWS.fr.md) · [Digarr](docs/pse/DIGARR.fr.md) |
 | Réseau et sous-titres | [AllDebrid/MediaFlow/proxys](docs/alldebrid-mediaflow.md) · [SubMaker](docs/pse/SUBMAKER.fr.md) |

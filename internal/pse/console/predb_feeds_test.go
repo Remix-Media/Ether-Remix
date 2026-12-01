@@ -147,3 +147,40 @@ func TestFeedsKeyKeptWhenOnlyPathChanges(t *testing.T) {
 		t.Fatalf("%+v", list)
 	}
 }
+
+func TestFeedProxyValidationAndSecretBinding(t *testing.T) {
+	raw := `[{"url":"https://feed.example/rss","proxyType":"mediaflow","proxyUrl":"https://relay.example","proxyAuth":"fixture-password"}]`
+	normalized, err := validateFeeds(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := displayFeeds(normalized)
+	if strings.Contains(shown, "fixture-password") {
+		t.Fatal("proxy password exposed")
+	}
+	if restored := restoreFeeds(shown, normalized); restored != normalized {
+		t.Fatal("proxy password not preserved")
+	}
+	for _, changed := range []string{
+		strings.Replace(shown, "relay.example", "other.example", 1),
+		strings.Replace(shown, "feed.example", "other.example", 1),
+		strings.Replace(shown, "mediaflow", "proxy", 1),
+	} {
+		if _, err := validateFeeds(restoreFeeds(changed, normalized)); err == nil {
+			t.Fatal("secret transferred to a different route")
+		}
+	}
+	for _, bad := range []string{
+		strings.Replace(raw, "mediaflow", "unknown", 1),
+		strings.Replace(raw, "https://relay.example", "https://user:pass@relay.example", 1),
+		strings.Replace(raw, "fixture-password", "", 1),
+	} {
+		if _, err := validateFeeds(bad); err == nil {
+			t.Fatal("invalid proxy accepted")
+		}
+	}
+	direct, err := validateFeeds(strings.Replace(raw, "mediaflow", "direct", 1))
+	if err != nil || strings.Contains(direct, "fixture-password") || strings.Contains(direct, "relay.example") {
+		t.Fatal("unused proxy credentials retained")
+	}
+}

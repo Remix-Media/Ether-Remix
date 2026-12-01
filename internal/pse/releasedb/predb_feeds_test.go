@@ -7,6 +7,7 @@ import (
 	"crypto/cipher"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -189,6 +190,11 @@ func TestFetchPreThroughMediaFlowRelay(t *testing.T) {
 	if _, err := fetchPre(context.Background(), preFeed{url: "https://api.exemple.net/api/v1/releases", key: testKey}, cfg); err != nil || gotKey != testKey || gotTarget != "https://api.exemple.net/api/v1/releases" {
 		t.Fatalf("flux privé via MediaFlow : %v clé %q cible %q", err, gotKey, gotTarget)
 	}
+	// Une source impose son propre relais même quand le global est invalide.
+	override := preFeed{url: "https://private.example/rss", proxyType: "mediaflow", proxyURL: relay.URL, proxyAuth: "s3cret"}
+	if _, err := fetchPre(context.Background(), override, PreDBSettings{Proxy: PreProxy{Type: "proxy"}}); err != nil || gotTarget != override.url {
+		t.Fatalf("relais par source : %v", err)
+	}
 	cfg.Proxy.Auth = "mauvais"
 	if _, err := fetchPre(context.Background(), preFeed{url: "https://predb.me/?cats=tv&rss=1", public: true}, cfg); err == nil || err.Error() != "relais refusé (401)" {
 		t.Fatalf("mot de passe refusé : %v", err)
@@ -232,4 +238,50 @@ func mustJSON(t *testing.T, v any) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func TestPrePerSourceRoutingNeverFallsBack(t *testing.T) {
+	var directHits, globalHits, privateHits int
+	server := func(hits *int) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			*hits++
+			w.Write([]byte(rssSample))
+		}))
+	}
+	direct, global, private := server(&directHits), server(&globalHits), server(&privateHits)
+	defer direct.Close()
+	defer global.Close()
+	defer private.Close()
+	oldClient, oldValidate := preClient, preValidateTarget
+	preClient = direct.Client()
+	preValidateTarget = func(context.Context, string) error { return nil }
+	defer func() { preClient, preValidateTarget = oldClient, oldValidate }()
+	cfg := LoadPreDBSettingsWith(getFrom(map[string]string{
+		"PSE_PREDB_PUBLIC": "off", "PSE_PREDB_PROXY_TYPE": "proxy", "PSE_PREDB_PROXY_URL": global.URL,
+		"PSE_PREDB_FEEDS": fmt.Sprintf(`[{"url":%q,"proxyType":"direct"},{"url":%q},{"url":%q,"proxyType":"proxy","proxyUrl":%q}]`, direct.URL, direct.URL, direct.URL, private.URL),
+	}))
+	for _, feed := range cfg.feeds() {
+		if _, _, err := readPreFeed(context.Background(), feed, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if directHits != 1 || globalHits != 1 || privateHits != 1 {
+		t.Fatalf("routes: %d %d %d", directHits, globalHits, privateHits)
+	}
+	private.Close()
+	feed := cfg.feeds()[2]
+	for _, mode := range []string{"proxy", "unknown", "mediaflow"} {
+		feed.proxyType = mode
+		if _, _, err := readPreFeed(context.Background(), feed, cfg); err == nil {
+			t.Fatalf("%s should fail", mode)
+		}
+	}
+	if directHits != 1 || globalHits != 1 {
+		t.Fatal("unexpected fallback")
+	}
+	// A broken global proxy must not prevent an explicit direct source.
+	cfg.Proxy.URL = ""
+	if _, _, err := readPreFeed(context.Background(), cfg.feeds()[0], cfg); err != nil {
+		t.Fatal(err)
+	}
 }
