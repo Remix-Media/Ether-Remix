@@ -42,7 +42,7 @@ func (l Library) PruneSelection(ctx context.Context) (int64, error) {
 			return removed, err
 		}
 		if len(batch) == 0 {
-			return removed, nil
+			return removed, RebuildAlkoTitles(ctx, l.Store.db)
 		}
 		for _, e := range batch {
 			cursor = e.row

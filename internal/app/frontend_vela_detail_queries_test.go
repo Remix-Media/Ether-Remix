@@ -120,27 +120,26 @@ func TestVelaDetailBoundedQueries(t *testing.T) {
 			if slots, err := a.resolver.Variants(local, reqVariants, 4); err != nil || len(slots) == 0 {
 				t.Fatalf("immediate slots: %v %v", slots, err)
 			}
-			deadline := time.Now().Add(5 * time.Second)
-			for {
-				completed, err := a.resolver.Variants(local, reqVariants, 4)
-				if err != nil || len(completed) == 0 {
-					t.Fatalf("completed snapshot: %v %v", completed, err)
-				}
-				checked := false
-				for _, version := range completed {
-					if version.Release.ID == "blocked" {
-						t.Fatal("completed snapshot advertised a policy-blocked source")
-					}
-					checked = checked || version.Release.ID != version.ID
-				}
-				if checked {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("completed snapshot never supplied a checked source")
-				}
-				time.Sleep(10 * time.Millisecond)
+			wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			if err := a.resolver.AwaitDetailVariants(wait, reqVariants, 4); err != nil {
+				t.Fatal(err)
 			}
+			completed, err := a.resolver.Variants(local, reqVariants, 4)
+			if err != nil || len(completed) == 0 {
+				t.Fatalf("completed snapshot: %v %v", completed, err)
+			}
+			checked := false
+			for _, version := range completed {
+				if version.Release.ID == "blocked" {
+					t.Fatal("completed snapshot advertised a policy-blocked source")
+				}
+				checked = checked || version.Release.ID != version.ID
+			}
+			if !checked {
+				t.Fatal("completed snapshot never supplied a checked source")
+			}
+
 		})
 	}
 }

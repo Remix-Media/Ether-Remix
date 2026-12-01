@@ -125,3 +125,52 @@ func TestVisibilityChunkingAndMissingMetadata(t *testing.T) {
 		t.Fatalf("allowlist %d %v", len(got), err)
 	}
 }
+
+func TestAlkoAvailabilityIntersectsLibraryAndSurvivesReload(t *testing.T) {
+	s, cols := newTest(t)
+	t.Setenv("PSE_ALKO", "on")
+	t.Setenv("PSE_ALKO_KEY", "test-key")
+	t.Setenv("PSE_ALKO_URL", "http://alko.test")
+	ctx := t.Context()
+	_, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS catalog_titles(key INTEGER PRIMARY KEY,type TEXT,year INTEGER)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []core.RatingKey{core.MovieKey(1), core.MovieKey(2), core.ShowKey(3)}
+	for _, k := range keys {
+		if _, err = s.db.Exec(`INSERT INTO catalog_titles(key,type,year) VALUES(?,?,2020)`, int64(k), "movie"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = s.db.Exec(`INSERT INTO pse_alko_titles(title_key,episodes) VALUES(?,0),(?,1)`, int64(keys[0]), int64(keys[2])); err != nil {
+		t.Fatal(err)
+	}
+	cols.keys["1"] = keys
+	cols.specs[0].MediaType = "mixed"
+	l, err := s.Create(ctx, Library{Name: "Alko", Type: TypeMixed, Collections: []string{"1"}, Visibility: &VisibilityPolicy{Default: "show", Availability: "alko"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s.Libraries()[0].Visibility.Availability != "alko" {
+		t.Fatal("availability lost")
+	}
+	got, err := s.filterKeys(ctx, keys, l.Visibility)
+	if err != nil || !reflect.DeepEqual(got, []core.RatingKey{keys[0], keys[2]}) {
+		t.Fatalf("%v %v", got, err)
+	}
+	view, err := s.view(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view["libraries"].([]map[string]any)[0]["visibility"] == nil {
+		t.Fatal("API omitted saved policy")
+	}
+	t.Setenv("PSE_ALKO", "off")
+	got, err = s.filterKeys(ctx, keys, l.Visibility)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("disabled: %v %v", got, err)
+	}
+}

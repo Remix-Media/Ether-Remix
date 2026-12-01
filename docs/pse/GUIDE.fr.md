@@ -493,3 +493,9 @@ Un nouvel essai réutilise les éléments déjà créés, y compris après une e
 Dans `/ether/home`, sélectionnez le même spectateur et le même type d’appareil que dans Plex : « Spectateur type » ne représente pas un compte personnalisé. Les réglages globaux et les remplacements du spectateur se cumulent. L’aperçu de « Reprendre » inclut les épisodes suivants ; « À suivre » est masqué lorsqu’il répète les mêmes épisodes. Les pages recommandées Films et Séries restent indépendantes de l’accueil.
 
 Plex Web et les applications peuvent présenter les cartes différemment et conserver une ancienne réponse en cache. Après une modification, rechargez l’accueil du client. Les requêtes par bibliothèque ne doivent pas ajouter toutes les rangées Films puis Séries à l’accueil. Infuse conserve sa présentation spécifique par collections.
+
+## Bibliothèques Alkodiques et recherche de fond
+
+Dans **Contenus visibles** d’une bibliothèque Remix, l’option **Seulement les titres disponibles sur Alkodiques** conserve les titres de la dernière synchronisation dont les références ont été acceptées. Une série avec au moins un épisode apparaît ; SFR vérifie les liens. Le filtre exige une source Alkodiques active, se combine aux règles de visibilité et reste propre à cette bibliothèque. [Détails](ALKODIQUES.fr.md).
+
+Avec les imports SFR/Alkodiques, la recherche automatique peut rester désactivée. Modifier uniquement son activation, ses sources, ses types, son rythme ou son quota relance cet indexeur sans vider les caches de lecture ni réveiller les recalculs de bibliothèques. Les changements sont appliqués à chaud depuis la console.

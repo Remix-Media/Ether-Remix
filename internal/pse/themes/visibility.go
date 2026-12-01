@@ -8,6 +8,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/libraryfilter"
+	"github.com/braedonsaunders/ether/internal/pse/alko"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -18,8 +19,9 @@ func init() {
 // VisibilityPolicy is local to a Remix library. It never changes catalogue metadata,
 // the source collections, another library, or the viewer's parental controls.
 type VisibilityPolicy struct {
-	Rules   []core.LibraryExclusion `json:"rules"`
-	Default string                  `json:"default"`
+	Availability string                  `json:"availability,omitempty"`
+	Rules        []core.LibraryExclusion `json:"rules"`
+	Default      string                  `json:"default"`
 }
 
 func visibilityJSON(p *VisibilityPolicy) string { b, _ := json.Marshal(p); return string(b) }
@@ -34,6 +36,9 @@ func cloneVisibility(p *VisibilityPolicy) *VisibilityPolicy {
 func compileVisibility(p *VisibilityPolicy) (*libraryfilter.Filter, error) {
 	if p == nil {
 		return libraryfilter.CompilePolicy(nil, "show")
+	}
+	if p.Availability != "" && p.Availability != "alko" {
+		return nil, fmt.Errorf("disponibilité inconnue")
 	}
 	// Scopes elsewhere in Ether have different meanings. A Remix policy is always
 	// scoped to this library, including its rows, scoped search and membership grants.
@@ -50,10 +55,16 @@ func (s *Service) filterKeys(ctx context.Context, keys []core.RatingKey, p *Visi
 	if err != nil {
 		return nil, err
 	}
-	if f.Passive() || len(keys) == 0 {
+	if (f.Passive() && (p == nil || p.Availability == "")) || len(keys) == 0 {
 		return keys, nil
 	}
 	hidden, params := f.SQLHidden()
+	if p != nil && p.Availability == "alko" {
+		if !alko.LoadSettings().Enabled {
+			return []core.RatingKey{}, nil
+		}
+		hidden = "(" + hidden + ") OR NOT EXISTS (SELECT 1 FROM pse_alko_titles a WHERE a.title_key=t.key)"
+	}
 	allowed := make(map[core.RatingKey]bool, len(keys))
 	for batch := range store.Chunks(keys, 200) {
 		args := append([]any(nil), params...)
@@ -88,7 +99,7 @@ func (s *Service) filterKeys(ctx context.Context, keys []core.RatingKey, p *Visi
 				if k.Kind() == core.KindShow {
 					typ = core.TypeShow
 				}
-				allowed[k] = !f.Hidden(&core.Title{Key: k, Type: typ})
+				allowed[k] = (p == nil || p.Availability == "") && !f.Hidden(&core.Title{Key: k, Type: typ})
 			}
 		}
 	}
