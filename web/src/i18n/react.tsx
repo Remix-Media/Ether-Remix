@@ -70,10 +70,12 @@ export function useLocale(): LocaleState {
 /** Language dropdown; each language is listed by its own name. */
 export function LanguagePicker({
   iconOnly,
+  compact,
   side = "top",
   className,
 }: {
   iconOnly?: boolean;
+  compact?: boolean;
   side?: "top" | "bottom";
   className?: string;
 }) {
@@ -98,6 +100,14 @@ export function LanguagePicker({
       ariaLabel={t("Display language")}
       searchPlaceholder={t("Search languages…")}
       iconOnly={iconOnly}
+      trigger={
+        compact && !iconOnly ? (
+          <>
+            <Globe size={14} className="shrink-0 text-fg-muted" aria-hidden />
+            <span>{locale.toUpperCase()}</span>
+          </>
+        ) : undefined
+      }
       side={side}
       className={className}
     />

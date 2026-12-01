@@ -621,30 +621,32 @@ function Shell() {
                   </Button>
                 ) : null}
               </div>
-              <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-2">
+              <div className="flex min-w-0 flex-col gap-2 border-t border-border-subtle pt-2">
                 <PseVersionLink
                   version={version}
-                  className="min-w-0 truncate text-xs text-fg-subtle"
+                  className="min-w-0 whitespace-normal break-all text-xs text-fg-muted"
                 />
-                <div className="-mr-1 flex shrink-0 items-center gap-1">
-                  <LanguagePicker className="h-8 shrink-0 px-2 text-xs" />
-                  <RemixAppearance />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <RemixRepositoryLinks align="start" />
+                  <div className="-mr-1 flex shrink-0 items-center gap-1">
+                    <LanguagePicker compact className="h-8 shrink-0 px-2 text-xs" />
+                    <RemixAppearance />
+                  </div>
                 </div>
               </div>
-              <RemixRepositoryLinks />
             </div>
           )
         }
         sidebarFooter={
           <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <PseVersionLink
-                version={version}
-                className="min-w-0 truncate px-1 text-xs text-fg-subtle"
-              />
-              <LanguagePicker className="h-7 shrink-0 px-1.5 text-xs" />
+            <PseVersionLink
+              version={version}
+              className="min-w-0 whitespace-normal break-all px-1 text-xs text-fg-muted"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <RemixRepositoryLinks align="start" />
+              <LanguagePicker compact className="h-7 shrink-0 px-1.5 text-xs" />
             </div>
-            <RemixRepositoryLinks />
           </div>
         }
         sidebarCollapsedFooter={
