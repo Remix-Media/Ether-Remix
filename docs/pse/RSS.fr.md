@@ -37,4 +37,4 @@ La page est accessible dans **Remix → Catalogues RSS** et **Bibliothèque → 
 
 Une API Newznab/Torznab peut servir directement de flux : collez son URL complète de recherche avec ses paramètres et sa clé, si elle renvoie du XML RSS 2.0. Aucun adaptateur propre à un site n’est nécessaire. Une réponse JSON, HTML ou une erreur API ne constitue pas un flux compatible. Utilisez **Tester ce flux** avant d’enregistrer.
 
-Pour une source qui doit passer par un VPN, configurez le proxy Gluetun dans **Réglages → Général → Proxy pour les sources** et activez la route **Indexeurs** avant tout test ou actualisation. Le relais MediaFlow réservé à AllDebrid ne couvre pas automatiquement les flux RSS.
+Pour une source qui doit passer par un VPN, configurez le proxy Gluetun dans **Système → Général → Comment Ether rejoint Internet** (`/ether/server`), activez **Faire passer les sources par un proxy** et cochez **Indexeurs et sites intégrés** avant tout test ou actualisation. Le relais MediaFlow réservé à AllDebrid ne couvre pas automatiquement les flux RSS.

@@ -37,4 +37,4 @@ Open **Remix → RSS catalogues** or **Library → RSS catalogues**, in simple o
 
 A Newznab/Torznab API can serve as a feed: paste its complete search URL with its parameters and API key, provided it returns RSS 2.0 XML. No site-specific adapter is needed. JSON, HTML or an API error is not a compatible feed. Use **Test feed** before saving.
 
-For a source that requires VPN routing, configure the Gluetun proxy under **Settings → General → Source proxy** and enable **Indexers** before testing or refreshing. The AllDebrid MediaFlow relay does not automatically cover RSS feeds.
+For a source that requires VPN routing, configure the Gluetun proxy under **System → General → How Ether reaches the internet** (`/ether/server`), enable **Send sources through a proxy** and select **Indexers and built-in sites** before testing or refreshing. The AllDebrid MediaFlow relay does not automatically cover RSS feeds.
