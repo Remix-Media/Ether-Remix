@@ -15,7 +15,23 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 [Features](#features) · [Sources](#sources) · [Apps](#apps) · [Installation](#get-started) · [Documentation](#documentation)
 
-You supply the required sources and accounts. For debrid and Usenet, Remix finds a release matching your criteria and streams it without mandatory advance downloads or Sonarr/Radarr, a download client or a mount to scan. It can coexist with an existing Plex, Jellyfin or Emby server. Optional sources have their own storage requirements, described below. A catalogue entry does not guarantee playback.
+> **Remix Média includes no content sources by default. Each user must add and configure their own sources.** The integrations listed here are connection options, not supplied content.
+
+- **On demand**: debrid and Usenet can stream without mandatory advance downloads, Sonarr/Radarr or a mount to scan.
+- **Alongside your setup**: Remix can coexist with an existing Plex, Jellyfin or Emby server.
+- **Depending on your sources**: some connectors write to disk. A catalogue entry does not guarantee playback.
+
+## Screenshots
+
+Screenshots with fictional data.
+
+| WebUI: browse the catalogue | Client: Jellyfin Web |
+| --- | --- |
+| [![Fictional catalogue in the WebUI](docs/screenshots/console-catalogue.jpg)](docs/screenshots/console-catalogue.jpg) | [![Fictional catalogue in Jellyfin Web](docs/screenshots/jellyfin-demo.jpg)](docs/screenshots/jellyfin-demo.jpg) |
+
+| Stremio: addon catalogue | WebUI: library management |
+| --- | --- |
+| [![Stremio](docs/screenshots/stremio-demo.jpg)](docs/screenshots/stremio-demo.jpg) | [![WebUI](docs/screenshots/console-libraries.jpg)](docs/screenshots/console-libraries.jpg) |
 
 <a id="nav-remix-features"></a>
 <a id="features"></a>
@@ -34,25 +50,71 @@ You supply the required sources and accounts. For debrid and Usenet, Remix finds
 
 ## What you can do
 
-| Use | Features |
-| --- | --- |
-| **Movies, shows and anime** | TMDB catalogue, French/MULTi preferences, quality rules, subtitled exceptions, SubMaker subtitles and translation. |
-| **Music** | Deezer catalogue, local files and iBroadcast; favourites, history, personal playlists, imports and scheduled mixes; [browse genres, countries and new releases](docs/pse/MUSIC-EXPLORE.en.md). |
-| **RSS catalogues** | Available under **Remix** and **Library**, with scrolling, persistent actions and feed testing before saving: custom names, deduplicated feeds, named movie/TV libraries and rows in their recommendations or Home. Optional per-feed routing: global, direct, HTTP/HTTPS/SOCKS5 or MediaFlow, without direct fallback. Playback uses your usual sources and recognised NZB/torrent links. [Guide](docs/pse/RSS.en.md). |
-| **Libraries and home** | Themed collections, per-library Remix visibility rules, JukeBox setup, Xperience imports, layout templates, posters and custom navigation cards. |
-| **Sources and playback** | Configurable priorities, background searches and a shared release index; media identity, language and quality checks; warm-ups identified in History, including quick setup. |
-| **Viewers and tracking** | Private or shared access, parental controls and stream limits; cross-app resume, new episodes in Continue Watching, Scrob, Last.fm and statistics. |
-| **Console** | French interface, eight-step setup assistant with a preview before applying, Simple/Expert modes, diagnostics and appearance settings. |
+### 🎬 Watch your way
 
-Remix libraries can limit their contents to Alkodiques titles from the latest synchronization accepted by their profiles. SFR remains responsible for checking links; a show is visible when at least one episode is available. Background-search pace, quota and source changes apply live without clearing playback caches; playable-only recalculation processes titles in small batches.
+- **Movies, shows, anime, concerts and stage performances**: one catalogue in the applications you already use.
+- **Languages and quality**: VF, VFF, VFQ, MULTi and VOSTFR exceptions; profiles per library or collection, resolution, codecs, HDR and size.
+- **Filtered catalogues**: “playable only” mode, Alkodiques libraries and visibility rules for each library.
+- **Subtitles**: external providers and optional French translation with SubMaker.
 
-Ether navigation improvements limit Plex rendering to requested cards and batch metadata reads. SQLite catalogue writes use bounded batches; Remix collections retain their permissions, local origins and RSS feeds.
+### 🗂️ Build your libraries and home screen
 
-In Plex, **Categories** lets you browse available genres, with counts and pagination compatible with recent clients.
+- **Themed collections**: genres, studios, services, anime, documentaries or personal selections; genre categories in Plex.
+- **Quick setup**: JukeBox lists, Xperience imports and Stremio catalogues; adjustable collection refresh intervals.
+- **RSS catalogues**: multiple deduplicated feeds, tests before saving, Movies/Shows libraries and recommendation rows.
+- **Your presentation**: ordered rows, reusable layout templates, navigation cards, artwork packs and custom posters.
 
-Use **Recommendations** to arrange home and library rows for your viewers. Templates save and reapply layouts. Sharing also applies to Remix libraries in Plex, Stremio and Jellyfin; Jellyfin offers exclusion rules for latest additions. [Detailed features](docs/pse/FEATURES.en.md).
+### 🎵 Listen, explore and create playlists
 
-Local folders and iBroadcast accounts are private by default, with optional sharing. Remix reports missing or problematic files without deleting originals. Light lists avoid enrichment while browsing; details load when opening an item or starting playback.
+- **Your music together**: the Deezer catalogue, local files and iBroadcast accounts, depending on configured sources.
+- **Discovery**: genres, country charts, new releases and similar artists; optional AudioMuse and Digarr recommendations.
+- **Personal playlists**: Deezer, Spotify, ListenBrainz and CSV/XSPF imports; scheduled syncs and mixes per viewer.
+- **Listening habits**: favourites, history, Last.fm scrobbling and statistics; Plexamp, Jellyfin clients and Subsonic apps.
+
+### 🔌 Connect sources and prepare playback
+
+- **Choose your sources**: debrid, Usenet, Stremio addons, indexers and optional connectors listed [below](#sources).
+- **Advance searching**: a shared release index, priorities, per-source budgets and searches paused during playback.
+- **Controlled selection**: media identity, language and quality checks; fallback sources according to your settings.
+- **Your files**: personal videos and local music, folders or network mounts, missing-file diagnostics without deleting originals.
+
+### 👥 Keep your progress and choose what to share
+
+- **Per-viewer access**: permitted libraries, private or shared sources, parental controls and stream limits.
+- **Resume across apps**: history and Continue Watching, including new episodes of followed shows.
+- **External tracking**: Plex history imports, Scrob sync and per-viewer Nuvio linking.
+- **Video and music activity**: current sessions, history, trends, errors and search results by source.
+
+### ⚙️ Manage everything from the WebUI
+
+- **Setup assistant**: eight steps and a change preview before applying.
+- **Simple and Expert modes**: settings organised by task, connection and playback diagnostics.
+- **Appearance**: French/English, six light and dark palettes, custom artwork.
+- **Ether foundation**: multiple client protocols, live TV and EPG, transcoding and cache management.
+
+<details>
+<summary><strong>Catalogue, availability and searching: key distinctions</strong></summary>
+
+- A catalogue entry does not guarantee playback. “Playable only” uses known releases and your criteria; search, watchlists and resume keep their own rules.
+- Alkodiques uses the latest accepted sync; StreamFusion checks the links. A show may appear as soon as one episode is available.
+- Automatic searching prepares references without downloading or debriding files; external addons may make their own calls. Initial show searches cover S01E01, not a whole season.
+- Disabling automatic searching keeps the index. Changing its budgets, timing or sources preserves playback caches.
+
+[Catalogue](docs/pse/CATALOGUE.en.md) · [Index and limits](docs/pse/RELEASE_LIBRARY.en.md) · [Alkodiques (FR)](docs/pse/ALKODIQUES.fr.md)
+
+</details>
+
+<details>
+<summary><strong>Customisation, sharing and local files</strong></summary>
+
+- Compose home and library recommendation rows, then save and reapply layout templates.
+- Remix library permissions apply to Plex, Stremio and Jellyfin. Jellyfin also supports exclusions from latest additions.
+- Local folders and iBroadcast accounts are private by default, with optional sharing. Lightweight lists load details when opening a title or starting playback.
+- Card packs, galleries and poster providers have their own requirements. Row and card presentation depends on the client.
+
+[Detailed features](docs/pse/FEATURES.en.md) · [Customisation guide](docs/pse/GUIDE.en.md)
+
+</details>
 
 <a id="alldebrid-on-a-vps-mediaflow-and-gluetun"></a>
 <a id="nav-alldebrid-on-a-vps-mediaflow-and-gluetun"></a>
@@ -63,6 +125,8 @@ Local folders and iBroadcast accounts are private by default, with optional shar
 ## Sources and integrations
 
 Catalogue sources describe content; playback sources provide access to it. Choose only the integrations your setup needs.
+
+**None of these sources is supplied with Remix Média: add your own services, accounts or folders.**
 
 | Source or service | Purpose and requirements |
 | --- | --- |
@@ -79,6 +143,8 @@ Catalogue sources describe content; playback sources provide access to it. Choos
 | **AudioMuse / Digarr** | AudioMuse suggests already analysed local tracks; Digarr recommends artists/albums and lets you create playlists from matched albums. Optional external services; no guarantee of audio availability. |
 
 Torrent, XDCC, FTP/SFTP, aMule and slskd connectors are off by default. **Priorities** let you prefer Usenet or BitTorrent and limit debrid usage. **Background search** prepares the index without downloading or unrestricting files; remote addons may make their own requests. Initial show indexing covers S01E01, not a whole season. [Priorities](docs/pse/QUICK_SOURCES.en.md) · [Index and limits](docs/pse/RELEASE_LIBRARY.en.md).
+
+**Per-source networking**: RSS and PRE feeds can use the global route, a direct connection, an HTTP/HTTPS/SOCKS5 proxy or MediaFlow, without direct fallback on failure. [RSS](docs/pse/RSS.en.md) · [PRE](docs/pse/PRE.en.md).
 
 <a id="nav-compatible-apps"></a>
 <a id="apps"></a>
@@ -123,10 +189,8 @@ To migrate from Ether, back up `/config`, stop the old server and reuse its volu
 | Features, libraries, sharing and clients | [Detailed features](docs/pse/FEATURES.en.md) |
 | Catalogue, search and priorities | [Catalogue](docs/pse/CATALOGUE.en.md) · [Release index](docs/pse/RELEASE_LIBRARY.en.md) · [Priorities](docs/pse/QUICK_SOURCES.en.md) |
 | Catalogue enrichment | [StreamFusion (FR)](docs/pse/STREAMFUSION.fr.md) · [SeerrCatalog](docs/pse/SEERRCATALOG.en.md) · [Pre](docs/pse/PRE.en.md) |
-
-Each added PRE source has its own network route: global setting, direct connection, HTTP/HTTPS/SOCKS5 proxy or MediaFlow relay, without direct fallback on failure. [PRE guide](docs/pse/PRE.en.md).
 | Downloads and remote sources | [Torrent](docs/pse/TORRENT.en.md) · [Seedstrem](docs/pse/SEEDSTREM.en.md) · [XDCC](docs/pse/XDCC.en.md) · [FTP/SFTP](docs/pse/FTP.en.md) · [aMule/slskd](docs/pse/PEER.en.md) |
-| Music, playlists and discovery | [Audio sources (FR)](docs/pse/AUDIO-SOURCES.fr.md) · [Playlists/AudioMuse](docs/pse/MUSIC-FLOWS.en.md) · [Digarr](docs/pse/DIGARR.en.md) |
+| Music, playlists and discovery | [Audio sources (FR)](docs/pse/AUDIO-SOURCES.fr.md) · [Playlists/AudioMuse](docs/pse/MUSIC-FLOWS.en.md) · [Digarr](docs/pse/DIGARR.en.md) · [Explore music](docs/pse/MUSIC-EXPLORE.en.md) |
 | Network and subtitles | [AllDebrid/MediaFlow/proxies](docs/alldebrid-mediaflow.md) · [SubMaker](docs/pse/SUBMAKER.en.md) |
 
 Detailed release notes are available in the console. The guides retain each feature's settings, requirements and limitations.

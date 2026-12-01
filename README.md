@@ -15,7 +15,23 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 
 [Fonctionnalités](#fonctionnalites) · [Sources](#sources) · [Applications](#applications) · [Installation](#demarrer) · [Documentation](#documentation)
 
-Vous fournissez les sources et comptes nécessaires. Pour le debrid et Usenet, Remix cherche une release conforme à vos critères puis la lit en flux, sans téléchargement préalable obligatoire ni Sonarr/Radarr, client de téléchargement ou montage à scanner. Il peut coexister avec un Plex, Jellyfin ou Emby existant. Les sources facultatives ont leurs propres besoins de stockage, précisés ci-dessous. La présence d’un titre au catalogue ne garantit pas sa lecture.
+> **Remix Média n’embarque aucune source de contenu par défaut. Chaque utilisateur doit ajouter et configurer ses propres sources.** Les intégrations listées ici sont des possibilités de connexion, pas des contenus fournis.
+
+- **À la demande** : debrid et Usenet peuvent être lus en flux, sans téléchargement préalable obligatoire, Sonarr/Radarr ou montage à scanner.
+- **Avec votre installation** : Remix peut coexister avec un serveur Plex, Jellyfin ou Emby existant.
+- **Selon vos sources** : certains connecteurs écrivent sur disque. Un titre au catalogue ne garantit pas sa lecture.
+
+## En images
+
+Captures avec des données fictives.
+
+| La WebUI : parcourir le catalogue | Un client : Jellyfin Web |
+| --- | --- |
+| [![Catalogue fictif dans la WebUI](docs/screenshots/console-catalogue.jpg)](docs/screenshots/console-catalogue.jpg) | [![Catalogue fictif dans Jellyfin Web](docs/screenshots/jellyfin-demo.jpg)](docs/screenshots/jellyfin-demo.jpg) |
+
+| Stremio : catalogue par extension | WebUI : gestion des bibliothèques |
+| --- | --- |
+| [![Stremio](docs/screenshots/stremio-demo.jpg)](docs/screenshots/stremio-demo.jpg) | [![WebUI](docs/screenshots/console-libraries.jpg)](docs/screenshots/console-libraries.jpg) |
 
 <a id="nav-fonctionnalites-remix"></a>
 <a id="fonctionnalites"></a>
@@ -34,25 +50,71 @@ Vous fournissez les sources et comptes nécessaires. Pour le debrid et Usenet, R
 
 ## Ce que vous pouvez faire
 
-| Usage | Possibilités |
-| --- | --- |
-| **Films, séries et animés** | Catalogue TMDB, préférences VF/MULTi, qualité, exceptions VOSTFR, sous-titres et traduction SubMaker. |
-| **Musique** | Catalogue Deezer, fichiers locaux et iBroadcast ; favoris, historique, playlists personnelles, imports et mixes programmés ; [exploration par genres, pays et nouveautés](docs/pse/MUSIC-EXPLORE.fr.md). |
-| **Catalogues RSS** | Accessible dans **Remix** et **Bibliothèque**, avec défilement, actions toujours accessibles et test des flux avant enregistrement : nom libre, plusieurs flux regroupés sans doublons, bibliothèques Films/Séries nommables et lignes dans leurs recommandations ou sur l’accueil. Proxy facultatif par flux : global, direct, HTTP/HTTPS/SOCKS5 ou MediaFlow, sans repli direct. Lecture via vos sources habituelles et les liens NZB/torrent reconnus. [Guide](docs/pse/RSS.fr.md). |
-| **Bibliothèques et accueil** | Collections à thème, règles de visibilité par bibliothèque Remix, configuration JukeBox, import Xperience, modèles de disposition, affiches et cartes personnalisées. |
-| **Sources et lecture** | Priorités configurables, recherche anticipée et index commun des releases ; contrôle de l’identité du média, des langues et de la qualité ; préchauffages identifiés dans l’historique, y compris en configuration rapide. |
-| **Spectateurs et suivi** | Accès privés ou partagés, contrôle parental et limites de flux ; reprise entre applications, nouveaux épisodes dans « Continuer à regarder », Scrob, Last.fm et statistiques. |
-| **Console** | Interface française, assistant de configuration en huit étapes avec aperçu avant application, modes Simple/Expert, diagnostics et réglages d’apparence. |
+### 🎬 Regarder selon vos préférences
 
-Les bibliothèques Remix peuvent limiter leurs contenus aux titres Alkodiques de la dernière synchronisation acceptés par les profils. SFR reste responsable de la vérification des liens ; une série est visible dès qu’un épisode est disponible. Les changements de rythme, quota ou sources de recherche de fond s’appliquent à chaud sans vider les caches de lecture ; le recalcul « lisible uniquement » regroupe les titres en petits lots.
+- **Films, séries, animés, concerts et spectacles** : un catalogue commun dans vos applications habituelles.
+- **Langues et qualité** : VF, VFF, VFQ, MULTi, exceptions VOSTFR ; profils par bibliothèque ou collection, résolution, codecs, HDR et taille.
+- **Catalogue filtré** : mode « lisible uniquement », bibliothèques Alkodiques et règles de visibilité propres à chaque bibliothèque.
+- **Sous-titres** : sources externes et traduction française facultative avec SubMaker.
 
-Les améliorations de navigation Ether limitent le rendu Plex aux cartes demandées et regroupent les lectures de métadonnées. Les écritures de catalogue SQLite sont découpées en lots ; les collections Remix conservent leurs droits, leurs origines locales et leurs flux RSS.
+### 🗂️ Composer vos bibliothèques et votre accueil
 
-Dans Plex, l’onglet **Catégories** permet de parcourir les genres disponibles, avec des compteurs et une pagination compatibles avec les clients récents.
+- **Collections à thème** : genres, studios, services, animés, documentaires ou sélections personnelles ; catégories par genre dans Plex.
+- **Démarrage rapide** : listes JukeBox, import Xperience et catalogues Stremio ; actualisation des collections réglable.
+- **Catalogues RSS** : plusieurs flux sans doublons, test avant enregistrement, bibliothèques Films/Séries et rangées de recommandations.
+- **Votre présentation** : rangées ordonnées, modèles de disposition réutilisables, cartes de navigation, packs de visuels et affiches personnalisées.
 
-Dans **Recommandations**, composez l’accueil et les rangées des bibliothèques pour vos spectateurs. Les modèles permettent de sauvegarder et réappliquer une disposition. Le partage s’applique aussi aux bibliothèques Remix dans Plex, Stremio et Jellyfin ; Jellyfin propose des exclusions pour ses derniers ajouts. [Fonctionnalités détaillées](docs/pse/FEATURES.fr.md).
+### 🎵 Écouter, explorer et créer des playlists
 
-Les dossiers locaux et comptes iBroadcast sont privés par défaut, avec partage facultatif. Remix signale les fichiers absents ou problématiques sans supprimer les originaux. Les listes légères évitent les enrichissements pendant le défilement ; les détails sont chargés à l’ouverture d’une fiche ou à la lecture.
+- **Votre musique au même endroit** : catalogue Deezer, fichiers locaux et comptes iBroadcast, selon les sources configurées.
+- **Découvertes** : genres, tops par pays, nouveautés et artistes similaires ; recommandations AudioMuse et Digarr facultatives.
+- **Playlists personnelles** : imports Deezer, Spotify, ListenBrainz, CSV/XSPF ; synchronisations et mixes programmés par spectateur.
+- **Vos habitudes d’écoute** : favoris, historique, scrobbling Last.fm et statistiques ; Plexamp, clients Jellyfin et applications Subsonic.
+
+### 🔌 Réunir vos sources et préparer la lecture
+
+- **Sources au choix** : debrid, Usenet, addons Stremio, indexeurs et connecteurs facultatifs détaillés [ci-dessous](#sources).
+- **Recherche anticipée** : index commun des releases, priorités, budgets par source et pause des recherches pendant la lecture.
+- **Sélection contrôlée** : identité du média, langues et qualité vérifiées ; sources de secours selon vos réglages.
+- **Vos fichiers** : vidéos personnelles et musique locale, dossiers ou montages réseau, diagnostic des fichiers absents sans suppression des originaux.
+
+### 👥 Retrouver son suivi, partager à son rythme
+
+- **Un espace par spectateur** : bibliothèques autorisées, sources privées ou partagées, contrôle parental et limites de flux.
+- **Reprise entre applications** : historique et « Continuer à regarder », avec les nouveaux épisodes des séries suivies.
+- **Suivi externe** : import d’historique Plex, synchronisation Scrob et liaison Nuvio par spectateur.
+- **Activité vidéo et musicale** : lectures en cours, historique, tendances, erreurs et résultats de recherche par source.
+
+### ⚙️ Administrer depuis la WebUI
+
+- **Assistant de configuration** : huit étapes et aperçu des changements avant application.
+- **Modes Simple et Expert** : réglages regroupés par usage, diagnostics de connexion et de lecture.
+- **Apparence** : français/anglais, six palettes en clair et sombre, visuels personnalisables.
+- **Socle Ether** : accès multi-clients, télévision en direct et guide EPG, transcodage et gestion du cache.
+
+<details>
+<summary><strong>Catalogue, disponibilité et recherche : les distinctions utiles</strong></summary>
+
+- Une fiche au catalogue ne garantit pas une source lisible. Le mode « lisible uniquement » utilise les releases connues et vos critères ; la recherche, la watchlist et la reprise conservent leurs propres règles.
+- Alkodiques utilise la dernière synchronisation acceptée ; StreamFusion vérifie les liens. Une série peut apparaître dès qu’un épisode est disponible.
+- La recherche automatique prépare les références sans télécharger ni débrider les fichiers ; les addons externes peuvent effectuer leurs propres appels. Pour une série, la recherche initiale couvre S01E01, pas toute la saison.
+- Couper la recherche automatique conserve l’index. Changer ses quotas, son rythme ou ses sources préserve les caches de lecture.
+
+[Catalogue](docs/pse/CATALOGUE.fr.md) · [Index et limites](docs/pse/RELEASE_LIBRARY.fr.md) · [Alkodiques](docs/pse/ALKODIQUES.fr.md)
+
+</details>
+
+<details>
+<summary><strong>Personnalisation, partage et fichiers locaux</strong></summary>
+
+- Composez l’accueil et les recommandations des bibliothèques, puis sauvegardez et réappliquez vos modèles de disposition.
+- Les droits des bibliothèques Remix s’appliquent dans Plex, Stremio et Jellyfin. Jellyfin permet aussi des exclusions dans ses derniers ajouts.
+- Dossiers locaux et comptes iBroadcast sont privés par défaut, partageables au choix. Les listes légères chargent les détails à l’ouverture d’une fiche ou à la lecture.
+- Les packs de cartes, galeries et fournisseurs d’affiches ont leurs propres prérequis. Le rendu des rangées et des cartes varie selon le client.
+
+[Fonctionnalités détaillées](docs/pse/FEATURES.fr.md) · [Guide de personnalisation](docs/pse/GUIDE.fr.md)
+
+</details>
 
 <a id="alldebrid-sur-un-vps--mediaflow-et-gluetun"></a>
 <a id="nav-alldebrid-sur-un-vps-mediaflow-et-gluetun"></a>
@@ -63,6 +125,8 @@ Les dossiers locaux et comptes iBroadcast sont privés par défaut, avec partage
 ## Sources et intégrations
 
 Les sources de catalogue décrivent les contenus ; une source de lecture fournit leur accès. Choisissez uniquement les intégrations utiles à votre installation.
+
+**Aucune de ces sources n’est fournie avec Remix Média : ajoutez vos propres services, comptes ou dossiers.**
 
 | Source ou service | Rôle et prérequis |
 | --- | --- |
@@ -79,6 +143,8 @@ Les sources de catalogue décrivent les contenus ; une source de lecture fournit
 | **AudioMuse / Digarr** | AudioMuse suggère des morceaux locaux déjà analysés ; Digarr recommande artistes/albums et permet de créer des playlists depuis les albums retrouvés. Services externes facultatifs, sans garantie de disponibilité audio. |
 
 Les connecteurs torrent, XDCC, FTP/SFTP, aMule et slskd sont désactivés par défaut. Les **priorités** permettent de préférer Usenet ou BitTorrent et de limiter le recours aux débrideurs. La **recherche automatique** prépare l’index sans télécharger ni débrider les fichiers ; les addons distants peuvent effectuer leurs propres appels. Pour les séries, l’indexation initiale couvre S01E01, pas une saison complète. [Priorités](docs/pse/QUICK_SOURCES.fr.md) · [Index et limites](docs/pse/RELEASE_LIBRARY.fr.md).
+
+**Réseau par source** : les flux RSS et PRE peuvent utiliser la sortie globale, une connexion directe, un proxy HTTP/HTTPS/SOCKS5 ou MediaFlow, sans repli direct en cas d’échec. [RSS](docs/pse/RSS.fr.md) · [PRE](docs/pse/PRE.fr.md).
 
 <a id="nav-applications-compatibles"></a>
 <a id="applications"></a>
@@ -123,10 +189,8 @@ Pour migrer depuis Ether, sauvegardez `/config`, arrêtez l’ancien serveur et 
 | Fonctions, bibliothèques, partage et clients | [Fonctionnalités détaillées](docs/pse/FEATURES.fr.md) |
 | Catalogue, recherche et priorités | [Catalogue](docs/pse/CATALOGUE.fr.md) · [Index des releases](docs/pse/RELEASE_LIBRARY.fr.md) · [Priorités](docs/pse/QUICK_SOURCES.fr.md) |
 | Enrichissement du catalogue | [StreamFusion](docs/pse/STREAMFUSION.fr.md) · [SeerrCatalog](docs/pse/SEERRCATALOG.fr.md) · [Pre](docs/pse/PRE.fr.md) |
-
-Les sources PRE ajoutées disposent chacune de leur sortie réseau : réglage global, connexion directe, proxy HTTP/HTTPS/SOCKS5 ou relais MediaFlow, sans repli direct en cas d’échec. [Guide PRE](docs/pse/PRE.fr.md).
 | Téléchargement et sources distantes | [Torrent](docs/pse/TORRENT.fr.md) · [Seedstrem](docs/pse/SEEDSTREM.fr.md) · [XDCC](docs/pse/XDCC.fr.md) · [FTP/SFTP](docs/pse/FTP.fr.md) · [aMule/slskd](docs/pse/PEER.fr.md) |
-| Musique, playlists et découverte | [Sources audio](docs/pse/AUDIO-SOURCES.fr.md) · [Playlists/AudioMuse](docs/pse/MUSIC-FLOWS.fr.md) · [Digarr](docs/pse/DIGARR.fr.md) |
+| Musique, playlists et découverte | [Sources audio](docs/pse/AUDIO-SOURCES.fr.md) · [Playlists/AudioMuse](docs/pse/MUSIC-FLOWS.fr.md) · [Digarr](docs/pse/DIGARR.fr.md) · [Explorer la musique](docs/pse/MUSIC-EXPLORE.fr.md) |
 | Réseau et sous-titres | [AllDebrid/MediaFlow/proxys](docs/alldebrid-mediaflow.md) · [SubMaker](docs/pse/SUBMAKER.fr.md) |
 
 Les nouveautés détaillées sont dans la console. Les guides conservent les réglages, prérequis et limites de chaque fonction.
