@@ -134,6 +134,7 @@ export const REMIX_EXPERT_HREF = remixHref("expert");
 
 /** Libellé d’une entrée Remix de la barre latérale, dans la langue de la console. */
 export function pseNavLabel(id: string): string | null {
+  if (id === "pse-rss") return getLocale().startsWith("fr") ? "Catalogues RSS" : "RSS catalogues";
   const entry = REMIX_NAV.find((e) => e.id === id);
   return entry ? (getLocale().startsWith("fr") ? entry.fr : entry.en) : null;
 }

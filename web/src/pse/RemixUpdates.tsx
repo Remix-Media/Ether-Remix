@@ -42,6 +42,18 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-01-rss-remix-menu",
+    version: "0.2.37-remix.175.1",
+    date: "2026-12-01",
+    title: ["Catalogues RSS dans Remix", "RSS catalogues in Remix"],
+    items: [
+      [
+        "Catalogues RSS est aussi accessible dans le menu Remix, en mode simple et expert. Les deux raccourcis ouvrent les mêmes catalogues. Le guide précise comment utiliser une API qui renvoie du RSS et protéger sa sortie réseau.",
+        "RSS catalogues is also available in the Remix menu, in simple and expert mode. Both shortcuts open the same catalogues. The guide explains RSS-compatible APIs and network routing.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-01-quick-history-context",
     version: "0.2.37-remix.174.1",
     date: "2026-12-01",
