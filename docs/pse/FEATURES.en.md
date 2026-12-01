@@ -205,3 +205,9 @@ Turn access on under **Console → Apps**. Each viewer finds their links and app
 ### Plugin libraries
 
 Plugin libraries can be rebuilt after explicit confirmation. Ether sync preserves Remix plugin refresh settings, quotas and scheduling.
+
+### Visible content in a Remix library
+
+Open **Visible content** in a Remix library editor to add ordered **Show** or **Hide** rules based on titles, genres, keywords, studios, countries, languages, certifications, years, ratings, votes, popularity or runtime. Combine conditions and choose the fallback for unmatched titles. The first matching rule wins. **Preview** counts visible and hidden titles from already built collections without saving the draft. Save the library to apply it; **Show all**, followed by saving, resets its filter.
+
+Rules apply only to this library and its rows in Plex, Jellyfin and Stremio catalogues. They do not change source collections, other libraries or files. Viewer permissions, catalogue restrictions and parental controls still apply. A hidden title can remain accessible through another authorized library. Local files without metadata use the available facts and the chosen fallback. Existing libraries stay unchanged until a policy is saved.

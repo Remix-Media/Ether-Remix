@@ -28,6 +28,7 @@ type apiCollection struct {
 // modèles ; changed est appelé après chaque modification.
 func (s *Service) Handler(creator Creator, changed func()) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /visibility/preview", s.visibilityPreview)
 	reply := func(w http.ResponseWriter, r *http.Request, extra map[string]any) {
 		v, err := s.view(r.Context())
 		if err != nil {

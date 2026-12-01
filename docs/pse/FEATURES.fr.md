@@ -213,3 +213,9 @@ Les modèles de disposition capturent désormais les pages de recommandations. L
 ### Bibliothèques de plugins
 
 Les bibliothèques de plugins peuvent être reconstruites après confirmation explicite. La synchronisation Ether conserve les réglages de rafraîchissement, les quotas et la cadence des plugins Remix.
+
+### Contenus visibles dans une bibliothèque Remix
+
+Dans l’éditeur d’une bibliothèque Remix, ouvrez **Contenus visibles** : ajoutez des règles **Afficher** ou **Masquer** selon les titres, genres, mots-clés, studios, pays, langues, classifications, années, notes, votes, popularité ou durée. Combinez plusieurs conditions, ordonnez les règles et choisissez le comportement sans correspondance. La première règle correspondante s’applique. **Prévisualiser** compte les titres visibles et masqués dans les collections déjà construites, sans enregistrer le brouillon. Enregistrez ensuite la bibliothèque ; **Tout afficher**, puis enregistrer, réinitialise son filtre.
+
+Les règles s’appliquent seulement au contenu de cette bibliothèque et de ses rangées dans Plex, Jellyfin et les catalogues Stremio. Elles ne modifient ni les collections d’origine, ni les autres bibliothèques, ni les fichiers. Les droits des spectateurs, les restrictions du catalogue et le contrôle parental restent appliqués. Un titre masqué peut donc rester accessible depuis une autre bibliothèque autorisée. Les fichiers locaux sans métadonnées sont évalués avec les informations disponibles et le comportement par défaut choisi. Les anciennes bibliothèques restent inchangées tant qu’aucune règle n’est enregistrée.

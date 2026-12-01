@@ -111,7 +111,7 @@ func (s *Server) pseThemeFilter(ctx context.Context, sec Section, u *frontend.Us
 	if row := q.Get(pseRowParam); row != "" {
 		for _, r := range th.Rows {
 			if r.ID == row {
-				keys = t.RowKeys(ctx, row, u)
+				keys = frontend.PSEThemeRowKeys(ctx, t, th, row, u)
 				langFree = langFree || r.LangFree
 			}
 		}

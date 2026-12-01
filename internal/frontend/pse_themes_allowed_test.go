@@ -170,3 +170,29 @@ func TestPSEThemeGrantRechecksRevokedFolderShare(t *testing.T) {
 		t.Fatal("stale cached grant allowed a title after revocation")
 	}
 }
+
+type policyThemes struct{ grantThemes }
+
+func (g *policyThemes) Themes() []PSETheme {
+	th := g.grantThemes.Themes()
+	th[0].FilterKeys = func(_ context.Context, keys []core.RatingKey) []core.RatingKey {
+		return []core.RatingKey{core.MovieKey(2)}
+	}
+	return th
+}
+func TestPSEThemeVisibilityRestrictsGrant(t *testing.T) {
+	src := &policyThemes{grantThemes: grantThemes{rows: map[string][]core.RatingKey{"a": {core.MovieKey(1), core.MovieKey(2)}, "b": {core.MovieKey(1)}}}}
+	SetPSEThemes(src)
+	t.Cleanup(func() { SetPSEThemes(nil) })
+	viewer := &core.User{ID: 91, AllowedLibraries: []core.LibraryID{5100, 5101}}
+	if PSEThemeGrant(viewer, &core.Title{Key: core.MovieKey(1), Type: core.TypeMovie}) {
+		t.Fatal("hidden title still grants access")
+	}
+	if !PSEThemeGrant(viewer, &core.Title{Key: core.MovieKey(2), Type: core.TypeMovie}) {
+		t.Fatal("visible title denied")
+	}
+	viewer.AllowedLibraries = append(viewer.AllowedLibraries, 5102)
+	if !PSEThemeGrant(viewer, &core.Title{Key: core.MovieKey(1), Type: core.TypeMovie}) {
+		t.Fatal("other authorized library denied")
+	}
+}

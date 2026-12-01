@@ -53,6 +53,9 @@ type PSEThemeRow struct {
 
 // PSETheme est une bibliothèque à thème.
 type PSETheme struct {
+	// FilterKeys applies the library-local membership policy before pagination and grants.
+	FilterKeys func(context.Context, []core.RatingKey) []core.RatingKey
+
 	VisibleTo func(*core.User) bool
 	Section   int
 	Title     string
@@ -105,13 +108,22 @@ func CurrentPSEThemes() PSEThemes {
 	return nil
 }
 
+// PSEThemeRowKeys preserves the collection's order and applies only this library's policy.
+func PSEThemeRowKeys(ctx context.Context, t PSEThemes, th PSETheme, row string, user *core.User) []core.RatingKey {
+	keys := t.RowKeys(ctx, row, user)
+	if th.FilterKeys != nil && len(keys) > 0 {
+		return th.FilterKeys(ctx, keys)
+	}
+	return keys
+}
+
 // PSEThemeKeys renvoie les titres de toutes les rangées d'une bibliothèque,
 // sans doublon, dans l'ordre des rangées.
 func PSEThemeKeys(ctx context.Context, t PSEThemes, th PSETheme, user *core.User) []core.RatingKey {
 	seen := map[core.RatingKey]bool{}
 	out := []core.RatingKey{}
 	for _, r := range th.Rows {
-		for _, k := range t.RowKeys(ctx, r.ID, user) {
+		for _, k := range PSEThemeRowKeys(ctx, t, th, r.ID, user) {
 			if !seen[k] {
 				seen[k] = true
 				out = append(out, k)
@@ -257,7 +269,7 @@ func themeGrantKeys(viewer *core.User) map[core.RatingKey]bool {
 			continue
 		}
 		for _, r := range th.Rows {
-			keys := t.RowKeys(ctx, r.ID, reader)
+			keys := PSEThemeRowKeys(ctx, t, th, r.ID, reader)
 			if keys == nil {
 				complete = false
 			}

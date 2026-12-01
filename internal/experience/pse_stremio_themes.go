@@ -84,7 +84,7 @@ func (s *Service) PSEThemeCatalogTitles(ctx context.Context, viewer *core.Viewer
 			continue
 		}
 		membership := pseJellyfinMembership{keys: map[core.RatingKey]bool{}, langFree: map[core.RatingKey]bool{}}
-		for _, key := range pseJellyfinRowKeys(ctx, themes, v, r.row.ID) {
+		for _, key := range pseJellyfinRowKeys(ctx, themes, v, r.part, r.row.ID) {
 			if !pseJellyfinThemePartKey(r.part.Type, key) || membership.keys[key] {
 				continue
 			}

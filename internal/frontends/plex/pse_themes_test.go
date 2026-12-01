@@ -241,3 +241,35 @@ func TestPSEThemeWithoutBaseSections(t *testing.T) {
 		t.Errorf("recherche hors thème : %s", s)
 	}
 }
+
+type pseFilteredThemes struct{ pseFakeThemes }
+
+func (f *pseFilteredThemes) Themes() []frontend.PSETheme {
+	parts := f.pseFakeThemes.Themes()
+	parts[0].FilterKeys = func(_ context.Context, keys []core.RatingKey) []core.RatingKey {
+		out := []core.RatingKey{}
+		for _, k := range keys {
+			if k == alien.Key {
+				out = append(out, k)
+			}
+		}
+		return out
+	}
+	return parts
+}
+func TestPSEThemeVisibilityFiltersLibraryAndRow(t *testing.T) {
+	frontend.SetPSEThemes(&pseFilteredThemes{pseFakeThemes{rows: map[string][]core.RatingKey{"11": {fightClub.Key, alien.Key}, "12": {fightClub.Key}}}})
+	t.Cleanup(func() { frontend.SetPSEThemes(nil) })
+	f := newFixture()
+	defer f.srv.Close()
+	for _, path := range []string{"/library/sections/5101/all?type=1", "/library/sections/5101/all?type=1&pseRow=11"} {
+		f.get(t, path, jsonAccept...)
+		if got := f.catalog.lastQ.Filter.IncludeKeys; !slices.Equal(got, []core.RatingKey{alien.Key}) {
+			t.Fatalf("%s keys %v", path, got)
+		}
+	}
+	f.get(t, "/library/sections/1/all?type=1", jsonAccept...)
+	if f.catalog.lastQ.Filter.IncludeKeys != nil {
+		t.Fatal("canonical library affected")
+	}
+}

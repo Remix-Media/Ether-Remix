@@ -38,7 +38,7 @@ Vous fournissez les sources et comptes nécessaires. Pour le debrid et Usenet, R
 | --- | --- |
 | **Films, séries et animés** | Catalogue TMDB, préférences VF/MULTi, qualité, exceptions VOSTFR, sous-titres et traduction SubMaker. |
 | **Musique** | Catalogue Deezer, fichiers locaux et iBroadcast ; favoris, historique, playlists personnelles, imports et mixes programmés. |
-| **Bibliothèques et accueil** | Collections à thème, configuration JukeBox, import Xperience, modèles de disposition, affiches et cartes personnalisées. |
+| **Bibliothèques et accueil** | Collections à thème, règles de visibilité par bibliothèque Remix, configuration JukeBox, import Xperience, modèles de disposition, affiches et cartes personnalisées. |
 | **Sources et lecture** | Priorités configurables, recherche anticipée et index commun des releases ; contrôle de l’identité du média, des langues et de la qualité. |
 | **Spectateurs et suivi** | Accès privés ou partagés, contrôle parental et limites de flux ; reprise entre applications, nouveaux épisodes dans « Continuer à regarder », Scrob, Last.fm et statistiques. |
 | **Console** | Interface française, assistant de configuration en huit étapes avec aperçu avant application, modes Simple/Expert, diagnostics et réglages d’apparence. |

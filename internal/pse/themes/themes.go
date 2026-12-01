@@ -62,6 +62,8 @@ const (
 
 // Library est une bibliothèque à thème.
 type Library struct {
+	Visibility *VisibilityPolicy `json:"visibility,omitempty"`
+
 	SourceIDs []string `json:"sourceIds,omitempty"` // optional sources added by the console
 
 	Users *core.UserTargets `json:"users,omitempty"` // nil preserves legacy all-user access
@@ -138,7 +140,7 @@ func (s *Service) SetSectionReservations(read func(context.Context, *sql.Tx) ([]
 
 // Reload relit les bibliothèques et le nom des collections.
 func (s *Service) Reload(ctx context.Context) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, type, collections, position, all_languages, preset_id, users_json FROM pse_theme_libraries ORDER BY position, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, type, collections, position, all_languages, preset_id, users_json, visibility_json FROM pse_theme_libraries ORDER BY position, id`)
 	if err != nil {
 		return err
 	}
@@ -146,9 +148,12 @@ func (s *Service) Reload(ctx context.Context) error {
 	var libs []Library
 	for rows.Next() {
 		var l Library
-		var raw, users string
+		var raw, users, visibility string
 		var all int
-		if err := rows.Scan(&l.ID, &l.Name, &l.Type, &raw, &l.Position, &all, &l.Preset, &users); err != nil {
+		if err := rows.Scan(&l.ID, &l.Name, &l.Type, &raw, &l.Position, &all, &l.Preset, &users, &visibility); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(visibility), &l.Visibility); err != nil {
 			return err
 		}
 		l.Users = new(core.UserTargets)
@@ -206,6 +211,7 @@ func (s *Service) Libraries() []Library {
 	out := make([]Library, len(s.libs))
 	for i, l := range s.libs {
 		l.Collections = append([]string(nil), l.Collections...)
+		l.Visibility = cloneVisibility(l.Visibility)
 		if l.Users != nil {
 			p := *l.Users
 			p.IDs = append([]int64(nil), p.IDs...)
@@ -247,6 +253,16 @@ func (s *Service) Themes() []frontend.PSETheme {
 // du type (ou mixtes).
 func (s *Service) theme(l Library, section int, title string, typ core.MediaType, filter bool) frontend.PSETheme {
 	th := frontend.PSETheme{Section: section, Title: title, LibraryTitle: l.Name, Type: typ, AllLanguages: l.AllLanguages}
+	if l.Visibility != nil {
+		policy := cloneVisibility(l.Visibility)
+		th.FilterKeys = func(ctx context.Context, keys []core.RatingKey) []core.RatingKey {
+			out, err := s.filterKeys(ctx, keys, policy)
+			if err != nil {
+				return nil
+			}
+			return out
+		}
+	}
 	policy := core.AllUsers()
 	if l.Users != nil {
 		policy = *l.Users
@@ -322,6 +338,10 @@ func (s *Service) AllKeys(ctx context.Context, typ core.MediaType) []core.Rating
 }
 
 func (s *Service) clean(ctx context.Context, l Library) (Library, error) {
+	if _, err := compileVisibility(l.Visibility); err != nil {
+		return l, invalid("règles de visibilité : %v", err)
+	}
+	l.Visibility = cloneVisibility(l.Visibility)
 	if l.Users != nil {
 		for _, id := range l.Users.IDs {
 			if id <= 0 {
@@ -425,8 +445,8 @@ func (s *Service) Create(ctx context.Context, l Library) (Library, error) {
 		b, _ := json.Marshal(l.Users)
 		users = string(b)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO pse_theme_libraries(id, name, type, collections, position, created_at, all_languages, preset_id, users_json) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		l.ID, l.Name, l.Type, string(raw), l.Position, time.Now().Unix(), boolInt(l.AllLanguages), l.Preset, users); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO pse_theme_libraries(id, name, type, collections, position, created_at, all_languages, preset_id, users_json, visibility_json) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		l.ID, l.Name, l.Type, string(raw), l.Position, time.Now().Unix(), boolInt(l.AllLanguages), l.Preset, users, visibilityJSON(l.Visibility)); err != nil {
 		return l, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -447,7 +467,7 @@ func (s *Service) Update(ctx context.Context, l Library) (Library, error) {
 		b, _ := json.Marshal(l.Users)
 		users = string(b)
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE pse_theme_libraries SET name=?, type=?, collections=?, all_languages=?, users_json=CASE WHEN ? THEN ? ELSE users_json END WHERE id=?`, l.Name, l.Type, string(raw), boolInt(l.AllLanguages), l.Users != nil, users, l.ID)
+	res, err := s.db.ExecContext(ctx, `UPDATE pse_theme_libraries SET name=?, type=?, collections=?, all_languages=?, users_json=CASE WHEN ? THEN ? ELSE users_json END, visibility_json=CASE WHEN ? THEN ? ELSE visibility_json END WHERE id=?`, l.Name, l.Type, string(raw), boolInt(l.AllLanguages), l.Users != nil, users, l.Visibility != nil, visibilityJSON(l.Visibility), l.ID)
 	if err != nil {
 		return l, err
 	}

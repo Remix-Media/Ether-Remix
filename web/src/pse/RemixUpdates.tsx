@@ -26,8 +26,23 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-11-28-plezy-no-release",
+    id: "2026-12-01-remix-library-visibility",
     version: "current",
+    date: "2026-12-01",
+    title: [
+      "Choisir les contenus visibles de chaque bibliothèque Remix",
+      "Choose visible content in each Remix library",
+    ],
+    items: [
+      [
+        "Dans l’éditeur d’une bibliothèque Remix, Contenus visibles permet d’afficher ou masquer des titres selon les critères du catalogue, avec règles ordonnées et aperçu des compteurs. Le filtre reste propre à cette bibliothèque dans Plex, Jellyfin et les catalogues Stremio ; collections d’origine, autres bibliothèques et contrôle parental sont conservés.",
+        "In a Remix library editor, Visible content adds ordered show/hide rules using catalogue criteria, with a count preview. Rules stay local to that library in Plex, Jellyfin and Stremio catalogues; source collections, other libraries and parental controls are preserved.",
+      ],
+    ],
+  },
+  {
+    id: "2026-11-28-plezy-no-release",
+    version: "0.2.37-remix.163.1",
     date: "2026-11-29",
     title: ["Plezy : moins de recherches inutiles", "Plezy: fewer useless searches"],
     items: [
