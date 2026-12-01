@@ -435,12 +435,7 @@ func refreshPlayable(ctx context.Context, st *Store, keys []core.RatingKey) erro
 	if !p.Enabled {
 		return nil
 	}
-	for _, k := range keys {
-		if err := st.RefreshPlayable(ctx, k, p); err != nil {
-			return err
-		}
-	}
-	return nil
+	return st.RefreshPlayableBatch(ctx, keys, p)
 }
 
 // sfrForget retire les releases importées quand la base ou le choix des

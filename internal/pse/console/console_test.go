@@ -260,3 +260,29 @@ func TestConsoleRetiresLibrarySwitchWithoutStartingSearch(t *testing.T) {
 		t.Fatal("background search changed")
 	}
 }
+
+func TestIndexerSettingsApplyWithoutReloadingSources(t *testing.T) {
+	db, err := store.OpenMemory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	t.Cleanup(pseenv.Replace(nil))
+	t.Setenv("PSE_INDEXER_PACE", "10s")
+	full, indexer := 0, 0
+	h := Handler(Deps{DB: db, Apply: func(context.Context) { full++ }, ApplyIndexer: func(context.Context) { indexer++ }})
+	for _, body := range []string{`{"values":{"PSE_INDEXER_PACE":"30s"}}`, `{"values":{"PSE_INDEXER_PACE":"30s"}}`, `{"values":{"PSE_INDEXER_PACE":null}}`} {
+		if code, out := do(t, h, "PUT", "/", body); code != 200 {
+			t.Fatalf("%d %v", code, out)
+		}
+	}
+	if full != 0 || indexer != 2 {
+		t.Fatalf("full=%d indexer=%d", full, indexer)
+	}
+	if code, out := do(t, h, "PUT", "/", `{"values":{"PSE_INDEXER_PACE":"60s","PSE_FRENCH":"on"}}`); code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	if full != 1 || indexer != 2 {
+		t.Fatalf("mixed update: full=%d indexer=%d", full, indexer)
+	}
+}

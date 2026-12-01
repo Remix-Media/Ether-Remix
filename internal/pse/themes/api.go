@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/braedonsaunders/ether/internal/pse/alko"
 	"net/http"
 	"sort"
 	"strconv"
@@ -283,11 +284,11 @@ func (s *Service) view(ctx context.Context) (map[string]any, error) {
 		out = append(out, map[string]any{
 			"id": l.ID, "name": l.Name, "type": l.Type, "collections": l.Collections,
 			"position": l.Position, "section": l.Section(), "showSection": l.ShowSection(),
-			"allLanguages": l.AllLanguages, "preset": l.Preset, "users": l.Users,
+			"allLanguages": l.AllLanguages, "preset": l.Preset, "users": l.Users, "visibility": l.Visibility,
 		})
 	}
 	return map[string]any{"libraries": out, "sources": sources, "collections": cols, "presets": Presets(), "max": MaxLibraries,
-		"exceptions": s.Exceptions(), "maxExceptions": MaxExceptions}, nil
+		"alkoEnabled": alko.LoadSettings().Enabled, "exceptions": s.Exceptions(), "maxExceptions": MaxExceptions}, nil
 }
 
 func apiJSON(w http.ResponseWriter, code int, v any) {

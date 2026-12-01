@@ -239,8 +239,9 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 	indexDetails := a.pseIndexDetailsHandler()
 	diagnose := a.psePlaylistDiagnose()
 	settings := console.Handler(console.Deps{
-		DB:    a.db,
-		Apply: func(context.Context) { rt.apply(a) },
+		DB:           a.db,
+		Apply:        func(context.Context) { rt.apply(a) },
+		ApplyIndexer: func(context.Context) { go rt.restartIndexer(a) },
 		Status: func(ctx context.Context) map[string]any {
 			return a.pseStatus(ctx, rt)
 		},

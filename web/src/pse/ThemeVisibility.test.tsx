@@ -36,3 +36,23 @@ it("previews the draft without saving and invalidates a stale preview", async ()
     expect(screen.getByRole("button", { name: /^(Preview|Prévisualiser)$/ })).not.toBeDisabled(),
   );
 });
+
+it("disables the Alkodiques filter until its source is configured", () => {
+  render(<Editor />);
+  expect(screen.getByRole("checkbox", { name: /Alkodiques/ })).toBeDisabled();
+});
+it("keeps visibility rules when selecting Alkodiques availability", () => {
+  const onChange = vi.fn();
+  const policy: ThemeVisibilityPolicy = { default: "hide", rules: [] };
+  render(
+    <ThemeVisibility
+      policy={policy}
+      onChange={onChange}
+      collections={["1"]}
+      type="mixed"
+      alkoEnabled
+    />,
+  );
+  fireEvent.click(screen.getByRole("checkbox", { name: /Alkodiques/ }));
+  expect(onChange).toHaveBeenCalledWith({ ...policy, availability: "alko" });
+});

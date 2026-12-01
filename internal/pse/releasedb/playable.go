@@ -323,8 +323,16 @@ func (s *Store) countPlayable(ctx context.Context, key core.RatingKey, p Playabl
 	if err != nil {
 		return playableCount{}, err
 	}
+	return s.countPlayableReleases(ctx, key, p, rs)
+}
+
+func (s *Store) countPlayableReleases(ctx context.Context, key core.RatingKey, p PlayableSettings, rs []Release) (playableCount, error) {
+	activeQuality := quality.Active(s.db)
+	if activeQuality {
+		p.Filter = Filter{}
+	}
 	original := ""
-	if quality.Active(s.db) {
+	if activeQuality {
 		_ = s.db.QueryRowContext(ctx, "SELECT language FROM catalog_titles WHERE key=?", int64(key)).Scan(&original)
 	}
 	names, all := map[string]bool{}, map[string]bool{}
@@ -333,12 +341,14 @@ func (s *Store) countPlayable(ctx context.Context, key core.RatingKey, p Playabl
 		if err := ctx.Err(); err != nil {
 			return playableCount{}, err
 		}
-		info := releaseparse.Parse(r.Name)
-		info.Height, info.VideoCodec, info.AudioCodec = r.Height, r.VideoCodec, r.AudioCodec
-		info.HDR10, info.DolbyVision = r.HDR, r.DolbyVision
-		info.Languages, info.SubtitleLanguages = r.Languages, r.SubtitleLanguages
-		if !quality.Allow(s.db, key, r.Type, core.Release{Name: r.Name, Size: r.Size, Protocol: r.Protocol, Indexer: r.SourceName, Info: info, DebridCached: r.DebridCached, DebridUncached: r.DebridUncached}, original) {
-			continue
+		if activeQuality {
+			info := releaseparse.Parse(r.Name)
+			info.Height, info.VideoCodec, info.AudioCodec = r.Height, r.VideoCodec, r.AudioCodec
+			info.HDR10, info.DolbyVision = r.HDR, r.DolbyVision
+			info.Languages, info.SubtitleLanguages = r.Languages, r.SubtitleLanguages
+			if !quality.Allow(s.db, key, r.Type, core.Release{Name: r.Name, Size: r.Size, Protocol: r.Protocol, Indexer: r.SourceName, Info: info, DebridCached: r.DebridCached, DebridUncached: r.DebridUncached}, original) {
+				continue
+			}
 		}
 		if !counts(r, now) {
 			continue

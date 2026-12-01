@@ -59,6 +59,7 @@ interface LibrarySource {
 }
 
 export interface ThemeData {
+  alkoEnabled?: boolean;
   sources?: LibrarySource[];
   libraries: ThemeLibrary[];
   collections: ThemeCollection[];
@@ -108,7 +109,9 @@ function Editor({
   collections,
   sources = [],
   viewers = [],
+  alkoEnabled = false,
 }: {
+  alkoEnabled?: boolean;
   draft: Draft;
   setDraft: (d: Draft) => void;
   collections: ThemeCollection[];
@@ -120,6 +123,7 @@ function Editor({
   return (
     <div className="space-y-2">
       <ThemeVisibility
+        alkoEnabled={alkoEnabled}
         policy={draft.visibility}
         onChange={(visibility) => setDraft({ ...draft, visibility })}
         collections={draft.collections}
@@ -601,6 +605,7 @@ export function ThemeLibraries({
                   setDraft={(d) => setEdits({ ...edits, [lib.id]: d })}
                   collections={current.collections}
                   sources={current.sources}
+                  alkoEnabled={current.alkoEnabled}
                   viewers={viewers}
                 />
                 <Button
@@ -644,6 +649,7 @@ export function ThemeLibraries({
               setDraft={setCreating}
               collections={current.collections}
               sources={current.sources}
+              alkoEnabled={current.alkoEnabled}
               viewers={viewers}
             />
             <Button

@@ -190,13 +190,26 @@ ON CONFLICT(id) DO UPDATE SET title_key=excluded.title_key,season=excluded.seaso
 // Releases renvoie les releases indexées d'un titre qui respectent f, les
 // plus récemment vues en premier.
 func (s *Store) Releases(ctx context.Context, key core.RatingKey, f Filter) ([]Release, error) {
+	all, err := s.releasesForKeys(ctx, []core.RatingKey{key}, f)
+	return all[key], err
+}
+
+// releasesForKeys batches metadata reads; callers bound the number of keys.
+func (s *Store) releasesForKeys(ctx context.Context, keys []core.RatingKey, f Filter) (map[core.RatingKey][]Release, error) {
+	out := make(map[core.RatingKey][]Release)
+	if len(keys) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(keys))
+	for i, key := range keys {
+		args[i] = int64(key)
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id,title_key,media_type,season,episode,source_id,source_name,protocol,name,size,height,video_codec,audio_codec,hdr,dolby_vision,languages,subtitle_languages,debrid_cached,debrid_uncached,first_seen,last_seen,cache_until
-FROM pse_releases WHERE title_key=? ORDER BY last_seen DESC, name`, int64(key))
+FROM pse_releases WHERE title_key IN (`+store.Placeholders(len(keys))+`) ORDER BY last_seen DESC, name`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Release
 	for rows.Next() {
 		var r Release
 		var key int64
@@ -216,7 +229,7 @@ FROM pse_releases WHERE title_key=? ORDER BY last_seen DESC, name`, int64(key))
 		}
 		r.FirstSeen, r.LastSeen = time.Unix(first, 0), time.Unix(last, 0)
 		if f.Match(r) {
-			out = append(out, r)
+			out[r.TitleKey] = append(out[r.TitleKey], r)
 		}
 	}
 	return out, rows.Err()
