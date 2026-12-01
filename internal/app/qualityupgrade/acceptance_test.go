@@ -123,6 +123,8 @@ func (m *fixtureMedia) Search(_ context.Context, q core.SearchRequest) ([]core.R
 	uhd := core.Release{
 		ID:       base + "-2160p",
 		GUID:     base + "-2160p",
+		Protocol: core.ProtocolUsenet,
+		NZBURL:   "https://fixture.invalid/2160p.nzb",
 		Indexer:  m.Name(),
 		Name:     fmt.Sprintf("%s.%s.2160p.UHD.BluRay.REMUX.HDR.HEVC.AC3", q.Title, tag),
 		Size:     18 << 30,
@@ -147,6 +149,8 @@ func (m *fixtureMedia) Search(_ context.Context, q core.SearchRequest) ([]core.R
 		{
 			ID:       base + "-1080p",
 			GUID:     base + "-1080p",
+			Protocol: core.ProtocolUsenet,
+			NZBURL:   "https://fixture.invalid/1080p.nzb",
 			Indexer:  m.Name(),
 			Name:     fmt.Sprintf("%s.%s.1080p.WEB-DL.H264.AC3", q.Title, tag),
 			Size:     5 << 30,
@@ -165,6 +169,8 @@ func (m *fixtureMedia) Search(_ context.Context, q core.SearchRequest) ([]core.R
 		{
 			ID:       base + "-720p",
 			GUID:     base + "-720p",
+			Protocol: core.ProtocolUsenet,
+			NZBURL:   "https://fixture.invalid/720p.nzb",
 			Indexer:  m.Name(),
 			Name:     fmt.Sprintf("%s.%s.720p.WEB-DL.H264.AAC", q.Title, tag),
 			Size:     2 << 30,
