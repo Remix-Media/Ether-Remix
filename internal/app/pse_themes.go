@@ -151,6 +151,9 @@ func (a *App) pruneSelectionIfChanged(ctx context.Context, last string, exempt [
 		}
 		return last
 	}
+	if n > 0 {
+		frontend.BumpPSEThemesGeneration()
+	}
 	a.log.Info("références hors critères nettoyées", "removed", n, "duration", time.Since(start).Round(time.Millisecond))
 	return sig
 }

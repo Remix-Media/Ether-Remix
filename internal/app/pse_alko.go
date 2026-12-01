@@ -12,6 +12,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/pse/alko"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 )
@@ -47,6 +48,7 @@ func (rt *pseRuntime) reloadAlko(a *App) {
 		return
 	}
 	st.key = key
+	frontend.BumpPSEThemesGeneration()
 	if st.svc != nil {
 		st.svc.Close()
 		st.svc = nil
@@ -60,7 +62,7 @@ func (rt *pseRuntime) reloadAlko(a *App) {
 		Settings: s, DB: a.db, Log: log,
 		Seal: func(v string) (string, error) { return a.cfg.Seal(alkoSealPurpose, []byte(v)) },
 		Open: func(v string) (string, error) { b, err := a.cfg.Unseal(alkoSealPurpose, v); return string(b), err },
-		Publisher: &releasedb.AlkoPublisher{DB: a.db, Remember: func(ctx context.Context, key core.RatingKey, rs []core.Release) {
+		Publisher: &releasedb.AlkoPublisher{DB: a.db, Changed: frontend.BumpPSEThemesGeneration, Remember: func(ctx context.Context, key core.RatingKey, rs []core.Release) {
 			a.rememberReleases(ctx, &core.Title{Key: key}, rs)
 		}},
 		Idle: a.pseAlkoIdle,

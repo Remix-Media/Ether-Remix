@@ -493,3 +493,9 @@ Logical sizes are grouped by source folder (one video library per folder; audio 
 In `/ether/home`, select the same viewer and device type as in Plex: the typical viewer does not represent a personalized account. Global settings and viewer overrides both apply. The Continue Watching preview includes next episodes; On Deck is hidden when it repeats those episodes. Movie and TV recommendation pages remain separate from Home.
 
 Plex Web and apps may present cards differently and cache previous responses. Reload the client’s Home after changing settings. Per-library requests should not append entire Movie and TV recommendation pages to Home. Infuse retains its collection-shelf presentation.
+
+## Alkodiques libraries and background searches
+
+Under **Visible content** in a Remix library, **Only titles available through Alkodiques** retains titles from the latest successful synchronization whose references passed Remix selection. A show appears when at least one episode is available; SFR checks the links. The filter requires an enabled, configured Alkodiques source, combines with visibility rules and affects only that library. Seasons and individual episodes remain visible. A filtered library stays empty while the source is disabled.
+
+With SFR/Alkodiques imports, automatic background searching can remain disabled. Changes limited to its enablement, sources, media types, pace or quota restart only the indexer, preserving playback caches and avoiding library recalculations. Settings apply live from the console, without recreating the container. Playable-only recalculation batches metadata reads and small writes, keeping release parsing outside the write transaction.

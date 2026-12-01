@@ -384,6 +384,11 @@ func (s *Service) finish(ctx context.Context, st State) error {
 	if err := s.flushDirty(ctx); err != nil {
 		return err
 	}
+	if publisher, ok := s.Publisher.(interface{ Finalize(context.Context) error }); ok {
+		if err := publisher.Finalize(ctx); err != nil {
+			return err
+		}
+	}
 	c, err := s.st().counts(ctx)
 	if err != nil {
 		return err

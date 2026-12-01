@@ -8,6 +8,7 @@ import { RuleRow } from "../pages/collections/RuleRow";
 import type { VisibilityRule } from "../pages/libraries/browser/LibraryVisibility";
 
 export interface ThemeVisibilityPolicy {
+  availability?: "" | "alko";
   rules: VisibilityRule[];
   default: string;
 }
@@ -39,10 +40,12 @@ export const validThemeVisibility = (p?: ThemeVisibilityPolicy) =>
 
 export function ThemeVisibility({
   policy,
+  alkoEnabled = false,
   onChange,
   collections,
   type,
 }: {
+  alkoEnabled?: boolean;
   policy?: ThemeVisibilityPolicy;
   onChange: (p: ThemeVisibilityPolicy) => void;
   collections: string[];
@@ -78,6 +81,29 @@ export function ThemeVisibility({
             "Ces règles filtrent uniquement cette bibliothèque et ses rangées. La première règle correspondante s’applique. Les collections d’origine, les autres bibliothèques et le contrôle parental sont conservés.",
             "These rules filter only this library and its rows. The first matching rule applies. Source collections, other libraries and parental controls are preserved.",
           )}
+        </p>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={p.availability === "alko"}
+            disabled={!alkoEnabled && p.availability !== "alko"}
+            onChange={(e) => onChange({ ...p, availability: e.target.checked ? "alko" : "" })}
+          />
+          {L(
+            "Seulement les titres disponibles sur Alkodiques",
+            "Only titles available through Alkodiques",
+          )}
+        </label>
+        <p className="text-xs text-fg-muted">
+          {!alkoEnabled
+            ? L(
+                "Activez la source Alkodiques pour utiliser ce filtre. Une bibliothèque déjà filtrée reste vide tant que la source est inactive.",
+                "Enable the Alkodiques source to use this filter. An already filtered library stays empty while the source is disabled.",
+              )
+            : L(
+                "D’après la dernière synchronisation et les références acceptées par Remix. SFR contrôle les liens. Une série apparaît dès qu’un épisode est disponible ; ses autres épisodes restent visibles.",
+                "Based on the latest synchronization and references accepted by Remix. SFR checks links. A show appears as soon as one episode is available; its other episodes remain visible.",
+              )}
         </p>
         <label className="flex items-center gap-2 text-sm">
           {L("Sans règle correspondante", "When no rule matches")}

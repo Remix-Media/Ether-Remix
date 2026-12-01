@@ -44,6 +44,8 @@ You supply the required sources and accounts. For debrid and Usenet, Remix finds
 | **Viewers and tracking** | Private or shared access, parental controls and stream limits; cross-app resume, new episodes in Continue Watching, Scrob, Last.fm and statistics. |
 | **Console** | French interface, eight-step setup assistant with a preview before applying, Simple/Expert modes, diagnostics and appearance settings. |
 
+Remix libraries can limit their contents to Alkodiques titles from the latest synchronization accepted by their profiles. SFR remains responsible for checking links; a show is visible when at least one episode is available. Background-search pace, quota and source changes apply live without clearing playback caches; playable-only recalculation processes titles in small batches.
+
 Ether navigation improvements limit Plex rendering to requested cards and batch metadata reads. SQLite catalogue writes use bounded batches; Remix collections retain their permissions, local origins and RSS feeds.
 
 In Plex, **Categories** lets you browse available genres, with counts and pagination compatible with recent clients.

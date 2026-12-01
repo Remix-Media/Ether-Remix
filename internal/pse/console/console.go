@@ -93,6 +93,8 @@ type Option struct {
 // Deps relie la console au reste de l'application.
 type Deps struct {
 	DB *sql.DB
+	// ApplyIndexer applies background-search-only changes without invalidating playback caches.
+	ApplyIndexer func(context.Context)
 	// Apply rend les nouveaux réglages effectifs (après enregistrement).
 	Apply func(ctx context.Context)
 	// Status renvoie l'état d'une fonction (clé : identifiant de fonction).
@@ -278,9 +280,27 @@ func (h *handler) put(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Enregistrement impossible"})
 		return
 	}
+	changed, indexerOnly := false, true
+	for key := range fieldByKey {
+		before := pseenv.Get(key)
+		after, ok := values[key]
+		if !ok {
+			after, _ = pseenv.Env(key)
+		}
+		if before != after {
+			changed = true
+			if key != "PSE_INDEXER" && !strings.HasPrefix(key, "PSE_INDEXER_") {
+				indexerOnly = false
+			}
+		}
+	}
 	pseenv.Replace(values)
-	if h.d.Apply != nil {
-		h.d.Apply(r.Context())
+	if changed {
+		if indexerOnly && h.d.ApplyIndexer != nil {
+			h.d.ApplyIndexer(r.Context())
+		} else if h.d.Apply != nil {
+			h.d.Apply(r.Context())
+		}
 	}
 	writeJSON(w, http.StatusOK, h.view(r.Context()))
 }

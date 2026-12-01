@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/gob"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -21,6 +22,8 @@ type detailVariantSnapshot struct {
 	variants []core.ReleaseVariant
 	until    time.Time
 	pending  bool
+	done     chan struct{}
+	err      error
 }
 
 type detailVariantTitleKey struct {
@@ -202,6 +205,8 @@ func (s *Service) detailVariantRead(req core.ResolveRequest, limit int, slots bo
 	} else {
 		entry.pending = true
 	}
+	entry.done = make(chan struct{})
+	entry.err = nil
 	s.detailVariantWorkers++
 	s.bgWG.Add(1)
 	s.bgMu.Unlock()
@@ -209,6 +214,8 @@ func (s *Service) detailVariantRead(req core.ResolveRequest, limit int, slots bo
 	if err := gob.NewDecoder(bytes.NewReader(request.Bytes())).Decode(&owned); err != nil {
 		s.bgMu.Lock()
 		entry.pending = false
+		entry.err = err
+		close(entry.done)
 		if len(entry.variants) == 0 {
 			delete(s.detailVariants, key)
 		}
@@ -231,6 +238,8 @@ func (s *Service) detailVariantRead(req core.ResolveRequest, limit int, slots bo
 		ttl := s.detailVariantTTL(versions)
 		s.bgMu.Lock()
 		entry.pending = false
+		entry.err = err
+		close(entry.done)
 		s.detailVariantWorkers--
 		if err == nil {
 			entry.variants = cloneDetailVariants(versions)
@@ -285,4 +294,35 @@ func (s *Service) InvalidateDetailVariants() {
 		}
 	}
 	s.bgMu.Unlock()
+}
+
+// AwaitDetailVariants waits for a snapshot already scheduled by a local read.
+// This is for background consumers; navigation handlers must never wait here.
+func (s *Service) AwaitDetailVariants(ctx context.Context, req core.ResolveRequest, limit int) error {
+	if s == nil || req.Title == nil {
+		return fmt.Errorf("detail snapshot requires a title")
+	}
+	req = s.withClientDeliveryBudget(req)
+	key, err := s.detailVariantKey(req, limit, true)
+	if err != nil {
+		return err
+	}
+	s.bgMu.Lock()
+	entry := s.detailVariants[key]
+	if entry == nil {
+		s.bgMu.Unlock()
+		return fmt.Errorf("detail snapshot not scheduled")
+	}
+	done, pending := entry.done, entry.pending
+	s.bgMu.Unlock()
+	if pending {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-done:
+		}
+	}
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+	return entry.err
 }

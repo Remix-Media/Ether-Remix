@@ -44,6 +44,8 @@ Vous fournissez les sources et comptes nécessaires. Pour le debrid et Usenet, R
 | **Spectateurs et suivi** | Accès privés ou partagés, contrôle parental et limites de flux ; reprise entre applications, nouveaux épisodes dans « Continuer à regarder », Scrob, Last.fm et statistiques. |
 | **Console** | Interface française, assistant de configuration en huit étapes avec aperçu avant application, modes Simple/Expert, diagnostics et réglages d’apparence. |
 
+Les bibliothèques Remix peuvent limiter leurs contenus aux titres Alkodiques de la dernière synchronisation acceptés par les profils. SFR reste responsable de la vérification des liens ; une série est visible dès qu’un épisode est disponible. Les changements de rythme, quota ou sources de recherche de fond s’appliquent à chaud sans vider les caches de lecture ; le recalcul « lisible uniquement » regroupe les titres en petits lots.
+
 Les améliorations de navigation Ether limitent le rendu Plex aux cartes demandées et regroupent les lectures de métadonnées. Les écritures de catalogue SQLite sont découpées en lots ; les collections Remix conservent leurs droits, leurs origines locales et leurs flux RSS.
 
 Dans Plex, l’onglet **Catégories** permet de parcourir les genres disponibles, avec des compteurs et une pagination compatibles avec les clients récents.

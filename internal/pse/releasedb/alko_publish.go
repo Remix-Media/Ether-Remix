@@ -124,6 +124,7 @@ func AlkoRelease(f AlkoFile, langFR bool) (core.Release, bool) {
 // AlkoPublisher écrit les fichiers vérifiés dans pse_releases et la
 // bibliothèque de références.
 type AlkoPublisher struct {
+	Changed  func()
 	DB       *sql.DB
 	Remember func(context.Context, core.RatingKey, []core.Release)
 	Now      func() time.Time
@@ -295,6 +296,9 @@ func (p *AlkoPublisher) ForgetAll(ctx context.Context) error {
 		return err
 	}
 	if _, err := p.DB.ExecContext(ctx, `DELETE FROM pse_release_library WHERE source_id=?`, AlkoSourceID); err != nil {
+		return err
+	}
+	if err := p.Finalize(ctx); err != nil {
 		return err
 	}
 	return refreshPlayable(ctx, NewStore(p.DB), keys)

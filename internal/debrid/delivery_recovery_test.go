@@ -79,7 +79,9 @@ func TestPermanentlyTruncatedBodyStopsAfterBoundedRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer src.Close()
-	if _, err := src.ReadAt(make([]byte, testBlock), 0); !errors.Is(err, core.ErrSourceUnavailable) {
+	// A single metadata range has no live-playback speculative run. Count the
+	// retry budget of that range, independently of concurrent read-ahead.
+	if _, err := src.(*httpSource).ReadMetadataAtContext(t.Context(), make([]byte, testBlock), 0); !errors.Is(err, core.ErrSourceUnavailable) {
 		t.Fatalf("error=%v", err)
 	}
 	if calls.Load() != maxRangeAttempts {

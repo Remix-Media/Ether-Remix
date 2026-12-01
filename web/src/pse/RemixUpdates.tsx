@@ -38,6 +38,25 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-01-alko-libraries-and-background-work",
+    version: "0.2.37-remix.178.1",
+    date: "2026-12-01",
+    title: [
+      "Bibliothèques Alkodiques et traitements de fond",
+      "Alkodiques libraries and background work",
+    ],
+    items: [
+      [
+        "Une bibliothèque Remix peut afficher seulement les titres Alkodiques acceptés lors de la dernière synchronisation. Une série apparaît dès qu’un épisode est disponible ; SFR vérifie les liens.",
+        "A Remix library can show only accepted Alkodiques titles from the latest synchronization. A show appears when one episode is available; SFR checks links.",
+      ],
+      [
+        "Modifier uniquement les réglages de recherche de fond préserve les caches de lecture. Le recalcul du catalogue lisible traite les titres par petits lots ; l’invalidation des sources ne s’exécute plus deux fois.",
+        "Changes limited to background-search settings preserve playback caches. Playable catalogue recalculation processes titles in small batches; source invalidation no longer runs twice.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-01-rss-per-feed-proxy",
     version: "0.2.37-remix.177.1",
     date: "2026-12-01",

@@ -42,3 +42,13 @@ La carte affiche le nombre de fichiers (films et épisodes), le nombre de fichie
 | Vues indisponibles | Migration ALKO non appliquée côté StreamFusion. |
 | Injoignable | Adresse fausse ou réseau Docker non partagé. |
 | Journal inactif ou en retard | SFR applique des lots sans journal : Remix relit tout périodiquement (au plus toutes les 6 heures). |
+
+## Bibliothèques limitées aux Alkodiques
+
+Dans l’éditeur d’une bibliothèque Remix, ouvrez **Contenus visibles** et cochez **Seulement les titres disponibles sur Alkodiques**. La source doit être active et configurée. Le filtre croise les collections de cette bibliothèque avec les références Alkodiques acceptées par Remix lors de la dernière synchronisation réussie. Il s’applique aux rangées, à la recherche limitée à la bibliothèque et aux compteurs, avant pagination, avec les règles de visibilité et les droits habituels.
+
+Une série apparaît dès qu’un épisode est disponible ; les saisons et épisodes indisponibles ne sont pas masqués individuellement. SFR vérifie les liens : Remix ne les sonde pas. Si la source est désactivée, une bibliothèque ainsi filtrée reste vide ; décochez l’option pour retrouver tous ses titres. Les autres bibliothèques restent inchangées.
+
+L’index des titres est remplacé atomiquement en fin de synchronisation et actualisé après nettoyage des références. Le recalcul global « lisible uniquement » lit et écrit par petits lots de titres, avec l’analyse hors transaction d’écriture.
+
+Avec l’import SFR ou Alkodiques, laissez la recherche automatique de fond désactivée si ces imports couvrent vos besoins : leurs références alimentent déjà l’index commun. Les réglages de rythme et de quota se changent dans la console, sans recréation du conteneur ni vidage des caches de lecture. Le quota journalier limite le total ; seul le rythme espace les recherches.
