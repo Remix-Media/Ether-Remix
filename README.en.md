@@ -38,7 +38,7 @@ You supply the required sources and accounts. For debrid and Usenet, Remix finds
 | --- | --- |
 | **Movies, shows and anime** | TMDB catalogue, French/MULTi preferences, quality rules, subtitled exceptions, SubMaker subtitles and translation. |
 | **Music** | Deezer catalogue, local files and iBroadcast; favourites, history, personal playlists, imports and scheduled mixes; [browse genres, countries and new releases](docs/pse/MUSIC-EXPLORE.en.md). |
-| **RSS catalogues** | Available under **Remix** and **Library**, with scrolling, persistent actions and feed testing before saving: custom names, deduplicated feeds, named movie/TV libraries and rows in their recommendations or Home. Playback uses your usual sources plus recognised NZB/torrent links. [Guide](docs/pse/RSS.en.md). |
+| **RSS catalogues** | Available under **Remix** and **Library**, with scrolling, persistent actions and feed testing before saving: custom names, deduplicated feeds, named movie/TV libraries and rows in their recommendations or Home. Optional per-feed routing: global, direct, HTTP/HTTPS/SOCKS5 or MediaFlow, without direct fallback. Playback uses your usual sources and recognised NZB/torrent links. [Guide](docs/pse/RSS.en.md). |
 | **Libraries and home** | Themed collections, per-library Remix visibility rules, JukeBox setup, Xperience imports, layout templates, posters and custom navigation cards. |
 | **Sources and playback** | Configurable priorities, background searches and a shared release index; media identity, language and quality checks; warm-ups identified in History, including quick setup. |
 | **Viewers and tracking** | Private or shared access, parental controls and stream limits; cross-app resume, new episodes in Continue Watching, Scrob, Last.fm and statistics. |

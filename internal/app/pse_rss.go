@@ -17,11 +17,7 @@ func (a *App) rssReleaseClient(id string) *newznab.Client {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	cfg, ok := a.collections.RSSIndexer(ctx, id)
-	if !ok {
-		return nil
-	}
-	return newznab.New(cfg, a.db, newznab.Options{})
+	return a.collections.RSSClient(ctx, id)
 }
 
 // Feed discovery does not claim playback availability. Store only links whose

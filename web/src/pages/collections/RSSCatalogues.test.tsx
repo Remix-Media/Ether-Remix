@@ -124,18 +124,51 @@ describe("RSS catalogue editor", () => {
         sources: [{ kind: "rss", url: "ether-sealed:fixture" }],
       },
     ]);
-    const preview = vi
-      .spyOn(api, "previewCollection")
-      .mockResolvedValue({
-        total: 1,
-        items: [{ key: "movie:42", title: "Example film", type: "movie", year: 2020 }],
-        warnings: [],
-        tookMs: 5,
-      });
+    const preview = vi.spyOn(api, "previewCollection").mockResolvedValue({
+      total: 1,
+      items: [{ key: "movie:42", title: "Example film", type: "movie", year: 2020 }],
+      warnings: [],
+      tookMs: 5,
+    });
     mount();
     fireEvent.click(await screen.findByRole("button", { name: /News/ }));
     fireEvent.click(screen.getByRole("button", { name: "Test feed" }));
     await screen.findByText("Example film");
     expect(preview.mock.calls[0]![0].sources[0]).toMatchObject({ url: "ether-sealed:fixture" });
   });
+});
+
+it("uses each feed proxy for preview and save, retaining masked saved credentials", async () => {
+  const sp = {
+    ...newRSSCatalogue(),
+    id: "42",
+    name: "Private feed",
+    sources: [
+      {
+        kind: "rss" as const,
+        url: "ether-sealed:feed",
+        rssProxy: {
+          mode: "mediaflow" as const,
+          url: "ether-sealed:relay",
+          auth: "ether-sealed:auth",
+        },
+      },
+    ],
+  };
+  vi.spyOn(api, "collections").mockResolvedValue([sp]);
+  const preview = vi
+    .spyOn(api, "previewCollection")
+    .mockResolvedValue({ items: [], total: 0, warnings: [], tookMs: 1 });
+  const save = vi.spyOn(api, "updateCollection").mockResolvedValue(sp);
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Private feed/ }));
+  expect(screen.getByLabelText("Proxy or relay address")).toHaveValue("");
+  expect(screen.getByLabelText("MediaFlow API password")).toHaveValue("");
+  fireEvent.click(screen.getByRole("button", { name: "Test feed" }));
+  await waitFor(() => expect(preview).toHaveBeenCalled());
+  expect(preview.mock.calls[0]![0].sources[0]).toMatchObject({ rssProxy: sp.sources[0]!.rssProxy });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).not.toBeDisabled());
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0]![1].sources[0]).toMatchObject({ rssProxy: sp.sources[0]!.rssProxy });
 });

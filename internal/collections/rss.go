@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -33,6 +34,15 @@ func (rssKind) Validate(ve *ValidationError, path string, src core.CollectionSou
 	if !config.IsSealed(src.URL) && !validRSSURL(src.URL) {
 		ve.add(path+".url", "use an HTTP(S) RSS feed URL without userinfo or fragment")
 	}
+	if src.RSSProxy != nil {
+		p := *src.RSSProxy
+		if config.IsSealed(p.URL) {
+			p.URL = "https://saved.invalid"
+		}
+		if newznab.ValidateRSSProxy(p) != nil {
+			ve.add(path+".rssProxy", "invalid RSS proxy settings")
+		}
+	}
 	if src.MaxItems < 0 || src.MaxItems > 500 {
 		ve.add(path+".maxItems", "use at most 500 entries per feed")
 	}
@@ -51,33 +61,83 @@ func (s *Service) rssURL(src core.CollectionSource) (string, error) {
 	}
 	return raw, nil
 }
+func (s *Service) rssProxy(src core.CollectionSource) (core.RSSProxy, error) {
+	if src.RSSProxy == nil {
+		return core.RSSProxy{}, nil
+	}
+	p := *src.RSSProxy
+	if p.Mode == "" || p.Mode == "direct" {
+		return core.RSSProxy{Mode: p.Mode}, nil
+	}
+	var err error
+	p.URL, _, err = config.OpenWith(s.sealer, p.URL, "collections", "rss-proxy-url")
+	if err != nil {
+		return p, fmt.Errorf("RSS proxy unavailable")
+	}
+	p.Auth, _, err = config.OpenWith(s.sealer, p.Auth, "collections", "rss-proxy-auth", p.Mode, p.URL)
+	if err != nil {
+		return p, fmt.Errorf("RSS proxy unavailable")
+	}
+	return p, newznab.ValidateRSSProxy(p)
+}
+
+func rssRoutedIndexer(raw, label string, p core.RSSProxy) config.Indexer {
+	cfg := rssIndexer(raw, label)
+	if p.Mode != "" {
+		data, _ := json.Marshal(p)
+		cfg.ID = RSSSourceID(raw + "\n" + string(data))
+	}
+	return cfg
+}
+
 func (s *Service) sealRSSSources(sp core.CollectionSpec) (core.CollectionSpec, error) {
 	sp = cloneSpec(sp)
 	for i, src := range sp.Sources {
 		if src.Kind != "rss" {
 			continue
 		}
-		if _, err := s.rssURL(src); err != nil {
-			return sp, err
-		}
-		if config.IsSealed(src.URL) {
-			continue
-		}
-		sealed, err := config.SealWith(s.sealer, src.URL, "collections", "rss-url")
+		raw, err := s.rssURL(src)
 		if err != nil {
 			return sp, err
 		}
-		sp.Sources[i].URL = sealed
+		proxy, err := s.rssProxy(src)
+		if err != nil {
+			return sp, err
+		}
+		if !config.IsSealed(src.URL) {
+			sp.Sources[i].URL, err = config.SealWith(s.sealer, raw, "collections", "rss-url")
+			if err != nil {
+				return sp, err
+			}
+		}
+		if src.RSSProxy != nil {
+			if proxy.Auth != "" && config.IsSealed(src.RSSProxy.Auth) {
+				proxy.Auth = src.RSSProxy.Auth
+			} else {
+				proxy.Auth, err = config.SealWith(s.sealer, proxy.Auth, "collections", "rss-proxy-auth", proxy.Mode, proxy.URL)
+			}
+			if err != nil {
+				return sp, err
+			}
+			if proxy.URL != "" && config.IsSealed(src.RSSProxy.URL) {
+				proxy.URL = src.RSSProxy.URL
+			} else {
+				proxy.URL, err = config.SealWith(s.sealer, proxy.URL, "collections", "rss-proxy-url")
+			}
+			if err != nil {
+				return sp, err
+			}
+			sp.Sources[i].RSSProxy = &proxy
+		}
 	}
 	return sp, nil
 }
 
-// RSSIndexer resolves only feeds still present in an enabled owner collection.
-// A deleted/disabled feed can no longer resolve even previously retained links.
-func (s *Service) RSSIndexer(ctx context.Context, id string) (config.Indexer, bool) {
+// Resolve retained links only while the same enabled source and route exist.
+func (s *Service) rssOrigin(ctx context.Context, id string) (config.Indexer, core.RSSProxy, bool) {
 	rows, err := s.loadRows(ctx)
 	if err != nil {
-		return config.Indexer{}, false
+		return config.Indexer{}, core.RSSProxy{}, false
 	}
 	for _, row := range rows {
 		if !row.enabled || row.owner != 0 {
@@ -88,13 +148,34 @@ func (s *Service) RSSIndexer(ctx context.Context, id string) (config.Indexer, bo
 				continue
 			}
 			raw, err := s.rssURL(src)
-			if err != nil || RSSSourceID(raw) != id {
+			if err != nil {
 				continue
 			}
-			return rssIndexer(raw, src.Label), true
+			proxy, err := s.rssProxy(src)
+			if err != nil {
+				continue
+			}
+			cfg := rssRoutedIndexer(raw, src.Label, proxy)
+			if cfg.ID == id {
+				return cfg, proxy, true
+			}
 		}
 	}
-	return config.Indexer{}, false
+	return config.Indexer{}, core.RSSProxy{}, false
+}
+
+func (s *Service) RSSIndexer(ctx context.Context, id string) (config.Indexer, bool) {
+	cfg, _, ok := s.rssOrigin(ctx, id)
+	return cfg, ok
+}
+
+// RSSClient preserves the feed's route when a retained NZB is requested later.
+func (s *Service) RSSClient(ctx context.Context, id string) *newznab.Client {
+	cfg, proxy, ok := s.rssOrigin(ctx, id)
+	if !ok {
+		return nil
+	}
+	return newznab.New(cfg, s.db, newznab.Options{HTTPClient: s.opts.httpClient, RSSProxy: proxy})
 }
 func rssIndexer(raw, label string) config.Indexer {
 	if strings.TrimSpace(label) == "" {
@@ -111,7 +192,12 @@ func (rssKind) Gather(g *Gather) {
 		g.Fail(err)
 		return
 	}
-	client := newznab.New(rssIndexer(raw, g.Src.Label), g.Svc.db, newznab.Options{HTTPClient: g.Svc.opts.httpClient})
+	proxy, err := g.Svc.rssProxy(g.Src)
+	if err != nil {
+		g.Fail(err)
+		return
+	}
+	client := newznab.New(rssRoutedIndexer(raw, g.Src.Label, proxy), g.Svc.db, newznab.Options{HTTPClient: g.Svc.opts.httpClient, RSSProxy: proxy})
 	rs, err := client.ReadRSS(g.Ctx)
 	if err != nil {
 		g.Fail(err)

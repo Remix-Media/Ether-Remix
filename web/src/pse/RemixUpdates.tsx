@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-01-upstream-sync",
+    id: "2026-12-01-rss-per-feed-proxy",
     version: "current",
+    date: "2026-12-01",
+    title: ["Un proxy au choix pour chaque flux RSS", "Choose a proxy for each RSS feed"],
+    items: [
+      [
+        "Chaque flux RSS peut utiliser la sortie globale, une connexion directe, un proxy HTTP/HTTPS/SOCKS5 ou un relais MediaFlow. Le test, les actualisations et les liens NZB retenus respectent ce choix, sans repli direct si le proxy échoue. Adresse et identifiants sont chiffrés et masqués après enregistrement.",
+        "Each RSS feed can use global routing, a direct connection, an HTTP/HTTPS/SOCKS5 proxy or a MediaFlow relay. Tests, refreshes and retained NZB links follow this choice, without direct fallback if the proxy fails. Addresses and credentials are encrypted and masked after saving.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-01-upstream-sync",
+    version: "0.2.37-remix.176.1",
     date: "2026-12-01",
     title: ["Navigation et compatibilité Ether", "Ether navigation and compatibility"],
     items: [

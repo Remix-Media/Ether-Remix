@@ -72,6 +72,7 @@ type Options struct {
 	RetainedClient func(string) *Client
 
 	HTTPClient       *http.Client
+	RSSProxy         core.RSSProxy
 	Logger           *slog.Logger
 	SearchCacheTTL   time.Duration // <0 disables cache, 0 = default 6h
 	Vault            vault.Store
@@ -127,6 +128,8 @@ type Client struct {
 	// guarded fetches through safefetch: destinations are resolved,
 	// validated and rewritten to the validated IP once per request,
 	// direto ou via proxy do dono (see trustedCtx for the exception).
+	rssProxy      core.RSSProxy
+	rssProxyErr   error
 	guarded       *http.Client
 	nzbTimeout    time.Duration
 	log           *slog.Logger
@@ -213,7 +216,13 @@ func New(cfg config.Indexer, db *sql.DB, opts Options) *Client {
 	} else {
 		c.nzbTimeout = hc.Timeout
 	}
+	c.rssProxy = opts.RSSProxy
+	c.rssProxyErr = ValidateRSSProxy(c.rssProxy)
+	if c.rssProxyErr == nil && (c.rssProxy.Mode == "proxy" || c.rssProxy.Mode == "direct") {
+		hc = rssProxyClient(c.rssProxy)
+	}
 	c.guarded = (&safefetch.Guard{}).Client(hc)
+
 	c.log = opts.Logger
 	if c.log == nil {
 		c.log = slog.Default()
@@ -596,7 +605,7 @@ func (c *Client) applyIdentity(req *http.Request, id config.Identity) {
 // send performs req with non-User-Agent headers confined to the matched origin:
 // net/http copies non-sensitive headers onto a redirect, including one that
 // leaves the origin.
-func (c *Client) send(client *http.Client, req *http.Request, id config.Identity) (*http.Response, error) {
+func (c *Client) sendWithIdentity(client *http.Client, req *http.Request, id config.Identity) (*http.Response, error) {
 	if len(id.Headers) == 0 && len(id.Ordered) <= 1 {
 		return client.Do(req)
 	}
@@ -664,6 +673,10 @@ func decodeBody(resp *http.Response) (io.ReadCloser, error) {
 // configured no usable base URL (direct internal calls in tests), the
 // fetch URL's own origin takes its place.
 func (c *Client) trustedCtx(ctx context.Context, rawURL string) context.Context {
+	// A dedicated RSS proxy must never take the guard's direct LAN exception.
+	if c.rssProxy.Mode == "proxy" || c.rssProxy.Mode == "mediaflow" {
+		return ctx
+	}
 	trusted := c.Config().URL
 	if u, err := url.Parse(trusted); err != nil || u.Host == "" {
 		trusted = rawURL
