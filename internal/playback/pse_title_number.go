@@ -18,7 +18,21 @@ func pseSeriesYear(rel core.Release, title *core.Title) int {
 		return year
 	}
 	info := releaseparse.PSETitleWithNumber(rel.Info, title.ShowTitle, title.ShowOriginalTitle, title.ShowEnglishTitle)
-	if (year == 0 || strings.HasSuffix(info.Title, " "+strconv.Itoa(year))) && releaseparse.TitleMatchesAny(info, title.ShowTitle, append([]string{title.ShowOriginalTitle, title.ShowEnglishTitle}, title.ShowAlternativeTitles...)) {
+	number := year
+	if number <= 0 {
+		// Ether keeps future four-digit numbers in the parsed title. Only that
+		// suffix may borrow the catalogue year; an ordinary yearless title must
+		// retain its ambiguity checks.
+		words := strings.Fields(info.Title)
+		if len(words) == 0 {
+			return year
+		}
+		number, _ = strconv.Atoi(words[len(words)-1])
+		if number < 1900 || number > 2099 {
+			return year
+		}
+	}
+	if strings.HasSuffix(info.Title, " "+strconv.Itoa(number)) && releaseparse.TitleMatchesAny(info, title.ShowTitle, append([]string{title.ShowOriginalTitle, title.ShowEnglishTitle}, title.ShowAlternativeTitles...)) {
 		return title.ShowYear
 	}
 	return year
