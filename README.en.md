@@ -11,7 +11,7 @@
 
 Ether-Remix brings remote sources and local files together in an on-demand media server based on [Ether](https://github.com/braedonsaunders/ether). It adds a French-oriented catalogue, custom libraries, music and per-viewer tracking.
 
-**[Français](README.md) · English** · Docker **amd64 / arm64** · **GPL-3.0** · Beta: bugs and breaking changes are possible
+**[Français](README.md) · English** · Docker **amd64 / arm64** · **GPL-3.0**
 
 [Features](#features) · [Sources](#sources) · [Apps](#apps) · [Installation](#get-started) · [Documentation](#documentation)
 
