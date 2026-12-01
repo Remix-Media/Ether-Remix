@@ -141,6 +141,15 @@ func (a *App) buildSources(ctx context.Context, cfg config.Config) error {
 		},
 		ClientIdentity: cfg.ClientIdentity,
 		HostLimiter:    indexerHosts,
+		RetainedClient: a.rssReleaseClient,
+		ExpandRetained: func(rs []core.Release) bool {
+			for _, r := range rs {
+				if strings.HasPrefix(r.IndexerID, "rss:") {
+					return true
+				}
+			}
+			return false
+		},
 		Backend: func(ix config.Indexer) (newznab.Backend, error) {
 			if ix.ID == sfrSearchID {
 				return sfrBackend{}, nil

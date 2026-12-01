@@ -148,6 +148,40 @@ function SourceBody({
 }) {
   const set = (patch: Record<string, unknown>) => onChange({ ...source, ...patch } as Source);
   switch (descriptor?.meta?.editor) {
+    case "rss": {
+      const saved = String(source.url ?? "").startsWith("ether-sealed:");
+      return (
+        <div className="space-y-3">
+          <label className="block text-sm">
+            {t("Feed name")}
+            <Input
+              value={String(source.label ?? "")}
+              onChange={(e) => set({ label: e.currentTarget.value })}
+            />
+          </label>
+          <label className="block text-sm">
+            {t("RSS feed URL")}
+            <Input
+              type="password"
+              autoComplete="off"
+              value={saved ? "" : String(source.url ?? "")}
+              placeholder={
+                saved
+                  ? t("Saved securely; enter a new URL to replace it")
+                  : "https://example.org/rss"
+              }
+              onChange={(e) => set({ url: e.currentTarget.value })}
+            />
+          </label>
+          <p className="text-xs text-fg-muted">
+            {t(
+              "Add several RSS sources to this collection to merge their films and series. Playback uses all your configured sources; feed links are additional candidates.",
+            )}
+          </p>
+        </div>
+      );
+    }
+
     case "none":
       return null;
     case "tmdbChart": {

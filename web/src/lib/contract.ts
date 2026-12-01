@@ -147,6 +147,7 @@ type StevenLuList =
 type LookupSourceKind = "tmdbKeyword" | "tmdbCompany" | "tmdbNetwork" | "tmdbPerson";
 
 export type Source =
+  | { kind: "rss"; url: string; label?: string; maxItems?: number }
   | { kind: "catalog" }
   | { kind: "tmdbList"; list: TmdbListName; mediaType: "movie" | "show" }
   | { kind: "tmdbCollection"; id: number; label?: string }
@@ -178,6 +179,8 @@ export type ArtworkMode = "auto" | "collage" | "backdrop" | "tmdb" | "custom";
 export type DeviceClass = "tv" | "mobile" | "web" | "desktop";
 
 export interface CollectionSpec {
+  rssHome?: boolean;
+  rssCatalog?: { movies?: boolean; shows?: boolean; movieLibrary?: string; showLibrary?: string };
   users?: number[] | "all";
   navigationGroup?: "studios" | "services" | "genres" | `services-${string}`;
   navigationOrder?: number;

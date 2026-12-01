@@ -662,6 +662,22 @@
   },
   {
     "kind": "navItem",
+    "id": "rss-catalogues",
+    "owner": "builtin",
+    "label": {
+      "source": "RSS catalogues"
+    },
+    "hint": {},
+    "icon": "Rss",
+    "group": "library",
+    "order": 25,
+    "meta": {
+      "route": "/rss-catalogues",
+      "page": "rss-catalogues"
+    }
+  },
+  {
+    "kind": "navItem",
     "id": "recommendations",
     "owner": "builtin",
     "label": {
@@ -1329,6 +1345,24 @@
       "keywords": {
         "source": "studio templates rows"
       }
+    }
+  },
+  {
+    "kind": "page",
+    "id": "rss-catalogues",
+    "owner": "builtin",
+    "label": {
+      "source": "RSS catalogues"
+    },
+    "hint": {},
+    "icon": "Rss",
+    "group": "library",
+    "order": 25,
+    "meta": {
+      "route": "/rss-catalogues",
+      "navGroup": "library",
+      "inNav": true,
+      "keywords": {}
     }
   },
   {

@@ -114,7 +114,7 @@ export default function CollectionsGallery({
     }
     wasActive.current = active;
   }, [active, collections.reload]);
-  const mine = collections.data ?? [];
+  const mine = (collections.data ?? []).filter((s) => !s.rssCatalog);
   const needle = q.trim().toLowerCase();
   const match = (s: { name: string; description?: string; folder?: string }) =>
     !needle || `${s.name} ${s.description ?? ""} ${s.folder ?? ""}`.toLowerCase().includes(needle);
@@ -302,6 +302,9 @@ export default function CollectionsGallery({
             </Button>
             <Button variant="outline" size="sm" onClick={() => setDescribe(true)}>
               <Sparkles size={14} /> {t("Describe it")}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => navigate("/rss-catalogues")}>
+              {t("RSS feeds")}
             </Button>
             <Button size="sm" onClick={() => navigate(newCollectionHref())}>
               <Plus size={14} /> {t("New collection")}

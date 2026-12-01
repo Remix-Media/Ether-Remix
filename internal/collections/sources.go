@@ -24,6 +24,9 @@ const maxRemoteLookupsPerRun = 100
 // order (full titles when they came from TMDB, so they can be joined to the
 // catalogue), plus problems worth showing the owner.
 type sourceResult struct {
+	rssDates    map[core.RatingKey]int64
+	rssReleases map[core.RatingKey][]core.Release
+
 	err      error
 	titles   []core.Title
 	keys     []core.RatingKey // keys known to be in the catalogue already

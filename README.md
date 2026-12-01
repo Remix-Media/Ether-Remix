@@ -38,6 +38,7 @@ Vous fournissez les sources et comptes nécessaires. Pour le debrid et Usenet, R
 | --- | --- |
 | **Films, séries et animés** | Catalogue TMDB, préférences VF/MULTi, qualité, exceptions VOSTFR, sous-titres et traduction SubMaker. |
 | **Musique** | Catalogue Deezer, fichiers locaux et iBroadcast ; favoris, historique, playlists personnelles, imports et mixes programmés. |
+| **Catalogues RSS** | Menu dédié : nom libre, plusieurs flux regroupés sans doublons, bibliothèques Films/Séries nommables et lignes dans leurs recommandations ou sur l’accueil. Lecture via vos sources habituelles, complétées par les liens NZB/torrent reconnus. [Guide](docs/pse/RSS.fr.md). |
 | **Bibliothèques et accueil** | Collections à thème, règles de visibilité par bibliothèque Remix, configuration JukeBox, import Xperience, modèles de disposition, affiches et cartes personnalisées. |
 | **Sources et lecture** | Priorités configurables, recherche anticipée et index commun des releases ; contrôle de l’identité du média, des langues et de la qualité. |
 | **Spectateurs et suivi** | Accès privés ou partagés, contrôle parental et limites de flux ; reprise entre applications, nouveaux épisodes dans « Continuer à regarder », Scrob, Last.fm et statistiques. |

@@ -38,6 +38,26 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-01-rss-collections",
+    version: "0.2.37-remix.169.1",
+    date: "2026-12-01",
+    title: ["Vos catalogues de nouveautés par RSS", "Your RSS discovery catalogues"],
+    items: [
+      [
+        "Dans le nouveau menu Catalogues RSS : donnez un nom à votre catalogue et ajoutez un ou plusieurs flux de releases. Films et séries sont réunis sans doublons, dans l’ordre des dernières publications du flux.",
+        "In the new RSS catalogues menu: name your catalogue and add one or more release feeds. Films and series are merged without duplicates, ordered by the latest feed publications.",
+      ],
+      [
+        "Créez des bibliothèques Films/Séries nommables et des lignes dans leurs recommandations ou sur l’accueil, sans gérer de collections. La lecture utilise vos sources habituelles ; les liens NZB/torrent reconnus dans le RSS sont des candidats supplémentaires, soumis aux mêmes filtres.",
+        "Create named movie/TV libraries and rows in their recommendations or Home, without managing collections. Playback uses your usual sources; recognised RSS NZB/torrent links are additional candidates subject to the same filters.",
+      ],
+      [
+        "Les URL des flux sont chiffrées à l’enregistrement. L’actualisation ne télécharge aucun média ; un flux en panne conserve le dernier catalogue réussi. L’affichage exact dépend du client utilisé.",
+        "Feed URLs are encrypted when saved. Refreshing never downloads media; a failed feed preserves the last successful catalogue. Exact presentation depends on your client.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-01-remix-library-visibility",
     version: "0.2.37-remix.168.1",
     date: "2026-12-01",

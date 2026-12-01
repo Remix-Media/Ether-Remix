@@ -117,6 +117,17 @@ export default function CollectionEditor() {
     if (id) return normalizeSpec(await api.collection(id));
     if (incoming)
       return normalizeSpec({ ...incoming, id: undefined, enabled: incoming.enabled ?? false });
+    if (search.get("source") === "rss")
+      return {
+        ...blankSpec(),
+        name: t("What’s new"),
+        mediaType: "mixed" as const,
+        sources: [{ kind: "rss" as const, url: "" }],
+        sort: "source" as const,
+        refresh: "hourly" as const,
+        limit: 100,
+        rssHome: true,
+      };
     if (templateId) {
       const tpl = (await api.templates()).find((x) => x.id === templateId);
       if (!tpl) throw new ApiError(404, "not_found", t("That template no longer exists."));

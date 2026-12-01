@@ -436,6 +436,10 @@ func (s *Service) insertSpecTx(ctx context.Context, tx *sql.Tx, sp core.Collecti
 	if err != nil {
 		return 0, err
 	}
+	sp, err = s.sealRSSSources(sp)
+	if err != nil {
+		return 0, err
+	}
 	js, err := specJSON(sp)
 	if err != nil {
 		return 0, err
@@ -453,6 +457,10 @@ func (s *Service) updateRow(ctx context.Context, id int64, sp core.CollectionSpe
 }
 
 func (s *Service) updateRowWarnings(ctx context.Context, id int64, sp core.CollectionSpec, keepBuild bool, warnings []string, setWarnings bool) error {
+	sp, err := s.sealRSSSources(sp)
+	if err != nil {
+		return err
+	}
 	js, err := specJSON(sp)
 	if err != nil {
 		return err

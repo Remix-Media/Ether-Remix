@@ -119,6 +119,7 @@ import { PseVersionLink, RemixRepositoryLinks, RemixBrand } from "./pse/VersionL
 import { studioBackLink } from "./pages/collections/links";
 
 const loadRecommendations = () => import("./pages/recommendations/Recommendations");
+const RSSCatalogues = lazy(() => import("./pages/collections/RSSCatalogues"));
 const CollectionsGallery = lazy(() => import("./pages/collections/Gallery"));
 const CollectionEditor = lazy(() => import("./pages/collections/Editor"));
 const Recommendations = lazy(loadRecommendations);
@@ -430,6 +431,7 @@ const BUILTIN_PAGES: Record<
   activity: { element: <Activity />, suffix: "/:tab?" },
   viewers: { element: <ViewersList />, extra: [{ suffix: "/:id/:tab?", element: <ViewerById /> }] },
   recommendations: { element: <Recommendations /> },
+  "rss-catalogues": { element: <RSSCatalogues /> },
   collections: {
     element: <CollectionsLayout />,
     children: (

@@ -191,6 +191,22 @@ func Validate(s *core.CollectionSpec) error { return validateWith(defaultKinds, 
 
 func validateWith(reg *KindRegistry, s *core.CollectionSpec, allowMissing map[string]bool) error {
 	ve := &ValidationError{}
+	if s.RSSCatalog != nil {
+		for _, src := range s.Sources {
+			if src.Kind != "rss" {
+				ve.add("rssCatalog", "RSS catalogues only accept RSS sources")
+			}
+		}
+		for _, name := range []string{s.RSSCatalog.MovieLibrary, s.RSSCatalog.ShowLibrary} {
+			if len(name) > 120 {
+				ve.add("rssCatalog", "keep library names under 120 characters")
+			}
+			if strings.TrimSpace(name) != "" && !regexp.MustCompile(`[\p{L}\p{N}]`).MatchString(name) {
+				ve.add("rssCatalog", "library names need letters or digits")
+			}
+		}
+	}
+
 	switch s.ReleaseMode {
 	case "", "released":
 	case "upcoming", "mixed":

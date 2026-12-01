@@ -62,3 +62,7 @@ __pycache__/
 !/docs/pse/SETUP.en.md
 !/docs/pse/DOCKER-MIGRATION.fr.md
 !/docs/pse/DOCKER-MIGRATION.en.md
+
+# Guides publics des catalogues RSS.
+!/docs/pse/RSS.fr.md
+!/docs/pse/RSS.en.md

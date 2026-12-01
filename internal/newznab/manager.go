@@ -371,6 +371,7 @@ func (m *Manager) SetRetainedSearch(fn func(context.Context, core.SearchRequest)
 // callers can start follow-up work, such as debrid cache checks, before
 // the slowest indexer is done.
 func (m *Manager) SearchWith(ctx context.Context, req core.SearchRequest, arrived func([]core.Release)) ([]core.Release, error) {
+	var supplement []core.Release
 	m.mu.RLock()
 	retained := m.retained
 	observer := m.searchObserver
@@ -382,10 +383,14 @@ func (m *Manager) SearchWith(ctx context.Context, req core.SearchRequest, arrive
 				rs = admission(ctx, req, rs)
 			}
 			if len(rs) > 0 {
-				if arrived != nil && len(rs) > 0 {
-					arrived(rs)
+				if m.opts.ExpandRetained != nil && m.opts.ExpandRetained(rs) {
+					supplement = rs
+				} else {
+					if arrived != nil && len(rs) > 0 {
+						arrived(rs)
+					}
+					return rs, nil
 				}
-				return rs, nil
 			}
 		}
 	}
@@ -515,6 +520,18 @@ func (m *Manager) SearchWith(ctx context.Context, req core.SearchRequest, arrive
 			seen[key] = len(merged)
 			merged = append(merged, r)
 		}
+	}
+	for _, r := range supplement {
+		key := mergeDedupeKey(r)
+		if idx, ok := seen[key]; ok {
+			merged[idx].Fallbacks = append(merged[idx].Fallbacks, r)
+			continue
+		}
+		seen[key] = len(merged)
+		merged = append(merged, r)
+	}
+	if arrived != nil && len(supplement) > 0 {
+		arrived(supplement)
 	}
 	if len(merged) == 0 && len(errs) > 0 {
 		allBudget := true

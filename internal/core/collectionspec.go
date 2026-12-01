@@ -5,10 +5,19 @@ import (
 	"time"
 )
 
-// CollectionSpec is an owner-designed collection: candidates gathered from
-// Sources, filtered by Rules, sorted and limited. A collection is content
-// only; any Recommendations page can show it as a row.
+// RSSDestinations configures the simplified catalogue publication workflow.
+type RSSDestinations struct {
+	Movies       bool   `json:"movies,omitempty"`
+	Shows        bool   `json:"shows,omitempty"`
+	MovieLibrary string `json:"movieLibrary,omitempty"`
+	ShowLibrary  string `json:"showLibrary,omitempty"`
+}
+
+// CollectionSpec gathers candidates, filters them and can publish recommendation rows.
 type CollectionSpec struct {
+	RSSCatalog *RSSDestinations `json:"rssCatalog,omitempty"`
+
+	RSSHome         bool               `json:"rssHome,omitempty"`         // Offer an RSS collection on Home, once, at the top.
 	Users           *UserTargets       `json:"users,omitempty"`           // Remix: explicit collection access; nil means all.
 	NavigationGroup string             `json:"navigationGroup,omitempty"` // studios | services | genres
 	NavigationOrder int                `json:"navigationOrder,omitempty"`

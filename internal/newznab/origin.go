@@ -87,6 +87,9 @@ func (m *Manager) releaseClient(r core.Release) (*Client, error) {
 		}
 		found = c
 	}
+	if found == nil && r.IndexerID != "" && m.opts.RetainedClient != nil {
+		found = m.opts.RetainedClient(r.IndexerID)
+	}
 	if found == nil {
 		return nil, fmt.Errorf("newznab: originating indexer for release %q is no longer configured", r.Name)
 	}

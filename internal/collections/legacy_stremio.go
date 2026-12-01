@@ -23,7 +23,7 @@ const LegacyStremioCatalogKind = "stremioCatalog"
 // plugin's or add-on's list source): gathered in the background, previewed
 // one page at a time by the owner, never fetched on a viewer request.
 func backgroundOnlySource(src core.CollectionSource) bool {
-	return strings.HasPrefix(src.Kind, "plugin:")
+	return src.Kind == "rss" || strings.HasPrefix(src.Kind, "plugin:")
 }
 
 // hasRemoteListSource reports a spec with a remote list source.

@@ -122,6 +122,9 @@ type Service struct {
 type scorerBox struct{ s core.PersonalScorer }
 
 type options struct {
+	rssPublish func(context.Context, core.CollectionSpec) error
+	rssRetain  func(context.Context, core.Title, []core.Release) error
+
 	tmdb       TMDB
 	httpClient *http.Client
 	userAgent  string
