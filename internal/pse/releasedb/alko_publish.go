@@ -298,7 +298,7 @@ func (p *AlkoPublisher) ForgetAll(ctx context.Context) error {
 	if _, err := p.DB.ExecContext(ctx, `DELETE FROM pse_release_library WHERE source_id=?`, AlkoSourceID); err != nil {
 		return err
 	}
-	if err := RebuildAlkoTitles(ctx, p.DB); err != nil {
+	if err := p.Finalize(ctx); err != nil {
 		return err
 	}
 	return refreshPlayable(ctx, NewStore(p.DB), keys)

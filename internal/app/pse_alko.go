@@ -48,6 +48,7 @@ func (rt *pseRuntime) reloadAlko(a *App) {
 		return
 	}
 	st.key = key
+	frontend.BumpPSEThemesGeneration()
 	if st.svc != nil {
 		st.svc.Close()
 		st.svc = nil

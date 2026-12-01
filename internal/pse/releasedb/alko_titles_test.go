@@ -42,3 +42,27 @@ func TestAlkoTitlesUsesRetainedReferencesAndCountsDistinctEpisodes(t *testing.T)
 		t.Fatalf("snapshot stale: %d %v", n, err)
 	}
 }
+
+func TestAlkoResetInvalidatesLibrarySnapshots(t *testing.T) {
+	e := newFreshEnv(t)
+	changed := 0
+	p := &AlkoPublisher{DB: e.s.st.db, Changed: func() { changed++ }}
+	if _, err := e.s.st.db.Exec(`INSERT INTO pse_alko_titles(title_key,episodes) VALUES(?,0)`, int64(core.MovieKey(42))); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ForgetAll(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := e.s.st.db.QueryRow(`SELECT COUNT(*) FROM pse_alko_titles`).Scan(&n); err != nil || n != 0 || changed != 1 {
+		t.Fatalf("reset: titles=%d notifications=%d error=%v", n, changed, err)
+	}
+	ctx, cancel := context.WithCancel(e.ctx)
+	cancel()
+	if err := p.Finalize(ctx); err == nil {
+		t.Fatal("cancelled finalize succeeded")
+	}
+	if changed != 1 {
+		t.Fatal("failed snapshot invalidated caches")
+	}
+}
