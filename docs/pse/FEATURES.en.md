@@ -8,6 +8,7 @@
 
 ### Movies, shows and anime your way
 
+- **Plex Categories**: browse library genres with an explicit total and pagination for recent clients, including Plex for Linux. A populated genre list is no longer interpreted as an empty library.
 - **Direct Stream quality**: new configurations no longer offer encoded variants by default when video can be copied. Under Playback → Transcoding, enable them for limited connections or also disable accelerated start to preserve the picture from the beginning. Saved preferences are retained.
 - **Quality profiles**: formats, codecs, resolutions, HDR/Dolby Vision, size, languages and regex, globally or per library/collection. Choose profiles or simple criteria without stacking them, including detailed formats, unknown resolution, original language and declared debrid cache. Import AIOStreams from JSON or a manifest/saved source with the configuration password, preview and edit before saving (variants are not reproduced).
 - **French-oriented catalogue**: choose languages and variants — VFF, VFQ, VFi, MULTi… — and cache requirements. A movie not yet available in French shows neither on Home (Trending included) nor in collections.

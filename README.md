@@ -44,6 +44,8 @@ Vous fournissez les sources et comptes nécessaires. Pour le debrid et Usenet, R
 | **Spectateurs et suivi** | Accès privés ou partagés, contrôle parental et limites de flux ; reprise entre applications, nouveaux épisodes dans « Continuer à regarder », Scrob, Last.fm et statistiques. |
 | **Console** | Interface française, assistant de configuration en huit étapes avec aperçu avant application, modes Simple/Expert, diagnostics et réglages d’apparence. |
 
+Dans Plex, l’onglet **Catégories** permet de parcourir les genres disponibles, avec des compteurs et une pagination compatibles avec les clients récents.
+
 Dans **Recommandations**, composez l’accueil et les rangées des bibliothèques pour vos spectateurs. Les modèles permettent de sauvegarder et réappliquer une disposition. Le partage s’applique aussi aux bibliothèques Remix dans Plex, Stremio et Jellyfin ; Jellyfin propose des exclusions pour ses derniers ajouts. [Fonctionnalités détaillées](docs/pse/FEATURES.fr.md).
 
 Les dossiers locaux et comptes iBroadcast sont privés par défaut, avec partage facultatif. Remix signale les fichiers absents ou problématiques sans supprimer les originaux. Les listes légères évitent les enrichissements pendant le défilement ; les détails sont chargés à l’ouverture d’une fiche ou à la lecture.
