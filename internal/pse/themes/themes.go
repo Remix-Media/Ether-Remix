@@ -224,10 +224,18 @@ func (s *Service) Libraries() []Library {
 
 // Themes implémente frontend.PSEThemes.
 func (s *Service) Themes() []frontend.PSETheme {
+	return s.themes(true)
+}
+
+func (s *Service) themes(availability bool) []frontend.PSETheme {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]frontend.PSETheme, 0, len(s.libs))
 	for _, l := range s.libs {
+		if !availability && l.Visibility != nil {
+			l.Visibility = cloneVisibility(l.Visibility)
+			l.Visibility.Availability = ""
+		}
 		switch l.Type {
 		case TypeMixed:
 			// Une partie par type, chacune avec les collections de son
@@ -323,7 +331,8 @@ func (s *Service) RowKeys(ctx context.Context, row string, user *core.User) []co
 func (s *Service) AllKeys(ctx context.Context, typ core.MediaType) []core.RatingKey {
 	seen := map[core.RatingKey]bool{}
 	var out []core.RatingKey
-	for _, th := range s.Themes() {
+	// Availability must not prevent the indexer from finding a first source.
+	for _, th := range s.themes(false) {
 		if th.Type != typ {
 			continue
 		}

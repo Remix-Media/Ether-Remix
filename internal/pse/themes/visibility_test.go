@@ -174,3 +174,35 @@ func TestAlkoAvailabilityIntersectsLibraryAndSurvivesReload(t *testing.T) {
 		t.Fatalf("disabled: %v %v", got, err)
 	}
 }
+
+func TestAllKeysIgnoresAvailabilityButKeepsVisibility(t *testing.T) {
+	s, cols := newTest(t)
+	ctx := t.Context()
+	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS catalog_titles(key INTEGER PRIMARY KEY,type TEXT,year INTEGER)`); err != nil {
+		t.Fatal(err)
+	}
+	keys := []core.RatingKey{core.MovieKey(1), core.MovieKey(2), core.MovieKey(3)}
+	for i, k := range keys {
+		if _, err := s.db.Exec(`INSERT INTO catalog_titles(key,type,year) VALUES(?,'movie',?)`, k, 1990+i*20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cols.keys["1"] = keys
+	policy := yearPolicy()
+	policy.Availability = "alko"
+	if _, err := s.Create(ctx, Library{Name: "Alko", Type: TypeMovie, Collections: []string{"1"}, Visibility: policy}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.AllKeys(ctx, core.TypeMovie); !reflect.DeepEqual(got, keys[1:]) {
+		t.Fatalf("priorities: %v", got)
+	}
+	if got := s.AllKeys(ctx, core.TypeShow); len(got) != 0 {
+		t.Fatalf("wrong type: %v", got)
+	}
+	if s.Libraries()[0].Visibility.Availability != "alko" {
+		t.Fatal("saved policy mutated")
+	}
+	if got := frontend.PSEThemeKeys(ctx, s, s.Themes()[0], nil); len(got) != 0 {
+		t.Fatalf("client availability bypassed: %v", got)
+	}
+}

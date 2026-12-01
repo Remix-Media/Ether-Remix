@@ -496,6 +496,6 @@ Plex Web et les applications peuvent présenter les cartes différemment et cons
 
 ## Bibliothèques Alkodiques et recherche de fond
 
-Dans **Contenus visibles** d’une bibliothèque Remix, l’option **Seulement les titres disponibles sur Alkodiques** conserve les titres de la dernière synchronisation dont les références ont été acceptées. Une série avec au moins un épisode apparaît ; SFR vérifie les liens. Le filtre exige une source Alkodiques active, se combine aux règles de visibilité et reste propre à cette bibliothèque. [Détails](ALKODIQUES.fr.md).
+Dans **Contenus visibles** d’une bibliothèque Remix, l’option **Seulement les titres disponibles sur Alkodiques** conserve les titres dont les références Alkodiques ont été acceptées lors de la synchronisation ou des recherches SFR. Les titres sans fichier restent prioritaires pour la recherche de fond, dans le respect des autres règles de visibilité. Une série avec au moins un épisode apparaît ; SFR vérifie les liens. Le filtre exige une source Alkodiques active, se combine aux règles de visibilité et reste propre à cette bibliothèque. [Détails](ALKODIQUES.fr.md).
 
 Avec les imports SFR/Alkodiques, la recherche automatique peut rester désactivée. Modifier uniquement son activation, ses sources, ses types, son rythme ou son quota relance cet indexeur sans vider les caches de lecture ni réveiller les recalculs de bibliothèques. Les changements sont appliqués à chaud depuis la console.

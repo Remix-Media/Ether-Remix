@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/pse/ftp"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 	"github.com/braedonsaunders/ether/internal/pse/xdcc"
@@ -28,7 +29,7 @@ func (a *App) releaseLibrary() releasedb.Library {
 		XDCC     any
 	}{peerIndexers(ftpIndexers(alkoIndexers(xdccIndexers(cfg.Indexers)))), releasedb.LoadSFRSettings(), ftp.LoadSettings(), pseAlkoIdentity(), xdcc.LoadSettings()})
 	sum := sha256.Sum256(raw)
-	return releasedb.Library{Accept: a.acceptReference, Store: releasedb.NewStore(a.db), Signature: hex.EncodeToString(sum[:]),
+	return releasedb.Library{AlkoChanged: frontend.BumpPSEThemesGeneration, Accept: a.acceptReference, Store: releasedb.NewStore(a.db), Signature: hex.EncodeToString(sum[:]),
 		Seal: func(s string) (string, error) { return a.cfg.Seal("pse-release-library", []byte(s)) },
 		Open: func(s string) (string, error) { b, e := a.cfg.Unseal("pse-release-library", s); return string(b), e }}
 }

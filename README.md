@@ -96,7 +96,7 @@ Captures avec des données fictives.
 <summary><strong>Catalogue, disponibilité et recherche : les distinctions utiles</strong></summary>
 
 - Une fiche au catalogue ne garantit pas une source lisible. Le mode « lisible uniquement » utilise les releases connues et vos critères ; la recherche, la watchlist et la reprise conservent leurs propres règles.
-- Alkodiques utilise la dernière synchronisation acceptée ; StreamFusion vérifie les liens. Une série peut apparaître dès qu’un épisode est disponible.
+- Alkodiques inclut les références acceptées de la synchronisation et des recherches SFR ; les titres encore sans fichier restent prioritaires pour la recherche. StreamFusion vérifie les liens. Une série peut apparaître dès qu’un épisode est disponible.
 - La recherche automatique prépare les références sans télécharger ni débrider les fichiers ; les addons externes peuvent effectuer leurs propres appels. Pour une série, la recherche initiale couvre S01E01, pas toute la saison.
 - Couper la recherche automatique conserve l’index. Changer ses quotas, son rythme ou ses sources préserve les caches de lecture.
 

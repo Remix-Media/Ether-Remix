@@ -96,7 +96,7 @@ Screenshots with fictional data.
 <summary><strong>Catalogue, availability and searching: key distinctions</strong></summary>
 
 - A catalogue entry does not guarantee playback. “Playable only” uses known releases and your criteria; search, watchlists and resume keep their own rules.
-- Alkodiques uses the latest accepted sync; StreamFusion checks the links. A show may appear as soon as one episode is available.
+- Alkodiques includes accepted references from synchronization and SFR searches; titles without a file remain prioritized for search. StreamFusion checks the links. A show may appear as soon as one episode is available.
 - Automatic searching prepares references without downloading or debriding files; external addons may make their own calls. Initial show searches cover S01E01, not a whole season.
 - Disabling automatic searching keeps the index. Changing its budgets, timing or sources preserves playback caches.
 

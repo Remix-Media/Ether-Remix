@@ -26,8 +26,23 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-01-pre-source-proxy",
+    id: "2026-12-01-alko-sfr-priorities",
     version: "current",
+    date: "2026-12-01",
+    title: [
+      "Alkodiques : découvertes SFR et priorités",
+      "Alkodiques: SFR discoveries and priorities",
+    ],
+    items: [
+      [
+        "Les bibliothèques Alkodiques incluent aussi les fichiers acceptés par la recherche SFR. Les titres encore sans Alkodique restent prioritaires pour la recherche de fond, tout en respectant les autres règles de visibilité.",
+        "Alkodiques libraries also include files accepted from SFR searches. Titles without an Alkodique remain prioritized for background search while respecting other visibility rules.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-01-pre-source-proxy",
+    version: "0.2.37-remix.179.1",
     date: "2026-12-01",
     title: ["Une sortie réseau par source PRE", "A network route per PRE source"],
     items: [
