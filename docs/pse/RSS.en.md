@@ -37,4 +37,19 @@ Open **Remix → RSS catalogues** or **Library → RSS catalogues**, in simple o
 
 A Newznab/Torznab API can serve as a feed: paste its complete search URL with its parameters and API key, provided it returns RSS 2.0 XML. No site-specific adapter is needed. JSON, HTML or an API error is not a compatible feed. Use **Test feed** before saving.
 
-For a source that requires VPN routing, configure the Gluetun proxy under **System → General → How Ether reaches the internet** (`/ether/server`), enable **Send sources through a proxy** and select **Indexers and built-in sites** before testing or refreshing. The AllDebrid MediaFlow relay does not automatically cover RSS feeds.
+## Per-feed proxy
+
+Each source offers **Proxy for this RSS feed**:
+
+- **Use global indexer settings**: the default, preserved for existing catalogues.
+- **No proxy — direct connection**: override the global proxy and use the server connection for this feed.
+- **HTTP, HTTPS or SOCKS5 proxy**: enter the proxy address and optional `user:password` credentials. `socks5h://` addresses are also supported.
+- **MediaFlow relay**: enter your relay address and API password. This RSS setting is independent of AllDebrid and Pre settings.
+
+A catalogue can combine feeds with different routes. Tests and refreshes use each feed’s selected route. Retained NZB links use that route too; changing it invalidates the source’s previous references until its next refresh. Other playback sources keep their own settings.
+
+An unavailable proxy or relay fails without a direct fallback. Custom proxies only accept public feed destinations; the proxy or relay itself may be hosted on your local network. Remix never follows a MediaFlow relay redirect directly.
+
+Proxy addresses and credentials are encrypted in the database and masked after saving. Testing or renaming a catalogue does not require re-entering them. Replacing a saved proxy address requires re-entering its credentials; changing mode clears the old form fields.
+
+To use the global Gluetun proxy, open **System → General → How Ether reaches the internet** (`/ether/server`), enable **Send sources through a proxy** and select **Indexers and built-in sites**. For a per-feed choice, configure its proxy above before testing or saving. No proxy or VPN is installed automatically.

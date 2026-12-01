@@ -28,7 +28,7 @@ Un titre annoncé ne garantit ni un NZB encore complet, ni un torrent disponible
 - Jusqu’à 25 sources dans une collection ; 100 releases par flux et par passe par défaut, 20 lors d’un aperçu. La collection reflète la fenêtre actuellement fournie par les flux, sans historique illimité.
 - Les dates de publication du RSS ordonnent les nouveautés, pas les dates de sortie des films. Sans date, l’ordre du flux sert de secours.
 - En cas d’échec d’un RSS, le dernier catalogue complet réussi est conservé. Un flux valide réellement vide peut vider sa sélection.
-- Les URL sont chiffrées dans la base et ne sont pas réaffichées en clair dans l’éditeur après enregistrement. Pour changer une URL, saisissez la nouvelle. Les requêtes utilisent les règles de sortie réseau des indexeurs Remix.
+- Les URL sont chiffrées dans la base et ne sont pas réaffichées en clair dans l’éditeur après enregistrement. Pour changer une URL, saisissez la nouvelle. Sans choix personnalisé, les requêtes utilisent les règles de sortie réseau des indexeurs Remix.
 - La collection et sa ligne utilisent les mécanismes existants de Remix. Leur présentation et leur position effective dépendent de l’application Plex, Jellyfin, Emby ou autre ; tous les clients ne rendent pas les lignes personnalisées de la même façon.
 
 ## API compatibles
@@ -37,4 +37,19 @@ La page est accessible dans **Remix → Catalogues RSS** et **Bibliothèque → 
 
 Une API Newznab/Torznab peut servir directement de flux : collez son URL complète de recherche avec ses paramètres et sa clé, si elle renvoie du XML RSS 2.0. Aucun adaptateur propre à un site n’est nécessaire. Une réponse JSON, HTML ou une erreur API ne constitue pas un flux compatible. Utilisez **Tester ce flux** avant d’enregistrer.
 
-Pour une source qui doit passer par un VPN, configurez le proxy Gluetun dans **Système → Général → Comment Ether rejoint Internet** (`/ether/server`), activez **Faire passer les sources par un proxy** et cochez **Indexeurs et sites intégrés** avant tout test ou actualisation. Le relais MediaFlow réservé à AllDebrid ne couvre pas automatiquement les flux RSS.
+## Proxy par flux
+
+Dans chaque source, **Proxy pour ce flux RSS** propose :
+
+- **Utiliser le réglage global des indexeurs** : comportement par défaut, conservé pour les catalogues existants.
+- **Aucun proxy — connexion directe** : ignore le proxy global pour ce flux et utilise la connexion du serveur.
+- **Proxy HTTP, HTTPS ou SOCKS5** : renseignez l’adresse du proxy, puis ses identifiants `utilisateur:mot de passe` s’il en exige. Les adresses `socks5h://` sont aussi acceptées.
+- **Relais MediaFlow** : renseignez l’adresse de votre relais et son mot de passe API. Ce réglage RSS est indépendant du relais AllDebrid et des réglages Pre.
+
+Un catalogue peut regrouper des flux utilisant des sorties différentes. Le test et les actualisations utilisent le réglage de chaque flux. Les liens NZB retenus conservent aussi cette sortie ; changer le réglage invalide les anciennes références de cette source jusqu’à sa prochaine actualisation. Les autres sources de lecture gardent leurs propres réglages.
+
+Un proxy ou un relais indisponible provoque un échec, jamais une tentative directe. Les proxys personnalisés acceptent uniquement des destinations de flux publiques ; le proxy ou le relais peut être hébergé sur votre réseau local. Les redirections du relais MediaFlow ne sont pas suivies directement par Remix.
+
+Adresse et identifiants du proxy sont chiffrés dans la base et masqués après enregistrement. Vous pouvez tester ou renommer un catalogue sans les ressaisir. Remplacer l’adresse d’un proxy enregistré demande de ressaisir ses identifiants ; changer de mode efface les anciens champs du formulaire.
+
+Pour utiliser le proxy Gluetun global, ouvrez **Système → Général → Comment Ether rejoint Internet** (`/ether/server`), activez **Faire passer les sources par un proxy** et cochez **Indexeurs et sites intégrés**. Pour un choix propre au flux, configurez directement son proxy ci-dessus avant le test ou l’enregistrement. Aucun proxy ou VPN n’est installé automatiquement.

@@ -99,7 +99,16 @@ type CollectionAddonSync struct {
 //	titles          Keys                      hand-picked rating keys
 //
 // When ID is 0 the Label is resolved to a TMDB id by name.
+// RSSProxy selects an optional route for one RSS source and its retained links.
+// Empty mode inherits the indexer route; direct is an explicit opt-out.
+type RSSProxy struct {
+	Mode string `json:"mode,omitempty"`
+	URL  string `json:"url,omitempty"`
+	Auth string `json:"auth,omitempty"`
+}
+
 type CollectionSource struct {
+	RSSProxy  *RSSProxy         `json:"rssProxy,omitempty"`
 	Kind      string            `json:"kind"`
 	List      string            `json:"list,omitempty"`
 	MediaType string            `json:"mediaType,omitempty"`

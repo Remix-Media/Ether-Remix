@@ -1,3 +1,5 @@
+import { RSSProxyFields } from "./RSSProxyFields";
+import type { RSSProxy } from "../../lib/contract";
 import { Badge, Button, Input, SearchSelect, Switch, Tooltip } from "@braedonsaunders/appkit-ui";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { useId, useState } from "react";
@@ -173,6 +175,10 @@ function SourceBody({
               onChange={(e) => set({ url: e.currentTarget.value })}
             />
           </label>
+          <RSSProxyFields
+            value={source.rssProxy as RSSProxy | undefined}
+            onChange={(rssProxy) => set({ rssProxy })}
+          />
           <p className="text-xs text-fg-muted">
             {t(
               "Add several RSS sources to this collection to merge their films and series. Playback uses all your configured sources; feed links are additional candidates.",

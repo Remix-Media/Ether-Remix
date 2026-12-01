@@ -1,3 +1,4 @@
+import { RSSProxyFields } from "./RSSProxyFields";
 import { useEffect, useState } from "react";
 import { Button, Input, Switch, confirmDialog } from "@braedonsaunders/appkit-ui";
 import { Link } from "react-router-dom";
@@ -279,6 +280,19 @@ export default function RSSCatalogues() {
                           }
                         />
                       </label>
+                    )}
+                    {src.kind === "rss" && (
+                      <RSSProxyFields
+                        value={src.rssProxy}
+                        disabled={busy}
+                        onChange={(rssProxy) =>
+                          patch({
+                            sources: draft.sources.map((s, j) =>
+                              j === i ? { ...src, rssProxy } : s,
+                            ),
+                          })
+                        }
+                      />
                     )}
                     <Button
                       type="button"

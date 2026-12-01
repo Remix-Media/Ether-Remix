@@ -146,8 +146,14 @@ type StevenLuList =
 
 type LookupSourceKind = "tmdbKeyword" | "tmdbCompany" | "tmdbNetwork" | "tmdbPerson";
 
+export type RSSProxy = {
+  mode?: "" | "direct" | "proxy" | "mediaflow";
+  url?: string;
+  auth?: string;
+};
+
 export type Source =
-  | { kind: "rss"; url: string; label?: string; maxItems?: number }
+  | { kind: "rss"; url: string; label?: string; maxItems?: number; rssProxy?: RSSProxy }
   | { kind: "catalog" }
   | { kind: "tmdbList"; list: TmdbListName; mediaType: "movie" | "show" }
   | { kind: "tmdbCollection"; id: number; label?: string }
