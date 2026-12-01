@@ -159,6 +159,7 @@ it("la barre latérale affiche les entrées du mode simple par défaut", () => {
     "Sources",
     "Langues et qualité",
     "Contenus",
+    "Catalogues RSS",
     "Statistiques",
     "Diagnostic",
     "Expert",
@@ -174,6 +175,7 @@ it("la barre latérale affiche les entrées Expert en mode Expert, sans Langues 
     "Indexation",
     "Lecture",
     "Contenus",
+    "Catalogues RSS",
     "Visuels",
     "Suivi",
     "Statistiques",
@@ -224,7 +226,7 @@ it("place le groupe Remix au-dessus de Bibliothèque, avec des libellés traduit
     },
   ]);
   expect(groups.map((g) => g.label)).toEqual(["Remix", "Library"]);
-  expect(groups[0]!.items).toHaveLength(REMIX_NAV.length);
+  expect(groups[0]!.items).toHaveLength(REMIX_NAV.length + 1);
   expect(pseNavLabel("pse-langues")).toBe("Langues et qualité");
   expect(groups[0]!.items.map((i) => i.href)).toContain(remixHref("diagnostic"));
 });
@@ -538,4 +540,24 @@ it("Statistiques est visible dès le mode Simple et montre les releases indexée
   expect(screen.getByRole("link", { name: /Activer dans Indexation/ }).getAttribute("href")).toBe(
     "/remix/indexation?view=pre",
   );
+});
+
+it.each([false, true])("conserve les deux accès RSS en mode expert=%s", (expert) => {
+  const groups = filterRemixNav(
+    buildNavigation([
+      ...remixDescriptors,
+      {
+        kind: "navItem",
+        id: "rss-catalogues",
+        owner: "builtin",
+        label: { source: "RSS catalogues" },
+        group: "library",
+        meta: { route: "/rss-catalogues", page: "rss-catalogues" },
+      },
+    ]),
+    expert,
+  );
+  expect(
+    groups.filter((g) => g.items.some((i) => i.href === "/rss-catalogues")).map((g) => g.label),
+  ).toEqual(["Remix", "Library"]);
 });

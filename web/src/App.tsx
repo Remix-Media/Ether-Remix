@@ -43,6 +43,7 @@ import {
   Network,
   Tags,
   Languages,
+  Rss,
   House,
   Film,
   Stethoscope,
@@ -183,6 +184,7 @@ const NAV_ICONS = {
   CalendarDays,
   Tags,
   Languages, // PSE-HOOK: icône du menu Ether-Remix — voir docs/pse/FORK.fr.md
+  Rss,
   House,
   Film,
   Stethoscope,

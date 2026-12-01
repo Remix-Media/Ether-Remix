@@ -47,5 +47,10 @@ func (a *App) registerPSEDescriptors(r *extend.Registry) error {
 			Label: extend.Text{Source: it.label}, Icon: it.icon, Group: pseNavGroup, Order: 10 + i,
 		}.WithMeta(extend.NavItemMeta{Route: it.route, Page: "pse"}))
 	}
+	// Raccourci vers la même page, également conservée dans Bibliothèque.
+	ds = append(ds, extend.Descriptor{
+		Kind: extend.KindNavItem, ID: "pse-rss", Owner: extend.Builtin,
+		Label: extend.T("RSS catalogues"), Icon: "Rss", Group: pseNavGroup, Order: 15,
+	}.WithMeta(extend.NavItemMeta{Route: "/rss-catalogues", Page: "rss-catalogues"}))
 	return r.Register(ds...)
 }
