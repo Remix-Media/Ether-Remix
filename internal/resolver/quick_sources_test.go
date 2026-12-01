@@ -239,3 +239,61 @@ func TestQuickSearchFailureAndExclusions(t *testing.T) {
 		t.Fatalf("err=%v calls=%v", err, calls)
 	}
 }
+
+// Quick resolution must retain the same History identity as normal resolution,
+// including failures whose caller has already cancelled.
+func TestQuickHistoryContext(t *testing.T) {
+	for _, mode := range []string{"play", "warmup", "indexer", "cancelled"} {
+		t.Run(mode, func(t *testing.T) {
+			cfg := testCfg()
+			cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Order: []string{"usenet"}}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if mode == "warmup" {
+				ctx, _ = core.WithSpeculative(ctx)
+			}
+			if mode == "indexer" {
+				ctx = core.WithIndexerPurpose(ctx, core.IndexerPurposeAvailability)
+			}
+			svc := New(&fakeIndexer{}, fakeHealth{}, openTestDB(t), cfg, Options{QuickSearch: func(context.Context, core.SearchRequest, string, string) ([]core.Release, error) {
+				if mode == "cancelled" {
+					cancel()
+					return nil, context.Canceled
+				}
+				r := rel("quick-news", "The.Signal.1999.1080p.WEB-DL.H.264", 6000)
+				r.Protocol = core.ProtocolUsenet
+				return []core.Release{r}, nil
+			}})
+			defer svc.Close()
+			caps := webCaps()
+			caps.ClientID = "quick-client"
+			caps.MaxBitrateKbps = 25000
+			_, err := svc.Resolve(ctx, core.ResolveRequest{Title: matrixTitle(), User: &core.User{ID: 7}, Client: caps})
+			if mode == "cancelled" {
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("error=%v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.flushBookkeeping(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			rows, total, err := svc.History(t.Context(), HistoryFilter{})
+			if err != nil || total != 1 {
+				t.Fatalf("history total=%d error=%v", total, err)
+			}
+			entry, err := svc.HistoryEntry(t.Context(), rows[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tr := entry.Trace
+			if tr == nil || tr.ClientID != "quick-client" || tr.UserID != 7 || tr.Speculative != (mode == "warmup" || mode == "indexer") {
+				t.Fatalf("trace=%+v", tr)
+			}
+			if tr.Limits == nil || tr.Limits.ClientMaxHeight != caps.MaxHeight || tr.Limits.ClientMaxBitrateKbps != caps.MaxBitrateKbps {
+				t.Fatalf("limits=%+v", tr.Limits)
+			}
+		})
+	}
+}

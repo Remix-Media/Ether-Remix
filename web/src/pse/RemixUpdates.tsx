@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-01-reference-prune-on-change",
+    id: "2026-12-01-quick-history-context",
     version: "current",
+    date: "2026-12-01",
+    title: ["Historique des recherches rapides", "Quick search history"],
+    items: [
+      [
+        "En configuration rapide, History distingue les préchauffages des demandes de lecture et conserve le spectateur, l’appareil et les limites de qualité. Son enregistrement utilise la même file bornée que le mode avancé, même après annulation de la demande.",
+        "In quick setup, History distinguishes warm-ups from playback requests and retains the viewer, device and quality limits. Persistence uses the same bounded queue as advanced mode, even after request cancellation.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-01-reference-prune-on-change",
+    version: "0.2.37-remix.173.1",
     date: "2026-12-01",
     title: ["Moins de CPU pour les références", "Less CPU for references"],
     items: [
