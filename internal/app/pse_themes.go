@@ -2,13 +2,19 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/auth"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
+	"github.com/braedonsaunders/ether/internal/pse/frenchcat"
+	"github.com/braedonsaunders/ether/internal/pse/quality"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 	"github.com/braedonsaunders/ether/internal/pse/themes"
 )
@@ -69,9 +75,12 @@ const pseQualityRefreshTimeout = 30 * time.Minute
 // runPSELangExempt publie dans le catalogue les titres qui échappent au
 // filtre de langue (bibliothèques « toutes langues », collections
 // d'exception), au démarrage, après chaque modification et toutes les
-// 15 minutes.
+// 15 minutes. Le nettoyage des références n'a lieu que si les critères
+// ont changé.
 func (a *App) runPSELangExempt(ctx context.Context, svc *themes.Service, kick <-chan struct{}) {
 	st := releasedb.NewStore(a.db)
+	// pruneSig : empreinte des critères au dernier nettoyage réussi.
+	var pruneSig string
 	t := time.NewTicker(pseLangExemptEvery)
 	defer t.Stop()
 	for {
@@ -80,7 +89,8 @@ func (a *App) runPSELangExempt(ctx context.Context, svc *themes.Service, kick <-
 			a.log.Warn("collections SeerrCatalog Ether-Remix non mises à jour", "err", err)
 		}
 		selectionReady := true
-		if err := st.SetLangExempt(run, svc.ExemptKeys(run)); err != nil {
+		exempt := svc.ExemptKeys(run)
+		if err := st.SetLangExempt(run, exempt); err != nil {
 			selectionReady = false
 			a.log.Warn("exceptions de langue Ether-Remix non enregistrées", "err", err)
 		}
@@ -96,9 +106,7 @@ func (a *App) runPSELangExempt(ctx context.Context, svc *themes.Service, kick <-
 		}
 		// Run after language exemptions and scoped profiles have been refreshed.
 		if selectionReady {
-			if _, err := a.releaseLibrary().PruneSelection(ctx); err != nil && ctx.Err() == nil {
-				a.log.Warn("nettoyage des références hors critères interrompu", "err", err)
-			}
+			pruneSig = a.pruneSelectionIfChanged(ctx, pruneSig, exempt)
 		}
 		select {
 		case <-ctx.Done():
@@ -107,6 +115,44 @@ func (a *App) runPSELangExempt(ctx context.Context, svc *themes.Service, kick <-
 		case <-kick:
 		}
 	}
+}
+
+// pseSelectionSignature résume tout ce dont dépend acceptReference, hors
+// langue originale du catalogue : profils qualité et leurs membres,
+// exceptions de langue, filtre « lisible uniquement » et filtre VF.
+func (a *App) pseSelectionSignature(exempt []core.RatingKey) string {
+	keys := append([]core.RatingKey(nil), exempt...)
+	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+	raw, _ := json.Marshal(struct {
+		Active   bool
+		Quality  string
+		Exempt   []core.RatingKey
+		Playable releasedb.PlayableSettings
+		French   frenchcat.Settings
+	}{quality.Active(a.db), quality.Signature(a.db), keys, releasedb.Playable(), frenchcat.Current()})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// pruneSelectionIfChanged ne relit toutes les références que si les critères
+// ont changé depuis le dernier nettoyage réussi : les nouvelles références
+// sont déjà filtrées à l'écriture. Renvoie l'empreinte à mémoriser.
+func (a *App) pruneSelectionIfChanged(ctx context.Context, last string, exempt []core.RatingKey) string {
+	sig := a.pseSelectionSignature(exempt)
+	if sig == last {
+		a.log.Debug("critères des références inchangés, nettoyage ignoré")
+		return last
+	}
+	start := time.Now()
+	n, err := a.releaseLibrary().PruneSelection(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			a.log.Warn("nettoyage des références hors critères interrompu", "err", err)
+		}
+		return last
+	}
+	a.log.Info("références hors critères nettoyées", "removed", n, "duration", time.Since(start).Round(time.Millisecond))
+	return sig
 }
 
 // pseLangExemptChanged relance la mise à jour des exceptions de langue.
