@@ -255,3 +255,14 @@ La sélection explicite d’un créneau de version peut retenter une autre relea
 Révision Ether intégrée : `37b6e020059ad04afb3a82e439a8e767b8bbe494`. Le remplacement des bibliothèques de plugins exige une confirmation explicite. Les rangées À suivre Jellyfin/Emby respectent la série demandée, y compris pour les épisodes de plugins.
 
 La migration Ether `plugins` 12 (`replace_libraries`) devient 13 dans Remix : les versions 11 (cadence) et 12 (compteurs KV) sont déjà utilisées et doivent rester inchangées pour les bases existantes. Conserver aussi `manifest_refresh_hours` dans le modèle et la lecture SQL.
+
+
+## Synchronisation du 1er décembre 2026
+
+Révision Ether intégrée : `9e06f652a39a847c72d3846f2ac38c8f0fb4da35`. Le rendu des cartes Plex et les métadonnées sont groupés ; les mises à jour de catalogue SQLite utilisent des lots bornés. Les filtres Remix, les thèmes, Scrob, les sources RSS et musicales, les sélections audio Real-Debrid et les pauses d'ajout AllDebrid restent raccordés.
+
+Les migrations déjà publiées ne changent pas : `plugins/13` reste `replace_libraries` ; `failure_json` utilise `plugins/14`. Les références de titres restent `collections/13` et `collections/14` ; les nouvelles migrations Ether 13 à 17 deviennent respectivement 15 à 19 dans Remix (index de navigation, groupes, ordre et opérations groupées).
+
+Ether fournit maintenant les routes Jellyfin `POST …/UserData`, y compris les notes Scrob. Ne pas les enregistrer une deuxième fois ; le raccordement Remix conserve seulement `POST /Library/Refresh`. Les pages JSON MediaBrowser ne renvoient plus de 304, conformément au contrat amont ; une révocation doit toujours refuser un corps déjà mis en cache.
+
+L'historique rapide passe par `queueHistory`, comme le parcours avancé, et conserve les champs ajoutés par #240. Les snapshots atomiques `entry.config()` remplacent les accès directs à `entry.cfg` pour les comptes debrid. Les originaux d'affiches respectent la durée `PSE_POSTER_REFRESH_HOURS` et les validateurs HTTP du fournisseur.

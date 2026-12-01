@@ -16,6 +16,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/ids"
+	"github.com/braedonsaunders/ether/internal/frontends/stremio"
 	qrcode "github.com/skip2/go-qrcode"
 )
 
@@ -119,7 +120,7 @@ func (h *Handler) connectApps(w http.ResponseWriter, r *http.Request, viewer *co
 		}
 	}
 	sort.Strings(pluginOrder)
-	if r.Method == http.MethodGet {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		out := make([]string, 0, len(enabled))
 		// The externally managed account frontend appears first in the chooser.
 		if enabled["plex"] {
@@ -284,6 +285,9 @@ func (h *Handler) resolveAppAddress(ctx context.Context, r *http.Request, surfac
 			}
 			if requireHTTPS && parsed.Scheme != "https" {
 				continue
+			}
+			if surface == "stremio" {
+				parsed.Path = stremio.AddonBasePath(parsed.Path)
 			}
 			parsed.RawPath, parsed.RawQuery, parsed.Fragment = "", "", ""
 			return parsed, nil

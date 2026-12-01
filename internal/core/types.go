@@ -21,11 +21,25 @@ const SetupOwnerID int64 = 1<<63 - 1
 type MediaType string
 
 const (
+	ManualPoster = 1 << iota
+	ManualBackdrop
+	ManualLogo
+	ManualStill
+)
+
+const (
 	TypeMovie   MediaType = "movie"
 	TypeShow    MediaType = "show"
 	TypeSeason  MediaType = "season"
 	TypeEpisode MediaType = "episode"
 )
+
+// ManualTitleSource is an explicitly attached stream or granted file.
+type ManualTitleSource struct {
+	Plugin string `json:"plugin"`
+	Kind   string `json:"kind"`
+	Ref    string `json:"ref"`
+}
 
 // IDs are the external identifiers of a title. Episodes carry their show's
 // IMDb/TVDB ids in ShowIDs on Title, and their own TMDB episode id here.
@@ -84,9 +98,14 @@ type TitleFact struct {
 // Title is a catalogue item: movie, show, season or episode. Image paths are
 // TMDB paths ("/abc.jpg"); the front end turns them into URLs.
 type Title struct {
-	Key  RatingKey `json:"key"`
-	Type MediaType `json:"type"`
-	IDs  IDs       `json:"ids"`
+	Key          RatingKey `json:"key"`
+	Type         MediaType `json:"type"`
+	IDs          IDs       `json:"ids"`
+	ManualType   string    `json:"manualType,omitempty"`
+	ManualSearch string    `json:"-"`
+
+	AttachedSource bool `json:"-"`
+	ManualArtwork  int  `json:"-"`
 
 	// Plugin kind projections (spec §6.3, additive). KindLevel is the
 	// declared MediaKindMeta level key a projected plugin item came from
@@ -95,6 +114,7 @@ type Title struct {
 	KindLevel     string    `json:"kindLevel,omitempty"`
 	LibraryID     LibraryID `json:"-"`
 	ItemIndex     int       `json:"-"`
+	OrderedList   bool      `json:"-"` // plugin level with explicit ordered membership
 	PluginAddedAt int64     `json:"-"`
 	LandscapeCard bool      `json:"-"`
 	DateDisplay   string    `json:"-"`
@@ -244,7 +264,7 @@ type ShowTrajectory struct {
 // IsReleased reports a passed release/air date or a verified movie home release.
 // Home evidence does not change the theatrical date used for date added.
 func (t *Title) IsReleased(now time.Time) bool {
-	return (!t.Released.IsZero() && !t.Released.After(now)) || (t.Type == TypeMovie && t.HomeReleaseChecked && !t.HomeReleased.IsZero() && !t.HomeReleased.After(now))
+	return (t.ManualType != "" && t.Released.IsZero()) || (!t.Released.IsZero() && !t.Released.After(now)) || (t.Type == TypeMovie && t.HomeReleaseChecked && !t.HomeReleased.IsZero() && !t.HomeReleased.After(now))
 }
 
 // IsFutureRelease distinguishes a future cinema date from a movie already
@@ -271,6 +291,7 @@ var (
 	ErrArchiveUnstreamable = errors.New("this archive format or compression method cannot be streamed")
 	ErrSourceUnavailable   = errors.New("media source temporarily unavailable")
 	ErrBudgetExhausted     = errors.New("indexer daily budget exhausted")
+	ErrIndexerHostBusy     = errors.New("indexer host busy")
 	ErrStreamLimit         = errors.New("stream limit reached")
 	ErrUnauthorized        = errors.New("unauthorized")
 	// ErrPolicyUnconfirmed means the durable policy store could not be read.
@@ -291,6 +312,10 @@ func (videoTranscodingDisabledError) Error() string {
 }
 
 func (videoTranscodingDisabledError) Unwrap() error { return ErrNotAvailable }
+
+// ErrKindCandidatesRejected means the plugin received releases but returned
+// no playable candidate.
+var ErrKindCandidatesRejected = fmt.Errorf("releases found but rejected: %w", ErrReleaseRejected)
 
 // RequiredAudioLanguageError reports that no release matched the quality
 // profile's required Audio language. It unwraps to ErrNotAvailable so existing
@@ -403,28 +428,6 @@ func PreparingRetrySeconds(err error, fallback int) int {
 		return sec
 	}
 	return fallback
-}
-
-const defaultPreparingMessage = "The item is still being prepared. Try again shortly."
-
-// PreparingMessage returns the viewer-facing message for an ErrPreparing
-// response, including a provider queue reason when one is attached.
-func PreparingMessage(err error) string {
-	if detail := DownloadQueuedDetail(err); detail != "" {
-		return fmt.Sprintf("The item is still being prepared (%s). Try again shortly.", detail)
-	}
-	return defaultPreparingMessage
-}
-
-// PreparingErrorBody encodes the standard JSON media error envelope for preparing.
-func PreparingErrorBody(err error) []byte {
-	b, _ := json.Marshal(map[string]any{
-		"error": map[string]string{
-			"code":    "preparing",
-			"message": PreparingMessage(err),
-		},
-	})
-	return b
 }
 
 // JobsBusyError wraps ErrJobsBusy with an honest refusal message and retry delay (#590).
@@ -576,17 +579,21 @@ type ClientCaps struct {
 	PlatformVersion string                    `json:"platformVersion"`
 	Device          string                    `json:"device"`
 	DeviceName      string                    `json:"deviceName"`
-	ClientID        string                    `json:"clientId"` // X-Plex-Client-Identifier
+	Model           string                    `json:"model,omitempty"` // X-Plex-Model, e.g. "AppleTV5,3"; recorded for display
+	ClientID        string                    `json:"clientId"`        // X-Plex-Client-Identifier
 	Version         string                    `json:"version"`
 	MultiviewGroup  string                    `json:"multiviewGroup,omitempty"`
 	MultiviewTile   int                       `json:"multiviewTile,omitempty"`
 
 	// PreferredSourceHeight softly favors a known HD source for a new quality
 	// request. It never constrains eligibility or replaces an active source.
-	PreferredSourceHeight int    `json:"preferredSourceHeight,omitempty"`
-	MaxHeight             int    `json:"maxHeight"`                   // 2160, 1080, 720...
-	ExplicitMaxHeight     bool   `json:"explicitMaxHeight,omitempty"` // true when MaxHeight came from a request header/query limitation rather than a product default
-	MaxHeightSource       string `json:"-"`                           // declaration, preset or override that established MaxHeight
+	PreferredSourceHeight     int    `json:"preferredSourceHeight,omitempty"`
+	MaxHeight                 int    `json:"maxHeight"`                   // 2160, 1080, 720...
+	ExplicitMaxHeight         bool   `json:"explicitMaxHeight,omitempty"` // true when MaxHeight came from a request header/query limitation rather than a product default
+	MaxHeightSource           string `json:"-"`                           // declaration, preset or override that established MaxHeight
+	QualityRuleMaxHeight      int    `json:"-"`                           // current owner resolution limit, independent of device defaults
+	QualityRuleMaxBitrateKbps int    `json:"-"`
+	UploadBudgetCapKbps       int    `json:"-"`
 	// HDRFormats preserves explicit display range declarations for Vela.
 	HDRFormats     []string `json:"hdrFormats,omitempty"`
 	HDR10          bool     `json:"hdr10"`
@@ -620,6 +627,8 @@ type ClientCaps struct {
 	// Sync) rather than live playback: the resolver prefers compact,
 	// mobile-native releases and the whole file is remuxed (additive).
 	Download bool `json:"download,omitempty"`
+	// OriginalDownload delivers native bytes using the selected source profile.
+	OriginalDownload bool `json:"originalDownload,omitempty"`
 
 	// DownloadSourceMaxHeight permits a higher source on a download retry;
 	// MaxHeight remains the output constraint at the download remuxer.
@@ -681,7 +690,20 @@ func FilterOutSurroundAudio(codecs []string) []string {
 	return kept
 }
 
-func (c ClientCaps) SupportsVideo(codec string) bool { return contains(c.VideoCodecs, codec) }
+// DeliveryVideoCodecs returns the containerized output decoder set.
+func (c ClientCaps) DeliveryVideoCodecs() []string {
+	if len(c.TranscodeVideoCodecs) > 0 {
+		return c.TranscodeVideoCodecs
+	}
+	return c.VideoCodecs
+}
+
+func (c ClientCaps) SupportsVideo(codec string) bool {
+	if codec == "av1" || codec == "av01" {
+		return contains(c.VideoCodecs, "av1") || contains(c.VideoCodecs, "av01")
+	}
+	return contains(c.VideoCodecs, codec)
+}
 
 // EffectiveAlwaysEncodeVideo reports whether the app compatibility override
 // forcing video encoding applies to this request. "No video transcoding" takes
@@ -760,4 +782,23 @@ func contains(xs []string, x string) bool {
 		}
 	}
 	return false
+}
+
+// ManualFolder is an owner-granted plugin root available for file attachment.
+type ManualFolder struct {
+	Plugin string `json:"plugin"`
+	Name   string `json:"name"`
+	Root   string `json:"root"`
+}
+
+type ManualFile struct {
+	Name      string             `json:"name"`
+	Path      string             `json:"path"`
+	Directory bool               `json:"directory"`
+	Source    *ManualTitleSource `json:"source,omitempty"`
+}
+
+type ManualFilePage struct {
+	Items []ManualFile `json:"items"`
+	Next  string       `json:"next,omitempty"`
 }

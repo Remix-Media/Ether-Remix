@@ -14,7 +14,16 @@ func TestPSESeriesYearTitleNumber(t *testing.T) {
 		t.Fatalf("année %d", y)
 	}
 	o := "Other.Show.2099.S01E01.1080p.WEB-X"
-	if y := pseSeriesYear(core.Release{Name: o, Info: releaseparse.Parse(o)}, title); y != 2099 {
+	if y := pseSeriesYear(core.Release{Name: o, Info: releaseparse.Parse(o)}, title); y != 0 {
 		t.Fatalf("autre série : année %d", y)
+	}
+}
+
+func TestPSESeriesYearDoesNotInventYearForOrdinaryTitle(t *testing.T) {
+	title := &core.Title{Type: core.TypeEpisode, ShowTitle: "The Show", ShowYear: 2026, Season: 1, Episode: 1}
+	for _, name := range []string{"The.Show.S01E01.1080p.WEB-X", "Other.Show.2099.S01E01.1080p.WEB-X"} {
+		if year := pseSeriesYear(core.Release{Name: name, Info: releaseparse.Parse(name)}, title); year != 0 {
+			t.Fatalf("%s: invented series year %d", name, year)
+		}
 	}
 }

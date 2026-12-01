@@ -61,7 +61,7 @@ func rssProxyClient(p core.RSSProxy) *http.Client {
 	return &http.Client{Transport: tr, Timeout: 30 * time.Second}
 }
 
-func (c *Client) send(req *http.Request, id config.Identity) (*http.Response, error) {
+func (c *Client) send(client *http.Client, req *http.Request, id config.Identity) (*http.Response, error) {
 	if c.rssProxyErr != nil {
 		return nil, errRSSProxy
 	}
@@ -75,15 +75,15 @@ func (c *Client) send(req *http.Request, id config.Identity) (*http.Response, er
 		if err != nil {
 			return nil, errRSSProxy
 		}
-		client := egress.MediaFlowRelayClient(30 * time.Second)
-		defer client.CloseIdleConnections()
-		resp, err := client.Do(routed)
+		relay := egress.MediaFlowRelayClient(client.Timeout)
+		defer relay.CloseIdleConnections()
+		resp, err := relay.Do(routed)
 		if err != nil {
 			return nil, errRSSProxy
 		}
 		return resp, nil
 	}
-	resp, err := c.sendWithIdentity(req, id)
+	resp, err := c.sendWithIdentity(client, req, id)
 	if err != nil && c.rssProxy.Mode != "" {
 		return nil, errRSSProxy
 	}

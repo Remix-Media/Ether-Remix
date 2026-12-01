@@ -47,8 +47,10 @@ type searchPreparation struct {
 const earlyCheckLimit = 32
 
 func newSearchPreparation(ctx context.Context, s *Service, req core.ResolveRequest, search core.SearchRequest, profile core.QualityProfile, pin string) *searchPreparation {
+	// The progressive search detaches from the caller's admission context.
+	// Keep cache-only preparation on that context so it cannot search live.
 	return &searchPreparation{ctx: ctx, svc: s, req: req, search: search, profile: profile,
-		disabled:   pin != "" || req.Prefer != "" || s.resolverCfg().OptimisticStart || usesPluginRanking(profile),
+		disabled:   core.CachedIndexerSearch(ctx) || pin != "" || req.Prefer != "" || s.resolverCfg().OptimisticStart || usesPluginRanking(profile),
 		byID:       map[string]*candidateCheck{},
 		byIdentity: map[string]*candidateCheck{},
 		identities: map[string]bool{},
@@ -132,9 +134,10 @@ func (p *searchPreparation) startFeed() {
 // as a hedge once the first has run past healthHedgeDelay, so a healthy
 // title normally costs one grab.
 func (p *searchPreparation) pumpLocked() {
-	if channelAvailabilityCheck(p.ctx) {
+	if channelAvailabilityCheck(p.ctx) || core.PlaybackAudioSearch(p.ctx) != nil {
 		return
 	}
+	background := core.SpeculativeIndexerWork(p.ctx) || core.IsBackgroundCheck(p.ctx)
 	if p.closed {
 		return
 	}
@@ -162,7 +165,7 @@ func (p *searchPreparation) pumpLocked() {
 		if active >= 4 || len(p.byID) >= limit {
 			break
 		}
-		if c.rel.OpensOnDemand() {
+		if c.rel.OpensOnDemand() || (spendsGrab(c.rel) && background && !core.SpeculativeGrabsAllowed(p.ctx)) {
 			// Each open makes the add-on fetch the release: ranked
 			// validation opens it, alone, if it is reached (ondemand.go).
 			continue
@@ -195,10 +198,9 @@ func (p *searchPreparation) pumpLocked() {
 		}
 		p.identities[identity] = true
 		p.releases[c.rel.ID] = c.rel
-		spec := core.WithBackgroundBudget(p.ctx, func(ctx context.Context, resource, source string, amount int64) error {
-			return core.SpendBackground(p.ctx, resource, source, amount)
-		})
-		check := p.checks.start(context.WithValue(spec, speculativeHealthKey{}, true), p.svc, c.rel)
+		// A candidate actually attempted during Play spends playback
+		// capacity, even when its check overlaps ongoing discovery.
+		check := p.checks.start(context.WithValue(p.ctx, speculativeHealthKey{}, true), p.svc, c.rel)
 		if !core.IsBackgroundCheck(p.ctx) {
 			check.retrySpeculative = func(ctx context.Context) validation { return p.svc.validateOne(ctx, c.rel) }
 		}
@@ -398,6 +400,45 @@ func (p *searchPreparation) searchLive(ctx context.Context, indexer core.Streami
 			cancel()
 			<-done
 			return nil, false, ctx.Err()
+		}
+	}
+}
+
+// wait lets source preparation validate candidates as they arrive. The
+// refill publishes the completed search cache independently.
+func (refill searchRefill) wait(ctx context.Context, req core.SearchRequest, p *searchPreparation, bound <-chan time.Time) ([]core.Release, bool, error) {
+	var ticks <-chan time.Time
+	if p != nil && !p.disabled {
+		ticker := time.NewTicker(25 * time.Millisecond)
+		defer ticker.Stop()
+		ticks = ticker.C
+	}
+	var rev uint64
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		case <-refill.done:
+			return nil, true, nil
+		case <-bound:
+			return nil, false, nil
+		case <-ticks:
+			ls := refill.live
+			ls.mu.Lock()
+			if ls.rev != rev && (searchCacheEntry{req: ls.req}).serves(req) {
+				rev = ls.rev
+				batch := append([]core.Release(nil), ls.all...)
+				ls.mu.Unlock()
+				if len(batch) > 0 {
+					p.arrived(batch)
+				}
+			} else {
+				ls.mu.Unlock()
+			}
+			if ready := p.readyResults(); len(ready) > 0 {
+				p.partial.Store(true)
+				return ready, false, nil
+			}
 		}
 	}
 }

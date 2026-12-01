@@ -123,6 +123,8 @@ func (m *fixtureMedia) Search(_ context.Context, q core.SearchRequest) ([]core.R
 	uhd := core.Release{
 		ID:       base + "-2160p",
 		GUID:     base + "-2160p",
+		Protocol: core.ProtocolUsenet,
+		NZBURL:   "https://fixture.invalid/2160p.nzb",
 		Indexer:  m.Name(),
 		Name:     fmt.Sprintf("%s.%s.2160p.UHD.BluRay.REMUX.HDR.HEVC.AC3", q.Title, tag),
 		Size:     18 << 30,
@@ -147,6 +149,8 @@ func (m *fixtureMedia) Search(_ context.Context, q core.SearchRequest) ([]core.R
 		{
 			ID:       base + "-1080p",
 			GUID:     base + "-1080p",
+			Protocol: core.ProtocolUsenet,
+			NZBURL:   "https://fixture.invalid/1080p.nzb",
 			Indexer:  m.Name(),
 			Name:     fmt.Sprintf("%s.%s.1080p.WEB-DL.H264.AC3", q.Title, tag),
 			Size:     5 << 30,
@@ -165,6 +169,8 @@ func (m *fixtureMedia) Search(_ context.Context, q core.SearchRequest) ([]core.R
 		{
 			ID:       base + "-720p",
 			GUID:     base + "-720p",
+			Protocol: core.ProtocolUsenet,
+			NZBURL:   "https://fixture.invalid/720p.nzb",
 			Indexer:  m.Name(),
 			Name:     fmt.Sprintf("%s.%s.720p.WEB-DL.H264.AAC", q.Title, tag),
 			Size:     2 << 30,
@@ -1071,6 +1077,7 @@ func verifyAllEndpoints(t *testing.T, label string, a *app.App, tc *fixtureTrans
 				"range":           true,
 				"demuxContainers": []string{"mkv", "mp4"},
 				"videoDecoders":   []string{"hevc", "h264"},
+				"audioDecoders":   []string{"ac3"},
 			},
 		}
 		if clientMaxBitrateBps > 0 {
@@ -1236,7 +1243,14 @@ func verifyAllEndpoints(t *testing.T, label string, a *app.App, tc *fixtureTrans
 				t.Errorf("Vela primary effective bitrate cap = %d (caps=%d opts=%d), want %d",
 					gotKbps, primary.caps.MaxBitrateKbps, primary.opts.MaxBitrateKbps, vc.wantPrimaryKbps)
 			}
-			if primary.dec.Kind != vc.wantPrimaryKind {
+			if vc.wantPrimaryKind == core.DecisionDirectPlay {
+				// Native Original bypasses Decide. Its first recorded
+				// decision is for the optional HLS fallback.
+				if resp.SelectedPathID != "primary" || len(resp.Paths) == 0 || resp.Paths[0].ID != "primary" ||
+					!resp.Paths[0].Original || resp.Paths[0].Transport != "file" || resp.Paths[0].URL == "" {
+					t.Error("Vela did not select a ready Original file as the primary path")
+				}
+			} else if primary.dec.Kind != vc.wantPrimaryKind {
 				t.Errorf("Vela primary decision kind = %s (reason=%q), want %s", primary.dec.Kind, primary.dec.Reason, vc.wantPrimaryKind)
 			}
 			if vc.wantPrimaryKbps > 0 && primary.dec.BitrateKbps > vc.wantPrimaryKbps {

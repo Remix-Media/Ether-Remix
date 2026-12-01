@@ -149,6 +149,15 @@ func (v Visibility) Visible(ctx context.Context, viewer *core.User, title *core.
 	return v.Playable(ctx, viewer, title)
 }
 
+// RowTitle checks policy for entries already selected from a trusted row.
+// A viewer's saved titles remain visible before a playable source exists.
+func (v Visibility) RowTitle(ctx context.Context, viewer *core.User, title *core.Title, watchlist bool) bool {
+	if watchlist {
+		return v.Playable(ctx, viewer, title)
+	}
+	return v.Visible(ctx, viewer, title)
+}
+
 // Available filters discovery evidence, retaining a viewer's open sources.
 // Callers must separately enforce title policy.
 func (v Visibility) Available(ctx context.Context, viewer *core.User, titles []core.Title) []core.Title {
@@ -493,13 +502,25 @@ func UnshuffleQueue(p *PlayQueue) {
 	for _, it := range p.Items {
 		present[it.ID] = true
 	}
-	var items []QueueItem
+	var restored []QueueItem
 	for _, it := range p.Original {
 		if present[it.ID] {
-			items = append(items, it)
+			restored = append(restored, it)
+			delete(present, it.ID)
 		}
 	}
-	p.Items, p.Original, p.Shuffled = items, nil, false
+	// Older cleared queues may be missing the playing item from Original.
+	// Keep it before the items subsequently added Up Next.
+	var missing []QueueItem
+	for _, it := range p.Items {
+		if present[it.ID] {
+			missing = append(missing, it)
+		}
+	}
+	if len(missing) > 0 {
+		restored = append(missing, restored...)
+	}
+	p.Items, p.Original, p.Shuffled = restored, nil, false
 	for i, it := range p.Items {
 		if it.ID == sel {
 			p.Selected = i
@@ -607,6 +628,24 @@ type StreamBinding struct {
 	Index     int
 	Info      core.StreamInfo
 	Estimated bool
+	// PartID scopes stream IDs for explicit version Parts. Auto uses zero.
+	PartID int64
+	// DistinguishSubtitleIndex is set for subtitles with identical descriptors in a Part.
+	DistinguishSubtitleIndex bool
+}
+
+// SubtitleDescriptorSlot identifies a subtitle by its descriptor, independent
+// of its position and source stream index.
+func SubtitleDescriptorSlot(info core.StreamInfo) string {
+	if info.External && info.ExternalURL != "" {
+		return "external/" + info.ExternalURL
+	}
+	source := "embedded"
+	if info.External {
+		source = "external"
+	}
+	raw, _ := json.Marshal([]any{info.Language, info.Codec, source, info.Forced, info.Title})
+	return "subtitle/" + string(raw)
 }
 
 // PlanAdmission is the source and the version and track selections for one
@@ -944,7 +983,7 @@ type PlayQueues interface {
 	Len() int
 	FollowingPlayable(userID int64, key core.RatingKey, playable func(core.RatingKey) bool) core.RatingKey
 	TimelineQueue(user int64, client string, key core.RatingKey, raw string, present bool) core.RatingKey
-	ActiveQueueRole(userID int64, clientID string, key core.RatingKey, maxAge time.Duration) int
+	ActiveQueueRole(userID int64, clientID string, key core.RatingKey, maxAge time.Duration) (role int, previous core.RatingKey, itemID int64)
 }
 
 // VersionFlows stores version-picker flow snapshots.
@@ -957,8 +996,9 @@ type VersionFlows interface {
 type DownloadQueueStore interface {
 	QueueFor(UserID int64, ClientID string, create bool) *DownloadQueue
 	QueueByID(ID, UserID int64, ClientID string) *DownloadQueue
-	Add(q *DownloadQueue, u *core.User, t core.Title, caps core.ClientCaps, burn bool) *DownloadItem
+	Add(q *DownloadQueue, u *core.User, t core.Title, caps core.ClientCaps, burn bool, admit func() (reserved bool, refusal string)) *DownloadItem
 	StartReady(ctx context.Context, perUser int, allowed func(*core.User) bool) []DownloadStart
+	FinishRun(*DownloadItem)
 	Expire(now time.Time, expiry time.Duration) []string
 	StopForRestart()
 	Remove(q *DownloadQueue, ids []int64) []*DownloadItem
@@ -1141,6 +1181,7 @@ type SessionRuntime interface {
 	NewVariantIDs(db *sql.DB, now func() time.Time) VariantIDs
 	NewDownloadJob(playback Playback, remuxer DownloadRemuxer) DownloadJob
 	NewDownloadQueuePersistence(queue DownloadQueueStore, db *sql.DB, artifacts DownloadRemuxer, log *slog.Logger, expiry func() time.Duration, storageID func() string, users func(context.Context) ([]core.User, error)) DownloadQueuePersistence
+	AwaitKindSource(ctx context.Context, viewer *core.Viewer, key core.RatingKey) (context.Context, error)
 	PrepareSource(ctx context.Context, viewer *core.User, key core.RatingKey, caps core.ClientCaps, release string, exact bool, wait time.Duration) (*core.PlaySession, error)
 	PartSource(viewer int64, client string, key core.RatingKey, release string) PartSource
 	ServePartSource(w http.ResponseWriter, r *http.Request, sourceID string)
@@ -1874,7 +1915,8 @@ func PickAudio(info core.MediaInfo, langs []string) int {
 // The choice is language, codec, and source (sidecar URL, or embedded
 // versus external). A matching track at a new index beats whatever now
 // sits in the old slot: variant lists reorder, and that slot is not the
-// track the viewer picked.
+// track the viewer picked. Among equally scored tracks, the issued position
+// wins if it still matches, otherwise the first match wins.
 func ResolveSubtitle(want *core.StreamInfo, pos int, info core.MediaInfo) int {
 	if want == nil {
 		if pos >= 0 && pos < len(info.Streams) && info.Streams[pos].Type == "subtitle" {

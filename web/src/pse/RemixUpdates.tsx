@@ -38,6 +38,22 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-01-upstream-sync",
+    version: "0.2.37-remix.176.1",
+    date: "2026-12-01",
+    title: ["Navigation et compatibilité Ether", "Ether navigation and compatibility"],
+    items: [
+      [
+        "Plex limite le rendu aux cartes demandées et regroupe les lectures de métadonnées. Les mises à jour du catalogue SQLite utilisent des lots bornés.",
+        "Plex renders only requested cards and batches metadata reads. SQLite catalogue updates use bounded batches.",
+      ],
+      [
+        "Les thèmes, droits de partage, flux RSS, sources musicales et réglages d’affiches Remix sont conservés avec les améliorations Ether. Les mutations Jellyfin/Scrob utilisent désormais la route commune.",
+        "Remix themes, sharing permissions, RSS feeds, music sources and poster settings are preserved alongside Ether improvements. Jellyfin/Scrob mutations now use the shared route.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-01-rss-remix-menu",
     version: "0.2.37-remix.175.1",
     date: "2026-12-01",

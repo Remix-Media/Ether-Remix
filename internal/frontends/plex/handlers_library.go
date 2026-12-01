@@ -37,6 +37,8 @@ func typeNumber(t frontend.MediaType) int {
 		return typeNumEpisode
 	case frontend.MediaType(plexBaseArtist):
 		return typeNumArtist
+	case frontend.MediaType(plexBaseTrack):
+		return typeNumTrack
 	case frontend.MediaType(plexBasePhoto):
 		return typeNumPhoto
 	}
@@ -208,9 +210,13 @@ func (s *Server) handleSections(w http.ResponseWriter, r *http.Request) {
 	now := s.now().Unix()
 	for _, sec := range s.pseWithThemes(u, s.viewerSections(r)) { // PSE-HOOK: bibliothèques à thème — voir docs/pse/FORK.fr.md
 		agent, scanner := agentFor(sec.Type)
+		location := "/ether/" + strings.ToLower(strings.ReplaceAll(sec.Title, " ", "-"))
+		if sec.ID == catchUpSectionID {
+			location = "/ether/catch-up"
+		}
 		mc.Directory = append(mc.Directory, model.Directory{
 			AllowSync:        model.Ptr(s.downloadsAllowed(u) || u != nil && u.IsOwner && (s.cfg().Plex.Claimed || s.cfg().Plex.Token != "")),
-			Filters:          model.Ptr(true),
+			Filters:          model.Ptr(sec.ID != catchUpSectionID),
 			Refreshing:       model.Ptr(false),
 			Key:              strconv.Itoa(sec.ID),
 			Type:             string(sec.Type),
@@ -226,7 +232,7 @@ func (s *Server) handleSections(w http.ResponseWriter, r *http.Request) {
 			IsDirectory:      model.Ptr(true),
 			ContentChangedAt: now,
 			Hidden:           model.Ptr(0),
-			Location:         []model.Location{{ID: sec.ID, Path: "/ether/" + strings.ToLower(strings.ReplaceAll(sec.Title, " ", "-"))}},
+			Location:         []model.Location{{ID: sec.ID, Path: location}},
 		})
 	}
 	// PSE-HOOK: bibliothèque Musique — voir docs/pse/FORK.fr.md
@@ -270,7 +276,22 @@ func (s *Server) handleSection(w http.ResponseWriter, r *http.Request) {
 		{"contentRating", "By Content Rating", true},
 		{"firstCharacter", "By First Letter", true},
 	}
+	if sec.TabKinds != nil {
+		for _, pivot := range sectionPivots(sec) {
+			switch pivot.ID {
+			case "recommended":
+				mc.Directory = append(mc.Directory, model.Directory{Key: pivot.Key, Title: pivot.Title})
+			case "library":
+				mc.Directory = append(mc.Directory, model.Directory{Key: "all", Title: allTitle})
+			case "collections":
+				mc.Directory = append(mc.Directory, model.Directory{Key: "collection", Title: pivot.Title, Secondary: model.Ptr(true)})
+			}
+		}
+	}
 	for _, d := range sub {
+		if sec.TabKinds != nil && (d.key == "all" || d.key == "collection") {
+			continue
+		}
 		dir := model.Directory{Key: d.key, Title: d.title}
 		if d.secondary {
 			dir.Secondary = model.Ptr(true)
@@ -279,6 +300,10 @@ func (s *Server) handleSection(w http.ResponseWriter, r *http.Request) {
 	}
 	mc.Directory = append(mc.Directory, model.Directory{Key: "search?type=" + tn, Prompt: "Search " + typeTitle, Search: model.Ptr(true), Title: "Search..."})
 	mc.Size = len(mc.Directory)
+	if sec.ID == catchUpSectionID {
+		mc.Directory = []model.Directory{{Key: "all", Title: sec.Title}}
+		mc.Size = len(mc.Directory)
+	}
 	q := r.URL.Query()
 	switch {
 	case q.Get("includeDetails") == "1":
@@ -329,15 +354,28 @@ func (s *Server) metaType(sec Section, t frontend.MediaType, activeSort string) 
 	tn := strconv.Itoa(typeNumber(t))
 	typeTitle, _ := sectionTypeTitle(sec)
 	mt := model.MetaType{Key: "/library/sections/" + id + "/all?type=" + tn, Type: string(t), Title: typeTitle, Active: true}
-	for _, f := range filterDefs {
+	sorts, filters := sortDefs, filterDefs
+	var catchUpLabels frontend.CatchUpPresentation
+	if sec.ID == catchUpSectionID {
+		catchUpLabels = frontend.CatchUpPresentationFor(sec.Language)
+		// The Catch-up section is built from the guide: it can be ordered by
+		// title or by when a programme aired, and has no facets to filter on.
+		sorts, filters = catchUpSortDefs, nil
+	}
+	for _, f := range filters {
 		key := "/library/sections/" + id + "/" + f.filter
 		mt.Filter = append(mt.Filter, model.Filter{Filter: f.filter, FilterType: f.filterType, Key: key, Title: f.title, Type: "filter"})
 	}
 	activeKey, activeDir := parseSortParam(activeSort)
-	def := pseDefaultSortIndex(t) // PSE-HOOK: tri par date de sortie — voir docs/pse/FORK.fr.md
-	for i, sd := range sortDefs {
+	def := pseDefaultSortIndex(t)
+	for i, sd := range sorts {
 		so := model.Sort{DefaultDirection: sd.defDir, DescKey: sd.key + ":desc", Key: sd.key, Title: sd.title}
-		if sd.key == "titleSort" {
+		if sec.ID == catchUpSectionID {
+			so.Title = catchUpLabels.DateAired
+			if sd.key == "titleSort" {
+				so.Title = catchUpLabels.Title
+			}
+		} else if sd.key == "titleSort" {
 			so.FirstCharacterKey = "/library/sections/" + id + "/firstCharacter"
 		}
 		if i == def {
@@ -371,10 +409,16 @@ func (s *Server) metaType(sec Section, t frontend.MediaType, activeSort string) 
 		{Key: "unwatched", Title: "Unwatched", Type: "boolean"},
 		{Key: "inProgress", Title: "In Progress", Type: "boolean"},
 	}
+	if sec.ID == catchUpSectionID {
+		mt.Field = nil
+	}
 	return mt
 }
 
 func (s *Server) meta(sec Section, t frontend.MediaType, activeSort string) *model.Meta {
+	if sec.ID == catchUpSectionID {
+		return &model.Meta{Type: []model.MetaType{s.metaType(sec, t, activeSort)}}
+	}
 	return &model.Meta{
 		Type: []model.MetaType{s.metaType(sec, t, activeSort)},
 		FieldType: []model.FieldType{
@@ -1193,7 +1237,7 @@ func (s *Server) browse(ctx context.Context, pr *Request, br browseRequest) ([]f
 	// Custom policies without SQL predicates are evaluated in bounded chunks.
 	const chunk, maxScan = 200, 5000
 	var out []frontend.Title
-	matched, scanned, total := 0, 0, 0
+	matched, scanned, total, hidden := 0, 0, 0, 0
 	for scanned < maxScan {
 		q := br.q
 		q.Offset, q.Limit = scanned, chunk
@@ -1207,7 +1251,7 @@ func (s *Server) browse(ctx context.Context, pr *Request, br browseRequest) ([]f
 		}
 		for _, t := range page.Items {
 			if needsPostPolicy && !s.visibleTitle(ctx, pr.User, &t) {
-				total--
+				hidden++
 				continue
 			}
 			if matched >= offset && len(out) < size {
@@ -1220,6 +1264,8 @@ func (s *Server) browse(ctx context.Context, pr *Request, br browseRequest) ([]f
 			break
 		}
 	}
+	// Hidden titles from every scanned chunk, not just the last, leave the total.
+	total -= hidden
 	if total < matched {
 		total = matched
 	}
@@ -1240,6 +1286,9 @@ func (s *Server) handleSectionSub(w http.ResponseWriter, r *http.Request) {
 		switch sub {
 		case "all", "allLeaves", "newest", "recentlyAdded":
 			s.catchUpBrowse(w, r, frontend.CatchUpLibraryID, sub == "allLeaves" || sub == "recentlyAdded" || r.URL.Query().Get("type") == "4")
+		case "sorts":
+			mt := s.metaType(sec, sec.Type, r.URL.Query().Get("sort"))
+			s.write(w, r, &model.MediaContainer{Size: len(mt.Sort), Sort: mt.Sort})
 		default:
 			s.write(w, r, s.sectionContainer(sec))
 		}
@@ -1372,31 +1421,11 @@ func (s *Server) sectionList(w http.ResponseWriter, r *http.Request, sec Section
 		s.write(w, r, mc)
 		return
 	}
-	br := s.parseBrowse(ctx, sec, t, pr.User, q, r.URL.RawQuery)
-	br.q.Filter, _ = s.sectionBrowseScope(ctx, sec, pr.User, br.q.Filter)
+	br, title := s.sectionBrowseRequest(ctx, sec, t, pr.User, q, r.URL.RawQuery, sub)
+	if title != "" {
+		mc.Title2 = title
+	}
 	switch sub {
-	case "unwatched":
-		br.q.Sort, br.q.Desc = frontend.SortTitle, false
-		br.q.SecondarySorts = nil
-		br.sortLastViewed = false
-		want := true
-		br.unwatched = &want
-		mc.Title2 = "Unplayed"
-	case "newest":
-		br.q.Sort, br.q.Desc = frontend.SortReleased, true
-		br.q.SecondarySorts = nil
-		br.sortLastViewed = false
-		mc.Title2 = "Recently Released"
-	case "recentlyViewedShows":
-		br.sortLastViewed = true
-		br.lastViewedDesc = true
-		br.lastViewedAfter = 1
-	case "recentlyAdded":
-		br.q.Sort, br.q.Desc = frontend.SortAdded, true
-		br.q.SecondarySorts = nil
-		br.sortLastViewed = false
-		br.q.Filter.KnownAddedDate = true
-		mc.Title2 = "Recently Added"
 	case "search", "autocomplete":
 		query := q.Get("query")
 		if query == "" {
@@ -1408,18 +1437,18 @@ func (s *Server) sectionList(w http.ResponseWriter, r *http.Request, sec Section
 		s.sectionSearch(w, r, sec, t, query, mc)
 		return
 	}
+	br.q.Filter, _ = s.sectionBrowseScope(ctx, sec, pr.User, br.q.Filter)
 	items, total, offset, err := s.browse(ctx, pr, br)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
-	storedOnly := t == frontend.TypeSeason || t == frontend.TypeEpisode
 	sqlAvailability, _ := s.catalog().(frontend.SQLAvailabilityCatalog)
 	mc.Metadata = s.renderTitles(ctx, pr, items, renderOpts{
 		media:             true,
 		inSection:         true,
 		guids:             q.Get("includeGuids") == "1",
-		storedOnly:        storedOnly,
+		storedOnly:        true,
 		availabilityInSQL: sqlAvailability != nil && sqlAvailability.BrowseAvailabilityInSQL(),
 	})
 	if sub == "unwatched" {
@@ -1438,6 +1467,38 @@ func (s *Server) sectionList(w http.ResponseWriter, r *http.Request, sec Section
 		mc.Meta = s.meta(sec, t, q.Get("sort"))
 	}
 	s.write(w, r, mc)
+}
+
+// sectionBrowseRequest parses the query and applies the defaults of the
+// section endpoint that supplied it. The caller chooses the paging window.
+func (s *Server) sectionBrowseRequest(ctx context.Context, sec Section, t frontend.MediaType, u *frontend.User, q url.Values, raw, sub string) (browseRequest, string) {
+	br := s.parseBrowse(ctx, sec, t, u, q, raw)
+	var title string
+	switch sub {
+	case "unwatched":
+		br.q.Sort, br.q.Desc = frontend.SortTitle, false
+		br.q.SecondarySorts = nil
+		br.sortLastViewed = false
+		want := true
+		br.unwatched = &want
+		title = "Unplayed"
+	case "newest":
+		br.q.Sort, br.q.Desc = frontend.SortReleased, true
+		br.q.SecondarySorts = nil
+		br.sortLastViewed = false
+		title = "Recently Released"
+	case "recentlyViewedShows":
+		br.sortLastViewed = true
+		br.lastViewedDesc = true
+		br.lastViewedAfter = 1
+	case "recentlyAdded":
+		br.q.Sort, br.q.Desc = frontend.SortAdded, true
+		br.q.SecondarySorts = nil
+		br.sortLastViewed = false
+		br.q.Filter.KnownAddedDate = true
+		title = "Recently Added"
+	}
+	return br, title
 }
 
 func sectionLibraryID(sec Section) frontend.LibraryID {
@@ -1673,6 +1734,7 @@ func (s *Server) kindItemsBatch(ctx context.Context, pr *Request, keys []fronten
 	if len(keys) == 0 || s.exp() == nil {
 		return nil
 	}
+	markHomePluginRead(ctx)
 	var viewer *frontend.Viewer
 	if pr != nil {
 		viewer = pr.User

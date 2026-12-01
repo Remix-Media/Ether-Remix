@@ -4,38 +4,42 @@ package service
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
 	"github.com/braedonsaunders/ether/internal/artwork"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/experience"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/livetv"
 	"github.com/braedonsaunders/ether/internal/reqmemo"
-	"net/url"
-	"strconv"
-	"strings"
-	"sync"
-	"time"
 )
 
 // Source has no protocol server or protocol wire model dependencies.
 type Source struct {
-	OwnerEnabled     func() bool
-	PosterGen        func() uint64
-	OwnerDir         string
-	AssetFolder      func() string
-	Assets           *artwork.LocalAssets
-	LandscapeThumb   bool
-	Catalog          core.StoredTitleLookup
-	CollectionDevice string
-	Collections      core.Collections
-	CollectionCards  func(context.Context, *core.User, []core.RatingKey) (map[core.RatingKey]*core.Collection, error)
-	Playlists        core.Playlists
-	Visibility       experience.Visibility
-	LiveTV           interface {
-		AllowedChannels(context.Context, *core.User) ([]livetv.Channel, error)
+	OwnerEnabled         func() bool
+	PosterGen            func() uint64
+	OwnerDir             string
+	ManualArtworkDB      *sql.DB
+	ManualArtworkChanged func()
+	AssetFolder          func() string
+	Assets               *artwork.LocalAssets
+	LandscapeThumb       bool
+	Catalog              core.StoredTitleLookup
+	CollectionDevice     string
+	Collections          core.Collections
+	CollectionCards      func(context.Context, *core.User, []core.RatingKey) (map[core.RatingKey]*core.Collection, error)
+	Playlists            core.Playlists
+	Visibility           experience.Visibility
+	LiveTV               interface {
+		PermittedChannels(context.Context, *core.User, []string) (map[string]livetv.Channel, error)
 	}
 	Discovery        *frontend.DiscoveryFeatures
 	Images           *RemoteCache
@@ -165,6 +169,7 @@ type frontendArtworkEntry struct {
 	discoveryKind                 string
 	discovery                     bool
 	remotePath                    string
+	immutable                     bool
 	channel                       bool
 	programmePath                 string
 	channelLogo                   string
@@ -184,41 +189,60 @@ func artworkReference(req frontend.ArtworkRequest, kind, source string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
+type channelArtworkBatchKey struct{}
+
+type channelArtworkBatch struct {
+	viewer   int64
+	app      string
+	channels map[string]livetv.Channel
+}
+
+// PrepareChannelArtwork loads and authorizes the selected channels for a
+// page of logo grants. Fetches continue to authorize each image independently.
+func (a Source) PrepareChannelArtwork(ctx context.Context, viewer *core.Viewer, ids []string) (context.Context, error) {
+	if a.LiveTV == nil || len(ids) == 0 {
+		return ctx, nil
+	}
+	if policy, ok := a.Visibility.Policy.(core.UserPolicySource); ok {
+		viewer = policy.UserPolicy(viewer)
+	}
+	if viewer == nil {
+		return ctx, core.ErrUnauthorized
+	}
+	channels, err := a.LiveTV.PermittedChannels(ctx, viewer, ids)
+	if err != nil {
+		return ctx, err
+	}
+	batch := channelArtworkBatch{viewer: viewer.ID, app: core.LiveApp(ctx), channels: make(map[string]livetv.Channel, len(ids))}
+	for _, id := range ids {
+		batch.channels[id] = channels[id]
+	}
+	return context.WithValue(ctx, channelArtworkBatchKey{}, batch), nil
+}
+
 // oneChannel authorizes a single guide row. Home asks for a logo per
 // channel; scanning every channel for each logo held the request for seconds.
 func (a Source) oneChannel(ctx context.Context, viewer *core.User, id string) (livetv.Channel, error) {
 	if a.LiveTV == nil || viewer == nil || id == "" {
 		return livetv.Channel{}, core.ErrNotFound
 	}
-	if permit, ok := a.LiveTV.(interface {
-		ChannelPermitted(context.Context, *core.User, string) (bool, error)
-		Channel(context.Context, string) (livetv.Channel, error)
-	}); ok {
-		allowed, err := permit.ChannelPermitted(ctx, viewer, id)
-		if err != nil {
-			return livetv.Channel{}, err
-		}
-		if !allowed {
-			return livetv.Channel{}, core.ErrNotFound
-		}
-		channel, err := permit.Channel(ctx, id)
-		if err != nil {
-			return livetv.Channel{}, err
-		}
-		channel.StreamURL = ""
-		channel.StreamSources = nil
-		return channel, nil
-	}
-	channels, err := a.LiveTV.AllowedChannels(ctx, viewer)
-	if err != nil {
-		return livetv.Channel{}, err
-	}
-	for _, channel := range channels {
-		if channel.ID == id {
+	if batch, ok := ctx.Value(channelArtworkBatchKey{}).(channelArtworkBatch); ok && batch.viewer == viewer.ID && batch.app == core.LiveApp(ctx) {
+		if channel, checked := batch.channels[id]; checked {
+			if channel.ID == "" {
+				return livetv.Channel{}, core.ErrNotFound
+			}
 			return channel, nil
 		}
 	}
-	return livetv.Channel{}, core.ErrNotFound
+	channels, err := a.LiveTV.PermittedChannels(ctx, viewer, []string{id})
+	if err != nil {
+		return livetv.Channel{}, err
+	}
+	channel, ok := channels[id]
+	if !ok {
+		return livetv.Channel{}, core.ErrNotFound
+	}
+	return channel, nil
 }
 
 // ChannelImage describes a channel already filtered through AllowedChannels.
@@ -296,7 +320,17 @@ func (a Source) entries(ctx context.Context, req frontend.ArtworkRequest) ([]fro
 		if s.Playlists == nil {
 			return nil, false, core.ErrNotFound
 		}
-		if _, err := s.Playlists.Get(ctx, req.Viewer.ID, req.Item); err != nil {
+		if reader, ok := s.Playlists.(interface {
+			Exists(context.Context, int64, core.RatingKey) (bool, error)
+		}); ok {
+			exists, err := reader.Exists(ctx, req.Viewer.ID, req.Item)
+			if err != nil {
+				return nil, false, err
+			}
+			if !exists {
+				return nil, false, core.ErrNotFound
+			}
+		} else if _, err := s.Playlists.Get(ctx, req.Viewer.ID, req.Item); err != nil {
 			return nil, false, err
 		}
 	default:
@@ -343,6 +377,9 @@ func (a Source) entries(ctx context.Context, req frontend.ArtworkRequest) ([]fro
 			identityReq.Viewer = &viewer
 		}
 		ref := artworkReference(identityReq, kind, source)
+		if entry.immutable || artwork.ValidPath(entry.remotePath) {
+			ref = frontend.ImmutableArtworkPrefix + ref
+		}
 		entry.image = frontend.Image{Kind: kind, Path: ref, Tag: ref, Subject: entry.subject}
 		entry.virtualSeason = virtualSeason
 		entries = append(entries, entry)
@@ -359,6 +396,15 @@ func (a Source) entries(ctx context.Context, req frontend.ArtworkRequest) ([]fro
 		ownerKind := item.kind
 		if ownerKind == frontend.ImageThumb {
 			ownerKind = frontend.ImagePoster
+			if title != nil && title.ManualArtwork&core.ManualStill != 0 {
+				ownerKind = frontend.ImageStill
+			}
+		}
+		if title != nil && title.ManualArtwork != 0 {
+			if stamp := a.manualArtworkStamp(ctx, req.Item, ownerKind); stamp != "" {
+				add(item.kind, stamp, frontendArtworkEntry{ownerKind: ownerKind})
+				continue
+			}
 		}
 		if _, stamp := a.ownerImage(ctx, req.Item, ownerKind); stamp != "" {
 			add(item.kind, stamp, frontendArtworkEntry{ownerKind: ownerKind})
@@ -412,7 +458,7 @@ func (a Source) entries(ctx context.Context, req frontend.ArtworkRequest) ([]fro
 			}
 			continue
 		}
-		add(item.kind, item.element+"\x00"+path+"\x00"+collectionVersion, frontendArtworkEntry{element: item.element})
+		add(item.kind, item.element+"\x00"+path+"\x00"+collectionVersion, frontendArtworkEntry{element: item.element, immutable: title != nil && artwork.ValidPath(path)})
 	}
 	complete := true
 	if title != nil {
@@ -422,7 +468,13 @@ func (a Source) entries(ctx context.Context, req frontend.ArtworkRequest) ([]fro
 				add(frontend.ImageBackdrop, "ultrablur\x00"+title.BackdropPath+"\x00"+stamp, frontendArtworkEntry{ultra: colors})
 			}
 		}
-		if validRemoteArtwork(title.StillPath) {
+		stillStamp := ""
+		if title.ManualArtwork&core.ManualStill != 0 && frontend.ArtworkKindWanted(ctx, frontend.ImageStill) {
+			stillStamp = a.manualArtworkStamp(ctx, req.Item, frontend.ImageStill)
+		}
+		if stillStamp != "" {
+			add(frontend.ImageStill, stillStamp, frontendArtworkEntry{ownerKind: frontend.ImageStill})
+		} else if validRemoteArtwork(title.StillPath) {
 			add(frontend.ImageStill, "still\x00"+title.StillPath, frontendArtworkEntry{remotePath: title.StillPath})
 		}
 		if virtualSeason == nil && a.Variants != nil {
@@ -800,6 +852,10 @@ func (a Source) ListPage(ctx context.Context, viewer *core.Viewer, device core.D
 // ListCollectionPage builds images from policy-checked collection headers and
 // preloads metadata for every image on the page together.
 func (a Source) ListCollectionPage(ctx context.Context, viewer *core.Viewer, device core.Device, cols []core.Collection) (map[core.RatingKey][]frontend.Image, error) {
+	posters, err := a.collectionPagePosters(ctx, viewer, cols)
+	if err != nil {
+		return nil, err
+	}
 	type listedCollection struct {
 		req     frontend.ArtworkRequest
 		ctx     context.Context
@@ -812,7 +868,11 @@ func (a Source) ListCollectionPage(ctx context.Context, viewer *core.Viewer, dev
 		c := &cols[i]
 		req := frontend.ArtworkRequest{Viewer: viewer, Device: device, Item: c.Key}
 		listCtx := ctx
-		if frontend.CollectionCardArtwork(ctx) || c.Key.Kind() == core.KindCollection || (!c.Upcoming && c.PosterPath != "") {
+		if poster, ok := posters[c.Key]; ok {
+			withPoster := *c
+			withPoster.PosterPath = poster
+			listCtx = frontend.WithArtworkCollection(ctx, &withPoster)
+		} else if frontend.CollectionCardArtwork(ctx) || c.Key.Kind() == core.KindCollection || (!c.Upcoming && c.PosterPath != "") {
 			listCtx = frontend.WithArtworkCollection(ctx, c)
 		}
 		entries, _, err := a.entries(listCtx, req)
@@ -847,6 +907,67 @@ func (a Source) ListCollectionPage(ctx context.Context, viewer *core.Viewer, dev
 			images = append(images, img)
 		}
 		out[item.req.Item] = images
+	}
+	return out, nil
+}
+
+// collectionPagePosters mirrors the single-image fallback for a whole page,
+// checking title policy and availability once for the combined candidates.
+func (a Source) collectionPagePosters(ctx context.Context, viewer *core.Viewer, cols []core.Collection) (map[core.RatingKey]string, error) {
+	batch, ok := a.Collections.(interface {
+		CollectionPosterCandidates(context.Context, *core.User, []core.RatingKey) (map[core.RatingKey][]core.Title, error)
+	})
+	if !ok || viewer == nil || frontend.CollectionCardArtwork(ctx) {
+		return nil, nil
+	}
+	var keys []core.RatingKey
+	for _, c := range cols {
+		if c.Key.Kind() == core.KindSmart && !c.Upcoming && c.PosterPath == "" {
+			keys = append(keys, c.Key)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	if policy, ok := a.Visibility.Policy.(core.UserPolicySource); ok {
+		current := policy.UserPolicy(viewer)
+		if current == nil || current.ID != viewer.ID {
+			return nil, nil
+		}
+		viewer = current
+	}
+	ctx = core.WithCatalogViewer(ctx, viewer)
+	candidates, err := batch.CollectionPosterCandidates(ctx, viewer, keys)
+	if err != nil {
+		return nil, err
+	}
+	var titles []core.Title
+	seen := make(map[core.RatingKey]bool)
+	for _, key := range keys {
+		for _, title := range candidates[key] {
+			if !seen[title.Key] && a.Visibility.TitleAllowed(viewer, &title) {
+				seen[title.Key] = true
+				titles = append(titles, title)
+			}
+		}
+	}
+	visible := make(map[core.RatingKey]bool)
+	if len(titles) > 0 {
+		vis := a.Visibility
+		vis.GetTitle = a.title
+		for _, title := range vis.Available(ctx, viewer, titles) {
+			visible[title.Key] = vis.Playable(ctx, viewer, &title)
+		}
+	}
+	out := make(map[core.RatingKey]string, len(candidates))
+	for key, titles := range candidates {
+		out[key] = ""
+		for _, title := range titles {
+			if visible[title.Key] {
+				out[key] = title.PosterPath
+				break
+			}
+		}
 	}
 	return out, nil
 }

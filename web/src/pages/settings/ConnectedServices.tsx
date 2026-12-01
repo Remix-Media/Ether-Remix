@@ -516,6 +516,8 @@ export function ConnectedServices({
   const cfg = config.data;
   const sources = useAsync(metadataSources, []);
   const tmdb = sources.data?.find((source) => source.id === "tmdb");
+  const tvdbFromEnvironment =
+    sources.data?.find((source) => source.id === "tvdb")?.keySource === "environment";
   // i18n: memo holds no copy — only stable config keys and stored values.
   const stored = useMemo(() => {
     if (!cfg) return null;
@@ -936,6 +938,11 @@ export function ConnectedServices({
         <div hidden={tab !== "tmdb"}>
           <IntegrationTab id="tmdb" name="TMDB" enabled ready={Boolean(tmdb?.configured)}>
             <TmdbCatalogueSettings
+              active={tab === "tmdb"}
+              configured={Boolean(tmdb?.configured)}
+              bundled={tmdb?.keySource === "built-in"}
+              fromEnvironment={tmdb?.keySource === "environment"}
+              disabled={locked || saving}
               draft={draft.catalog ?? {}}
               onChange={(catalog) => setDraft({ ...draft, catalog })}
               errors={errors}
@@ -970,6 +977,8 @@ export function ConnectedServices({
               posterCards={posterCards}
               posterSavedNote={posterSavedNote}
               tmdbBundled={tmdb?.keySource === "built-in"}
+              tmdbFromEnvironment={tmdb?.keySource === "environment"}
+              tvdbFromEnvironment={tvdbFromEnvironment}
               onMetadataSave={(patch) =>
                 enqueue(async () => {
                   const res = await api.putSection("catalog", patch);
@@ -1183,10 +1192,15 @@ function ServiceOverview({
   posterCards,
   posterSavedNote,
   tmdbBundled,
+  tmdbFromEnvironment,
+  tvdbFromEnvironment = false,
   onMetadataSave,
   onRatingsSetup,
 }: {
   tmdbBundled: boolean;
+  tmdbFromEnvironment: boolean;
+  /** ETHER_TVDB_API_KEY sets the TheTVDB key. */
+  tvdbFromEnvironment?: boolean;
   onMetadataSave: (patch: Record<string, string | boolean>) => Promise<void>;
   onRatingsSetup: (next: boolean) => void;
   posterCards: ReactNode;
@@ -1247,10 +1261,11 @@ function ServiceOverview({
             source={source}
             storedKey={String(stored?.catalog?.[builtinMetadataSources[source].key] ?? "")}
             bundled={source === "tmdb" && tmdbBundled}
+            fromEnvironment={source === "tmdb" ? tmdbFromEnvironment : tvdbFromEnvironment}
             enabled={
               source === "tmdb"
                 ? stored?.catalog?.tmdbDisabled !== true
-                : secretConfigured(stored?.catalog?.tvdbKey)
+                : tvdbFromEnvironment || secretConfigured(stored?.catalog?.tvdbKey)
             }
             onSetEnabled={async (enabled) => {
               await onMetadataSave(
@@ -1273,13 +1288,7 @@ function ServiceOverview({
             <IntegrationAppCard
               key={source.id}
               identity={{ id: source.id, name: source.name }}
-              logo={
-                source.logo ? (
-                  <img src={source.logo} alt="" className="h-10 w-10 object-contain" />
-                ) : (
-                  <SourceIcon source={source} />
-                )
-              }
+              logo={<SourceIcon source={source} size={40} />}
               description={[
                 tn(source.entries.length, "{count} catalogue", "{count} catalogues"),
                 ...source.entries.map(sourceName),

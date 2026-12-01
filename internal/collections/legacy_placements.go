@@ -134,7 +134,7 @@ func (s *Service) TakeLegacyPlacements(ctx context.Context) ([]LegacyPlacement, 
 		if err != nil {
 			return nil, err
 		}
-		if _, err := s.db.ExecContext(ctx, `UPDATE collections_specs SET spec_json=? WHERE id=?`, string(js), st.id); err != nil {
+		if _, err := s.db.ExecContext(ctx, `UPDATE collections_specs SET `+specDocumentColumns+` WHERE id=?`, append(specDocumentArgs(string(js)), st.id)...); err != nil {
 			return nil, err
 		}
 	}

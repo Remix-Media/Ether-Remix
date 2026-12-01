@@ -44,6 +44,8 @@ Vous fournissez les sources et comptes nécessaires. Pour le debrid et Usenet, R
 | **Spectateurs et suivi** | Accès privés ou partagés, contrôle parental et limites de flux ; reprise entre applications, nouveaux épisodes dans « Continuer à regarder », Scrob, Last.fm et statistiques. |
 | **Console** | Interface française, assistant de configuration en huit étapes avec aperçu avant application, modes Simple/Expert, diagnostics et réglages d’apparence. |
 
+Les améliorations de navigation Ether limitent le rendu Plex aux cartes demandées et regroupent les lectures de métadonnées. Les écritures de catalogue SQLite sont découpées en lots ; les collections Remix conservent leurs droits, leurs origines locales et leurs flux RSS.
+
 Dans Plex, l’onglet **Catégories** permet de parcourir les genres disponibles, avec des compteurs et une pagination compatibles avec les clients récents.
 
 Dans **Recommandations**, composez l’accueil et les rangées des bibliothèques pour vos spectateurs. Les modèles permettent de sauvegarder et réappliquer une disposition. Le partage s’applique aussi aux bibliothèques Remix dans Plex, Stremio et Jellyfin ; Jellyfin propose des exclusions pour ses derniers ajouts. [Fonctionnalités détaillées](docs/pse/FEATURES.fr.md).

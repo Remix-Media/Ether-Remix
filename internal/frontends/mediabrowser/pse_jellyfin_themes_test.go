@@ -170,7 +170,8 @@ func TestPSEJellyfinThemeRouting(t *testing.T) {
 	get("/Items?ParentId="+unknownID+"&IncludeItemTypes=BoxSet", "", http.StatusNotFound)
 	get("/Search/Hints?ParentId="+unknownID+"&SearchTerm=pilote", "", http.StatusNotFound)
 	get("/Search/Hints?ParentId="+themeID+"&ParentId="+unknownID+"&SearchTerm=pilote", "", http.StatusBadRequest)
-	get("/Items/"+rowID, detail.Header().Get("ETag"), http.StatusNotModified)
+	// Ether sert le corps même avec un ancien validateur ; les droits restent réévalués.
+	get("/Items/"+rowID, `"ancien-validateur"`, http.StatusOK)
 	e.allowed = false
 	frontend.BumpPSEThemesGeneration()
 	get("/Items/"+rowID, detail.Header().Get("ETag"), http.StatusNotFound)

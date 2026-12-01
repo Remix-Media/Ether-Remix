@@ -248,7 +248,8 @@ func traceSecretQuery(k string) bool {
 // parse attaches the parsed request context.
 func (s *Server) parse(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		pr := ParseRequest(r, clientnet.ProxyPrefixes(s.cfg().Server.TrustedProxyCIDRs)...)
+		server := s.cfg().Server
+		pr := parseRequest(r, clientnet.ProxyPrefixes(server.EffectiveTrustedProxyCIDRs()), server.HomeNetworks)
 		if pr.pagingInvalid {
 			writeHTTPError(w, http.StatusInternalServerError)
 			return
@@ -329,6 +330,12 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 				}
 				if !s.forwardedOwnerPolicy(r, pr) {
 					writeHTTPError(w, http.StatusForbidden)
+					return
+				}
+				// Companion registers devices in its own bounded relay. Do not
+				// learn arbitrary poll identifiers as playback devices.
+				if strings.HasPrefix(r.URL.Path, "/player/") {
+					next.ServeHTTP(w, withAuthenticatedViewer(r, pr))
 					return
 				}
 				if s.svc().clientSeen != nil {
@@ -693,12 +700,16 @@ const notAvailableRetryAfter = "30"
 
 // writeErr maps a component error to an HTTP status.
 func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
-	if frontend.WriteIndexersPaused(w, err, notificationLanguage(r)) {
+	if frontend.WritePlaybackSourceProblem(w, err, notificationLanguage(r)) {
 		return
 	}
 	var bedtime *frontend.ErrBedtime
 	if errors.As(err, &bedtime) {
 		http.Error(w, bedtime.Error(), http.StatusUnauthorized)
+		return
+	}
+
+	if frontend.WritePlaybackPending(w, err, notificationLanguage(r)) {
 		return
 	}
 
@@ -721,13 +732,6 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, frontend.ErrReleaseRejected), errors.Is(err, frontend.ErrArticleMissing), errors.Is(err, frontend.ErrArticleCorrupt):
 		s.log.Warn("source incomplete or cannot be played", "path", r.URL.Path, "err", err)
 		http.Error(w, "The source is incomplete or cannot be played.", http.StatusUnprocessableEntity)
-	case errors.Is(err, frontend.ErrPreparing):
-		w.Header().Set("Retry-After", strconv.Itoa(frontend.PreparingRetrySeconds(err, 5)))
-		w.Header().Set("X-Ether-Media-Error", "preparing")
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = w.Write(frontend.PreparingErrorBody(err))
 	case errors.Is(err, frontend.ErrJobsBusy):
 		w.Header().Set("Retry-After", strconv.Itoa(frontend.JobsBusyRetrySeconds(err, 5)))
 		w.Header().Set("X-Ether-Media-Error", "jobs_busy")

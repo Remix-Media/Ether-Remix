@@ -19,7 +19,7 @@ import (
 )
 
 func quotaEntry() *entry {
-	return &entry{cfg: config.DebridProvider{ID: "ad", Name: "AllDebrid", Enabled: true}, sem: newLimiter(16)}
+	return newEntry(config.DebridProvider{ID: "ad", Name: "AllDebrid", Enabled: true}, 16)
 }
 
 func TestQuotaMessageClassified(t *testing.T) {

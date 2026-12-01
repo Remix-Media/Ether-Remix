@@ -48,6 +48,9 @@ export type Play = {
   channelId?: string;
   channelName?: string;
   channelNumber?: string;
+  liveSourceName?: string;
+  liveLoginLabel?: string;
+  liveLoginNumber?: number;
   device: string;
   platform: string;
   decision: string;
@@ -106,6 +109,7 @@ export type ExperienceMetrics = {
   bufferMs: number;
   measuredWatchedMs: number;
   failedStarts: number;
+  preSessionFailures: number;
   failedReasons: { reason: string; count: number }[];
   decisions: { directplay: number; copy: number; transcode: number };
   topTranscodeReason: { kind: ReasonKind; detail: string; count: number } | null;
@@ -202,6 +206,7 @@ export type PlayDetail = Play &
     networkReason?: string;
     avgBitrateKbps?: number;
     sourceKbps?: number;
+    chapterCount?: number | null;
     uhd?: boolean;
     hdr?: boolean;
   };
@@ -227,3 +232,10 @@ export type PlayTimeline = {
   capped?: boolean;
   entries: TimelineEntry[];
 };
+
+export function networkReasonLabel(reason?: string): string {
+  const match = reason?.match(/^Home network \(source ([^,]+), listed in Home networks\)$/);
+  return match
+    ? t("Home network (source {ip}, listed in Home networks)", { ip: match[1] ?? "" })
+    : (reason ?? "");
+}
