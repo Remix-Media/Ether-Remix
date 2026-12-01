@@ -3,6 +3,7 @@ package releasedb
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,12 +32,14 @@ func LibraryEnabled() bool { return true }
 // Library keeps encrypted source descriptors, never resolved playback payloads.
 // The complete Release preserves provider-specific routing (including verified files).
 type Library struct {
-	Accept    func(context.Context, core.RatingKey, core.Release) (bool, error)
-	Store     *Store
-	Seal      func(string) (string, error)
-	Open      func(string) (string, error)
-	Signature string
-	Now       func() time.Time
+	// AlkoChanged invalidates library views only after a search snapshot commits.
+	AlkoChanged func()
+	Accept      func(context.Context, core.RatingKey, core.Release) (bool, error)
+	Store       *Store
+	Seal        func(string) (string, error)
+	Open        func(string) (string, error)
+	Signature   string
+	Now         func() time.Time
 }
 
 // libraryRetentionEvery espace deux purges des références périmées d'une base.
@@ -96,6 +99,7 @@ func (l Library) Save(ctx context.Context, key core.RatingKey, rs []core.Release
 			return err
 		}
 	}
+	alkoChanged := false
 	for _, r := range rs {
 		if releaseparse.ReferenceReason(r) != "" {
 			continue
@@ -124,8 +128,23 @@ func (l Library) Save(ctx context.Context, key core.RatingKey, rs []core.Release
 		if err != nil {
 			return err
 		}
+		// API imports publish their complete snapshot through AlkoPublisher.Finalize.
+		if source != AlkoSourceID && strings.HasPrefix(r.ID, core.VerifiedFileIDPrefix) {
+			alkoChanged = true
+		}
 	}
-	return tx.Commit()
+	if alkoChanged {
+		if err := refreshAlkoTitle(ctx, tx, key); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if alkoChanged && l.AlkoChanged != nil {
+		l.AlkoChanged()
+	}
+	return nil
 }
 
 type LibraryEntry struct {
