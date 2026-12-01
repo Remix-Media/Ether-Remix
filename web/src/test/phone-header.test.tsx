@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, getToken, setToken } from "../lib/api";
 import { renderApp, settleUi } from "./harness";
@@ -101,6 +101,9 @@ describe("phone and tablet header", () => {
     setViewportWidth(430);
     renderApp("/");
     await screen.findByRole("button", { name: "Search Ether" });
+    // The trigger can be visible before the effect installs the shortcut.
+    // Flush pending effects before sending the single keyboard event.
+    await act(async () => {});
 
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     expect(await screen.findByRole("dialog", { name: "Search Ether" })).toBeInTheDocument();
