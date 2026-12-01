@@ -64,6 +64,13 @@ func redactURLError(err error) error {
 
 // Options tunes a Client or Manager. Zero values get sensible defaults.
 type Options struct {
+	// ExpandRetained keeps discovery-feed candidates supplementary to normal searches.
+	ExpandRetained func([]core.Release) bool
+
+	// RetainedClient resolves owner-configured collection feed origins on demand.
+	// Returning nil refuses removed or disabled sources.
+	RetainedClient func(string) *Client
+
 	HTTPClient       *http.Client
 	Logger           *slog.Logger
 	SearchCacheTTL   time.Duration // <0 disables cache, 0 = default 6h

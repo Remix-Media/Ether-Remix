@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/frenchcat"
@@ -14,6 +15,14 @@ import (
 // language cannot satisfy a required language. Keep raw search diagnostics in
 // pse_releases, but never retain a reusable locator outside the owner's rules.
 func (a *App) acceptReference(ctx context.Context, key core.RatingKey, r core.Release) (bool, error) {
+	if strings.HasPrefix(r.IndexerID, "rss:") {
+		if a.collections == nil {
+			return false, nil
+		}
+		if _, ok := a.collections.RSSIndexer(ctx, r.IndexerID); !ok {
+			return false, nil
+		}
+	}
 	typ := core.TypeMovie
 	if key.Kind() == core.KindEpisode || key.Kind() == core.KindShow {
 		key = core.ShowKey(key.TMDB())

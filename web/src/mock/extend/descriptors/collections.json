@@ -260,6 +260,49 @@
   },
   {
     "kind": "collectionSource",
+    "id": "rss",
+    "owner": "builtin",
+    "label": {
+      "source": "RSS feeds"
+    },
+    "hint": {
+      "source": "Discover films and series from a release feed; playback uses your configured sources"
+    },
+    "icon": "rss",
+    "order": 25,
+    "meta": {
+      "params": [
+        {
+          "name": "url",
+          "kind": "text",
+          "label": {
+            "source": "RSS feed URL"
+          },
+          "hint": {},
+          "required": true
+        },
+        {
+          "name": "label",
+          "kind": "text",
+          "label": {
+            "source": "Feed name"
+          },
+          "hint": {}
+        }
+      ],
+      "editor": "rss",
+      "defaults": {
+        "url": ""
+      },
+      "mediaTypes": [
+        "movie",
+        "show",
+        "mixed"
+      ]
+    }
+  },
+  {
+    "kind": "collectionSource",
     "id": "friendsWatchlist",
     "owner": "builtin",
     "label": {

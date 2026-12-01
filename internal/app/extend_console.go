@@ -76,6 +76,9 @@ func consolePages() []consolePage {
 			Route: "/collections", NavGroup: extend.NavGroupLibrary, InNav: true, Mobile: true,
 			Keywords: T("studio templates rows"),
 		}},
+		{id: "rss-catalogues", label: T("RSS catalogues"), icon: "Rss", order: 25, meta: extend.PageMeta{
+			Route: "/rss-catalogues", NavGroup: extend.NavGroupLibrary, InNav: true,
+		}},
 		{id: "recommendations", label: T("Recommendations"), icon: "LayoutTemplate", order: 30, meta: extend.PageMeta{
 			Route: "/recommendations", NavGroup: extend.NavGroupLibrary, InNav: true,
 			Keywords: T("home rows pages designer layout personalized curated library recommended plex"),

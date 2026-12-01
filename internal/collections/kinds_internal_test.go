@@ -10,7 +10,7 @@ import (
 )
 
 func TestBuiltinSourceKindsAllRegistered(t *testing.T) {
-	want := []string{"anilistList", "catalog", "friendsWatchlist", "letterboxdList", "localFiles", "mdblist", "releaseSource", "stevenlu", "titles",
+	want := []string{"anilistList", "catalog", "friendsWatchlist", "letterboxdList", "localFiles", "mdblist", "releaseSource", "rss", "stevenlu", "titles",
 		"tmdbCollection", "tmdbCompany", "tmdbDiscover", "tmdbKeyword", "tmdbList", "tmdbNetwork",
 		"tmdbPerson", "tmdbUserList", "traktList", "watchProvider"}
 	reg := NewKindRegistry()
@@ -27,9 +27,9 @@ func TestBuiltinSourceKindsAllRegistered(t *testing.T) {
 
 func TestSourceKindDescriptors(t *testing.T) {
 	ds := BuiltinDescriptors()
-	// Ether's 17 descriptors plus Remix's localFiles and releaseSource.
-	if len(ds) != 19 {
-		t.Fatalf("descriptors = %d, want 19", len(ds))
+	// Ether's 17 descriptors plus Remix's localFiles, releaseSource and RSS feeds.
+	if len(ds) != 20 {
+		t.Fatalf("descriptors = %d, want 20", len(ds))
 	}
 	seen := map[string]bool{}
 	for _, d := range ds {

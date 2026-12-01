@@ -86,6 +86,7 @@ export function BuildPanel({
     update({
       sources: [...keep, newSourceFromDescriptor(d, spec.mediaType, region)],
       ...(d.id !== "catalog" ? { localOnly: false } : {}),
+      ...(d.id === "rss" ? { refresh: "hourly" as const, sort: "source" as const } : {}),
     });
   };
   // A catalog added with its add-on may reach the registry after the pick,
