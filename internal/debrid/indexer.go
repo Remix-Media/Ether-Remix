@@ -161,10 +161,22 @@ func (x *Indexer) SearchWithOptions(ctx context.Context, req core.SearchRequest,
 			}},
 		}, nil
 	}
+	if publish := opts.ContinueSearch; publish != nil {
+		opts.ContinueSearch = func(snapshot func(context.Context) core.IndexerSearchResult) {
+			publish(func(pollCtx context.Context) core.IndexerSearchResult {
+				return x.filterControlledSearch(pollCtx, snapshot(pollCtx), true)
+			})
+		}
+	}
 	res, err := csi.SearchWithOptions(ctx, req, opts)
 	if err != nil {
 		return res, err
 	}
+	bounded := opts.FirstResults || opts.MinResults > 0 || opts.WaitTimeout > 0 || len(res.Pending) > 0
+	return x.filterControlledSearch(ctx, res, bounded), nil
+}
+
+func (x *Indexer) filterControlledSearch(ctx context.Context, res core.IndexerSearchResult, bounded bool) core.IndexerSearchResult {
 	enabled := x.svc != nil && x.svc.Enabled()
 	if enabled {
 		x.svc.ApplyHints(ctx, res.Releases)
@@ -181,7 +193,6 @@ func (x *Indexer) SearchWithOptions(ctx context.Context, req core.SearchRequest,
 		}
 		out = append(out, r)
 	}
-	bounded := opts.FirstResults || opts.MinResults > 0 || opts.WaitTimeout > 0 || len(res.Pending) > 0
 	if len(torrents) == 0 || !enabled || bounded {
 		if enabled && len(torrents) > 0 {
 			sort.SliceStable(out, func(i, j int) bool {
@@ -191,7 +202,7 @@ func (x *Indexer) SearchWithOptions(ctx context.Context, req core.SearchRequest,
 			})
 		}
 		res.Releases = out
-		return res, nil
+		return res
 	}
 	cached := x.checkAvailability(ctx, torrents)
 	kept := out[:0]
@@ -208,7 +219,7 @@ func (x *Indexer) SearchWithOptions(ctx context.Context, req core.SearchRequest,
 	}
 	x.rankAvailability(kept, cached)
 	res.Releases = kept
-	return res, nil
+	return res
 }
 
 // SearchWith exposes arrivals from both sources while cache discovery continues.
@@ -219,6 +230,7 @@ func (x *Indexer) SearchWith(ctx context.Context, req core.SearchRequest, arrive
 		return x.inner.Search(ctx, req)
 	}
 	started := time.Now()
+	purpose, cacheOnly := core.IndexerPurpose(ctx), core.IndexerSearchCacheOnly(ctx, req.Fresh)
 	early := x.earlyCacheChecks(ctx, arrived)
 	if early != nil {
 		defer func() { early.cancel(); early.wg.Wait() }()
@@ -249,7 +261,7 @@ func (x *Indexer) SearchWith(ctx context.Context, req core.SearchRequest, arrive
 	var cacheDuration time.Duration
 	var hashCount int
 	defer func() {
-		x.svc.log.Info("source search completed", "indexers", searchDuration,
+		x.svc.log.Info("source search completed", "purpose", purpose, "cacheOnly", cacheOnly, "indexers", searchDuration,
 			"cacheDiscovery", cacheDuration, "torrentHashes", hashCount,
 			"results", len(results), "took", time.Since(started), "success", err == nil)
 	}()
@@ -827,24 +839,31 @@ func hashOnly(hashes []string) []core.Release {
 	return out
 }
 
-// RecentSourceThroughput uses only account measurements already collected by
-// active streams. An unmeasured eligible account leaves selection unrestricted.
+// RecentSourceThroughput returns the best eligible account's configured or
+// observed rate in bytes per second for ranking. An unknown account rate
+// leaves the estimate unknown.
 func (x *Indexer) RecentSourceThroughput(r core.Release) float64 {
 	if x.svc == nil || r.Protocol != core.ProtocolTorrent {
 		return 0
 	}
 	var best float64
+	now := x.svc.now()
 	for _, e := range x.svc.active() {
-		if len(r.DebridCached) > 0 && !slices.Contains(r.DebridCached, e.cfg.Kind) {
+		cfg := e.config()
+		if len(r.DebridCached) > 0 && !slices.Contains(r.DebridCached, cfg.Kind) {
+			continue
+		}
+		if cfg.ThroughputMbps > 0 {
+			best = max(best, float64(cfg.ThroughputMbps)*1e6/8)
 			continue
 		}
 		e.mu.Lock()
-		l := e.stats.Latency
+		rate := e.stats.Latency.recentThroughput(now)
 		e.mu.Unlock()
-		if l.ThroughputBps <= 0 || x.svc.now().Sub(l.ThroughputAt) > 2*time.Minute {
+		if rate <= 0 {
 			return 0
 		}
-		best = max(best, l.ThroughputBps)
+		best = max(best, rate)
 	}
 	return best
 }

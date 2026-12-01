@@ -11,10 +11,12 @@ import (
 	"github.com/braedonsaunders/ether/internal/artwork"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
+	kitimages "github.com/braedonsaunders/ether/internal/frontend/kit/images"
 )
 
 // Read re-enumerates under current policy and descriptors before touching bytes.
 func (a Source) Read(ctx context.Context, req frontend.ArtworkRequest, img frontend.Image, transform frontend.ArtworkTransform) ([]byte, string, error) {
+	ctx = kitimages.TrackCachePolicy(ctx)
 	if a.LandscapeThumb {
 		req.Device.Language = ""
 	}
@@ -272,14 +274,7 @@ func (a Source) readEntry(ctx context.Context, req frontend.ArtworkRequest, entr
 		if entry.discoveryKind == "logo" {
 			return a.remote(ctx, t.LogoPath, width)
 		}
-		data, ct, err := a.Discovery.RenderArtwork(ctx, req.Viewer, t, entry.discoveryKind, req.Device.Language)
-		if err == nil && a.Discovery.Overlays.CustomPostersEnabled() && width > 0 && (entry.discoveryKind == "" || entry.discoveryKind == "poster") {
-			if resized, e := artwork.ResizePosterCached(data, width); e == nil { // PSE-HOOK: redimensionnement gardé en mémoire — voir docs/pse/FORK.fr.md
-				data = resized
-				ct = "image/jpeg"
-			}
-		}
-		return data, ct, err
+		return a.Discovery.RenderArtwork(ctx, req.Viewer, t, entry.discoveryKind, req.Device.Language)
 	case entry.personKind != "":
 		if ctx.Err() != nil {
 			return nil, "", ctx.Err()
@@ -337,9 +332,12 @@ func (a Source) transform(ctx context.Context, reference string, data []byte, co
 		if transform.Format == "" && !transform.Blur {
 			return data, contentType, nil
 		}
-		return a.Raster.Rasterize(ctx, reference, data, artwork.RasterOptions{Width: transform.Width, Height: transform.Height, Format: transform.Format, Blur: transform.Blur})
+		key := fmt.Sprintf("svg-raster-v1/%d/%d/%s/%t", transform.Width, transform.Height, transform.Format, transform.Blur)
+		return a.Images.Variant(ctx, data, contentType, key, func(ctx context.Context) ([]byte, string, error) {
+			return a.Raster.Rasterize(ctx, reference, data, artwork.RasterOptions{Width: transform.Width, Height: transform.Height, Format: transform.Format, Blur: transform.Blur})
+		})
 	}
-	return Transform(data, contentType, transform)
+	return kitimages.RasterVariant(ctx, a.Images, data, contentType, transform)
 }
 
 // readPluginItemArt serves a plugin library item's own artwork URL. Plugin

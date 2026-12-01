@@ -16,6 +16,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -272,6 +273,75 @@ func TestDetailEditionTitleFromAutoVariant(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `editionTitle="Director&#39;s Cut"`) {
 		t.Errorf("editionTitle missing\n%s", rec.Body.String())
+	}
+}
+
+func TestVariantStreamIDsStayDistinctThroughPartSelection(t *testing.T) {
+	f, pb := newVariantPlaybackFixture(t)
+	key := fightClub.Key
+	media := sampleInfo
+	versions := f.resolver.byKey[key]
+	for i := range versions {
+		versions[i].Info = media
+	}
+	var detail struct {
+		Parts []struct {
+			ID      int64 `xml:"id,attr"`
+			Streams []struct {
+				ID       int64 `xml:"id,attr"`
+				Type     int   `xml:"streamType,attr"`
+				Selected bool  `xml:"selected,attr"`
+			} `xml:"Stream"`
+		} `xml:"Video>Media>Part"`
+	}
+	path := "/library/metadata/" + key.String()
+	read := func() {
+		t.Helper()
+		rec := f.get(t, path)
+		detail.Parts = nil
+		if err := xml.Unmarshal(rec.Body.Bytes(), &detail); err != nil || len(detail.Parts) != len(versions) {
+			t.Fatalf("detail status=%d parts=%d err=%v", rec.Code, len(detail.Parts), err)
+		}
+	}
+	read()
+	seen := map[int64]bool{}
+	for _, part := range detail.Parts {
+		for _, stream := range part.Streams {
+			if stream.ID == 0 || seen[stream.ID] {
+				t.Fatalf("part %d reused stream ID %d", part.ID, stream.ID)
+			}
+			seen[stream.ID] = true
+		}
+	}
+	part := detail.Parts[1]
+	var audio, sub int64
+	for _, stream := range part.Streams {
+		if stream.Type == 2 && !stream.Selected {
+			audio = stream.ID
+		}
+		if stream.Type == 3 {
+			sub = stream.ID
+		}
+	}
+	if audio == 0 || sub == 0 {
+		t.Fatal("fixture needs an alternate audio track and a subtitle")
+	}
+	target := fmt.Sprintf("/library/parts/%d?audioStreamID=%d&subtitleStreamID=%d", part.ID, audio, sub)
+	req := httptest.NewRequest(http.MethodPut, target, nil)
+	req.Header.Set("X-Plex-Token", ownerToken)
+	req.Header.Set("X-Plex-Client-Identifier", "client-1")
+	rec := httptest.NewRecorder()
+	f.srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("part selection status=%d", rec.Code)
+	}
+	read()
+	selected := map[int64]bool{}
+	for _, stream := range detail.Parts[1].Streams {
+		selected[stream.ID] = stream.Selected
+	}
+	if !selected[audio] || !selected[sub] || pb.prepared != 0 || len(pb.variantCalls) != 0 {
+		t.Fatal("detail did not retain the selected part's audio and subtitle IDs")
 	}
 }
 
@@ -961,5 +1031,54 @@ func TestNonWebClientsSeeThePlayingVersionDuringPlayback(t *testing.T) {
 	}
 	if n := count(); n != 3 {
 		t.Fatalf("during playback: %d media, want the full version list", n)
+	}
+}
+
+type watchVariantBase = frontend.Editions
+
+type watchVariantEditions struct {
+	watchVariantBase
+	refill func() <-chan struct{}
+	list   func() []core.ReleaseVariant
+}
+
+func (f watchVariantEditions) RefillSearchCache(*core.Title) <-chan struct{} { return f.refill() }
+func (f watchVariantEditions) Variants(context.Context, core.ResolveRequest, int) ([]core.ReleaseVariant, error) {
+	return f.list(), nil
+}
+
+func TestVariantWatchUsesOriginalClientIdentity(t *testing.T) {
+	saved := variantWatchSchedule
+	variantWatchSchedule = []time.Duration{0, 0}
+	t.Cleanup(func() { variantWatchSchedule = saved })
+	pr := &Request{User: &ownerUser, ClientID: "client", Product: "Plex Web", detailRefillRequested: true}
+	done := make(chan struct{})
+	polls, refills := 0, 0
+	f := newFixture(func(d *testServerDeps) {
+		d.Host.Editions = watchVariantEditions{
+			refill: func() <-chan struct{} {
+				refills++
+				return nil
+			},
+			list: func() []core.ReleaseVariant {
+				polls++
+				if polls == 1 {
+					pr.Product = "Tautulli"
+					return nil
+				}
+				close(done)
+				return make([]core.ReleaseVariant, 2)
+			},
+		}
+	})
+	defer f.srv.Close()
+	f.srv.watchVariants(pr, &fightClub)
+	select {
+	case <-done:
+		if refills != 2 {
+			t.Fatalf("refills=%d, want 2 for the original client", refills)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("variant watch did not finish")
 	}
 }

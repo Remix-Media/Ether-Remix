@@ -87,7 +87,7 @@ type Config struct {
 type Frontend struct {
 	// AppearanceRevision survives restarts so Vela clients can reject stale looks.
 	AppearanceRevision uint64 `json:"appearanceRevision,omitempty"`
-	// CapabilitiesRevision survives restarts so Vela clients can observe sign-in method changes.
+	// CapabilitiesRevision survives restarts so Vela clients can observe capability changes.
 	CapabilitiesRevision uint64 `json:"capabilitiesRevision,omitempty"`
 	Enabled              bool   `json:"enabled"`
 	// PublicURL is kept for backwards compatibility with configs that stored a
@@ -177,6 +177,8 @@ type Server struct {
 	StartupAnimation bool `json:"startupAnimation"`
 	// TrustedProxyCIDRs are proxy peer networks whose forwarding headers are trusted.
 	TrustedProxyCIDRs []string `json:"trustedProxyCIDRs,omitempty"`
+	// HomeNetworks marks additional client networks as local for playback.
+	HomeNetworks []string `json:"homeNetworks,omitempty"`
 	// AllowRemoteConsole lets the owner console (/ether/) answer clients
 	// outside the home network (through a domain or reverse proxy). Off by
 	// default; sign-in still admits only the owner's Plex account.
@@ -247,12 +249,13 @@ type Plex struct {
 	OwnerUsername    string `json:"ownerUsername"`
 	Claimed          bool   `json:"claimed"`
 	// UsePlexMetadata serves cached Plex metadata-provider fields to Plex
-	// apps when a title has a verified plex:// guid. Off by default.
+	// apps when a title has a verified plex:// guid. On by default (nil);
+	// the owner can turn it off.
 	// Other frontends and the owner console keep TMDB. Viewer limits use
 	// the safer (more mature) of the TMDB and Plex content ratings; Plex
 	// apps still display Plex's own rating. Date-added stays the catalogue
 	// release/air date.
-	UsePlexMetadata bool `json:"usePlexMetadata,omitempty"`
+	UsePlexMetadata *bool `json:"usePlexMetadata,omitempty"`
 	// Delivery is how a direct-play media route reaches the client: "relay"
 	// (default) streams the bytes through Ether; "redirect" answers an
 	// eligible TorBox part read with a temporary file URL after admission.
@@ -327,6 +330,12 @@ type UsenetProvider struct {
 	// no warm floor for this provider. Backfill providers are never kept
 	// warm regardless.
 	MinIdle int `json:"minIdle,omitempty"`
+	// Backbone names the article store this account shares with others
+	// (for example "omicron" for Newshosting and its resellers). When one
+	// account on a backbone answers "no such article", the others on it
+	// are counted as having answered the same and are not asked. Case and
+	// surrounding spaces are ignored; empty = the account's own store.
+	Backbone string `json:"backbone,omitempty"`
 }
 
 type Indexer struct {
@@ -337,7 +346,7 @@ type Indexer struct {
 	Name               string      `json:"name"`
 	URL                string      `json:"url"` // base URL; /api is appended
 	APIKey             string      `json:"apiKey"`
-	DailyLimit         int         `json:"dailyLimit"` // optional personal API cap per UTC day; 0 = automatic service limits
+	DailyLimit         int         `json:"dailyLimit"` // optional cap on searches, caps and grabs per UTC day; 0 = automatic service limits
 	DailyGrabs         int         `json:"dailyGrabs"` // optional personal NZB cap per UTC day; 0 = automatic service limits
 	Priority           int         `json:"priority"`
 	Enabled            bool        `json:"enabled"`
@@ -550,6 +559,11 @@ type Resolver struct {
 	HardSubtitles   string `json:"hardSubtitles,omitempty"`
 	HealthRace      int    `json:"healthRace"`      // 0 = ranked checks; >0 = first healthy of bounded concurrent candidates
 	OptimisticStart bool   `json:"optimisticStart"` // return top NZB before background health check
+	// PreferLocalFiles plays a file a source plugin serves from an
+	// owner-granted folder before any downloaded or streamed release,
+	// whatever its quality. Filters, Never-play fallback tiers, the
+	// viewer's audio language and title identity still apply.
+	PreferLocalFiles bool `json:"preferLocalFiles,omitempty"`
 	// CustomFormats are the custom format definitions profiles score
 	// (QualityProfile.CustomFormatScores).
 	CustomFormats      []core.CustomFormat `json:"customFormats,omitempty"`
@@ -945,7 +959,8 @@ type LiveTVScreens struct {
 }
 
 type LiveTV struct {
-	TimeshiftMinutes *int `json:"timeshiftMinutes,omitempty"` // nil uses 60; zero keeps only the live window
+	OfferToApps      *bool `json:"offerToApps,omitempty"`      // nil offers Live TV by default
+	TimeshiftMinutes *int  `json:"timeshiftMinutes,omitempty"` // nil uses 60; zero keeps only the live window
 	// LatencyProfile is the owner preference for every Live TV client.
 	LatencyProfile string `json:"latencyProfile,omitempty"`
 
@@ -974,6 +989,11 @@ const (
 	DefaultTimeshiftMinutes = 60
 	MaxTimeshiftMinutes     = 240
 )
+
+// AppsOffered reports whether apps may discover and use Live TV.
+func (c LiveTV) AppsOffered() bool {
+	return c.OfferToApps == nil || *c.OfferToApps
+}
 
 // EffectiveTimeshiftMinutes applies the default and the supported range.
 func (c LiveTV) EffectiveTimeshiftMinutes() int {
@@ -1135,8 +1155,8 @@ type Store struct {
 	legacyTVShowsLibraryName string
 
 	// Cluster mode (see shared.go). shared is nil on a standalone server,
-	// where config.json is the only source. writeMu sequences cluster-mode
-	// writers (Update, refresh) so mu is never held across database calls.
+	// where config.json is the only source. writeMu sequences writers
+	// (Update, refresh) so mu is never held across disk or database writes.
 	writeMu    sync.Mutex
 	shared     SharedBackend
 	sharedVer  int64
@@ -1303,6 +1323,7 @@ func decodeOverDefaults(defaults Config, b []byte) (Config, bool, error) {
 		delete(plex, "disableVersionTracking")
 	}
 	stripRetiredLiveTV(file)
+	migratePluginLibraryBudget(file)
 	upgradeClientIdentity(file)
 	upgradeFrontendPublishedAddresses(file)
 	keepStoredAutoUpdate(file)
@@ -1366,6 +1387,9 @@ func decodeStartupConfig(defaults Config, b []byte) (Config, bool, error) {
 		return Config{}, false, fmt.Errorf("invalid data after the top-level value")
 	}
 	dropped := stripFrontendServerNames(file)
+	if migratePluginLibraryBudget(file) {
+		dropped = true
+	}
 	if stripRetiredLiveTV(file) {
 		dropped = true
 	}
@@ -1495,12 +1519,13 @@ func (s *Store) AllowRemoteConsole() bool {
 	return s.cfg.Server.AllowRemoteConsole
 }
 
-// TrustedProxyCIDRs is the live trusted-proxy list. The returned slice is a
-// copy, so a caller cannot change the stored configuration.
+// TrustedProxyCIDRs is the live trusted-proxy list, from ETHER_TRUSTED_PROXIES
+// when it is set. The returned slice is a copy, so a caller cannot change the
+// stored configuration.
 func (s *Store) TrustedProxyCIDRs() []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return append([]string(nil), s.cfg.Server.TrustedProxyCIDRs...)
+	return s.cfg.Server.EffectiveTrustedProxyCIDRs()
 }
 
 // Read returns the live config without cloning it. Callers must not mutate
@@ -1536,24 +1561,30 @@ func (s *Store) update(fn func(*Config) error) error {
 	if s.Clustered() {
 		return s.updateClustered(fn)
 	}
-	s.mu.Lock()
+	s.writeMu.Lock()
+	if s.Clustered() {
+		s.writeMu.Unlock()
+		return s.updateClustered(fn)
+	}
+	s.mu.RLock()
 	next := clone(s.cfg)
+	s.mu.RUnlock()
 	if err := fn(&next); err != nil {
-		s.mu.Unlock()
+		s.writeMu.Unlock()
 		return err
 	}
 	DropFrontendServerNames(&next)
 	syncDerived(&next)
-	prev := s.cfg
-	s.cfg = next
-	if err := s.save(); err != nil {
-		s.cfg = prev
-		s.mu.Unlock()
+	if err := s.saveCfg(next); err != nil {
+		s.writeMu.Unlock()
 		return err
 	}
+	s.mu.Lock()
+	s.cfg = next
 	s.generation++
 	subs := append([]func(Config){}, s.subs...)
 	s.mu.Unlock()
+	s.writeMu.Unlock()
 	for _, f := range subs {
 		f(clone(next))
 	}
@@ -1567,7 +1598,11 @@ func (s *Store) Subscribe(fn func(Config)) {
 }
 
 func (s *Store) save() error {
-	b, err := json.MarshalIndent(s.cfg, "", "  ")
+	return s.saveCfg(s.cfg)
+}
+
+func (s *Store) saveCfg(cfg Config) error {
+	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -1618,6 +1653,26 @@ func (c *Config) SetCachePolicy(p Cache) {
 	}
 }
 
+// Discard pre-release aggregate plugin caps. The existing media budget already
+// describes the owner's disk allocation and must never be increased on upgrade.
+func migratePluginLibraryBudget(file map[string]any) bool {
+	changed := false
+	plugins, _ := file["plugins"].(map[string]any)
+	limits, _ := plugins["runtimeLimits"].(map[string]any)
+	if _, ok := limits["sharedCacheBytes"]; ok {
+		delete(limits, "sharedCacheBytes")
+		changed = true
+	}
+	for _, key := range []string{"cache", "sharedCache"} {
+		cache, _ := file[key].(map[string]any)
+		if _, ok := cache["pluginLibraryBudgetBytes"]; ok {
+			delete(cache, "pluginLibraryBudgetBytes")
+			changed = true
+		}
+	}
+	return changed
+}
+
 // stripRetiredLiveTV removes global presentation settings; channels own their style.
 func stripRetiredLiveTV(file map[string]any) bool {
 	live, ok := file["liveTV"].(map[string]any)
@@ -1633,3 +1688,7 @@ func stripRetiredLiveTV(file map[string]any) bool {
 	}
 	return dropped
 }
+
+// PlexMetadataOn reports whether Plex apps get Plex's metadata. It is on
+// unless the owner turned it off.
+func (p Plex) PlexMetadataOn() bool { return p.UsePlexMetadata == nil || *p.UsePlexMetadata }

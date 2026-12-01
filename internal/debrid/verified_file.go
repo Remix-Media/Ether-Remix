@@ -10,7 +10,7 @@ func (s *Service) hasFileProvider(kind string) bool {
 		return false
 	}
 	for _, e := range s.active() {
-		if e.cfg.Kind == kind {
+		if e.config().Kind == kind {
 			return true
 		}
 	}
@@ -35,14 +35,14 @@ func (s *Service) acquireFile(ctx context.Context, r core.Release) ([]byte, erro
 	}
 	var errs []error
 	for _, e := range s.active() {
-		if e.cfg.Kind != r.StreamDebrid {
+		if e.config().Kind != r.StreamDebrid {
 			continue
 		}
 		if err := e.blocked(s.now()); err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		p := Payload{VerifiedFile: true, Key: payloadKey(r), ReleaseID: r.ID, Provider: e.cfg.ID, Kind: e.cfg.Kind, Path: r.Name, Size: r.Size, Link: r.StreamURL, Release: r.Name, Target: r.Target}
+		p := Payload{VerifiedFile: true, Key: payloadKey(r), ReleaseID: r.ID, Provider: e.config().ID, Kind: e.config().Kind, Path: r.Name, Size: r.Size, Link: r.StreamURL, Release: r.Name, Target: r.Target}
 		out, err := s.relink(ctx, e, p)
 		if err == nil {
 			return out.Encode(), nil

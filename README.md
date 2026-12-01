@@ -40,9 +40,11 @@ Vous fournissez les sources et comptes nécessaires. Pour le debrid et Usenet, R
 | **Musique** | Catalogue Deezer, fichiers locaux et iBroadcast ; favoris, historique, playlists personnelles, imports et mixes programmés ; [exploration par genres, pays et nouveautés](docs/pse/MUSIC-EXPLORE.fr.md). |
 | **Catalogues RSS** | Menu dédié avec défilement, actions toujours accessibles et test des flux avant enregistrement : nom libre, plusieurs flux regroupés sans doublons, bibliothèques Films/Séries nommables et lignes dans leurs recommandations ou sur l’accueil. Lecture via vos sources habituelles, complétées par les liens NZB/torrent reconnus. [Guide](docs/pse/RSS.fr.md). |
 | **Bibliothèques et accueil** | Collections à thème, règles de visibilité par bibliothèque Remix, configuration JukeBox, import Xperience, modèles de disposition, affiches et cartes personnalisées. |
-| **Sources et lecture** | Priorités configurables, recherche anticipée et index commun des releases ; contrôle de l’identité du média, des langues et de la qualité. |
+| **Sources et lecture** | Priorités configurables, recherche anticipée et index commun des releases ; contrôle de l’identité du média, des langues et de la qualité ; préchauffages identifiés dans l’historique, y compris en configuration rapide. |
 | **Spectateurs et suivi** | Accès privés ou partagés, contrôle parental et limites de flux ; reprise entre applications, nouveaux épisodes dans « Continuer à regarder », Scrob, Last.fm et statistiques. |
 | **Console** | Interface française, assistant de configuration en huit étapes avec aperçu avant application, modes Simple/Expert, diagnostics et réglages d’apparence. |
+
+Les améliorations de navigation Ether limitent le rendu Plex aux cartes demandées et regroupent les lectures de métadonnées. Les écritures de catalogue SQLite sont découpées en lots ; les collections Remix conservent leurs droits, leurs origines locales et leurs flux RSS.
 
 Dans Plex, l’onglet **Catégories** permet de parcourir les genres disponibles, avec des compteurs et une pagination compatibles avec les clients récents.
 

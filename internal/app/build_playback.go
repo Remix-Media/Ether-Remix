@@ -22,6 +22,13 @@ import (
 	"github.com/braedonsaunders/ether/internal/transcode"
 )
 
+func (a *App) transcodeCPUPercent() float64 {
+	if a.load != nil {
+		return a.load.CPUPercent()
+	}
+	return 0
+}
+
 func (a *App) buildPlayback(ctx context.Context, cfg config.Config) error {
 	log := a.log
 	dataDir := a.opts.DataDir
@@ -52,7 +59,7 @@ func (a *App) buildPlayback(ctx context.Context, cfg config.Config) error {
 		Catalog:                a.catalog,
 		Cache:                  a.cache,
 		State:                  a.state,
-		ViewerAudioPreferences: a.viewerAudioPreferences,
+		ResolveViewerLanguages: a.withEffectiveLanguages,
 		SelectTitleProfile:     a.playbackProfile,
 		SelectProfile: func(caps core.ClientCaps, u *core.User, media string) core.QualityProfile {
 			return resolver.SelectProfileForMedia(a.cfg.Read().Quality, caps, u, media)
@@ -179,6 +186,12 @@ func (a *App) buildPlaybackPresentation() {
 			})
 			return langs
 		},
+		ViewerGeneration: func() uint64 {
+			if a.users == nil {
+				return 0
+			}
+			return a.users.Generation()
+		},
 		AccountLayer: func(_ context.Context, user int64) (trackprefs.AccountLayer, bool) {
 			if a.users == nil {
 				return trackprefs.AccountLayer{}, false
@@ -222,7 +235,7 @@ func (a *App) buildEncoder(ctx context.Context, cfg config.Config) error {
 	tracePlayback := os.Getenv("ETHER_TRACE_PLAYBACK") == "1"
 	a.tracePlayback = tracePlayback
 	if a.opts.FixtureTranscoder == nil {
-		a.transcoder, err = transcode.New(cfg.Transcode, log, transcode.WithPauseRetention(cfg.Server.PausedStreamRetention()), transcode.WithEvents(a.eventBus), transcode.WithDecodeStore(a.db), transcode.WithRuntimeDir(filepath.Join(dataDir, "tools")), transcode.WithTracePlayback(tracePlayback), transcode.WithOnChange(a.publishDashboard), transcode.WithSubtitleOpener(a.openTranscodeSubtitle), transcode.WithEncoderObserver(func(sessionID string, started bool, excerpt string) {
+		a.transcoder, err = transcode.New(cfg.Transcode, log, transcode.WithPauseRetention(cfg.Server.PausedStreamRetention()), transcode.WithEvents(a.eventBus), transcode.WithDecodeStore(a.db), transcode.WithRuntimeDir(filepath.Join(dataDir, "tools")), transcode.WithTracePlayback(tracePlayback), transcode.WithCPULoad(a.transcodeCPUPercent), transcode.WithOnChange(a.publishDashboard), transcode.WithSubtitleOpener(a.openTranscodeSubtitle), transcode.WithEncoderObserver(func(sessionID string, started bool, excerpt string) {
 			if !started && excerpt != "" {
 				a.observePlayTimeline(playback.TimelineEvent{
 					SessionID: a.resolvePlayLogSession(sessionID),

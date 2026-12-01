@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -14,6 +15,8 @@ func TestRemixPluginUpgradePreservesSettings(t *testing.T) {
 	// Recreate the previously shipped Remix v12 schema with existing data.
 	for _, q := range []string{
 		`ALTER TABLE plugins_installed DROP COLUMN replace_libraries`,
+		`ALTER TABLE plugins_calls DROP COLUMN failure_json`,
+		`DELETE FROM schema_migrations WHERE component='plugins' AND version=14`,
 		`DELETE FROM schema_migrations WHERE component='plugins' AND version=13`,
 		`INSERT INTO plugins_installed(id,name,version,manifest,installed_at,updated_at,manifest_refresh_hours) VALUES('upgrade','Upgrade','1','{}',1,1,24)`,
 		`INSERT INTO plugins_schedule_runs(plugin,call,last_run) VALUES('upgrade','sync',123000)`,
@@ -28,6 +31,10 @@ func TestRemixPluginUpgradePreservesSettings(t *testing.T) {
 		if err := store.Migrate(ctx, db); err != nil {
 			t.Fatal(err)
 		}
+	}
+	var failure string
+	if err := db.QueryRowContext(ctx, `SELECT failure_json FROM plugins_calls LIMIT 1`).Scan(&failure); err != nil && err != sql.ErrNoRows {
+		t.Fatal(err)
 	}
 	st := &storage{db: db, now: time.Now}
 	r, err := st.record(ctx, "upgrade")

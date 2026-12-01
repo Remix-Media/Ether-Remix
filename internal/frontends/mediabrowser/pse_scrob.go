@@ -171,11 +171,6 @@ func (i *instance) pseRoutes() error {
 	})); err != nil {
 		return err
 	}
-	for _, pattern := range []string{"/Users/{userId}/Items/{itemId}/UserData", "/UserItems/{itemId}/UserData"} {
-		if err := i.router.Handle("POST", pattern, http.HandlerFunc(i.pseUpdateUserData)); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 

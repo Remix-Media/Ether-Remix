@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -46,10 +47,8 @@ type Manager struct {
 	bgCancels     map[int]context.CancelFunc
 	detachedCount int
 	bgWG          sync.WaitGroup
-
-	flightMu   sync.Mutex
-	flights    map[string]*searchFlight
-	pluginRefs sync.Map // standalone managers without a database
+	flights       searchFlights
+	pluginRefs    sync.Map // standalone managers without a database
 }
 
 // Close cancels any detached background cache-fill searches started by
@@ -326,15 +325,13 @@ func (m *Manager) SearchRescueWith(ctx context.Context, req core.SearchRequest, 
 	var merged []core.Release
 	slots = append([]slot{{results: fresh}}, slots...)
 	for _, s := range slots {
-		if missingAnswer(s.err) {
+		if s.err != nil {
 			core.NoteSearchIncomplete(ctx)
 		}
 		for _, r := range s.results {
 			key := mergeDedupeKey(r)
 			if idx, ok := seen[key]; ok {
-				dup := r
-				dup.Fallbacks = nil
-				merged[idx].Fallbacks = append(merged[idx].Fallbacks, dup)
+				foldDuplicate(&merged[idx], r)
 				continue
 			}
 			seen[key] = len(merged)
@@ -366,6 +363,68 @@ func (m *Manager) SetRetainedSearch(fn func(context.Context, core.SearchRequest)
 	m.retained = fn
 }
 
+type searchOutcome struct {
+	results []core.Release
+	err     error
+	skipped bool
+}
+
+// fleetSearchFailures classifies empty results from a completed fan-out.
+type fleetSearchFailures struct {
+	eligible, budgetErrors int
+	firstNonBudgetErr      error
+}
+
+func (f *fleetSearchFailures) add(err error) {
+	f.eligible++
+	if errors.Is(err, core.ErrBudgetExhausted) {
+		f.budgetErrors++
+	} else if err != nil && f.firstNonBudgetErr == nil {
+		f.firstNonBudgetErr = err
+	}
+}
+
+func (f fleetSearchFailures) err() error {
+	switch {
+	case f.eligible > 0 && f.budgetErrors == f.eligible:
+		return fmt.Errorf("all indexers: %w", core.ErrBudgetExhausted)
+	case f.firstNonBudgetErr != nil:
+		return f.firstNonBudgetErr
+	case f.budgetErrors > 0:
+		return fmt.Errorf("indexer coverage incomplete: %w", core.ErrSourceUnavailable)
+	default:
+		return nil
+	}
+}
+
+func classifySearchOutcomes(ctx context.Context, outcomes []searchOutcome) ([]core.Release, error) {
+	var failures fleetSearchFailures
+	seen := map[string]int{}
+	var merged []core.Release
+	for _, s := range outcomes {
+		if s.skipped {
+			continue
+		}
+		failures.add(s.err)
+		if s.err != nil {
+			core.NoteSearchIncomplete(ctx)
+		}
+		for _, r := range s.results {
+			key := mergeDedupeKey(r)
+			if idx, ok := seen[key]; ok {
+				foldDuplicate(&merged[idx], r)
+				continue
+			}
+			seen[key] = len(merged)
+			merged = append(merged, r)
+		}
+	}
+	if len(merged) == 0 {
+		return nil, failures.err()
+	}
+	return merged, nil
+}
+
 // SearchWith is Search, also handing each indexer's results to arrived as
 // soon as that indexer answers (concurrently, from its own goroutine), so
 // callers can start follow-up work, such as debrid cache checks, before
@@ -395,6 +454,7 @@ func (m *Manager) SearchWith(ctx context.Context, req core.SearchRequest, arrive
 		}
 	}
 	clients := m.Clients()
+	ctx = m.reuseWarmSearch(ctx, req, clients)
 	type slot struct {
 		results  []core.Release
 		err      error
@@ -471,9 +531,6 @@ func (m *Manager) SearchWith(ctx context.Context, req core.SearchRequest, arrive
 	}
 	timings := make([]SearchTiming, 0, len(clients))
 	for i, s := range slots {
-		if missingAnswer(s.err) {
-			core.NoteSearchIncomplete(ctx)
-		}
 		if !s.skipped {
 			label := clients[i].Name()
 			e := ""
@@ -486,72 +543,52 @@ func (m *Manager) SearchWith(ctx context.Context, req core.SearchRequest, arrive
 	m.searchTimingMu.Lock()
 	m.searchTimings = timings
 	m.searchTimingMu.Unlock()
-	seen := map[string]int{}
-	var merged []core.Release
-	var errs []error
-	anySearched := false
+	outcomes := make([]searchOutcome, len(slots))
 	purpose := usagePurpose(ctx)
 	day := time.Now().UTC().Format("2006-01-02")
 	for i, s := range slots {
 		shareKey := clients[i].Name() + "|" + purpose
+		outcomes[i] = searchOutcome{results: s.results, err: s.err, skipped: s.skipped}
 		if s.err != nil {
-			errs = append(errs, s.err)
-			if errors.Is(s.err, errSpeculativeShare) {
-				if m.shouldLogSpeculativeShare(shareKey, day) {
-					m.log.Debug("indexer search failed", "indexer", clients[i].Name(), "err", s.err)
-				}
-			} else {
-				m.log.Debug("indexer search failed", "indexer", clients[i].Name(), "err", s.err)
+			if !errors.Is(s.err, errSpeculativeShare) || m.shouldLogSpeculativeShare(shareKey, day) {
+				m.logSearchFailure(ctx, clients[i], clients[i].Name(), req, s.err)
 			}
 		} else if !s.skipped {
 			m.clearSpeculativeShareLog(shareKey)
 		}
-		if !s.skipped {
-			anySearched = true
-		}
-		for _, r := range s.results {
-			key := mergeDedupeKey(r)
-			if idx, ok := seen[key]; ok {
-				dup := r
-				dup.Fallbacks = nil
-				merged[idx].Fallbacks = append(merged[idx].Fallbacks, dup)
-				continue
-			}
-			seen[key] = len(merged)
-			merged = append(merged, r)
-		}
-	}
-	for _, r := range supplement {
-		key := mergeDedupeKey(r)
-		if idx, ok := seen[key]; ok {
-			merged[idx].Fallbacks = append(merged[idx].Fallbacks, r)
-			continue
-		}
-		seen[key] = len(merged)
-		merged = append(merged, r)
 	}
 	if arrived != nil && len(supplement) > 0 {
 		arrived(supplement)
 	}
-	if len(merged) == 0 && len(errs) > 0 {
-		allBudget := true
-		for _, e := range errs {
-			if !errors.Is(e, core.ErrBudgetExhausted) {
-				allBudget = false
+	if len(supplement) > 0 {
+		outcomes = append(outcomes, searchOutcome{results: supplement})
+	}
+	merged, err := classifySearchOutcomes(ctx, outcomes)
+	hasPaused := false
+	for _, slot := range slots {
+		hasPaused = hasPaused || errors.Is(slot.err, core.ErrIndexerThrottled)
+	}
+	if len(merged) == 0 && (hasPaused || errors.Is(err, core.ErrBudgetExhausted)) {
+		err = psePauseOrBudget(ctx, clients, func(i int) (error, bool) { return slots[i].err, !slots[i].skipped })
+	}
+	return merged, err
+}
+
+// foldDuplicate adds r, a duplicate of winner, to winner's Fallbacks. When
+// both carry the same info hash they are one torrent, so r's cached markers
+// join winner's; a name-and-size match proves no such thing.
+func foldDuplicate(winner *core.Release, r core.Release) {
+	if winner.InfoHash != "" && winner.InfoHash == r.InfoHash {
+		for _, kind := range r.DebridCached {
+			if !slices.Contains(winner.DebridCached, kind) {
+				// Clipped, so append copies: the slice may be shared with a cached result.
+				winner.DebridCached = append(slices.Clip(winner.DebridCached), kind)
 			}
 		}
-		if allBudget {
-			return nil, psePauseOrBudget(ctx, clients, func(i int) (error, bool) { return slots[i].err, !slots[i].skipped }) // PSE-HOOK: pause d'indexeur — voir docs/pse/FORK.fr.md
-		}
-		if !anySearched && len(clients) > 0 {
-			return nil, errs[0]
-		}
-		if anySearched {
-			// Some indexers errored and none returned results.
-			return nil, errs[0]
-		}
 	}
-	return merged, nil
+	dup := r
+	dup.Fallbacks = nil
+	winner.Fallbacks = append(winner.Fallbacks, dup)
 }
 
 func mergeDedupeKey(r core.Release) string {

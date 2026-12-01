@@ -208,6 +208,10 @@ func (m *Manager) ServeRange(w http.ResponseWriter, r *http.Request, sessionID s
 		http.Error(w, "unknown playback session", http.StatusNotFound)
 		return
 	}
+	if core.DownloadRange(r.Context()) {
+		m.serveDownloadRange(w, r, s)
+		return
+	}
 	if measurement := core.MediaCapWaitFrom(r.Context()); measurement != nil {
 		if g := s.current(); g != nil {
 			if source, ok := g.src.(core.MediaCapWaitSource); ok && source.MediaCapWaitKnown() {
@@ -233,17 +237,17 @@ func (m *Manager) ServeRange(w http.ResponseWriter, r *http.Request, sessionID s
 	s.mu.Lock()
 	recovered := s.originalRevision
 	rangeGen := s.cur
-	s.mu.Unlock()
-	if (recovered != "" && original.Revision != recovered) || (recovered == "" && !s.directRangeCompatible()) {
-		// The client still holds the original file's container headers and
-		// byte coordinates. A remux handoff needs a new playback decision;
-		// retrying this URL must never return bytes from a different file.
+	replaced := rangeGen != s.virtualGen
+	compatible := s.directRangeCompatibleLocked()
+	if (recovered != "" && original.Revision != recovered) || (recovered == "" && !compatible) {
+		s.mu.Unlock()
+		// A remux handoff needs a new playback decision. The original file
+		// URL still identifies the old container and its byte coordinates.
 		w.Header().Set("Cache-Control", "no-store")
 		http.Error(w, "source changed; restart playback", http.StatusConflict)
 		return
 	}
 	w = newStallWriter(w, m.opts.WriteStallTimeout)
-	s.mu.Lock()
 	rep := representation{
 		size:                  s.virtual.Size,
 		etag:                  s.etag,
@@ -264,6 +268,10 @@ func (m *Manager) ServeRange(w http.ResponseWriter, r *http.Request, sessionID s
 		}
 	}
 	policy, customResponse := core.RangeResponseFrom(r.Context())
+	if replaced && policy.Serve == nil {
+		policy.StrictRanges = true
+		r = r.WithContext(core.WithRangeResponse(r.Context(), policy))
+	}
 	if customResponse && policy.MIME != nil {
 		if pm := policy.MIME(name); pm != "" && (pm != "application/octet-stream" || !strings.HasPrefix(rep.contentType, "audio/")) {
 			rep.contentType = pm
@@ -385,10 +393,19 @@ func (m *Manager) streamClientRange(ctx context.Context, w io.Writer, s *session
 	if failure := g.sourceFailure(); errors.Is(failure, core.ErrOriginalLost) {
 		return failure
 	}
+	var rangeStarted time.Time
+	if m.opts.TracePlayback {
+		rangeStarted = time.Now()
+	}
 	count := func(n int) {
 		now := m.now()
 		s.addBytes(n, now)
 		if n > 0 {
+			if !rangeStarted.IsZero() {
+				m.log.Info("direct range first write", "session", s.id, "client_id", s.ident.clientID, "offset", vstart, "length", length,
+					"first_write_ms", time.Since(rangeStarted).Milliseconds())
+				rangeStarted = time.Time{}
+			}
 			g.mu.Lock()
 			g.retryEpoch++
 			g.retryPending = false
@@ -592,7 +609,11 @@ func (s *session) directRangeCompatible() bool {
 func (s *session) directRangeGeneration() (*generation, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.cur, !s.closed && s.cur != nil && s.originalRevision == "" && !s.requiresRemux &&
+	return s.cur, s.directRangeCompatibleLocked()
+}
+
+func (s *session) directRangeCompatibleLocked() bool {
+	return !s.closed && s.cur != nil && s.originalRevision == "" && !s.requiresRemux &&
 		(spliceable(s.container, s.name) || (s.virtualGen != nil && s.cur.releaseID() == s.virtualGen.releaseID() && s.cur.src.Size() == s.virtual.Size))
 }
 
@@ -880,6 +901,10 @@ func (m *Manager) serveLoopback(w http.ResponseWriter, r *http.Request) {
 		contentType: contentTypeForInfo(g.infoSnapshot(), g.src.Name(), sourceMIME(g.src)),
 	}
 	background := r.URL.Query().Get("background") == "1"
+	readCtx := r.Context()
+	if r.URL.Query().Get("probe") == "1" {
+		readCtx = core.WithPlaybackProbe(readCtx)
+	}
 	if background {
 		g.backgroundRequests.Add(1)
 		defer g.backgroundRequests.Add(-1)
@@ -904,7 +929,7 @@ func (m *Manager) serveLoopback(w http.ResponseWriter, r *http.Request) {
 			}
 			count(n)
 		}
-		n, rerr, werr := m.copyFrom(r.Context(), w, g, start, length, timed, background)
+		n, rerr, werr := m.copyFrom(readCtx, w, g, start, length, timed, background)
 		if m.opts.TracePlayback {
 			m.log.Info("loopback read", "session", s.id, "offset", start, "length", length, "written", n,
 				"took", time.Since(began), "background", background, "err", errors.Join(rerr, werr))

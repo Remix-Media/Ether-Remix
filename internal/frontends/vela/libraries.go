@@ -42,6 +42,10 @@ func defaultDirectionForSort(sorts []object, sort, preferred string) string {
 	switch sort {
 	case "server", "title", "index":
 		def = "asc"
+	default:
+		if strings.HasPrefix(sort, "field:") {
+			def = "asc"
+		}
 	}
 	if allowedSortDirection(sorts, sort, def) {
 		return def
@@ -86,14 +90,14 @@ func libraryWire(view frontend.View) object {
 		if len(view.Sorts) > 0 {
 			sorts = make([]object, 0, len(view.Sorts)+1)
 			for _, s := range view.Sorts {
-				sorts = append(sorts, object{"id": s, "directions": []string{"asc", "desc"}})
+				option := object{"id": s, "directions": []string{"asc", "desc"}}
+				if label := view.SortLabels[s]; label != "" {
+					option["label"] = label
+				}
+				sorts = append(sorts, option)
 			}
 			defaultSort = view.Sorts[0]
-			if defaultSort == "title" || defaultSort == "index" {
-				defaultDirection = "asc"
-			} else {
-				defaultDirection = "desc"
-			}
+			defaultDirection = defaultDirectionForSort(sorts, defaultSort, "")
 		}
 		if !hasOfferedSort(sorts, "lastViewed") {
 			sorts = append(sorts, object{"id": "lastViewed", "directions": []string{"asc", "desc"}})
@@ -316,6 +320,9 @@ func libraryQuery(r *http.Request, view frontend.View, library object) (frontend
 		} else if tabKey == "library" {
 			activeTab = &frontend.ViewTab{ID: "library", Kind: "library", Search: true}
 		}
+		if idx := slices.IndexFunc(view.HiddenBrowseTabs, func(tab frontend.ViewTab) bool { return tab.ID == tabKey }); idx >= 0 {
+			activeTab = &view.HiddenBrowseTabs[idx]
+		}
 		if activeTab == nil {
 			return q, "", "", 404
 		}
@@ -326,6 +333,9 @@ func libraryQuery(r *http.Request, view frontend.View, library object) (frontend
 				break
 			}
 		}
+	}
+	if activeTab == nil && values.Get("tab") == "" && len(view.HiddenBrowseTabs) > 0 {
+		activeTab = &view.HiddenBrowseTabs[0]
 	}
 
 	if reqLevel := strings.TrimSpace(values.Get("level")); reqLevel != "" {
@@ -860,11 +870,12 @@ func (i *instance) libraryRows(w http.ResponseWriter, r *http.Request) {
 			fail(w, frontend.ErrLiveGuideStale)
 			return
 		}
-		srcRows, err := reader.PluginLibraryRows(r.Context(), v, requestDevice(r), id, tabID)
+		result, err := reader.PluginLibraryRows(r.Context(), v, requestDevice(r), id, tabID)
 		if err != nil {
 			fail(w, err, r)
 			return
 		}
+		srcRows := result.Rows
 		assignRowKeys(srcRows)
 		start := min(c.Offset, len(srcRows))
 		end := min(start+pageLimit, len(srcRows))
@@ -887,8 +898,14 @@ func (i *instance) libraryRows(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			out["continuation"], out["nextCursor"] = "more", next
+		} else if result.ScanTruncated {
+			out["continuation"] = "unknown"
 		}
 		varyLanguage(w)
+		if result.ScanTruncated {
+			send(w, http.StatusOK, out)
+			return
+		}
 		cache(w, r, out)
 		return
 	}
@@ -1244,6 +1261,7 @@ func (i *instance) libraryCollections(w http.ResponseWriter, r *http.Request) {
 
 	colPage, err := i.host.Experience.Collections(r.Context(), v, requestDevice(r), frontend.CollectionQuery{
 		NoTotal: true,
+		After:   c.CollectionAfter,
 		ViewID:  id,
 		Query:   query,
 		Types:   []frontend.MediaType{view.Type},
@@ -1278,6 +1296,9 @@ func (i *instance) libraryCollections(w http.ResponseWriter, r *http.Request) {
 	}
 	out := object{"items": entries, "continuation": "exhausted"}
 	if hasMore {
+		if len(items) > 0 {
+			c.CollectionAfter = items[len(items)-1].Key
+		}
 		next, err := i.nextLiveCursor(c, c.Offset+len(items), snapshot)
 		if err != nil {
 			fail(w, err, r)

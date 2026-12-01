@@ -93,7 +93,7 @@ func (i *instance) pseCatalog(w http.ResponseWriter, r *http.Request, credential
 	cacheKey += "|g" + strconv.FormatUint(frontend.PSEThemesGeneration(), 10)
 	if body, ok := i.cachedCatalog(cacheKey, fresh); ok {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(body)
+		_, _ = w.Write(body.body)
 		return
 	}
 	r = frontend.PSEListRequest(r)
@@ -134,7 +134,7 @@ func (i *instance) pseCatalog(w http.ResponseWriter, r *http.Request, credential
 		http.Error(w, "Unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	i.storeCatalog(cacheKey, fresh, body.Bytes())
+	i.storeCatalog(cacheKey, fresh, body.Bytes(), nil)
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(body.Bytes())
 }

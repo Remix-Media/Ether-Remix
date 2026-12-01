@@ -16,7 +16,9 @@ func TestYearlessEpisodeRescueAfterRetained4KExceedsClient(t *testing.T) {
 			fresh := withParsed(rel("yearless-1080", "The.Rings.of.Power.S01E01.1080p.WEB.H264-GRP", 1500))
 			idx := &rescueFakeIndexer{fakeIndexer: &fakeIndexer{releases: []core.Release{old}}, rescued: []core.Release{fresh}}
 			prepared := 0
-			s := New(idx, fakeHealth{}, nil, testCfg(), Options{
+			cfg := testCfg()
+			cfg.Transcode.VideoTranscoding = "off"
+			s := New(idx, fakeHealth{}, nil, cfg, Options{
 				ReferenceAdmission: releaseparse.AssociationReason,
 				PrepareReferenceRequest: func(_ context.Context, q core.SearchRequest) core.SearchRequest {
 					prepared++

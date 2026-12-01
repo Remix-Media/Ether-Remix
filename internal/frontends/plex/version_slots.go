@@ -72,7 +72,7 @@ func (s *Server) variantIDsFor(ctx context.Context, refs []frontend.VariantRef) 
 // slotMedia is the single projection for configured menus, including hubs.
 // Settings choose the identities; cache/probe state can change their labels
 // and stream facts but never the shape. No release search occurs here.
-func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, versions []frontend.ReleaseVariant, ids map[frontend.VariantRef]int64, info frontend.MediaInfo, ps *frontend.PlaySession, resumed resumedVersionResult, stamp int64, streams, batchDetail bool) []model.Media {
+func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, versions []frontend.ReleaseVariant, ids map[frontend.VariantRef]int64, info frontend.MediaInfo, ps *frontend.PlaySession, resumed resumedVersionResult, stamp int64, streams, batchDetail bool, selectedChapterMedia *frontend.MediaInfo) []model.Media {
 	ik := s.playIdentityFor(pr, t.Key)
 	now := s.now()
 	issuePlayID := !batchDetail || ps != nil || s.playIDs.has(ik)
@@ -93,6 +93,15 @@ func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, 
 		slotInfo        = info
 		infoTarget      int64
 	)
+	// Keep a stopped Auto session's tracks from overriding a different,
+	// concrete Auto pick the resolver has now probed.
+	if ps == nil && hasResumed && !pin.frozen && frontend.IsAutoVersionSelector(resumedSelector) &&
+		len(versions) > 0 && versions[0].Release.ID != resumedRel.ID &&
+		!versions[0].Info.Estimated && versions[0].Info.HasPlayableMedia() {
+		hasResumed = false
+		info = frontend.MediaInfo{Estimated: true}
+		slotInfo = info
+	}
 	if ps != nil {
 		if selected == 0 {
 			selected = int64(t.Key)
@@ -132,7 +141,8 @@ func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, 
 					infoTarget = int64(t.Key)
 				}
 			}
-		} else if !info.Estimated && info.HasPlayableMedia() {
+		} else if !info.Estimated && info.HasPlayableMedia() &&
+			(len(versions) == 0 || versions[0].Info.Estimated || !versions[0].Info.HasPlayableMedia()) {
 			infoTarget = int64(t.Key)
 		}
 		if selected == 0 {
@@ -198,12 +208,19 @@ func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, 
 				m.Part[0].Key = s.playIDs.partKey(ik, m.ID, m.Part[0].Key, now)
 			}
 			facts := s.withCachedSidecars(ctx, pr.User, t, v.Info)
-			sel := s.preferredSelection(ctx, pr.User, t.Key, facts, t.Language, resolveSelection(stored, facts))
+			var active *frontend.PlaySession
+			if id == infoTarget {
+				active = ps
+			}
+			sel := s.mediaTrackSelection(ctx, pr, t, active, facts, stored)
 			m.Part[0].Stream = s.issuedStreams(t.Key, streamIK, m.ID, facts, sel, pr.User, pr)
 		}
 		if id == selected {
 			m.Selected = model.Ptr(true)
 			m.Part[0].Selected = model.Ptr(true)
+			if selectedChapterMedia != nil && !v.Info.Estimated && len(v.Info.Chapters) > 0 {
+				*selectedChapterMedia = v.Info
+			}
 		}
 		out = append(out, m)
 	}

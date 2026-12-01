@@ -63,7 +63,7 @@ type pagePlan struct {
 	rules   []*rule
 	byRow   map[string]*rule // "<rowID>" and "<rowID>@<lib>"
 	bySrc   map[string]*rule // plain binding: sourceKey → rule
-	listed  map[string]bool  // source kinds listed on the page
+	listed  map[string]bool  // source kinds listed for this viewer
 	derived []*rule          // rules built as page rows
 	// libraries are the page library's (or Home's) libraries, by id.
 	libraries map[core.LibraryID]core.PageLibrary
@@ -148,6 +148,7 @@ func (e *Engine) compilePlan(ctx context.Context, p core.RowPage, saved bool, vi
 
 // compilePage compiles a page for a viewer (pure).
 func compilePage(p core.RowPage, saved bool, viewer int64, libs map[core.LibraryID]core.PageLibrary) *pagePlan {
+	p, _ = splitAvailabilityRows(p)
 	pl := &pagePlan{key: p.Key, saved: saved, viewer: viewer, byRow: map[string]*rule{}, bySrc: map[string]*rule{}, listed: map[string]bool{},
 		libraries: libs}
 	v := p.VariantFor(viewer)
@@ -207,11 +208,18 @@ func compilePage(p core.RowPage, saved bool, viewer int64, libs map[core.Library
 		if n, err := fmtAtoi(row.Source.Param("count", "")); err == nil && n > 0 {
 			r.MaxPerPage = n
 		}
+		// Keep the row addressable by ID for previews. Only rows in the
+		// viewer's audience can bind or suppress an engine row by source.
+		pl.rules = append(pl.rules, r)
+		pl.byRow[row.ID] = r
 		if !place.Audience.Includes(viewer) {
 			r.Gate = "audience"
+			continue
 		}
-		pl.rules = append(pl.rules, r)
 		pl.listed[row.Source.Kind] = true
+		if row.Source.Kind == KindWatchlist {
+			continue // produced from the watchlist membership, keyed by row ID
+		}
 		_, param := sourceParam(row.Source)
 		skey := sourceKey(row.Source.Kind, param)
 		plain := plainParams(row.Source) && len(row.Scope.Libraries) == 0 && !row.Scope.PerLibrary
@@ -227,7 +235,6 @@ func compilePage(p core.RowPage, saved bool, viewer int64, libs map[core.Library
 			r.Derived = true
 			pl.derived = append(pl.derived, r)
 		}
-		pl.byRow[row.ID] = r
 	}
 	return pl
 }
@@ -274,6 +281,18 @@ func pageRowID(hubID string) (string, core.LibraryID, bool) {
 func (pl *pagePlan) match(row core.HomeRow) *rule {
 	if pl == nil {
 		return nil
+	}
+	if stem, ok := strings.CutPrefix(row.HubID, "watchlist."); ok {
+		id, _, _ := strings.Cut(stem, ".")
+		if base := pl.byRow[id]; base != nil && base.Source == KindWatchlist {
+			// Give the second half an independent placement within the same rule.
+			if core.WatchlistHubComing(row.HubID) && base.row.Source.Param(core.WatchlistSplitParam, "false") == "true" {
+				r := *base
+				r.Row = row.HubID
+				return &r
+			}
+			return base
+		}
 	}
 	if id, lib, ok := pageRowID(row.HubID); ok {
 		base := pl.byRow[id]

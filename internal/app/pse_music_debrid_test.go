@@ -143,6 +143,9 @@ func TestPSEMusicRealDebridAlbumSelection(t *testing.T) {
 
 func TestPSEMusicAllDebridAlbumRegression(t *testing.T) {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v4.1/magnet/status", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"status":"success","data":{"magnets":[]}}`)
+	})
 	mux.HandleFunc("POST /v4/magnet/upload", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"status":"success","data":{"magnets":[{"id":555,"ready":true}]}}`)
 	})

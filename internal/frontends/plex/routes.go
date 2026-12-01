@@ -1,6 +1,7 @@
 package plex
 
 import (
+	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/reqmemo"
 	"github.com/braedonsaunders/ether/internal/frontends/plex/model"
 	"net/http"
@@ -75,6 +76,10 @@ func (s *Server) routeExists(r *http.Request) bool {
 }
 
 func (s *Server) routes() chi.Router {
+	return s.routesWithWildcardObserver(nil)
+}
+
+func (s *Server) routesWithWildcardObserver(observe func(string)) chi.Router {
 	r := chi.NewRouter()
 	r.Use(s.recoverer, s.commonHeaders, s.parse, s.requestLog)
 	r.NotFound(s.handleUnknown)
@@ -93,9 +98,16 @@ func (s *Server) routes() chi.Router {
 				}
 			}
 			r.Get(pattern, handler)
-			r.Head(pattern, handler)
+			r.Head(pattern, func(w http.ResponseWriter, r *http.Request) {
+				handler(w, r.WithContext(frontend.WithPlaybackProbe(r.Context())))
+			})
 		}
-		any := func(pattern string, h http.HandlerFunc) { r.HandleFunc(pattern, h) }
+		any := func(pattern string, h http.HandlerFunc) {
+			if observe != nil {
+				observe(pattern)
+			}
+			r.HandleFunc(pattern, h)
+		}
 		return get, any
 	}
 
@@ -121,7 +133,7 @@ func (s *Server) routes() chi.Router {
 				Content string `plex:"content"`
 			}{0, "plugins"})
 		})
-		get("/clients", func(w http.ResponseWriter, r *http.Request) { s.writeEmpty(w, r) })
+		get("/clients", s.handleCompanionClients)
 		get("/devices", s.ownerOnly(s.handleDevices))
 		get("/devices/{id}", s.ownerOnly(s.handleDevice))
 		get("/accounts", s.ownerOnly(s.handleAccounts))
@@ -216,7 +228,7 @@ func (s *Server) routes() chi.Router {
 		get("/photo/:/transcode", s.handlePhotoTranscode)
 
 		// Hubs and search
-		any("/player/*", func(w http.ResponseWriter, r *http.Request) { writeHTTPError(w, http.StatusBadRequest) })
+		any("/player/*", s.handleCompanion)
 		get("/hubs", s.handleHubs)
 		get("/hubs/promoted", s.handlePromotedHubs)
 		get("/hubs/continueWatching", s.handleContinueWatching)
@@ -319,7 +331,7 @@ func (s *Server) routes() chi.Router {
 		r.Post("/library/parts/{part}", s.handlePartSelect)
 		get("/library/streams/{stream}", s.handleStream)
 		r.Put("/library/streams/{stream}", s.handleStream)
-		r.Delete("/library/streams/{stream}", s.handleStream)
+		r.Delete("/library/streams/{stream}", s.ownerOnly(s.handleStream))
 
 		// Downloads (Download Queue API)
 		r.Post("/downloadQueue", s.handleDownloadQueueCreate)

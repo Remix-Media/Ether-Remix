@@ -15,7 +15,7 @@ import (
 
 func TestAllDebridFullAccountStillReadsExistingAndVerifiedFiles(t *testing.T) {
 	adds := 0
-	fake := (&fakeAD{ready: true}).handler(t)
+	fake := (&fakeAD{ready: true, uploaded: true}).handler(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v4/magnet/upload" {
 			adds++
@@ -76,7 +76,7 @@ func TestAllDebridMagnetTooManyIsNotAQuota(t *testing.T) {
 		t.Fatalf("daily limit not a quota: %v", err)
 	}
 
-	fake := (&fakeAD{ready: true}).handler(t)
+	fake := (&fakeAD{ready: true, uploaded: true}).handler(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v4/magnet/upload" {
 			fmt.Fprint(w, `{"status":"error","error":{"code":"MAGNET_TOO_MANY","message":"Daily magnets limit reached"}}`)

@@ -11,7 +11,7 @@ func (s surfaceEditions) RankedReleases(ctx context.Context, req core.ResolveReq
 	if s.app == nil || s.app.resolver == nil || req.Title == nil || req.Title.Key.IsPluginKey() {
 		return nil, nil
 	}
-	req.User = s.app.withEffectiveAudioLanguages(ctx, req.User)
+	req.User = s.app.withEffectiveLanguages(ctx, req.User)
 	return s.app.resolver.RankedReleases(ctx, req)
 }
 
@@ -22,7 +22,7 @@ func pseRankedOffers(ctx context.Context, a *App, v *core.Viewer, t *core.Title,
 	if err != nil || caps.Protocol != "stremio" || a.resolver == nil || t == nil || t.Key.IsPluginKey() {
 		return offered, err
 	}
-	ranked, rerr := a.resolver.RankedReleases(ctx, core.ResolveRequest{Title: t, User: a.withEffectiveAudioLanguages(ctx, v), Client: caps})
+	ranked, rerr := a.resolver.RankedReleases(ctx, core.ResolveRequest{Title: t, User: a.withEffectiveLanguages(ctx, v), Client: caps})
 	if rerr != nil {
 		return offered, nil
 	}

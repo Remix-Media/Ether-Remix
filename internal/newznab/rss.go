@@ -29,7 +29,7 @@ func (c *Client) ReadRSS(ctx context.Context) ([]core.Release, error) {
 		if err := c.reserve(ctx, "hit"); err != nil {
 			return nil, err
 		}
-		body, err := c.get(ctx, cfg.URL, 5<<20, c.clientIdentity())
+		body, err := c.get(ctx, c.guarded, cfg.URL, 5<<20, c.clientIdentity())
 		if err != nil {
 			return nil, fmt.Errorf("RSS request failed")
 		}

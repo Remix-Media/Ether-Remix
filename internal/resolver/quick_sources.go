@@ -15,12 +15,18 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 	if s.quickSearch == nil {
 		return nil, core.ErrNoSources
 	}
+	ctx = context.WithValue(ctx, requestBookkeepingKey{}, true)
 	cfg := s.resolverCfg().SourceOrder.Quick
 	// A manual preference or old pin must not relax mandatory filters or
 	// select a source before the earlier enabled ones have been exhausted.
 	req.Prefer, req.PreferredOnly = "", false
 	search := s.searchRequest(ctx, req.Title)
-	trace := Trace{TitleKey: req.Title.Key, TitleName: consoleTitleName(req.Title), Profile: profile.Name, At: s.now(), Failover: len(req.Exclude) > 0}
+	trace := Trace{TitleKey: req.Title.Key, TitleName: consoleTitleName(req.Title), Profile: profile.Name, At: s.now(), Failover: len(req.Exclude) > 0 || len(req.ExcludeReleases) > 0,
+		ClientID: req.Client.ClientID, Speculative: core.IsSpeculative(ctx) || core.SpeculativeIndexerWork(ctx)}
+	if req.User != nil {
+		trace.UserID = req.User.ID
+	}
+	trace.Limits = &TraceLimits{ProfileMinHeight: profile.MinHeight, ProfileMaxHeight: profile.MaxHeight, ProfileConfiguredMaxHeight: traceConfiguredMaxHeight(profile), ClientMaxHeight: req.Client.MaxHeight, ClientMaxBitrateKbps: req.Client.MaxBitrateKbps, AllowHDR: profile.AllowHDR, AllowDolbyVision: profile.AllowDolbyVision}
 	started := time.Now()
 	defer func() {
 		trace.TotalDuration = time.Since(started)
@@ -28,7 +34,7 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 			s.logPlayDecision(trace)
 		}
 		s.addTrace(trace)
-		s.recordHistory(ctx, trace)
+		s.queueHistory(trace, nil)
 	}()
 	seenSources := map[string]bool{}
 	seen := map[string]bool{}

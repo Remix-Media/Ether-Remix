@@ -26,11 +26,20 @@ import (
 // track per representation (video, audio); ffmpeg's dash muxer writes short
 // chunks that the session regroups into numbered segments by timestamp.
 type Session struct {
+	vaapiToneLogged  sync.Once
 	archiveInput     bool
 	openArchiveRange core.ArchiveRangeOpener
 	archiveTrim      time.Duration
 	// Explicit quality sessions retire the old run before starting a rung.
 	serialRungs             bool
+	adaptiveHLS             bool
+	adaptiveUnavailable     string
+	adaptiveCopyAligned     bool
+	adaptiveExcludeCopy     bool
+	adaptiveCopyDecodeLead  time.Duration
+	adaptiveMaxKbps         int
+	adaptiveLastRequest     time.Time
+	adaptiveInitRequests    int
 	copyOrigin              bool // continuous copy uses a measured presentation origin
 	diagnosticsEnabled      bool
 	preparation             []core.HLSPreparationEvent
@@ -112,6 +121,8 @@ type sessionInput struct {
 	decision            core.Decision
 	softwareDecode      bool // decoder failed; retain hardware encoder
 	forceCPU            bool // hardware encoder failed; stay on CPU
+	sourceLimitKbps     int  // capped encode on the existing input after a source downshift
+	sourceLimitPicture  *videoContract
 	copyFallback        bool // copied video failed its packet conversion; encode this session
 	copyDiscontinuities map[int]bool
 	noPause             bool            // platform cannot suspend ffmpeg
@@ -199,6 +210,12 @@ type sessionEncoding struct {
 	// stop. They are read only when ETHER_TRACE_PLAYBACK is on.
 	traceCause string
 	traceStop  string
+	// subtitleWant is the furthest segment a text subtitle request waited
+	// for on video rendition subtitleTrack, last asked at subtitleWantAt
+	// (text_subtitle_delivery.go).
+	subtitleWant   int
+	subtitleTrack  int
+	subtitleWantAt time.Time
 }
 
 // sessionDelivery owns one aspect of the session. Fields are guarded by Session.mu.
