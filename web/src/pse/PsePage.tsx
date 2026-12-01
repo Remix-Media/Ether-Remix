@@ -28,6 +28,7 @@ import { getLocale } from "../i18n";
 import { apiFetch } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { MusicAccess } from "./MusicAccess";
+import { MusicExplorer } from "./MusicExplorer";
 import { MusicPlaylists } from "./MusicPlaylists";
 import { IndexerDetails } from "./IndexerDetails";
 import { MusicSourceSettings } from "./MusicSourceSettings";
@@ -544,8 +545,23 @@ function PseSettings() {
               {content !== "musique" && mode === "expert" ? <XperienceImport /> : null}
               {content === "musique" ? (
                 <>
-                  <MusicMap />
-                  {musicPart("content")}
+                  {viewNav(
+                    [
+                      { key: "explorer", fr: "Explorer la musique", en: "Explore music" },
+                      { key: "gestion", fr: "Playlists et accès", en: "Playlists and access" },
+                    ],
+                    params.get("music") === "explorer" ? "explorer" : "gestion",
+                    "music",
+                    L("Navigation musicale", "Music navigation"),
+                  )}
+                  {params.get("music") !== "explorer" ? (
+                    <>
+                      <MusicMap />
+                      {musicPart("content")}
+                    </>
+                  ) : (
+                    <MusicExplorer />
+                  )}
                 </>
               ) : (
                 <ThemeLibraries

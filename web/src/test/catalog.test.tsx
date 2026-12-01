@@ -309,17 +309,13 @@ describe("Catalog workspace", () => {
     fail = false;
     fireEvent.click(retry);
     await waitFor(() => expect(screen.getByText("No matching titles")).toBeInTheDocument());
-    // A pending catalogue refresh can briefly replace the empty state with
-    // skeletons. Wait for the action itself before trying to click it.
-    await waitFor(
-      () => {
-        if ((screen.getByLabelText("Find a title") as HTMLInputElement).value !== "") {
-          const clear = screen.queryAllByRole("button", { name: "Clear filters" })[0];
-          if (clear) fireEvent.click(clear);
-        }
-        expect(screen.getByLabelText("Find a title")).toHaveValue("");
-      },
-      { timeout: 4000 },
-    );
+    // A refresh may replace the empty state between an awaited lookup and
+    // the click. Query and click in the same callback, then assert separately.
+    await waitFor(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    });
+    await waitFor(() => expect(screen.getByLabelText("Find a title")).toHaveValue(""), {
+      timeout: 4000,
+    });
   });
 });

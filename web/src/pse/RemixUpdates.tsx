@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-01-rss-scroll-and-test",
+    id: "2026-12-01-music-explorer",
     version: "current",
+    date: "2026-12-01",
+    title: ["Explorer la musique et lire une discographie", "Explore music and play an artist"],
+    items: [
+      [
+        "Contenus → Musique → Explorer la musique : genres, tendances, tops par pays, nouveautés et recherche libre, indépendamment de vos écoutes. Parcourez les pochettes, prévisualisez les titres et créez une playlist personnelle pour votre client musical. Si le flux de nouveautés Deezer est vide, des playlists de nouveautés sont proposées avec une explication.",
+        "Content → Music → Explore music: genres, charts by country, new releases and search, independent of your listening history. Browse covers, preview tracks and create a personal playlist for your music client. An empty Deezer release feed explicitly falls back to new-release playlists.",
+      ],
+      [
+        "La lecture d’un artiste dans Feishin réutilise le cache des albums et regroupe les demandes identiques. Les requêtes Deezer sont espacées ; en cas de quota atteint, Remix indique de patienter une minute au lieu de multiplier les appels.",
+        "Artist playback in Feishin reuses cached albums and coalesces identical requests. Deezer calls are paced; quota errors ask you to wait one minute instead of multiplying requests.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-01-rss-scroll-and-test",
+    version: "0.2.37-remix.171.1",
     date: "2026-12-01",
     title: [
       "Catalogues RSS : défilement et test des flux",

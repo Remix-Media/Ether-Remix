@@ -37,7 +37,7 @@ You supply the required sources and accounts. For debrid and Usenet, Remix finds
 | Use | Features |
 | --- | --- |
 | **Movies, shows and anime** | TMDB catalogue, French/MULTi preferences, quality rules, subtitled exceptions, SubMaker subtitles and translation. |
-| **Music** | Deezer catalogue, local files and iBroadcast; favourites, history, personal playlists, imports and scheduled mixes. |
+| **Music** | Deezer catalogue, local files and iBroadcast; favourites, history, personal playlists, imports and scheduled mixes; [browse genres, countries and new releases](docs/pse/MUSIC-EXPLORE.en.md). |
 | **RSS catalogues** | Dedicated scrolling page with persistent actions and feed testing before saving: custom names, deduplicated feeds, named movie/TV libraries and rows in their recommendations or Home. Playback uses your usual sources plus recognised NZB/torrent links. [Guide](docs/pse/RSS.en.md). |
 | **Libraries and home** | Themed collections, per-library Remix visibility rules, JukeBox setup, Xperience imports, layout templates, posters and custom navigation cards. |
 | **Sources and playback** | Configurable priorities, background searches and a shared release index; media identity, language and quality checks. |

@@ -54,6 +54,17 @@ type dzError struct {
 }
 
 func (d *DeezerSource) get(ctx context.Context, path string, q url.Values, into any) error {
+	public := strings.TrimRight(d.API, "/") == DeezerAPI
+	if public {
+		// Le budget inclut l’attente de cadence : une file chargée ne doit
+		// pas laisser un client attendre indéfiniment avant l’appel HTTP.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		if err := deezerRequests.wait(ctx); err != nil {
+			return err
+		}
+	}
 	u := strings.TrimRight(d.API, "/") + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
@@ -75,6 +86,12 @@ func (d *DeezerSource) get(ctx context.Context, path string, q url.Values, into 
 		return err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusTooManyRequests {
+		if public {
+			deezerRequests.cooldown()
+		}
+		return errDeezerQuota
+	}
 	if res.StatusCode == http.StatusNotFound {
 		return ErrNotFound
 	}
@@ -87,6 +104,12 @@ func (d *DeezerSource) get(ctx context.Context, path string, q url.Values, into 
 	}
 	var e dzError
 	if json.Unmarshal(body, &e) == nil && e.Error != nil {
+		if e.Error.Code == 4 {
+			if public {
+				deezerRequests.cooldown()
+			}
+			return errDeezerQuota
+		}
 		if e.Error.Code == 800 || e.Error.Type == "DataException" {
 			return ErrNotFound
 		}
@@ -115,6 +138,10 @@ type dzAlbum struct {
 	Duration    int       `json:"duration"`
 	Artist      *dzArtist `json:"artist"`
 	RecordType  string    `json:"record_type"`
+	Tracks      *struct {
+		Data []dzTrack `json:"data"`
+		Next string    `json:"next"`
+	} `json:"tracks"`
 }
 
 type dzTrack struct {
@@ -224,7 +251,9 @@ func (d *DeezerSource) Album(ctx context.Context, id int64) (Album, []Track, err
 		return Album{}, nil, err
 	}
 	var r struct{ Data []dzTrack }
-	if err := d.get(ctx, "/album/"+strconv.FormatInt(id, 10)+"/tracks", url.Values{"limit": {"500"}}, &r); err != nil {
+	if a.Tracks != nil && a.Tracks.Next == "" && len(a.Tracks.Data) == a.NbTracks && a.NbTracks > 0 {
+		r.Data = a.Tracks.Data
+	} else if err := d.get(ctx, "/album/"+strconv.FormatInt(id, 10)+"/tracks", url.Values{"limit": {"500"}}, &r); err != nil {
 		return Album{}, nil, err
 	}
 	album := a.conv()
