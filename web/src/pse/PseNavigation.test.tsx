@@ -26,6 +26,7 @@ vi.mock("./IndexerActivity", () => ({ IndexerActivity: () => null }));
 vi.mock("./SearchPriority", () => ({ SearchPriority: () => null }));
 vi.mock("./OwnedMedia", () => ({ IBroadcastSource: () => null }));
 vi.mock("./MusicAccess", () => ({ MusicAccess: () => null }));
+vi.mock("./MusicExplorer", () => ({ MusicExplorer: () => <div>Catalogue musical exploré</div> }));
 vi.mock("./MusicPlaylists", () => ({ MusicPlaylists: () => null }));
 vi.mock("./SourceOrder", () => ({ SourceOrder: () => null }));
 vi.mock("./ThemeLibraries", () => ({ ThemeLibraries: () => null }));
@@ -215,4 +216,25 @@ it("regroupe cartes et affiches dans Visuels sans charger les cartes avant l’o
   await screen.findByRole("heading", { name: "Contenus", level: 1 });
   expect(screen.queryByText("Cartes inspirées de Nuvio")).toBeNull();
   expect(screen.queryByText("Affiches dans les applications")).toBeNull();
+});
+
+it("ouvre l’explorateur musical et conserve les accès existants dans leur onglet", async () => {
+  apiFetch.mockResolvedValue({
+    features: [{ id: "music", title: txt("Musique"), description: txt(""), fields: [] }],
+  });
+  render(
+    <MemoryRouter initialEntries={["/remix/contenus?content=musique&music=explorer"]}>
+      <Routes>
+        <Route path="/remix/:tab" element={<PsePage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("Catalogue musical exploré")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Playlists et accès" }));
+  expect(screen.queryByText("Catalogue musical exploré")).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Playlists et accès" }).getAttribute("aria-pressed"),
+  ).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Explorer la musique" }));
+  expect(await screen.findByText("Catalogue musical exploré")).toBeTruthy();
 });

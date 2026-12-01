@@ -1,6 +1,10 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import { renderApp } from "./harness";
+
+beforeAll(async () => {
+  await import("../pages/viewers/ViewerProfile");
+});
 
 const WAIT = { timeout: 4000 };
 

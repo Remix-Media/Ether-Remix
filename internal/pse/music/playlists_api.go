@@ -132,6 +132,7 @@ func (a *PlaylistAPI) start(viewer int64) {
 func (a *PlaylistAPI) Handler() http.Handler {
 	mux := http.NewServeMux()
 	a.importRoutes(mux)
+	a.exploreRoutes(mux)
 	a.flowRoutes(mux)
 	a.digarrRoutes(mux)
 	reply := func(w http.ResponseWriter, r *http.Request) {

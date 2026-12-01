@@ -592,7 +592,7 @@ func (s *Server) artist(c *call) {
 	if !ok {
 		return
 	}
-	a, albums, err := s.o.Source.Artist(c.r.Context(), id)
+	a, albums, err := s.ArtistAlbums(c.r.Context(), id)
 	if err != nil {
 		s.sourceError(c, err)
 		return
@@ -610,7 +610,7 @@ func (s *Server) album(c *call) {
 	if !ok {
 		return
 	}
-	a, tracks, err := s.o.Source.Album(c.r.Context(), id)
+	a, tracks, err := s.AlbumTracks(c.r.Context(), id)
 	if err != nil {
 		s.sourceError(c, err)
 		return
@@ -657,7 +657,7 @@ func (s *Server) directory(c *call) {
 	}
 	switch kind {
 	case KindArtist:
-		a, albums, err := s.o.Source.Artist(ctx, id)
+		a, albums, err := s.ArtistAlbums(ctx, id)
 		if err != nil {
 			s.sourceError(c, err)
 			return
@@ -668,7 +668,7 @@ func (s *Server) directory(c *call) {
 		}
 		c.ok(d)
 	case KindAlbum:
-		a, tracks, err := s.o.Source.Album(ctx, id)
+		a, tracks, err := s.AlbumTracks(ctx, id)
 		if err != nil {
 			s.sourceError(c, err)
 			return
@@ -909,7 +909,7 @@ func (s *Server) albumSnapshot(ctx context.Context, viewer, id int64, fresh bool
 			return decode[Album](it), nil
 		}
 	}
-	a, _, err := s.o.Source.Album(ctx, id)
+	a, _, err := s.AlbumTracks(ctx, id)
 	return a, err
 }
 
@@ -919,7 +919,7 @@ func (s *Server) artistSnapshot(ctx context.Context, viewer, id int64, fresh boo
 			return decode[Artist](it), nil
 		}
 	}
-	a, _, err := s.o.Source.Artist(ctx, id)
+	a, _, err := s.ArtistAlbums(ctx, id)
 	return a, err
 }
 

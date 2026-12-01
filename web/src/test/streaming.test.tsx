@@ -13,6 +13,7 @@ import { calls, renderApp } from "./harness";
 
 // Load the lazy route before DOM assertions start their timeout.
 beforeAll(async () => {
+  await import("../pages/sources/Sources");
   await import("../pages/playback/Playback");
   await import("../pages/releases/Releases");
 });

@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/mediaaccess"
+	"golang.org/x/sync/singleflight"
 	"net/url"
 	"strconv"
 	"sync"
@@ -78,10 +79,11 @@ func readable(in []dzTrack) []Track {
 // memo garde quelques réponses du catalogue pour les clients Jellyfin, qui
 // redemandent souvent les mêmes albums et artistes.
 type memo struct {
-	mu   sync.Mutex
-	ttl  time.Duration
-	max  int
-	data map[string]memoEntry
+	loads singleflight.Group
+	mu    sync.Mutex
+	ttl   time.Duration
+	max   int
+	data  map[string]memoEntry
 }
 
 type memoEntry struct {
@@ -94,25 +96,41 @@ func newMemo(ttl time.Duration, max int) *memo {
 }
 
 func memoized[T any](m *memo, key string, now time.Time, fn func() (T, error)) (T, error) {
-	m.mu.Lock()
-	if e, ok := m.data[key]; ok && now.Sub(e.at) < m.ttl {
+	return memoizedContext(context.Background(), m, key, now, fn)
+}
+
+func memoizedContext[T any](ctx context.Context, m *memo, key string, now time.Time, fn func() (T, error)) (T, error) {
+	var zero T
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+	ch := m.loads.DoChan(key, func() (any, error) {
+		m.mu.Lock()
+		if e, ok := m.data[key]; ok && now.Sub(e.at) < m.ttl {
+			m.mu.Unlock()
+			return e.v.(T), nil
+		}
 		m.mu.Unlock()
-		return e.v.(T), nil
+		v, err := fn()
+		if err != nil {
+			return v, err
+		}
+		m.mu.Lock()
+		if len(m.data) >= m.max {
+			m.data = map[string]memoEntry{}
+		}
+		m.data[key] = memoEntry{at: now, v: v}
+		m.mu.Unlock()
+		return v, nil
+	})
+	select {
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	case r := <-ch:
+		return r.Val.(T), r.Err
 	}
-	m.mu.Unlock()
-	v, err := fn()
-	if err != nil {
-		return v, err
-	}
-	m.mu.Lock()
-	if len(m.data) >= m.max {
-		m.data = map[string]memoEntry{}
-	}
-	m.data[key] = memoEntry{at: now, v: v}
-	m.mu.Unlock()
-	return v, nil
 }
 
 func memoizedFor[T any](ctx context.Context, m *memo, key string, now time.Time, fn func() (T, error)) (T, error) {
-	return memoized(m, strconv.FormatInt(core.CatalogViewerID(ctx), 10)+":"+strconv.FormatUint(mediaaccess.Revision(), 10)+":"+key, now, fn)
+	return memoizedContext(ctx, m, strconv.FormatInt(core.CatalogViewerID(ctx), 10)+":"+strconv.FormatUint(mediaaccess.Revision(), 10)+":"+key, now, fn)
 }
