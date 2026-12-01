@@ -24,3 +24,5 @@ The existing manager keeps its caches, budgets, timeouts and pauses. Each stage 
 Indexing and browsing never start Seedstrem downloads. The native torrent client retains its safeguards and only queues a download for requested playback when its download setting allows it. A pending download does not block other sources. Network routes, MediaFlow, AllDebrid quotas and PostgreSQL permissions remain as configured.
 
 Local media and music retain their usual paths. XDCC, FTP and IPTV are not additional quick-setup stages. Turn quick setup off for these sources and advanced preferences.
+
+In History, quick-setup background searches are identified as warm-ups, with the viewer, device and request quality limits. History uses the same bounded persistence queue as advanced mode, including when the request is cancelled.

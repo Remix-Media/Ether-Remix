@@ -24,3 +24,5 @@ Le gestionnaire conserve ses caches, budgets, délais et pauses. La validation r
 Les recherches d’indexation et la navigation n’ajoutent aucun téléchargement Seedstrem. Le client torrent natif conserve ses protections et n’ajoute un téléchargement que lors d’une lecture demandée, si son réglage l’autorise. Un téléchargement en attente ne bloque pas les autres sources. Les chemins réseau, MediaFlow, quotas AllDebrid et droits PostgreSQL restent ceux configurés.
 
 Les médias locaux et la musique gardent leurs parcours habituels. La configuration rapide ne propose pas XDCC, FTP ou IPTV comme étapes supplémentaires. Pour ces usages et les préférences avancées, désactivez la configuration rapide.
+
+Dans History, les recherches anticipées de la configuration rapide sont identifiées comme préchauffages, avec le spectateur, l’appareil et les limites de qualité de la demande. L’historique est enregistré par la même file bornée que le mode avancé, y compris si la demande est annulée.
