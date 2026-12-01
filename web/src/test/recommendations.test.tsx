@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RowPage } from "../lib/pages";
 import { calls, renderApp } from "./harness";
 
@@ -17,10 +17,16 @@ async function home() {
   return r;
 }
 
-afterEach(() => localStorage.clear());
+afterEach(() => {
+  localStorage.clear();
+  vi.useRealTimers();
+});
 
 describe("Recommendations designer", () => {
   it("shows the page as the one list of rows, with placement, kind and fan-out", async () => {
+    // Keep the Christmas row outside its season, independently of the real date.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-07-14T12:00:00Z"));
     const { fake } = await home();
     const cw = screen.getByRole("region", { name: "#1: Continue Watching" });
     expect(cw).toHaveTextContent("Pinned #1");
