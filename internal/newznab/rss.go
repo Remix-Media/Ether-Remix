@@ -43,20 +43,23 @@ func (c *Client) ReadRSS(ctx context.Context) ([]core.Release, error) {
 		}
 		var feed struct {
 			XMLName xml.Name `xml:"rss"`
-			Items   []struct {
-				Enclosure struct {
-					URL  string `xml:"url,attr"`
-					Type string `xml:"type,attr"`
-				} `xml:"enclosure"`
-			} `xml:"channel>item"`
+			Channel *struct {
+				Items []struct {
+					Enclosure struct {
+						URL  string `xml:"url,attr"`
+						Type string `xml:"type,attr"`
+					} `xml:"enclosure"`
+				} `xml:"item"`
+			} `xml:"channel"`
 		}
+
 		dec := xml.NewDecoder(bytes.NewReader(body))
 		dec.Strict = false
-		if dec.Decode(&feed) != nil {
+		if dec.Decode(&feed) != nil || feed.Channel == nil {
 			return nil, fmt.Errorf("invalid RSS feed")
 		}
 		downloads := map[string]bool{}
-		for _, item := range feed.Items {
+		for _, item := range feed.Channel.Items {
 			mime := strings.ToLower(item.Enclosure.Type)
 			if strings.Contains(mime, "nzb") || strings.Contains(mime, "bittorrent") {
 				downloads[item.Enclosure.URL] = true
@@ -77,9 +80,6 @@ func (c *Client) ReadRSS(ctx context.Context) ([]core.Release, error) {
 	if err != nil {
 		return nil, fmt.Errorf("RSS source unavailable")
 	}
-	if len(rs) > 500 {
-		rs = rs[:500]
-	}
 	for i := range rs {
 		if rs[i].Protocol == "" {
 			rs[i].Protocol = core.ProtocolUsenet
@@ -89,5 +89,8 @@ func (c *Client) ReadRSS(ctx context.Context) ([]core.Release, error) {
 		}
 	}
 	sort.SliceStable(rs, func(i, j int) bool { return rs[i].PubDate.After(rs[j].PubDate) })
+	if len(rs) > 500 {
+		rs = rs[:500]
+	}
 	return c.feedReleases(rs), nil
 }

@@ -126,6 +126,7 @@ describe("RSS source credentials", () => {
     const rssDescriptor: SourceDescriptor = {
       kind: "collectionSource",
       id: "rss",
+      owner: "builtin",
       label: { resolved: "RSS feeds" },
       meta: { editor: "rss" },
     };

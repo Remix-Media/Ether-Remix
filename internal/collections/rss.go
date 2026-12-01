@@ -138,6 +138,9 @@ func (rssKind) Gather(g *Gather) {
 			g.Fail(g.Ctx.Err())
 			return
 		}
+		if r.Category > 0 && r.Category/1000 != 2 && r.Category/1000 != 5 {
+			continue
+		}
 		typ := "movie"
 		if len(r.Info.Seasons) > 0 || len(r.Info.Episodes) > 0 || r.Info.FullSeason || r.Category/1000 == 5 || r.TitleIDs.TVDB > 0 {
 			typ = "show"

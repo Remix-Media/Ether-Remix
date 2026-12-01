@@ -42,7 +42,7 @@ export function SchedulePanel({
       <PseRefreshField
         label={t("Refresh")}
         refresh={spec.refresh}
-        allowLive={!spec.sources.some(s=>s.kind==="rss")}
+        allowLive={!spec.sources.some((s) => s.kind === "rss")}
         onChange={(refresh) => update({ refresh })}
       />
 

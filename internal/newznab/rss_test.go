@@ -46,3 +46,32 @@ func TestRSSFailuresDoNotExposeURL(t *testing.T) {
 		t.Fatalf("unsafe failure: %v", err)
 	}
 }
+
+func TestRSSRetainedNZBUsesConfiguredOriginOnly(t *testing.T) {
+	grabs := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/file.nzb" {
+			t.Fatalf("unexpected fetch: %s", r.URL.Path)
+		}
+		grabs++
+		w.Header().Set("Content-Type", "application/x-nzb")
+		w.Write([]byte(`<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"><file poster="fixture" date="1" subject="fixture"><groups><group>alt.test</group></groups><segments><segment bytes="10" number="1">fixture@example.test</segment></segments></file></nzb>`))
+	}))
+	defer srv.Close()
+	enabled := true
+	m := NewManager(nil, nil, Options{RetainedClient: func(id string) *Client {
+		if !enabled || id != "rss:fixture" {
+			return nil
+		}
+		return New(config.Indexer{ID: id, Name: "RSS", URL: srv.URL + "/feed", Enabled: true}, nil, Options{})
+	}})
+	r := core.Release{ID: "fixture", IndexerID: "rss:fixture", Name: "Fixture.2020", Protocol: core.ProtocolUsenet, NZBURL: srv.URL + "/file.nzb"}
+	data, err := m.FetchNZB(t.Context(), r)
+	if err != nil || len(data) == 0 || grabs != 1 {
+		t.Fatalf("RSS NZB not fetched: %v grabs=%d", err, grabs)
+	}
+	enabled = false
+	if _, err = m.FetchNZB(t.Context(), r); err == nil || grabs != 1 {
+		t.Fatal("removed RSS source fetched again")
+	}
+}
