@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-01-alko-sfr-priorities",
+    id: "2026-12-02-vela-ether-compatibility",
     version: "current",
+    date: "2026-12-02",
+    title: ["Installation du client web Vela", "Vela web client installation"],
+    items: [
+      [
+        "Vela vérifie la compatibilité du client web avec la version d’Ether intégrée à Remix, ce qui rétablit l’installation du client compatible.",
+        "Vela checks web client compatibility against the Ether version integrated into Remix, restoring installation of the compatible client.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-01-alko-sfr-priorities",
+    version: "0.2.37-remix.180.1",
     date: "2026-12-01",
     title: [
       "Alkodiques : découvertes SFR et priorités",
