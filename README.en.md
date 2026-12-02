@@ -23,15 +23,11 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 ## Screenshots
 
-Screenshots with fictional data.
+Screenshots from a real installation with its configured sources and libraries.
 
-| WebUI: browse the catalogue | Client: Jellyfin Web |
-| --- | --- |
-| [![Fictional catalogue in the WebUI](docs/screenshots/console-catalogue.jpg)](docs/screenshots/console-catalogue.jpg) | [![Fictional catalogue in Jellyfin Web](docs/screenshots/jellyfin-demo.jpg)](docs/screenshots/jellyfin-demo.jpg) |
+**Service libraries and custom posters in Plex.**
 
-| Stremio: addon catalogue | WebUI: library management |
-| --- | --- |
-| [![Stremio](docs/screenshots/stremio-demo.jpg)](docs/screenshots/stremio-demo.jpg) | [![WebUI](docs/screenshots/console-libraries.jpg)](docs/screenshots/console-libraries.jpg) |
+[![Service libraries in Plex](docs/screenshots/plex.png)](docs/screenshots/plex.png)
 
 <a id="nav-remix-features"></a>
 <a id="features"></a>
@@ -50,42 +46,42 @@ Screenshots with fictional data.
 
 ## What you can do
 
-### 🎬 Watch your way
+### <img src="docs/assets/icons/movie.svg" width="24" height="24" alt=""> Watch your way
 
 - **Movies, shows, anime, concerts and stage performances**: one catalogue in the applications you already use.
 - **Languages and quality**: VF, VFF, VFQ, MULTi and VOSTFR exceptions; profiles per library or collection, resolution, codecs, HDR and size.
 - **Filtered catalogues**: “playable only” mode, Alkodiques libraries and visibility rules for each library.
 - **Subtitles**: external providers and optional French translation with SubMaker.
 
-### 🗂️ Build your libraries and home screen
+### <img src="docs/assets/icons/books.svg" width="24" height="24" alt=""> Build your libraries and home screen
 
 - **Themed collections**: genres, studios, services, anime, documentaries or personal selections; genre categories in Plex.
 - **Quick setup**: JukeBox lists, Xperience imports and Stremio catalogues; adjustable collection refresh intervals.
 - **RSS catalogues**: multiple deduplicated feeds, tests before saving, Movies/Shows libraries and recommendation rows.
 - **Your presentation**: ordered rows, reusable layout templates, navigation cards, artwork packs and custom posters.
 
-### 🎵 Listen, explore and create playlists
+### <img src="docs/assets/icons/vinyl.svg" width="24" height="24" alt=""> Listen, explore and create playlists
 
 - **Your music together**: the Deezer catalogue, local files and iBroadcast accounts, depending on configured sources.
 - **Discovery**: genres, country charts, new releases and similar artists; optional AudioMuse and Digarr recommendations.
 - **Personal playlists**: Deezer, Spotify, ListenBrainz and CSV/XSPF imports; scheduled syncs and mixes per viewer.
 - **Listening habits**: favourites, history, Last.fm scrobbling and statistics; Plexamp, Jellyfin clients and Subsonic apps.
 
-### 🔌 Connect sources and prepare playback
+### <img src="docs/assets/icons/plug.svg" width="24" height="24" alt=""> Connect sources and prepare playback
 
 - **Choose your sources**: debrid, Usenet, Stremio addons, indexers and optional connectors listed [below](#sources).
 - **Advance searching**: a shared release index, priorities, per-source budgets and searches paused during playback.
 - **Controlled selection**: media identity, language and quality checks; fallback sources according to your settings.
 - **Your files**: personal videos and local music, folders or network mounts, missing-file diagnostics without deleting originals.
 
-### 👥 Keep your progress and choose what to share
+### <img src="docs/assets/icons/users.svg" width="24" height="24" alt=""> Keep your progress and choose what to share
 
 - **Per-viewer access**: permitted libraries, private or shared sources, parental controls and stream limits.
 - **Resume across apps**: history and Continue Watching, including new episodes of followed shows.
 - **External tracking**: Plex history imports, Scrob sync and per-viewer Nuvio linking.
 - **Video and music activity**: current sessions, history, trends, errors and search results by source.
 
-### ⚙️ Manage everything from the WebUI
+### <img src="docs/assets/icons/adjustments-horizontal.svg" width="24" height="24" alt=""> Manage everything from the WebUI
 
 - **Setup assistant**: eight steps and a change preview before applying.
 - **Simple and Expert modes**: settings organised by task, connection and playback diagnostics.
@@ -113,6 +109,46 @@ Screenshots with fictional data.
 - Card packs, galleries and poster providers have their own requirements. Row and card presentation depends on the client.
 
 [Detailed features](docs/pse/FEATURES.en.md) · [Customisation guide](docs/pse/GUIDE.en.md)
+
+</details>
+
+
+## In your applications
+
+**Show catalogue in Jellyfin Desktop.**
+
+[![Show catalogue in Jellyfin Desktop](docs/screenshots/jellyfin.png)](docs/screenshots/jellyfin.png)
+
+**Playlists and music library in Feishin.**
+
+[![Playlists and music library in Feishin](docs/screenshots/feishin.png)](docs/screenshots/feishin.png)
+
+<details>
+<summary><strong>Explore the Ether-Remix console</strong></summary>
+
+**Catalogue statistics.**
+
+[![Catalogue statistics](docs/screenshots/console-statistiques.png)](docs/screenshots/console-statistiques.png)
+
+**Customisable navigation cards.**
+
+[![Customisable navigation cards](docs/screenshots/console-visuels.png)](docs/screenshots/console-visuels.png)
+
+**Source configuration.**
+
+[![Source configuration](docs/screenshots/console-sources.png)](docs/screenshots/console-sources.png)
+
+**Playback preferences.**
+
+[![Playback preferences](docs/screenshots/console-lecture.png)](docs/screenshots/console-lecture.png)
+
+**Content organisation.**
+
+[![Content organisation](docs/screenshots/console-contenus.png)](docs/screenshots/console-contenus.png)
+
+**Tracking and Nuvio synchronisation.**
+
+[![Tracking and Nuvio synchronisation](docs/screenshots/console-suivi.png)](docs/screenshots/console-suivi.png)
 
 </details>
 

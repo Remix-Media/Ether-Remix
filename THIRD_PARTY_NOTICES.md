@@ -420,3 +420,7 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## Documentation icons: Tabler Icons
+
+The six SVG icons in `docs/assets/icons/` come from [Tabler Icons](https://github.com/tabler/tabler-icons), under the MIT licence. The original [licence and copyright notice](docs/assets/icons/LICENSE) are included. Their stroke colour is adapted for the README.

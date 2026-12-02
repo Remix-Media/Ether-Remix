@@ -23,15 +23,11 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 
 ## En images
 
-Captures avec des données fictives.
+Captures d’une installation réelle, avec ses sources et bibliothèques configurées.
 
-| La WebUI : parcourir le catalogue | Un client : Jellyfin Web |
-| --- | --- |
-| [![Catalogue fictif dans la WebUI](docs/screenshots/console-catalogue.jpg)](docs/screenshots/console-catalogue.jpg) | [![Catalogue fictif dans Jellyfin Web](docs/screenshots/jellyfin-demo.jpg)](docs/screenshots/jellyfin-demo.jpg) |
+**Bibliothèques par service et affiches personnalisées dans Plex.**
 
-| Stremio : catalogue par extension | WebUI : gestion des bibliothèques |
-| --- | --- |
-| [![Stremio](docs/screenshots/stremio-demo.jpg)](docs/screenshots/stremio-demo.jpg) | [![WebUI](docs/screenshots/console-libraries.jpg)](docs/screenshots/console-libraries.jpg) |
+[![Bibliothèques par service dans Plex](docs/screenshots/plex.png)](docs/screenshots/plex.png)
 
 <a id="nav-fonctionnalites-remix"></a>
 <a id="fonctionnalites"></a>
@@ -50,42 +46,42 @@ Captures avec des données fictives.
 
 ## Ce que vous pouvez faire
 
-### 🎬 Regarder selon vos préférences
+### <img src="docs/assets/icons/movie.svg" width="24" height="24" alt=""> Regarder selon vos préférences
 
 - **Films, séries, animés, concerts et spectacles** : un catalogue commun dans vos applications habituelles.
 - **Langues et qualité** : VF, VFF, VFQ, MULTi, exceptions VOSTFR ; profils par bibliothèque ou collection, résolution, codecs, HDR et taille.
 - **Catalogue filtré** : mode « lisible uniquement », bibliothèques Alkodiques et règles de visibilité propres à chaque bibliothèque.
 - **Sous-titres** : sources externes et traduction française facultative avec SubMaker.
 
-### 🗂️ Composer vos bibliothèques et votre accueil
+### <img src="docs/assets/icons/books.svg" width="24" height="24" alt=""> Composer vos bibliothèques et votre accueil
 
 - **Collections à thème** : genres, studios, services, animés, documentaires ou sélections personnelles ; catégories par genre dans Plex.
 - **Démarrage rapide** : listes JukeBox, import Xperience et catalogues Stremio ; actualisation des collections réglable.
 - **Catalogues RSS** : plusieurs flux sans doublons, test avant enregistrement, bibliothèques Films/Séries et rangées de recommandations.
 - **Votre présentation** : rangées ordonnées, modèles de disposition réutilisables, cartes de navigation, packs de visuels et affiches personnalisées.
 
-### 🎵 Écouter, explorer et créer des playlists
+### <img src="docs/assets/icons/vinyl.svg" width="24" height="24" alt=""> Écouter, explorer et créer des playlists
 
 - **Votre musique au même endroit** : catalogue Deezer, fichiers locaux et comptes iBroadcast, selon les sources configurées.
 - **Découvertes** : genres, tops par pays, nouveautés et artistes similaires ; recommandations AudioMuse et Digarr facultatives.
 - **Playlists personnelles** : imports Deezer, Spotify, ListenBrainz, CSV/XSPF ; synchronisations et mixes programmés par spectateur.
 - **Vos habitudes d’écoute** : favoris, historique, scrobbling Last.fm et statistiques ; Plexamp, clients Jellyfin et applications Subsonic.
 
-### 🔌 Réunir vos sources et préparer la lecture
+### <img src="docs/assets/icons/plug.svg" width="24" height="24" alt=""> Réunir vos sources et préparer la lecture
 
 - **Sources au choix** : debrid, Usenet, addons Stremio, indexeurs et connecteurs facultatifs détaillés [ci-dessous](#sources).
 - **Recherche anticipée** : index commun des releases, priorités, budgets par source et pause des recherches pendant la lecture.
 - **Sélection contrôlée** : identité du média, langues et qualité vérifiées ; sources de secours selon vos réglages.
 - **Vos fichiers** : vidéos personnelles et musique locale, dossiers ou montages réseau, diagnostic des fichiers absents sans suppression des originaux.
 
-### 👥 Retrouver son suivi, partager à son rythme
+### <img src="docs/assets/icons/users.svg" width="24" height="24" alt=""> Retrouver son suivi, partager à son rythme
 
 - **Un espace par spectateur** : bibliothèques autorisées, sources privées ou partagées, contrôle parental et limites de flux.
 - **Reprise entre applications** : historique et « Continuer à regarder », avec les nouveaux épisodes des séries suivies.
 - **Suivi externe** : import d’historique Plex, synchronisation Scrob et liaison Nuvio par spectateur.
 - **Activité vidéo et musicale** : lectures en cours, historique, tendances, erreurs et résultats de recherche par source.
 
-### ⚙️ Administrer depuis la WebUI
+### <img src="docs/assets/icons/adjustments-horizontal.svg" width="24" height="24" alt=""> Administrer depuis la WebUI
 
 - **Assistant de configuration** : huit étapes et aperçu des changements avant application.
 - **Modes Simple et Expert** : réglages regroupés par usage, diagnostics de connexion et de lecture.
@@ -113,6 +109,46 @@ Captures avec des données fictives.
 - Les packs de cartes, galeries et fournisseurs d’affiches ont leurs propres prérequis. Le rendu des rangées et des cartes varie selon le client.
 
 [Fonctionnalités détaillées](docs/pse/FEATURES.fr.md) · [Guide de personnalisation](docs/pse/GUIDE.fr.md)
+
+</details>
+
+
+## Dans vos applications
+
+**Catalogue de séries dans Jellyfin Desktop.**
+
+[![Catalogue de séries dans Jellyfin Desktop](docs/screenshots/jellyfin.png)](docs/screenshots/jellyfin.png)
+
+**Playlists et bibliothèque musicale dans Feishin.**
+
+[![Playlists et bibliothèque musicale dans Feishin](docs/screenshots/feishin.png)](docs/screenshots/feishin.png)
+
+<details>
+<summary><strong>Découvrir la console Ether-Remix</strong></summary>
+
+**Statistiques du catalogue.**
+
+[![Statistiques du catalogue](docs/screenshots/console-statistiques.png)](docs/screenshots/console-statistiques.png)
+
+**Cartes de navigation personnalisables.**
+
+[![Cartes de navigation personnalisables](docs/screenshots/console-visuels.png)](docs/screenshots/console-visuels.png)
+
+**Configuration des sources.**
+
+[![Configuration des sources](docs/screenshots/console-sources.png)](docs/screenshots/console-sources.png)
+
+**Préférences de lecture.**
+
+[![Préférences de lecture](docs/screenshots/console-lecture.png)](docs/screenshots/console-lecture.png)
+
+**Organisation des contenus.**
+
+[![Organisation des contenus](docs/screenshots/console-contenus.png)](docs/screenshots/console-contenus.png)
+
+**Suivi et synchronisation Nuvio.**
+
+[![Suivi et synchronisation Nuvio](docs/screenshots/console-suivi.png)](docs/screenshots/console-suivi.png)
 
 </details>
 
