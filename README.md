@@ -192,6 +192,7 @@ Les connecteurs torrent, XDCC, FTP/SFTP, aMule et slskd sont désactivés par d�
 | **Plex** | Applications Plex, Plexamp et Kodi avec PM4K. |
 | **Jellyfin / Emby** | Infuse, Swiftfin, Findroid, Streamyfin et clients TV compatibles. Emby for TV 2.x sur Apple TV non pris en charge. |
 | **Silo** | Clients ordinateur, mobile et TV. |
+| **Vela** | Le serveur installe le client web signé compatible avec la version d’Ether intégrée à Remix. |
 | **Stremio** | Extension personnelle HTTPS, avec catalogues ou fichiers seuls ; choix des versions et qualités. |
 | **Nuvio** | Liaison par spectateur, installation du lien Stremio, reprise et historique synchronisés dans les deux sens. |
 | **WebDAV** | Infuse, VLC, Kodi et rclone. |

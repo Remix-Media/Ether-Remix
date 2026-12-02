@@ -4,14 +4,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/pse/etherversion"
 	"github.com/braedonsaunders/ether/internal/veladist"
+	releasenotes "github.com/braedonsaunders/ether/release-notes"
 )
 
 // velaManager is this node's one Vela web client installer, shared by the
 // console's Apps page and the automatic first install.
 func (a *App) velaManager() *veladist.Manager {
 	a.velaOnce.Do(func() {
-		a.velaDist = veladist.New(a.frontendClientsDir(), a.opts.Version, func() string { return a.cfg.Get().Vela.ChannelURL })
+		a.velaDist = veladist.New(a.frontendClientsDir(), etherversion.Latest(releasenotes.Files()), func() string { return a.cfg.Get().Vela.ChannelURL }) // PSE-HOOK: version Ether intégrée pour Vela — voir docs/pse/FORK.fr.md
 	})
 	return a.velaDist
 }
