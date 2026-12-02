@@ -193,6 +193,7 @@ Torrent, XDCC, FTP/SFTP, aMule and slskd connectors are off by default. **Priori
 | **Plex** | Plex apps, Plexamp and Kodi with PM4K. |
 | **Jellyfin / Emby** | Infuse, Swiftfin, Findroid, Streamyfin and compatible TV clients. Emby for TV 2.x on Apple TV is not supported. |
 | **Silo** | Desktop, mobile and TV clients. |
+| **Vela** | The server installs the signed web client compatible with the Ether version integrated into Remix. |
 | **Stremio** | Personal HTTPS addon, with catalogues or files only; version and quality choices. |
 | **Nuvio** | Per-viewer linking, Stremio link installation, two-way resume and history synchronization. |
 | **WebDAV** | Infuse, VLC, Kodi and rclone. |

@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	releasenotes "github.com/braedonsaunders/ether/release-notes"
 )
 
 func hash(b []byte) string { d := sha256.Sum256(b); return hex.EncodeToString(d[:]) }
@@ -347,4 +349,32 @@ func TestDistribution(t *testing.T) {
 			t.Fatalf("unix path = %q", got)
 		}
 	})
+}
+
+func TestRemixEtherCompatibility(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, minimum string
+		accept        bool
+	}{
+		{"stable client reported by SSDV2", "0.3.13", true},
+		{"client requiring a future Ether release", "999.0.0", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			release := descriptor()
+			release.MinimumEtherVersion = tc.minimum
+			raw, err := json.Marshal(release)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, raw))
+			_, err = Verify(raw, []byte(sig), []ed25519.PublicKey{pub}, releasenotes.LatestStableVersion(), "", time.Now())
+			if (err == nil) != tc.accept {
+				t.Fatalf("minimum Ether version %s: %v", tc.minimum, err)
+			}
+		})
+	}
 }

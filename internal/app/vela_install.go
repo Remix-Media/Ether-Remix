@@ -5,13 +5,16 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/veladist"
+	releasenotes "github.com/braedonsaunders/ether/release-notes"
 )
 
 // velaManager is this node's one Vela web client installer, shared by the
 // console's Apps page and the automatic first install.
 func (a *App) velaManager() *veladist.Manager {
 	a.velaOnce.Do(func() {
-		a.velaDist = veladist.New(a.frontendClientsDir(), a.opts.Version, func() string { return a.cfg.Get().Vela.ChannelURL })
+		// Vela requires the integrated Ether version. Remix uses a separate
+		// release sequence for its Docker images and console.
+		a.velaDist = veladist.New(a.frontendClientsDir(), releasenotes.LatestStableVersion(), func() string { return a.cfg.Get().Vela.ChannelURL })
 	})
 	return a.velaDist
 }

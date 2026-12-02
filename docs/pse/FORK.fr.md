@@ -101,6 +101,8 @@ Chaque jour à 05:17 UTC, le workflow compare Ether à la révision publique enr
 
 Les trois README, `.github/`, `docs/pse/`, `internal/pse/` et `web/src/pse/` restent propres à Ether-Remix. Les changements des workflows Ether nécessitent une revue manuelle. L'interface embarquée est reconstruite depuis les sources fusionnées.
 
+La synchronisation importe les notes de publication d’Ether avec son code. L’installateur Vela prend la dernière version stable de ces notes pour vérifier la compatibilité du client web. Le numéro de publication Remix suit sa propre série Docker.
+
 En cas de conflit, une issue est ouverte et main reste inchangée. Elle liste les fichiers en conflit, le type de chaque conflit (contenu, fichier supprimé par Ether mais modifié par Remix, etc.) et le lien vers l'exécution. Sinon, une branche temporaire est publiée et les contrôles Go et web s'exécutent sur son commit exact. Une issue fournit le lien permettant de créer une PR vers main. La création et l'approbation de PR par les Actions restent désactivées, par choix du propriétaire. Une fois la PR créée manuellement, GitHub attend les contrôles obligatoires, dont Secrets, avant son intégration, sans push direct ni contournement. Les images amd64 et arm64 sont ensuite reconstruites.
 
 Le `GITHUB_TOKEN` suffit pour préparer et vérifier la branche : aucun jeton personnel ni secret de synchronisation n'est requis, car les workflows upstream sont exclus du delta. La création de la PR et sa fusion restent manuelles pour la synchronisation upstream.
