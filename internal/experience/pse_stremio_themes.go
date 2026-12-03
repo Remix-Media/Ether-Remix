@@ -13,7 +13,7 @@ func (s *Service) pseStremioRows(ctx context.Context, v *core.User, themes front
 	var out []pseStremioRow
 	explicit := frontend.ThemeExplicit(v)
 	for _, part := range themes.Themes() {
-		if !frontend.IsThemeSection(part.Section) || len(part.Rows) == 0 ||
+		if !frontend.IsThemeSection(part.Section) || (len(part.Rows) == 0 && part.LibraryKeys == nil) ||
 			!frontend.ThemeAllowed(v, part.Section) || (part.VisibleTo != nil && !part.VisibleTo(v)) {
 			continue
 		}
@@ -28,11 +28,19 @@ func (s *Service) pseStremioRows(ctx context.Context, v *core.User, themes front
 		if part.Type == core.TypeShow {
 			typ = "series"
 		}
-		for _, row := range part.Rows {
+		rows := part.Rows
+		if part.LibraryKeys != nil {
+			rows = append(frontend.PSEThemeLibraryRows(part), rows...)
+		}
+		for _, row := range rows {
 			if only != "" && row.ID != only {
 				continue
 			}
-			out = append(out, pseStremioRow{part: part, row: row, typ: typ, name: name + " · " + row.Title})
+			rowName := name + " · " + row.Title
+			if row.ID == part.CatalogRowID() {
+				rowName = name
+			}
+			out = append(out, pseStremioRow{part: part, row: row, typ: typ, name: rowName})
 		}
 	}
 	return out

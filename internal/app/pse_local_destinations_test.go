@@ -27,7 +27,11 @@ func TestLocalDestinationsPersistAndKeepPrivateVideos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &App{db: db, catalog: cat, collections: cols}
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{db: db, cfg: cfg, catalog: cat, collections: cols}
 	rt := pseRuntimeOf(a)
 	rt.thOnce.Do(func() { rt.themes, err = themes.New(ctx, db, cols) })
 	if err != nil {
@@ -142,6 +146,24 @@ func TestLocalDestinationsPersistAndKeepPrivateVideos(t *testing.T) {
 	if len(rt.themes.Libraries()) != 1 {
 		t.Fatal("scan recreated an unlinked library")
 	}
+	// Removing the final recommendation must retain an independent catalogue.
+	alko, err := rt.themes.Create(ctx, themes.Library{Name: "Alko", Type: themes.TypeMovie, ContentMode: themes.ContentAlko})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit("library", strconv.FormatInt(alko.ID, 10), true)
+	edit("library", strconv.FormatInt(alko.ID, 10), false)
+	if libs := rt.themes.Libraries(); len(libs) != 2 || libs[1].ID != alko.ID || len(libs[1].Collections) != 0 {
+		t.Fatal("catalogue removed after unlink", libs)
+	}
+	edit("library", strconv.FormatInt(alko.ID, 10), true)
+	if err := a.removeLocalMedia(ctx, root.ID); err != nil {
+		t.Fatal(err)
+	}
+	if libs := rt.themes.Libraries(); len(libs) != 2 || libs[1].ID != alko.ID || len(libs[1].Collections) != 0 {
+		t.Fatal("catalogue removed with local source", libs)
+	}
+
 }
 
 func TestLocalDestinationsRejectProtectedCollections(t *testing.T) {

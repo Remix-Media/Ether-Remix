@@ -37,16 +37,25 @@ func (a *App) refreshPSEQuality(ctx context.Context, th *themes.Service) error {
 	}
 	m := map[string][]core.RatingKey{}
 	c := s.Config()
-	libs := map[string][]string{}
+	libs := map[string]themes.Library{}
 	for _, l := range th.Libraries() {
-		libs[strconv.FormatInt(l.ID, 10)] = l.Collections
+		libs[strconv.FormatInt(l.ID, 10)] = l
 	}
 	for _, p := range c.Profiles {
 		if p.Scope == "collection" {
 			m["collection:"+p.Target] = a.collections.PSEQualityKeys(ctx, p.Target)
 		}
 		if p.Scope == "library" {
-			for _, id := range libs[p.Target] {
+			lib := libs[p.Target]
+			if lib.ContentMode == themes.ContentAlko {
+				keys, err := th.AlkoKeys(ctx, lib.Type)
+				if err != nil {
+					return err
+				}
+				m["library:"+p.Target] = keys
+				continue
+			}
+			for _, id := range lib.Collections {
 				m["library:"+p.Target] = append(m["library:"+p.Target], a.collections.PSEQualityKeys(ctx, id)...)
 			}
 		}

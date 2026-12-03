@@ -53,6 +53,10 @@ func (s *Service) targetKeys(ctx context.Context, kind, id string) []core.Rating
 		if strconv.FormatInt(l.ID, 10) != id {
 			continue
 		}
+		if l.ContentMode == ContentAlko {
+			keys, _ := s.AlkoKeys(ctx, l.Type)
+			out = append(out, keys...)
+		}
 		for _, c := range l.Collections {
 			out = append(out, s.cols.PSEKeys(ctx, c, nil)...)
 		}

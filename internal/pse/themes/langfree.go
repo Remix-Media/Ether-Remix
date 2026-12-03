@@ -127,6 +127,17 @@ func (s *Service) ExemptKeys(ctx context.Context) []core.RatingKey {
 			}
 		}
 	}
+	for _, l := range s.Libraries() {
+		if l.AllLanguages && l.ContentMode == ContentAlko {
+			all, _ := s.AlkoKeys(ctx, l.Type)
+			for _, k := range all {
+				if !keys[k] {
+					keys[k] = true
+					out = append(out, k)
+				}
+			}
+		}
+	}
 	return out
 }
 

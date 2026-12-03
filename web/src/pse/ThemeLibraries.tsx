@@ -21,6 +21,7 @@ import { PseAddonCatalogImport } from "./AddonCatalogImport";
 type Kind = "movie" | "show" | "mixed";
 
 export interface ThemeLibrary {
+  contentMode?: "collections" | "alko";
   visibility?: ThemeVisibilityPolicy;
   users?: "all" | number[];
   id: number;
@@ -94,6 +95,7 @@ const mixedHint = () =>
   );
 
 interface Draft {
+  contentMode?: "collections" | "alko";
   visibility?: ThemeVisibilityPolicy;
   sourceIds?: string[];
   users?: "all" | number[];
@@ -122,8 +124,38 @@ function Editor({
   const choices = collectionsFor(collections, draft.type, draft.collections);
   return (
     <div className="space-y-2">
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        {L("Contenu de la bibliothèque", "Library content")}
+        <Select
+          aria-label={L("Contenu de la bibliothèque", "Library content")}
+          value={draft.contentMode ?? "collections"}
+          onChange={(e) =>
+            setDraft({ ...draft, contentMode: e.target.value as "collections" | "alko" })
+          }
+        >
+          <option value="collections">{L("Titres des collections", "Collection titles")}</option>
+          <option value="alko">
+            {L("Catalogue Alkodiques intégral", "Full Alkodiques catalogue")}
+          </option>
+        </Select>
+      </label>
+      {draft.contentMode === "alko" && (
+        <p className="text-xs text-fg-muted">
+          {L(
+            "Tous les titres Alkodiques reconnus localement, sans plafond de 5 000 titres. Les collections ci-dessous servent uniquement aux recommandations et sont facultatives. Les règles de visibilité, de langue et le contrôle parental restent appliqués. Une série peut n’avoir qu’un épisode disponible.",
+            "All locally recognized Alkodiques titles, without the 5,000-title cap. The collections below are optional and used only for recommendations. Visibility rules, language settings and parental controls still apply. A show may have only one available episode.",
+          )}
+          {!alkoEnabled &&
+            " " +
+              L(
+                "La bibliothèque reste vide tant que la source Alkodiques est inactive.",
+                "The library stays empty while the Alkodiques source is disabled.",
+              )}
+        </p>
+      )}
       <ThemeVisibility
         alkoEnabled={alkoEnabled}
+        contentMode={draft.contentMode}
         policy={draft.visibility}
         onChange={(visibility) => setDraft({ ...draft, visibility })}
         collections={draft.collections}
@@ -282,7 +314,12 @@ function Editor({
         </ol>
       ) : (
         <p className="text-xs text-fg-muted">
-          {L("Aucune rangée : ajoutez une collection.", "No rows yet: add a collection.")}
+          {draft.contentMode === "alko"
+            ? L(
+                "Aucune recommandation : le catalogue intégral reste accessible.",
+                "No recommendations: the full catalogue remains available.",
+              )
+            : L("Aucune rangée : ajoutez une collection.", "No rows yet: add a collection.")}
         </p>
       )}
       <Select
@@ -392,6 +429,7 @@ export function ThemeLibraries({
             (!lib ||
               d.name !== lib.name ||
               d.type !== lib.type ||
+              (d.contentMode ?? "collections") !== (lib.contentMode ?? "collections") ||
               JSON.stringify(d.collections) !== JSON.stringify(lib.collections) ||
               JSON.stringify(d.users ?? "all") !== JSON.stringify(lib.users ?? "all") ||
               !!d.sourceIds?.length)
@@ -411,8 +449,8 @@ export function ThemeLibraries({
                 "Japanese animated movies and series, sorted by popularity and rating. Collections refresh automatically; customize their rows or add AniList, MDBList, Trakt lists and Stremio catalogs.",
               )
             : L(
-                "Des bibliothèques Plex en plus de Films et Séries (Services, Studios & labels, Animes, Concerts…). Chaque rangée est une collection d'Ether : MDBList, Trakt, catalogue d'addon Stremio, service de streaming, studio… L'onglet Bibliothèque regroupe tous leurs titres. Seuls les titres disponibles selon vos réglages VF apparaissent, les plus récents d'abord. Rien n'est téléchargé.",
-                "Plex libraries on top of Movies and Shows (Services, Studios & labels, Anime, Concerts…). Each row is an Ether collection: MDBList, Trakt, Stremio add-on catalog, streaming service, studio… The Library tab gathers all their titles. Only titles available under your French settings show up, newest first. Nothing is downloaded.",
+                "Des bibliothèques Plex en plus de Films et Séries (Services, Studios & labels, Animes, Concerts…). Chaque rangée est une collection d'Ether : MDBList, Trakt, catalogue d'addon Stremio, service de streaming, studio… L'onglet Bibliothèque regroupe leurs titres, ou le catalogue Alkodiques intégral selon le mode choisi. Seuls les titres disponibles selon vos réglages VF apparaissent, les plus récents d'abord. Rien n'est téléchargé.",
+                "Plex libraries on top of Movies and Shows (Services, Studios & labels, Anime, Concerts…). Each row is an Ether collection: MDBList, Trakt, Stremio add-on catalog, streaming service, studio… The Library tab gathers their titles, or the full Alkodiques catalogue depending on the selected mode. Only titles available under your French settings show up, newest first. Nothing is downloaded.",
               )
         }
       >
@@ -519,6 +557,7 @@ export function ThemeLibraries({
               allLanguages: !!lib.allLanguages,
               users: lib.users ?? "all",
               visibility: lib.visibility,
+              contentMode: lib.contentMode ?? "collections",
             };
             const changed =
               JSON.stringify(draft.visibility) !== JSON.stringify(lib.visibility) ||
@@ -526,6 +565,7 @@ export function ThemeLibraries({
               (draft.sourceIds?.length ?? 0) > 0 ||
               draft.name !== lib.name ||
               draft.type !== lib.type ||
+              (draft.contentMode ?? "collections") !== (lib.contentMode ?? "collections") ||
               !!draft.allLanguages !== !!lib.allLanguages ||
               draft.collections.join(",") !== lib.collections.join(",");
             return (
@@ -633,10 +673,7 @@ export function ThemeLibraries({
 
           <div className="space-y-2 rounded-lg border border-dashed border-border p-3">
             <div className="text-sm font-medium">
-              {L(
-                "Bibliothèque personnalisée (à partir de vos collections)",
-                "Custom library (from your collections)",
-              )}
+              {L("Bibliothèque personnalisée", "Custom library")}
             </div>
             <p className="text-xs text-fg-muted">
               {L(
@@ -659,7 +696,9 @@ export function ThemeLibraries({
                 full ||
                 !creating.name.trim() ||
                 !validThemeVisibility(creating.visibility) ||
-                (creating.collections.length === 0 && !creating.sourceIds?.length)
+                (creating.contentMode !== "alko" &&
+                  creating.collections.length === 0 &&
+                  !creating.sourceIds?.length)
               }
               onClick={() =>
                 void send(

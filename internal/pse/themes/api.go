@@ -284,7 +284,7 @@ func (s *Service) view(ctx context.Context) (map[string]any, error) {
 		out = append(out, map[string]any{
 			"id": l.ID, "name": l.Name, "type": l.Type, "collections": l.Collections,
 			"position": l.Position, "section": l.Section(), "showSection": l.ShowSection(),
-			"allLanguages": l.AllLanguages, "preset": l.Preset, "users": l.Users, "visibility": l.Visibility,
+			"allLanguages": l.AllLanguages, "preset": l.Preset, "users": l.Users, "visibility": l.Visibility, "contentMode": l.ContentMode,
 		})
 	}
 	return map[string]any{"libraries": out, "sources": sources, "collections": cols, "presets": Presets(), "max": MaxLibraries,

@@ -9,6 +9,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
+	"github.com/braedonsaunders/ether/internal/pse/themes"
 )
 
 type localDestination struct {
@@ -116,7 +117,7 @@ func (a *App) editLocalDestination(ctx context.Context, root localmedia.Root, ed
 				if _, err = a.db.ExecContext(ctx, "INSERT INTO pse_local_destinations(root_id) VALUES(?) ON CONFLICT DO NOTHING", root.ID); err != nil {
 					return err
 				}
-				if len(lib.Collections) == 0 {
+				if len(lib.Collections) == 0 && lib.ContentMode != themes.ContentAlko {
 					return a.pseThemes().Delete(ctx, lib.ID)
 				}
 				if _, err = a.pseThemes().Update(ctx, lib); err != nil {

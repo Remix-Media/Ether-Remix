@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-02-vela-ether-compatibility",
+    id: "2026-12-03-full-alkodiques-library",
     version: "current",
+    date: "2026-12-03",
+    title: ["Catalogue Alkodiques intégral", "Full Alkodiques catalogue"],
+    items: [
+      [
+        "Une bibliothèque Remix peut afficher tous les titres Alkodiques reconnus localement, sans dépendre des 5 000 titres d’une collection. Ses collections deviennent des recommandations facultatives. Films, séries, règles de visibilité et droits des spectateurs restent pris en compte dans Plex, Jellyfin et Stremio.",
+        "A Remix library can display every locally recognized Alkodiques title, independently of the 5,000-title collection cap. Its collections become optional recommendations. Movies, shows, visibility rules and viewer permissions remain supported in Plex, Jellyfin and Stremio.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-02-vela-ether-compatibility",
+    version: "0.2.37-remix.181.1",
     date: "2026-12-02",
     title: ["Installation du client web Vela", "Vela web client installation"],
     items: [

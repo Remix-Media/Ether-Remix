@@ -37,3 +37,5 @@ Dans **Sources → Indexation**, le bloc repliable **Priorité de recherche** pe
 **Collections et bibliothèques**
 
 Chaque collection a sa propre cadence : `live` (à la demande), `hourly`, `daily` (par défaut), `weekly` ou toutes les N heures, de 1 à 168. Certaines sources imposent un délai minimum. Les bibliothèques se mettent à jour avec leurs collections. Cette cadence est indépendante de la priorité de recherche de releases ; **Actualiser**, dans la même section, relance immédiatement une collection ou toutes celles d’une bibliothèque.
+
+Le mode **Catalogue Alkodiques intégral** alimente directement la bibliothèque Remix depuis les titres Alkodiques reconnus localement, sans plafond de 5 000 titres. Les collections ne définissent alors que les recommandations facultatives. Les filtres et droits habituels restent appliqués. [Configuration et limites](ALKODIQUES.fr.md#catalogue-intégral-et-recommandations-indépendantes).

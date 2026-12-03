@@ -954,10 +954,9 @@ func (c *Catalog) browseWhereTier(f core.Filter, membershipOnly bool, tier brows
 		if len(f.IncludeKeys) == 0 {
 			conds = append(conds, "1=0")
 		} else {
-			conds = append(conds, "t.key IN ("+placeholders(len(f.IncludeKeys))+")")
-			for _, k := range f.IncludeKeys {
-				args = append(args, k)
-			}
+			cond, a := c.keyMembership("t.key", false, f.IncludeKeys)
+			conds = append(conds, cond)
+			args = append(args, a...)
 		}
 	}
 	if len(f.ExcludeKeys) > 0 {

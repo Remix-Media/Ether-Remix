@@ -37,3 +37,5 @@ Under **Sources → Indexing**, the collapsible **Search priority** block moves 
 **Collections and libraries**
 
 Each collection has its own schedule: `live` (on demand), `hourly`, `daily` (default), `weekly` or every N hours, from 1 to 168. Some sources enforce a minimum delay. Libraries update along with their collections. This schedule is independent of release-search priority; **Refresh**, in the same section, immediately refreshes a collection or every collection in a library.
+
+The **Full Alkodiques catalogue** mode populates a Remix library directly from locally recognized Alkodiques titles, without a 5,000-title cap. Collections then define optional recommendations only. Existing filters and permissions still apply. The collection cap itself is unchanged, and disabling Alkodiques leaves this library empty. [Setup and limits (French)](ALKODIQUES.fr.md#catalogue-intégral-et-recommandations-indépendantes).

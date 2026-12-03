@@ -32,7 +32,7 @@ func (s *Service) pseJellyfinThemesFrom(ctx context.Context, v *core.User, theme
 	positions := make(map[int]int)
 	explicit := frontend.ThemeExplicit(v)
 	for _, part := range themes.Themes() {
-		if !frontend.IsThemeSection(part.Section) || len(part.Rows) == 0 ||
+		if !frontend.IsThemeSection(part.Section) || (len(part.Rows) == 0 && part.LibraryKeys == nil) ||
 			!frontend.ThemeAllowed(v, part.Section) || (part.VisibleTo != nil && !part.VisibleTo(v)) {
 			continue
 		}
@@ -255,7 +255,11 @@ func (s *Service) pseJellyfinThemeMembership(ctx context.Context, v *core.User, 
 		allRows := viewID == "" || viewID == theme.view.ID
 		found = found || allRows
 		for _, part := range theme.parts {
-			for _, row := range part.Rows {
+			rows := part.Rows
+			if allRows {
+				rows = frontend.PSEThemeLibraryRows(part)
+			}
+			for _, row := range rows {
 				if !allRows && viewID != pseJellyfinThemeRowID(theme.view.ID, row.ID) {
 					continue
 				}
