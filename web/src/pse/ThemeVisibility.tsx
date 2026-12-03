@@ -40,11 +40,13 @@ export const validThemeVisibility = (p?: ThemeVisibilityPolicy) =>
 
 export function ThemeVisibility({
   policy,
+  contentMode,
   alkoEnabled = false,
   onChange,
   collections,
   type,
 }: {
+  contentMode?: "collections" | "alko";
   alkoEnabled?: boolean;
   policy?: ThemeVisibilityPolicy;
   onChange: (p: ThemeVisibilityPolicy) => void;
@@ -60,7 +62,12 @@ export function ThemeVisibility({
   } | null>(null);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
-  const signature = JSON.stringify({ collections, type, visibility: p });
+  const signature = JSON.stringify({
+    collections,
+    type,
+    visibility: p,
+    ...(contentMode ? { contentMode } : {}),
+  });
   const change = (i: number, patch: Partial<VisibilityRule>) =>
     onChange({ ...p, rules: p.rules.map((r, j) => (i === j ? { ...r, ...patch } : r)) });
   const move = (i: number, delta: number) => {
@@ -85,8 +92,8 @@ export function ThemeVisibility({
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
-            checked={p.availability === "alko"}
-            disabled={!alkoEnabled && p.availability !== "alko"}
+            checked={contentMode === "alko" || p.availability === "alko"}
+            disabled={contentMode === "alko" || (!alkoEnabled && p.availability !== "alko")}
             onChange={(e) => onChange({ ...p, availability: e.target.checked ? "alko" : "" })}
           />
           {L(

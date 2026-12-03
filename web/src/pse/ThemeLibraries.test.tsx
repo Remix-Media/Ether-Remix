@@ -98,6 +98,7 @@ it("renames a library and turns it into a Movies & shows library", async () => {
     type: "mixed",
     collections: ["1", "2"],
     allLanguages: false,
+    contentMode: "collections",
   });
 });
 
@@ -190,4 +191,35 @@ it("creates a source-only library shared with selected viewers", async () => {
   const body = JSON.parse(String(calls.find((call) => call.init?.method === "POST")!.init!.body));
   expect(body.sourceIds).toEqual(["indexer:lumio"]);
   expect(body.users).toEqual([7]);
+});
+
+it("creates a full Alkodiques library without recommendation collections", async () => {
+  const calls: { path: string; init?: RequestInit }[] = [];
+  apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+    calls.push({ path, init });
+    return { libraries: [], collections: cols, presets: [], max: 99, alkoEnabled: true };
+  });
+  render(<ThemeLibraries />);
+  fireEvent.change(await screen.findByLabelText(/Library name|Nom de la bibliothèque/), {
+    target: { value: "Alkodiques" },
+  });
+  const create = screen.getByRole("button", { name: /Create library|Créer la bibliothèque/ });
+  expect(create).toBeDisabled();
+  fireEvent.click(
+    screen.getByRole("button", { name: /Library content|Contenu de la bibliothèque/ }),
+  );
+  fireEvent.click(
+    await screen.findByRole("option", {
+      name: /Full Alkodiques catalogue|Catalogue Alkodiques intégral/,
+    }),
+  );
+  expect(create).toBeEnabled();
+  fireEvent.click(create);
+  await waitFor(() => expect(calls.some((c) => c.init?.method === "POST")).toBe(true));
+  expect(JSON.parse(String(calls.find((c) => c.init?.method === "POST")!.init!.body))).toEqual({
+    name: "Alkodiques",
+    type: "movie",
+    collections: [],
+    contentMode: "alko",
+  });
 });

@@ -53,6 +53,9 @@ type PSEThemeRow struct {
 
 // PSETheme est une bibliothèque à thème.
 type PSETheme struct {
+	// LibraryKeys supplies independent library membership; Rows remain recommendations.
+	LibraryKeys func(context.Context) []core.RatingKey
+
 	// FilterKeys applies the library-local membership policy before pagination and grants.
 	FilterKeys func(context.Context, []core.RatingKey) []core.RatingKey
 
@@ -110,11 +113,28 @@ func CurrentPSEThemes() PSEThemes {
 
 // PSEThemeRowKeys preserves the collection's order and applies only this library's policy.
 func PSEThemeRowKeys(ctx context.Context, t PSEThemes, th PSETheme, row string, user *core.User) []core.RatingKey {
-	keys := t.RowKeys(ctx, row, user)
+	var keys []core.RatingKey
+	if th.LibraryKeys != nil && row == th.CatalogRowID() {
+		keys = th.LibraryKeys(ctx)
+	} else {
+		keys = t.RowKeys(ctx, row, user)
+	}
 	if th.FilterKeys != nil && len(keys) > 0 {
 		return th.FilterKeys(ctx, keys)
 	}
 	return keys
+}
+
+// CatalogRowID is scoped to a library part, never to a source collection.
+func (th PSETheme) CatalogRowID() string { return fmt.Sprintf("remix-library-%d", th.Section) }
+
+// PSEThemeLibraryRows describes membership independently of recommendation rows.
+// The synthetic row also exposes the complete library as a Stremio catalogue.
+func PSEThemeLibraryRows(th PSETheme) []PSEThemeRow {
+	if th.LibraryKeys != nil {
+		return []PSEThemeRow{{ID: th.CatalogRowID(), Title: th.Title, LangFree: th.AllLanguages}}
+	}
+	return th.Rows
 }
 
 // PSEThemeKeys renvoie les titres de toutes les rangées d'une bibliothèque,
@@ -122,7 +142,7 @@ func PSEThemeRowKeys(ctx context.Context, t PSEThemes, th PSETheme, row string, 
 func PSEThemeKeys(ctx context.Context, t PSEThemes, th PSETheme, user *core.User) []core.RatingKey {
 	seen := map[core.RatingKey]bool{}
 	out := []core.RatingKey{}
-	for _, r := range th.Rows {
+	for _, r := range PSEThemeLibraryRows(th) {
 		for _, k := range PSEThemeRowKeys(ctx, t, th, r.ID, user) {
 			if !seen[k] {
 				seen[k] = true
@@ -268,7 +288,7 @@ func themeGrantKeys(viewer *core.User) map[core.RatingKey]bool {
 		if !ThemeAllowed(viewer, th.Section) || (th.VisibleTo != nil && !th.VisibleTo(viewer)) {
 			continue
 		}
-		for _, r := range th.Rows {
+		for _, r := range PSEThemeLibraryRows(th) {
 			keys := PSEThemeRowKeys(ctx, t, th, r.ID, reader)
 			if keys == nil {
 				complete = false

@@ -343,3 +343,56 @@ func TestPSEThemeVisibilityBeforePaginationAndAcrossLibraries(t *testing.T) {
 		}
 	}
 }
+
+func TestIndependentThemeCatalogueKeepsBrowseRowsAndParentalControls(t *testing.T) {
+	viewer := &core.User{ID: 17, AllowedLibraries: []core.LibraryID{5100, 5101}, MaxContentRating: "PG"}
+	s := jellyfinThemeViewsFixture(t, viewer)
+	part := frontend.PSETheme{Section: 5101, Title: "Alko", Type: core.TypeMovie,
+		LibraryKeys: func(context.Context) []core.RatingKey {
+			return []core.RatingKey{core.MovieKey(1), core.MovieKey(2), core.MovieKey(3)}
+		},
+		Rows: []frontend.PSEThemeRow{{ID: "pick", Title: "Sélection"}},
+	}
+	source := jellyfinThemeViewsSource{parts: []frontend.PSETheme{part}, keys: map[string][]core.RatingKey{"pick": {core.MovieKey(1)}}}
+	frontend.SetPSEThemes(source)
+	ctx := t.Context()
+	page, err := s.LibraryItems(ctx, viewer, core.Device{}, "5101", frontend.ItemQuery{Offset: 1, Limit: 1})
+	if err != nil || page.Total != 2 || len(page.Items) != 1 || page.Items[0].Key != core.MovieKey(3) {
+		t.Fatalf("page=%+v err=%v", page, err)
+	}
+	rows, err := s.PSEThemeRowViews(ctx, viewer, "5101")
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	row, err := s.LibraryItems(ctx, viewer, core.Device{}, rows[0].ID, frontend.ItemQuery{})
+	if err != nil || row.Total != 1 || row.Items[0].Key != core.MovieKey(1) {
+		t.Fatal(row, err)
+	}
+	cats, err := s.PSEThemeCatalogs(ctx, viewer)
+	if err != nil || len(cats) != 2 || cats[0].ID != part.CatalogRowID() {
+		t.Fatal(cats, err)
+	}
+	titles, err := s.PSEThemeCatalogTitles(ctx, viewer, "movie", part.CatalogRowID())
+	if err != nil || len(titles) != 2 {
+		t.Fatal(titles, err)
+	}
+	if !frontend.PSEThemeGrant(viewer, &core.Title{Key: core.MovieKey(3)}) {
+		t.Fatal("catalogue-only title not granted")
+	}
+	source.parts[0].Rows = nil
+	frontend.SetPSEThemes(source)
+	if views := s.pseJellyfinThemes(ctx, viewer); len(views) != 1 {
+		t.Fatal("library without recommendations missing")
+	}
+	cats, err = s.PSEThemeCatalogs(ctx, viewer)
+	if err != nil || len(cats) != 1 {
+		t.Fatal(cats, err)
+	}
+	viewer.AllowedLibraries = []core.LibraryID{5100}
+	if _, err := s.LibraryItems(ctx, viewer, core.Device{}, "5101", frontend.ItemQuery{}); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("denied library: %v", err)
+	}
+	if frontend.PSEThemeGrant(viewer, &core.Title{Key: core.MovieKey(3)}) {
+		t.Fatal("denied grant")
+	}
+}

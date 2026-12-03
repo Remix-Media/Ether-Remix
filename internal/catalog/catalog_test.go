@@ -525,3 +525,19 @@ func TestTitlesInFilterBatch(t *testing.T) {
 		t.Fatalf("TitleInFilter = %v, %v", one, err)
 	}
 }
+
+func TestBrowseLargeIncludeKeysUsesBoundSet(t *testing.T) {
+	ctx := t.Context()
+	c := newTestCatalog(t, fakeTMDB(t))
+	if _, err := c.Get(ctx, core.MovieKey(550)); err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]core.RatingKey, 40000)
+	for i := range keys {
+		keys[i] = core.MovieKey(int64(i + 1))
+	}
+	page, err := c.Browse(ctx, core.BrowseQuery{Filter: core.Filter{Type: core.TypeMovie, IncludeKeys: keys}, Limit: 1})
+	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].Key != core.MovieKey(550) {
+		t.Fatalf("page=%+v err=%v", page, err)
+	}
+}

@@ -92,6 +92,7 @@ Screenshots from a real installation with its configured sources and libraries.
 <summary><strong>Catalogue, availability and searching: key distinctions</strong></summary>
 
 - A catalogue entry does not guarantee playback. “Playable only” uses known releases and your criteria; search, watchlists and resume keep their own rules.
+- **Full Alkodiques catalogue**: separates Remix library content from optional recommendations, without a 5,000-title library cap. Covers locally recognized titles, with existing filters and permissions.
 - Alkodiques includes accepted references from synchronization and SFR searches; titles without a file remain prioritized for search. StreamFusion checks the links. A show may appear as soon as one episode is available.
 - Automatic searching prepares references without downloading or debriding files; external addons may make their own calls. Initial show searches cover S01E01, not a whole season.
 - Disabling automatic searching keeps the index. Changing its budgets, timing or sources preserves playback caches.

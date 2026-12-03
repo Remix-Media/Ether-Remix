@@ -91,7 +91,7 @@ func (s *Server) pseWithThemes(u *frontend.User, secs []Section) []Section {
 	explicit := frontend.ThemeExplicit(u)
 	out := secs
 	for _, th := range t.Themes() {
-		if (visible[th.Type] || explicit) && len(th.Rows) > 0 && (th.VisibleTo == nil || th.VisibleTo(u)) && frontend.ThemeAllowed(u, th.Section) {
+		if (visible[th.Type] || explicit) && (len(th.Rows) > 0 || th.LibraryKeys != nil) && (th.VisibleTo == nil || th.VisibleTo(u)) && frontend.ThemeAllowed(u, th.Section) {
 			out = append(out, s.pseThemeSection(th))
 		}
 	}

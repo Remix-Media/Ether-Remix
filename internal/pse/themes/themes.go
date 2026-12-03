@@ -62,6 +62,8 @@ const (
 
 // Library est une bibliothèque à thème.
 type Library struct {
+	ContentMode string `json:"contentMode,omitempty"` // collections (legacy) or alko
+
 	Visibility *VisibilityPolicy `json:"visibility,omitempty"`
 
 	SourceIDs []string `json:"sourceIds,omitempty"` // optional sources added by the console
@@ -140,7 +142,7 @@ func (s *Service) SetSectionReservations(read func(context.Context, *sql.Tx) ([]
 
 // Reload relit les bibliothèques et le nom des collections.
 func (s *Service) Reload(ctx context.Context) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, type, collections, position, all_languages, preset_id, users_json, visibility_json FROM pse_theme_libraries ORDER BY position, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, type, collections, position, all_languages, preset_id, users_json, visibility_json, content_mode FROM pse_theme_libraries ORDER BY position, id`)
 	if err != nil {
 		return err
 	}
@@ -150,7 +152,7 @@ func (s *Service) Reload(ctx context.Context) error {
 		var l Library
 		var raw, users, visibility string
 		var all int
-		if err := rows.Scan(&l.ID, &l.Name, &l.Type, &raw, &l.Position, &all, &l.Preset, &users, &visibility); err != nil {
+		if err := rows.Scan(&l.ID, &l.Name, &l.Type, &raw, &l.Position, &all, &l.Preset, &users, &visibility, &l.ContentMode); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(visibility), &l.Visibility); err != nil {
@@ -210,7 +212,7 @@ func (s *Service) Libraries() []Library {
 	defer s.mu.RUnlock()
 	out := make([]Library, len(s.libs))
 	for i, l := range s.libs {
-		l.Collections = append([]string(nil), l.Collections...)
+		l.Collections = append([]string{}, l.Collections...)
 		l.Visibility = cloneVisibility(l.Visibility)
 		if l.Users != nil {
 			p := *l.Users
@@ -232,6 +234,11 @@ func (s *Service) themes(availability bool) []frontend.PSETheme {
 	defer s.mu.RUnlock()
 	out := make([]frontend.PSETheme, 0, len(s.libs))
 	for _, l := range s.libs {
+		// Background discovery keeps using recommendations, including titles
+		// not yet present in the accepted Alkodiques snapshot.
+		if !availability {
+			l.ContentMode = ContentCollections
+		}
 		if !availability && l.Visibility != nil {
 			l.Visibility = cloneVisibility(l.Visibility)
 			l.Visibility.Availability = ""
@@ -244,7 +251,7 @@ func (s *Service) themes(availability bool) []frontend.PSETheme {
 				s.theme(l, l.Section(), l.Name+movieSuffix, core.TypeMovie, true),
 				s.theme(l, l.ShowSection(), l.Name+showSuffix, core.TypeShow, true),
 			} {
-				if len(th.Rows) > 0 {
+				if len(th.Rows) > 0 || th.LibraryKeys != nil {
 					out = append(out, th)
 				}
 			}
@@ -261,6 +268,13 @@ func (s *Service) themes(availability bool) []frontend.PSETheme {
 // du type (ou mixtes).
 func (s *Service) theme(l Library, section int, title string, typ core.MediaType, filter bool) frontend.PSETheme {
 	th := frontend.PSETheme{Section: section, Title: title, LibraryTitle: l.Name, Type: typ, AllLanguages: l.AllLanguages}
+	if l.ContentMode == ContentAlko {
+		th.LibraryKeys = func(ctx context.Context) []core.RatingKey {
+			keys, _ := s.AlkoKeys(ctx, string(typ))
+			return keys
+		}
+		l.Visibility = alkoVisibility(l.Visibility)
+	}
 	if l.Visibility != nil {
 		policy := cloneVisibility(l.Visibility)
 		th.FilterKeys = func(ctx context.Context, keys []core.RatingKey) []core.RatingKey {
@@ -276,7 +290,7 @@ func (s *Service) theme(l Library, section int, title string, typ core.MediaType
 		policy = *l.Users
 		policy.IDs = append([]int64(nil), policy.IDs...)
 	}
-	public := false
+	public := l.ContentMode == ContentAlko
 	roots := []string{}
 	for _, id := range l.Collections {
 		if filter && s.types[id] != "" && s.types[id] != "mixed" && s.types[id] != string(typ) {
@@ -347,6 +361,12 @@ func (s *Service) AllKeys(ctx context.Context, typ core.MediaType) []core.Rating
 }
 
 func (s *Service) clean(ctx context.Context, l Library) (Library, error) {
+	if !validContentMode(l.ContentMode) {
+		return l, invalid("mode de contenu inconnu")
+	}
+	if l.ContentMode == "" {
+		l.ContentMode = ContentCollections
+	}
 	if _, err := compileVisibility(l.Visibility); err != nil {
 		return l, invalid("règles de visibilité : %v", err)
 	}
@@ -376,7 +396,7 @@ func (s *Service) clean(ctx context.Context, l Library) (Library, error) {
 		return l, err
 	}
 	seen := map[string]bool{}
-	var cols []string
+	cols := []string{}
 	for _, c := range l.Collections {
 		c = strings.TrimSpace(c)
 		if c != "" && !seen[c] {
@@ -384,7 +404,7 @@ func (s *Service) clean(ctx context.Context, l Library) (Library, error) {
 			cols = append(cols, c)
 		}
 	}
-	if len(cols) == 0 {
+	if len(cols) == 0 && l.ContentMode != ContentAlko {
 		return l, invalid("choisissez au moins une collection")
 	}
 	if len(cols) > 60 {
@@ -454,8 +474,8 @@ func (s *Service) Create(ctx context.Context, l Library) (Library, error) {
 		b, _ := json.Marshal(l.Users)
 		users = string(b)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO pse_theme_libraries(id, name, type, collections, position, created_at, all_languages, preset_id, users_json, visibility_json) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		l.ID, l.Name, l.Type, string(raw), l.Position, time.Now().Unix(), boolInt(l.AllLanguages), l.Preset, users, visibilityJSON(l.Visibility)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO pse_theme_libraries(id, name, type, collections, position, created_at, all_languages, preset_id, users_json, visibility_json, content_mode) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		l.ID, l.Name, l.Type, string(raw), l.Position, time.Now().Unix(), boolInt(l.AllLanguages), l.Preset, users, visibilityJSON(l.Visibility), l.ContentMode); err != nil {
 		return l, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -466,6 +486,15 @@ func (s *Service) Create(ctx context.Context, l Library) (Library, error) {
 
 // Update remplace le nom, le type et les rangées d'une bibliothèque.
 func (s *Service) Update(ctx context.Context, l Library) (Library, error) {
+	// Older clients can rename a library without resetting its content mode.
+	if l.ContentMode == "" {
+		for _, saved := range s.Libraries() {
+			if saved.ID == l.ID {
+				l.ContentMode = saved.ContentMode
+				break
+			}
+		}
+	}
 	l, err := s.clean(ctx, l)
 	if err != nil {
 		return l, err
@@ -476,7 +505,7 @@ func (s *Service) Update(ctx context.Context, l Library) (Library, error) {
 		b, _ := json.Marshal(l.Users)
 		users = string(b)
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE pse_theme_libraries SET name=?, type=?, collections=?, all_languages=?, users_json=CASE WHEN ? THEN ? ELSE users_json END, visibility_json=CASE WHEN ? THEN ? ELSE visibility_json END WHERE id=?`, l.Name, l.Type, string(raw), boolInt(l.AllLanguages), l.Users != nil, users, l.Visibility != nil, visibilityJSON(l.Visibility), l.ID)
+	res, err := s.db.ExecContext(ctx, `UPDATE pse_theme_libraries SET name=?, type=?, collections=?, all_languages=?, users_json=CASE WHEN ? THEN ? ELSE users_json END, visibility_json=CASE WHEN ? THEN ? ELSE visibility_json END, content_mode=? WHERE id=?`, l.Name, l.Type, string(raw), boolInt(l.AllLanguages), l.Users != nil, users, l.Visibility != nil, visibilityJSON(l.Visibility), l.ContentMode, l.ID)
 	if err != nil {
 		return l, err
 	}

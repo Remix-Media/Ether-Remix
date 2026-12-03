@@ -273,3 +273,43 @@ func TestPSEThemeVisibilityFiltersLibraryAndRow(t *testing.T) {
 		t.Fatal("canonical library affected")
 	}
 }
+
+type pseIndependentThemes struct{ rows []frontend.PSEThemeRow }
+
+func (f pseIndependentThemes) Themes() []frontend.PSETheme {
+	return []frontend.PSETheme{{Section: 5101, Title: "Alko", Type: core.TypeMovie, Rows: f.rows,
+		LibraryKeys: func(context.Context) []core.RatingKey { return []core.RatingKey{fightClub.Key, alien.Key} }}}
+}
+func (f pseIndependentThemes) RowKeys(context.Context, string, *core.User) []core.RatingKey {
+	return []core.RatingKey{fightClub.Key}
+}
+
+func TestPSEIndependentCatalogueWithoutRecommendations(t *testing.T) {
+	frontend.SetPSEThemes(pseIndependentThemes{})
+	t.Cleanup(func() { frontend.SetPSEThemes(nil) })
+	f := newFixture()
+	defer f.srv.Close()
+	mc := decodeJSON(t, f.get(t, "/library/sections", jsonAccept...))
+	found := false
+	for _, d := range mc["Directory"].([]any) {
+		if d.(map[string]any)["key"] == "5101" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("catalogue without rows missing")
+	}
+	f.get(t, "/library/sections/5101/all?type=1", jsonAccept...)
+	if got := f.catalog.lastQ.Filter.IncludeKeys; !slices.Equal(got, []core.RatingKey{fightClub.Key, alien.Key}) {
+		t.Fatal(got)
+	}
+	frontend.SetPSEThemes(pseIndependentThemes{rows: []frontend.PSEThemeRow{{ID: "pick", Title: "Sélection"}}})
+	f.get(t, "/library/sections/5101/all?type=1&pseRow=pick", jsonAccept...)
+	if got := f.catalog.lastQ.Filter.IncludeKeys; !slices.Equal(got, []core.RatingKey{fightClub.Key}) {
+		t.Fatal(got)
+	}
+	f.get(t, "/library/sections/5101/all?type=1", jsonAccept...)
+	if got := f.catalog.lastQ.Filter.IncludeKeys; len(got) != 2 {
+		t.Fatal("recommendation changed library", got)
+	}
+}

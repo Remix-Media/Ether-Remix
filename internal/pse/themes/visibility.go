@@ -119,7 +119,7 @@ func (s *Service) visibilityPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Preview must never attach/create sources or write a draft library.
-	if len(l.Collections) > 60 || (l.Type != TypeMovie && l.Type != TypeShow && l.Type != TypeMixed) {
+	if !validContentMode(l.ContentMode) || len(l.Collections) > 60 || (l.Type != TypeMovie && l.Type != TypeShow && l.Type != TypeMixed) {
 		apiJSON(w, http.StatusBadRequest, map[string]string{"error": "bibliothèque invalide"})
 		return
 	}
@@ -129,14 +129,23 @@ func (s *Service) visibilityPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	seen := map[core.RatingKey]bool{}
 	keys := []core.RatingKey{}
-	for _, id := range l.Collections {
-		for _, k := range s.RowKeys(r.Context(), id, nil) {
-			if l.Type == TypeMovie && k.Kind() != core.KindMovie && (k.Kind() != core.KindLocal || k.IsPluginKey()) || l.Type == TypeShow && k.Kind() != core.KindShow {
-				continue
-			}
-			if !seen[k] {
-				seen[k] = true
-				keys = append(keys, k)
+	if l.ContentMode == ContentAlko {
+		var err error
+		keys, err = s.AlkoKeys(r.Context(), l.Type)
+		if err != nil {
+			apiJSON(w, http.StatusInternalServerError, map[string]string{"error": "aperçu indisponible"})
+			return
+		}
+	} else {
+		for _, id := range l.Collections {
+			for _, k := range s.RowKeys(r.Context(), id, nil) {
+				if l.Type == TypeMovie && k.Kind() != core.KindMovie && (k.Kind() != core.KindLocal || k.IsPluginKey()) || l.Type == TypeShow && k.Kind() != core.KindShow {
+					continue
+				}
+				if !seen[k] {
+					seen[k] = true
+					keys = append(keys, k)
+				}
 			}
 		}
 	}
