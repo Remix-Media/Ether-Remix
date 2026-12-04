@@ -43,10 +43,10 @@ func TestPruneSelectionOnlyWhenCriteriaChange(t *testing.T) {
 	insertRejected()
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if sig := a.pruneSelectionIfChanged(canceled, "", nil); sig != "" || count() != 1 {
+	if sig := a.pruneSelectionIfChanged(canceled, "", nil, 0); sig != "" || count() != 1 {
 		t.Fatalf("failed pass remembered: sig=%q rows=%d", sig, count())
 	}
-	sig := a.pruneSelectionIfChanged(ctx, "", nil)
+	sig := a.pruneSelectionIfChanged(ctx, "", nil, 0)
 	if sig == "" || count() != 0 {
 		t.Fatalf("first pass: sig=%q rows=%d", sig, count())
 	}
@@ -54,11 +54,11 @@ func TestPruneSelectionOnlyWhenCriteriaChange(t *testing.T) {
 	if again := a.pruneSelectionIfChanged(ctx, sig, nil); again != sig || count() != 1 {
 		t.Fatalf("unchanged criteria re-scanned: rows=%d", count())
 	}
-	changed := a.pruneSelectionIfChanged(ctx, sig, []core.RatingKey{core.MovieKey(7)})
+	changed := a.pruneSelectionIfChanged(ctx, sig, []core.RatingKey{core.MovieKey(7)}, 0)
 	if changed == sig || count() != 0 {
 		t.Fatalf("changed criteria ignored: rows=%d", count())
 	}
-	if a.pseSelectionSignature([]core.RatingKey{3, 1}) != a.pseSelectionSignature([]core.RatingKey{1, 3}) {
+	if a.pseSelectionSignature([]core.RatingKey{3, 1}, 0) != a.pseSelectionSignature([]core.RatingKey{1, 3}, 0) {
 		t.Fatal("signature depends on exemption order")
 	}
 }

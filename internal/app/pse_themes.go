@@ -86,6 +86,9 @@ func (a *App) runPSELangExempt(ctx context.Context, svc *themes.Service, kick <-
 	st := releasedb.NewStore(a.db)
 	// pruneSig : empreinte des critères au dernier nettoyage réussi.
 	var pruneSig string
+	// written, last : dernière liste d'exceptions enregistrée.
+	var written bool
+	var last []core.RatingKey
 	t := time.NewTicker(pseLangExemptEvery)
 	defer t.Stop()
 	for {
@@ -94,18 +97,34 @@ func (a *App) runPSELangExempt(ctx context.Context, svc *themes.Service, kick <-
 			a.log.Warn("collections SeerrCatalog Ether-Remix non mises à jour", "err", err)
 		}
 		selectionReady := true
-		before := a.pseLibraryLangKeys()
-		libKeys, libErr := a.pseLibraryLang(run)
-		exempt := append(svc.ExemptKeys(run), libKeys...)
+		themeKeys := svc.ExemptKeys(run)
+		// Budget propre : le parcours des bibliothèques ne prend rien aux thèmes.
+		libRun, libCancel := context.WithTimeout(ctx, 2*time.Minute)
+		lang, libErr := a.pseLibraryLang(libRun)
+		libCancel()
 		if libErr != nil {
-			// Ne pas retirer des exceptions faute d'avoir pu les relire.
+			// La liste précédente reste exemptée ; rien n'est nettoyé.
 			selectionReady = false
 			a.log.Warn("bibliothèques « toutes langues » non relues", "err", libErr)
-		} else if err := st.SetLangExempt(run, exempt); err != nil {
-			selectionReady = false
-			a.log.Warn("exceptions de langue Ether-Remix non enregistrées", "err", err)
-		} else if !slices.Equal(before, libKeys) {
-			a.pseLibraryListsChanged()
+		}
+		exempt := append(slices.Clone(themeKeys), lang.keys...)
+		slices.Sort(exempt)
+		exempt = slices.Compact(exempt)
+		// Sans aucune relecture réussie, la table en place est conservée. Elle
+		// n'est réécrite que si la liste change.
+		if lang.loaded && (!written || !slices.Equal(exempt, last)) {
+			write, writeCancel := context.WithTimeout(ctx, time.Minute)
+			err := st.SetLangExempt(write, exempt)
+			writeCancel()
+			if err != nil {
+				selectionReady = false
+				a.log.Warn("exceptions de langue Ether-Remix non enregistrées", "err", err)
+			} else {
+				written, last = true, exempt
+				a.pseLangPublish(lang)
+			}
+		} else if lang.loaded {
+			a.pseLangPublish(lang)
 		}
 		cancel()
 		// Large catalogues need an independent budget: Seerr and language updates
@@ -119,7 +138,9 @@ func (a *App) runPSELangExempt(ctx context.Context, svc *themes.Service, kick <-
 		}
 		// Run after language exemptions and scoped profiles have been refreshed.
 		if selectionReady {
-			pruneSig = a.pruneSelectionIfChanged(ctx, pruneSig, exempt)
+			// Un ajout n'invalide aucune référence : seuls les retraits des
+			// bibliothèques relancent le nettoyage.
+			pruneSig = a.pruneSelectionIfChanged(ctx, pruneSig, themeKeys, lang.removals)
 		}
 		select {
 		case <-ctx.Done():
@@ -133,7 +154,7 @@ func (a *App) runPSELangExempt(ctx context.Context, svc *themes.Service, kick <-
 // pseSelectionSignature résume tout ce dont dépend acceptReference, hors
 // langue originale du catalogue : profils qualité et leurs membres,
 // exceptions de langue, filtre « lisible uniquement » et filtre VF.
-func (a *App) pseSelectionSignature(exempt []core.RatingKey) string {
+func (a *App) pseSelectionSignature(exempt []core.RatingKey, libraryRemovals int) string {
 	keys := append([]core.RatingKey(nil), exempt...)
 	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 	raw, _ := json.Marshal(struct {
@@ -142,7 +163,8 @@ func (a *App) pseSelectionSignature(exempt []core.RatingKey) string {
 		Exempt   []core.RatingKey
 		Playable releasedb.PlayableSettings
 		French   frenchcat.Settings
-	}{quality.Active(a.db), quality.Signature(a.db), keys, releasedb.Playable(), frenchcat.Current()})
+		Removals int
+	}{quality.Active(a.db), quality.Signature(a.db), keys, releasedb.Playable(), frenchcat.Current(), libraryRemovals})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
@@ -150,8 +172,8 @@ func (a *App) pseSelectionSignature(exempt []core.RatingKey) string {
 // pruneSelectionIfChanged ne relit toutes les références que si les critères
 // ont changé depuis le dernier nettoyage réussi : les nouvelles références
 // sont déjà filtrées à l'écriture. Renvoie l'empreinte à mémoriser.
-func (a *App) pruneSelectionIfChanged(ctx context.Context, last string, exempt []core.RatingKey) string {
-	sig := a.pseSelectionSignature(exempt)
+func (a *App) pruneSelectionIfChanged(ctx context.Context, last string, exempt []core.RatingKey, libraryRemovals int) string {
+	sig := a.pseSelectionSignature(exempt, libraryRemovals)
 	if sig == last {
 		a.log.Debug("critères des références inchangés, nettoyage ignoré")
 		return last

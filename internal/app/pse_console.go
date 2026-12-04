@@ -70,7 +70,7 @@ type pseRuntime struct {
 	// exemptKick relance la mise à jour des exceptions de langue.
 	exemptKick chan struct{}
 	// libraryLang : titres des bibliothèques Ether « toutes langues » (mu).
-	libraryLang []core.RatingKey
+	libraryLang pseLangState
 	// seerrSig résume les derniers titres SeerrCatalog rangés.
 	seerrSig  atomic.Value
 	lfmOnce   sync.Once

@@ -13,7 +13,7 @@ const N = (n: number) => n.toLocaleString(getLocale());
 type Options = {
   sources: "" | "alko" | "all";
   allLanguages: boolean;
-  count: number;
+  count?: number;
   limit: number;
   indexer: { enabled: boolean; daily: number };
 };
@@ -28,7 +28,7 @@ export function LibraryRemixOptions({ library }: { library: Library }) {
 }
 
 /** Ce qu'implique « toutes langues », selon l'état de l'indexeur. */
-function Consequences({ options }: { options: Options }) {
+function Consequences({ options }: { options: Options & { count: number } }) {
   return (
     <div style={{ display: "grid", gap: "0.75rem" }}>
       <p>
@@ -88,14 +88,14 @@ function RemixChoices({ id }: { id: number }) {
       setSaving(false);
     }
   };
-  const tooLarge = options.count > options.limit;
+  const tooLarge = (options.count ?? 0) > options.limit;
   const toggleLanguages = async (allLanguages: boolean) => {
     if (!allLanguages) return save({ allLanguages });
     setSaving(true);
     let current: Options;
     try {
-      // Relu à l'instant : la bibliothèque ou l'indexeur ont pu changer.
-      current = await apiFetch<Options>(path);
+      // Compté à l'instant : la bibliothèque ou l'indexeur ont pu changer.
+      current = await apiFetch<Options>(`${path}?count=1`);
       setSaved(current);
     } catch (e) {
       toast.error(errorMessage(e));
@@ -103,10 +103,11 @@ function RemixChoices({ id }: { id: number }) {
     } finally {
       setSaving(false);
     }
-    if (current.count > current.limit) return;
+    const count = current.count ?? 0;
+    if (count > current.limit) return;
     const ok = await confirmDialog({
       title: L("Activer « toutes langues » ?", "Turn on “all languages”?"),
-      message: <Consequences options={current} />,
+      message: <Consequences options={{ ...current, count }} />,
       confirmLabel: L("Activer", "Turn on"),
       cancelLabel: L("Annuler", "Cancel"),
     });
@@ -139,12 +140,12 @@ function RemixChoices({ id }: { id: number }) {
           tooLarge
             ? options.allLanguages
               ? L(
-                  `Suspendu : ${N(options.count)} titres, la limite est de ${N(options.limit)}.`,
-                  `Suspended: ${N(options.count)} titles, the limit is ${N(options.limit)}.`,
+                  `Suspendu : la bibliothèque dépasse la limite de ${N(options.limit)} titres.`,
+                  `Suspended: the library is above the ${N(options.limit)}-title limit.`,
                 )
               : L(
-                  `Indisponible : ${N(options.count)} titres, la limite est de ${N(options.limit)}.`,
-                  `Unavailable: ${N(options.count)} titles, the limit is ${N(options.limit)}.`,
+                  `Indisponible : la bibliothèque dépasse la limite de ${N(options.limit)} titres.`,
+                  `Unavailable: the library is above the ${N(options.limit)}-title limit.`,
                 )
             : L(
                 "Montre aussi les titres sans version française dans cette bibliothèque. Une confirmation explique les effets.",

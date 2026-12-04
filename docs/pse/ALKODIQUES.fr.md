@@ -76,7 +76,8 @@ Le même bloc propose **Toutes langues** : la grille, les listes d’épisodes e
 - L’activation demande une confirmation, qui indique le nombre de titres et l’état de la recherche automatique de releases.
 - Les titres deviennent des **exceptions de langue** : si la recherche automatique est active, ils sont cherchés en priorité (appels externes). Sinon rien n’est cherché ; avec « lisible uniquement », seuls les titres ayant déjà une source connue apparaissent. L’activer plus tard les fait chercher sans nouvelle confirmation.
 - Limite : **20 000 titres** par bibliothèque. Au-delà, l’activation est refusée ; une bibliothèque qui dépasse ensuite la limite est suspendue (aucune exception) jusqu’à repasser dessous.
-- La liste est relue après un changement du réglage puis périodiquement : l’effet peut prendre quelques instants.
+- La liste est relue après un changement du réglage puis périodiquement : l’effet peut prendre quelques instants. Un titre qui quitte une bibliothèque reste exempté pendant quelques relectures ; désactiver l’option le retire à la relecture suivante.
+- Une exception vaut pour le titre : ses releases en VO sont aussi acceptées s’il est lu depuis Films ou Séries. Avec des profils qualité actifs, ce sont eux qui décident des releases retenues.
 
 ## Bibliothèques limitées aux Alkodiques
 

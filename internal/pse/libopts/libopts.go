@@ -148,7 +148,9 @@ type Deps struct {
 
 type state struct {
 	Options
-	Count   int     `json:"count"`
+	// Count n'est rempli que si « toutes langues » est actif ou sur demande
+	// (?count=1) ; au-delà de la limite, ce n'est qu'un minimum.
+	Count   *int    `json:"count,omitempty"`
 	Limit   int     `json:"limit"`
 	Indexer Indexer `json:"indexer"`
 }
@@ -208,7 +210,7 @@ func Handler(d Deps) http.Handler {
 					return
 				}
 				if count > MaxLangTitles {
-					fail(w, http.StatusConflict, fmt.Sprintf("« Toutes langues » est limité à %d titres : cette bibliothèque en a %d.", MaxLangTitles, count))
+					fail(w, http.StatusConflict, fmt.Sprintf("« Toutes langues » est limité à %d titres : cette bibliothèque en a davantage.", MaxLangTitles))
 					return
 				}
 			}
@@ -227,9 +229,13 @@ func Handler(d Deps) http.Handler {
 			return
 		}
 		out := state{Options: Get(id), Limit: MaxLangTitles}
-		if out.Count, err = d.Count(r.Context(), id, out.Sources); err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
+		if out.AllLanguages || r.URL.Query().Get("count") == "1" {
+			count, err := d.Count(r.Context(), id, out.Sources)
+			if err != nil {
+				fail(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			out.Count = &count
 		}
 		if d.Indexer != nil {
 			out.Indexer = d.Indexer()
