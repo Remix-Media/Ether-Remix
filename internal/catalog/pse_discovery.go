@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"github.com/braedonsaunders/ether/internal/pse/alkoonly"
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
 	"strings"
 
@@ -18,7 +19,7 @@ const pseDiscoveryBatch = 400
 // pseDiscoveryAllowed renvoie les clés qui respectent pseCatalogWhere.
 // active est faux quand aucune règle Remix n'est activée.
 func (c *Catalog) pseDiscoveryAllowed(ctx context.Context, keys []core.RatingKey) (allowed map[core.RatingKey]bool, active bool, err error) {
-	conds, condArgs := pseCatalogWhere(nil, nil, core.Filter{CatalogViewerID: core.CatalogViewerID(ctx), PSELangFree: core.PSELangFree(ctx)}, c.now().Unix())
+	conds, condArgs := pseCatalogWhere(nil, nil, core.Filter{CatalogViewerID: core.CatalogViewerID(ctx), PSELangFree: core.PSELangFree(ctx), PSEThemed: core.PSEThemed(ctx)}, c.now().Unix())
 	if c.localMedia.Load() {
 		conds = append(conds, localMediaWhere(core.CatalogViewerID(ctx)))
 	}
@@ -66,8 +67,15 @@ func (c *Catalog) PSEDiscoveryKeys(ctx context.Context, keys []core.RatingKey) (
 	if err != nil || !active {
 		return keys, err
 	}
+	hidden, err := c.pseAlkoHidden(ctx, keys)
+	if err != nil {
+		return keys, err
+	}
 	out := make([]core.RatingKey, 0, len(keys))
 	for _, k := range keys {
+		if hidden[k] {
+			continue
+		}
 		if (!localmedia.IsKey(k) || allowed[k]) && (allowed[k] || c.isOwnerIncluded(k)) {
 			out = append(out, k)
 		}
@@ -96,9 +104,16 @@ func (c *Catalog) PSEDiscovery(ctx context.Context, items []core.Title) []core.T
 	if !active {
 		return items
 	}
+	hidden, err := c.pseAlkoHidden(ctx, keys)
+	if err != nil {
+		return nil
+	}
 	out := make([]core.Title, 0, len(items))
 	for i := range items {
 		t := &items[i]
+		if hidden[t.Key] {
+			continue
+		}
 		if localmedia.IsKey(t.Key) && !allowed[t.Key] {
 			continue
 		}
@@ -107,4 +122,48 @@ func (c *Catalog) PSEDiscovery(ctx context.Context, items []core.Title) []core.T
 		}
 	}
 	return out
+}
+
+// pseAlkoHidden désigne les films et séries retirés par « uniquement les
+// Alkodiques » : ni un ajout du propriétaire ni une sortie à venir ne les
+// ramène. Vide dans une bibliothèque Remix.
+func (c *Catalog) pseAlkoHidden(ctx context.Context, keys []core.RatingKey) (map[core.RatingKey]bool, error) {
+	hidden := map[core.RatingKey]bool{}
+	if core.PSEThemed(ctx) {
+		return hidden, nil
+	}
+	var check []core.RatingKey
+	for _, k := range keys {
+		if kind := k.Kind(); !localmedia.IsKey(k) && (kind == core.KindMovie && alkoonly.Active(core.TypeMovie) || kind == core.KindShow && alkoonly.Active(core.TypeShow)) {
+			check = append(check, k)
+		}
+	}
+	for start := 0; start < len(check); start += pseDiscoveryBatch {
+		batch := check[start:min(start+pseDiscoveryBatch, len(check))]
+		args := make([]any, len(batch))
+		for i, k := range batch {
+			args[i] = int64(k)
+			hidden[k] = true
+		}
+		// Un titre dont le spectateur a le fichier en local reste visible,
+		// comme dans les listes.
+		rows, err := c.db.QueryContext(ctx, "SELECT t.key FROM catalog_titles t WHERE t.key IN ("+placeholders(len(batch))+") AND ("+alkoonly.Member("t.key")+" OR "+localmedia.KnownSQL("t.key", core.CatalogViewerID(ctx))+")", args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var k int64
+			if err = rows.Scan(&k); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			delete(hidden, core.RatingKey(k))
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return hidden, nil
 }

@@ -127,7 +127,7 @@ func (u *unifiedSettleState) settled(viewer *core.User, client, query string, no
 // inside the request: a described query asked again after unifiedSettle
 // starts it, and the response stays Pending until it answers.
 func (s *Service) UnifiedSearch(ctx context.Context, viewer *core.Viewer, device core.Device, query string, q frontend.ItemQuery) (frontend.UnifiedSearchPage, error) {
-	ctx = core.WithCatalogViewer(core.WithExplicitSearch(ctx), viewer)
+	ctx = core.WithCatalogViewer(core.WithPSEUserSearch(core.WithExplicitSearch(ctx)), viewer) // PSE-HOOK: uniquement les Alkodiques
 	if core.SearchClientFrom(ctx) == "" && device.ID != "" {
 		ctx = core.WithSearchClient(ctx, device.ID)
 	}

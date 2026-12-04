@@ -28,10 +28,14 @@ func RebuildAlkoTitles(ctx context.Context, db *sql.DB) error {
 	// accepted episode references by their parent, counting each episode once.
 	// Force the covering primary-key index: the planner can otherwise choose
 	// the media-date index and read every encrypted payload row.
+	hint := " INDEXED BY sqlite_autoindex_pse_release_library_1"
+	if store.DialectOf(db) == store.Postgres {
+		hint = ""
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO pse_alko_titles(title_key,episodes)
 SELECT CASE WHEN title_key/1000000000000000=4 THEN 2000000000000000+(title_key%1000000000000000)/10000000 ELSE title_key END,
 COUNT(DISTINCT CASE WHEN title_key/1000000000000000=4 THEN title_key END)
-FROM pse_release_library INDEXED BY sqlite_autoindex_pse_release_library_1 WHERE release_id LIKE ? AND title_key/1000000000000000 IN (1,4) GROUP BY 1`, core.VerifiedFileIDPrefix+"%")
+FROM pse_release_library`+hint+` WHERE release_id LIKE ? AND title_key/1000000000000000 IN (1,4) GROUP BY 1`, core.VerifiedFileIDPrefix+"%")
 	if err != nil {
 		return err
 	}

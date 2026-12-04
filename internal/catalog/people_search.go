@@ -813,5 +813,8 @@ func (c *Catalog) PeopleTitles(ctx context.Context, viewer *core.User, query str
 			}
 		}
 	}
+	if pseAlkoSearching(ctx) { // PSE-HOOK: uniquement les Alkodiques — voir docs/pse/FORK.fr.md
+		return c.pseAlkoSearch(ctx, items, len(items))
+	}
 	return items, nil
 }

@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-03-full-alkodiques-library",
+    id: "2026-12-04-alkodiques-only",
     version: "current",
+    date: "2026-12-04",
+    title: ["Films et séries : uniquement les Alkodiques", "Movies and shows: Alkodiques only"],
+    items: [
+      [
+        "Un réglage par type, désactivé par défaut, limite les bibliothèques (hors bibliothèques Remix), l’accueil, les collections, les recommandations et, au choix, la recherche aux titres Alkodiques. Les fiches manquantes sont importées en arrière-plan, avec leur avancement dans la console.",
+        "A per-type setting, off by default, limits libraries (Remix libraries excepted), Home, collections, recommendations and optionally search to Alkodiques titles. Missing metadata is imported in the background, with progress shown in the console.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-03-full-alkodiques-library",
+    version: "0.2.37-remix.182.1",
     date: "2026-12-03",
     title: ["Catalogue Alkodiques intégral", "Full Alkodiques catalogue"],
     items: [

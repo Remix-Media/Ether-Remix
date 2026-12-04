@@ -696,7 +696,9 @@ function FeatureSection({
   onChange: (key: string, value: string) => void;
   onReset: (field: Field) => void;
 }) {
-  const basic = feature.fields.filter((fd) => !fd.advanced && !fd.community);
+  const basic = feature.fields.filter(
+    (fd) => !fd.advanced && !fd.community && !alkoSearchHidden(fd.key, feature.fields, draft),
+  );
   const advanced = feature.fields.filter((fd) => fd.advanced);
   const row = (fd: Field) => (
     <SettingsRow
@@ -822,6 +824,14 @@ function FeatureSection({
       </SettingsSection>
     </div>
   );
+}
+
+// « Appliquer aussi à la recherche » n'est montré que si « uniquement les
+// Alkodiques » est coché pour le même type.
+function alkoSearchHidden(key: string, fields: Field[], draft: Record<string, string>) {
+  if (!key.startsWith("PSE_ALKO_ONLY_SEARCH_")) return false;
+  const parent = key.replace("_SEARCH", "");
+  return (draft[parent] ?? fields.find((f) => f.key === parent)?.value) !== "on";
 }
 
 function SourceBadge({ field, pendingReset }: { field: Field; pendingReset: boolean }) {

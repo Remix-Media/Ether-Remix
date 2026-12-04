@@ -14,6 +14,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/contentrating"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/libraryfilter"
+	"github.com/braedonsaunders/ether/internal/pse/alkoonly"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -479,7 +480,8 @@ func (c *Catalog) CountBrowsable(ctx context.Context, typ core.MediaType) (int, 
 	}
 	c.cacheMu.RUnlock()
 	var total int
-	if err := c.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog_titles WHERE type=? AND browsable=1 AND adult=0`, string(typ)).Scan(&total); err != nil {
+	// PSE-HOOK: uniquement les Alkodiques — voir docs/pse/FORK.fr.md
+	if err := c.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog_titles WHERE type=? AND `+pseAlkoBrowsable("catalog_titles", typ)+` AND adult=0`, string(typ)).Scan(&total); err != nil {
 		return 0, err
 	}
 	if c.writeGen.Load() == gen {
@@ -505,7 +507,8 @@ func (c *Catalog) LibraryPosters(ctx context.Context, typ core.MediaType, limit 
 	if limit <= 0 || limit > 16 {
 		limit = 16
 	}
-	rows, err := c.db.QueryContext(ctx, `SELECT key, poster FROM catalog_titles WHERE type=? AND browsable=1 AND adult=0 AND poster<>'' ORDER BY popularity DESC LIMIT ?`, string(typ), limit)
+	// PSE-HOOK: uniquement les Alkodiques — voir docs/pse/FORK.fr.md
+	rows, err := c.db.QueryContext(ctx, `SELECT key, poster FROM catalog_titles WHERE type=? AND `+pseAlkoBrowsable("catalog_titles", typ)+` AND adult=0 AND poster<>'' ORDER BY popularity DESC LIMIT ?`, string(typ), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -778,7 +781,13 @@ func (c *Catalog) browseWhereTier(f core.Filter, membershipOnly bool, tier brows
 		conds = append(conds, "EXISTS (SELECT 1 FROM catalog_genres kg WHERE kg.key=t.key AND kg.genre='Kids')")
 	}
 	if !membershipOnly {
-		if tier != browseMirrored && cfg.ShowUpcomingMovies && f.RuleVisibility == "" && (f.Type == "" || f.Type == core.TypeMovie) {
+		// PSE-HOOK: uniquement les Alkodiques — voir docs/pse/FORK.fr.md
+		if alko, ok := pseAlkoVisible(f); ok && f.Type != "" {
+			if tier == browseUpcomingOutsideMirror {
+				alko = "1=0" // les titres hors miroir sont déjà dans la page principale
+			}
+			conds = append(conds, alko)
+		} else if tier != browseMirrored && cfg.ShowUpcomingMovies && f.RuleVisibility == "" && (f.Type == "" || f.Type == core.TypeMovie) {
 			upcoming := "t.type='movie' AND t.release_known=1 AND t.released_ts>? AND ((?<=0 AND ?<=0) OR (?>0 AND t.popularity>=?) OR (?>0 AND t.vote_count>=?))"
 			if tier == browseUpcomingOutsideMirror {
 				conds = append(conds, "t.browsable=0", upcoming)
@@ -788,6 +797,9 @@ func (c *Catalog) browseWhereTier(f core.Filter, membershipOnly bool, tier brows
 			args = append(args, nowTS, cfg.MinPopularity, cfg.MinVotes, cfg.MinPopularity, cfg.MinPopularity, cfg.MinVotes, cfg.MinVotes)
 		} else {
 			conds = append(conds, "t.browsable=1")
+		}
+		if alko, ok := pseAlkoVisible(f); ok && f.Type == "" { // PSE-HOOK: idem, liste mélangée
+			conds[len(conds)-1] = "(" + conds[len(conds)-1] + " OR " + alko + ")"
 		}
 		conds = append(conds, "t.adult=0")
 		// queryTitles keeps released titles, plus explicitly enabled upcoming
@@ -1885,7 +1897,7 @@ func (c *Catalog) rankKeysQuery(ctx context.Context, q core.BrowseQuery, where s
 		join = "JOIN"
 	}
 	driver := " AND r.browsable=1"
-	if upcoming {
+	if upcoming || alkoonly.Active(typ) { // PSE-HOOK: uniquement les Alkodiques
 		driver = ""
 	}
 	return `SELECT r.key AS page_key, r.rk AS page_rk FROM catalog_rank r ` + join + ` catalog_titles t ON t.key=r.key WHERE r.type='` + string(typ) + `'` + driver + ` AND r.adult=0 AND ` + where +

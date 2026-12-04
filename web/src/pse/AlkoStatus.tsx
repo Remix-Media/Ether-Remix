@@ -22,6 +22,16 @@ export interface AlkoState {
   error?: string;
 }
 
+export interface AlkoImport {
+  running: boolean;
+  pending: number;
+  imported: number;
+  notFound: number;
+  failed: number;
+  unmatched: number;
+  problem?: "tmdb" | "unavailable";
+}
+
 interface TestResult {
   ok: boolean;
   message: string;
@@ -110,14 +120,19 @@ async function post<T>(path: string): Promise<T> {
 // du miroir local, état du journal et dernière erreur générique. La clé et
 // les liens ne transitent jamais ici.
 export function AlkoStatus({ status }: { status?: Record<string, unknown> }) {
-  const [fresh, setFresh] = useState<AlkoState>();
+  const [fresh, setFresh] = useState<Record<string, unknown>>();
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<TestResult>();
-  const state = fresh ?? (status?.state as AlkoState | undefined);
+  // Tout l'état relu remplace celui de la page : synchronisation, filtre et import.
+  const current = fresh ?? status;
+  const state = current?.state as AlkoState | undefined;
   useEffect(() => setFresh(undefined), [status]);
-  const active = status?.active === true;
-  const problem = typeof status?.problem === "string" ? status.problem : "";
+  const active = current?.active === true;
+  const problem = typeof current?.problem === "string" ? current.problem : "";
+  const only = current?.only as { movie?: boolean; show?: boolean } | undefined;
+  const imported = current?.import as AlkoImport | undefined;
+  const working = imported?.running === true || state?.state === "syncing";
 
   async function refresh() {
     setBusy(true);
@@ -125,7 +140,8 @@ export function AlkoStatus({ status }: { status?: Record<string, unknown> }) {
       const doc = await apiFetch<{ features: { id: string; status?: Record<string, unknown> }[] }>(
         "/pse/",
       );
-      setFresh(doc.features.find((f) => f.id === "alko")?.status?.state as AlkoState | undefined);
+      const next = doc.features.find((f) => f.id === "alko")?.status;
+      if (next) setFresh(next);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -154,6 +170,13 @@ export function AlkoStatus({ status }: { status?: Record<string, unknown> }) {
       toast.error((e as Error).message);
     }
   }
+
+  // Suivi sans clic tant qu'un import ou une synchronisation tourne.
+  useEffect(() => {
+    if (!working) return;
+    const timer = setInterval(() => void refresh(), 10_000);
+    return () => clearInterval(timer);
+  }, [working]);
 
   const [journalLabel, journalVariant] = journalText(state?.journal);
   return (
@@ -195,6 +218,7 @@ export function AlkoStatus({ status }: { status?: Record<string, unknown> }) {
           {L(`Source inactive : ${problem}.`, `Source inactive: ${problem}.`)}
         </p>
       ) : null}
+      {only ? <AlkoOnly only={only} progress={imported} /> : null}
       {active && state ? (
         <ul className="space-y-1">
           <li className="flex flex-wrap items-center gap-2">
@@ -254,6 +278,55 @@ export function AlkoStatus({ status }: { status?: Record<string, unknown> }) {
             </span>
           </li>
         </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** « Uniquement les Alkodiques » : types encore sans effet et import des fiches. */
+function AlkoOnly({
+  only,
+  progress,
+}: {
+  only: { movie?: boolean; show?: boolean };
+  progress?: AlkoImport;
+}) {
+  const waiting = [
+    only.movie === false ? L("films", "movies") : "",
+    only.show === false ? L("séries", "shows") : "",
+  ].filter(Boolean);
+  return (
+    <div className="space-y-1">
+      {waiting.length ? (
+        <p role="alert" className="text-destructive">
+          {L(
+            `Filtre sans effet pour les ${waiting.join(", ")} : aucun titre Alkodiques publié pour le moment.`,
+            `Filter not applied to ${waiting.join(", ")}: no Alkodiques title published yet.`,
+          )}
+        </p>
+      ) : null}
+      {progress ? (
+        <p className="flex flex-wrap items-center gap-2">
+          <Badge variant={progress.problem ? "warning" : progress.pending ? "info" : "success"}>
+            {L("Fiches", "Metadata")}
+          </Badge>
+          <span className="text-fg-muted">
+            {L(
+              `${progress.pending} à importer · ${progress.imported} importées · ${progress.notFound} introuvables · ${progress.failed} en erreur · ${progress.unmatched} importées sans fichier retenu`,
+              `${progress.pending} to import · ${progress.imported} imported · ${progress.notFound} not found · ${progress.failed} failed · ${progress.unmatched} imported with no accepted file`,
+            )}
+          </span>
+        </p>
+      ) : null}
+      {progress?.problem ? (
+        <p className="text-destructive">
+          {progress.problem === "tmdb"
+            ? L("Import en pause : TMDB n’est pas configuré.", "Import paused: TMDB is not set up.")
+            : L(
+                "Import en pause : TMDB ne répond pas, nouvel essai plus tard.",
+                "Import paused: TMDB is not responding, will retry later.",
+              )}
+        </p>
       ) : null}
     </div>
   );

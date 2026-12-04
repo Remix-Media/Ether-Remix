@@ -14,7 +14,10 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/pse/alko"
+	"github.com/braedonsaunders/ether/internal/pse/alkoimport"
+	"github.com/braedonsaunders/ether/internal/pse/alkoonly"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
+	"github.com/braedonsaunders/ether/internal/tmdb"
 )
 
 // Source « Alkodiques (API StreamFusion) » en option (PSE_ALKO, désactivée par
@@ -32,6 +35,7 @@ type pseAlkoState struct {
 	mu  sync.Mutex
 	key [32]byte
 	svc *alko.Service
+	imp *alkoimport.Service // fiches manquantes, « uniquement les Alkodiques »
 }
 
 // reloadAlko applique les réglages PSE_ALKO_* : arrêt de l'ancienne source,
@@ -62,7 +66,7 @@ func (rt *pseRuntime) reloadAlko(a *App) {
 		Settings: s, DB: a.db, Log: log,
 		Seal: func(v string) (string, error) { return a.cfg.Seal(alkoSealPurpose, []byte(v)) },
 		Open: func(v string) (string, error) { b, err := a.cfg.Unseal(alkoSealPurpose, v); return string(b), err },
-		Publisher: &releasedb.AlkoPublisher{DB: a.db, Changed: frontend.BumpPSEThemesGeneration, Remember: func(ctx context.Context, key core.RatingKey, rs []core.Release) {
+		Publisher: &releasedb.AlkoPublisher{DB: a.db, Changed: a.pseAlkoOnlyRefresh, Remember: func(ctx context.Context, key core.RatingKey, rs []core.Release) {
 			a.rememberReleases(ctx, &core.Title{Key: key}, rs)
 		}},
 		Idle: a.pseAlkoIdle,
@@ -103,7 +107,61 @@ func (rt *pseRuntime) stopAlko() {
 func (a *App) startPSEAlko() {
 	rt := pseRuntimeOf(a)
 	rt.reloadAlko(a)
+	a.pseAlkoOnlyRefresh()
 	a.closers = append(a.closers, rt.stopAlko)
+	a.startPSEAlkoImport()
+}
+
+// startPSEAlkoImport lance l'import des fiches manquantes ; il ne demande rien
+// tant que « uniquement les Alkodiques » est désactivé.
+func (a *App) startPSEAlkoImport() {
+	if a.db == nil || a.catalog == nil {
+		return
+	}
+	st := &pseRuntimeOf(a).alko
+	imp := &alkoimport.Service{
+		DB: a.db, Log: a.log.With("component", "pse-alko-import"),
+		Types: pseAlkoImportTypes,
+		Idle:  a.pseAlkoIdle,
+		Fetch: func(ctx context.Context, key core.RatingKey) error {
+			// Tâche de fond : le limiteur TMDB garde la priorité à la navigation.
+			_, err := a.catalog.RefreshTitle(tmdb.Background(ctx), key, true)
+			return err
+		},
+		// La synchronisation publie les fichiers des nouvelles fiches.
+		Imported: func() {
+			if svc := a.pseAlko(); svc != nil {
+				svc.Wake()
+			}
+		},
+	}
+	imp.Start()
+	st.mu.Lock()
+	st.imp = imp
+	st.mu.Unlock()
+	a.closers = append(a.closers, imp.Close)
+}
+
+func pseAlkoImportTypes() []core.MediaType {
+	if !releasedb.AlkoAPIEnabled() {
+		return nil
+	}
+	s := alkoonly.Load()
+	var out []core.MediaType
+	if s.Movies {
+		out = append(out, core.TypeMovie)
+	}
+	if s.Shows {
+		out = append(out, core.TypeShow)
+	}
+	return out
+}
+
+func (a *App) pseAlkoImport() *alkoimport.Service {
+	st := &pseRuntimeOf(a).alko
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.imp
 }
 
 // pseAlko renvoie la source active, ou nil.
@@ -166,7 +224,22 @@ func (a *App) pseAlkoStatus(ctx context.Context) map[string]any {
 		}
 		return out
 	}
-	return map[string]any{"active": true, "state": svc.Status(ctx)}
+	out := map[string]any{"active": true, "state": svc.Status(ctx)}
+	// « Uniquement les Alkodiques » : par type coché, filtre effectif ou en
+	// attente d'un premier titre, et avancement de l'import.
+	if types := pseAlkoImportTypes(); len(types) > 0 {
+		only := map[core.MediaType]bool{}
+		for _, t := range types {
+			only[t] = alkoonly.Active(t)
+		}
+		out["only"] = only
+		if imp := a.pseAlkoImport(); imp != nil {
+			if st, err := imp.Status(ctx); err == nil {
+				out["import"] = st
+			}
+		}
+	}
+	return out
 }
 
 // pseAlkoAPI répond aux actions Alkodiques de la console (/ether/api/pse/alko/…),
@@ -194,4 +267,34 @@ func (a *App) pseAlkoAPI(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// pseAlkoOnlyRefresh relit « uniquement les Alkodiques » (réglages et titres
+// disponibles) et périme les listes mises en cache.
+func (a *App) pseAlkoOnlyRefresh() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := alkoonly.Refresh(ctx, a.db, releasedb.AlkoAPIEnabled()); err != nil {
+		a.log.Warn("filtre Alkodiques non actualisé", "err", err)
+	}
+	if a.catalog != nil {
+		a.catalog.PSEListsChanged()
+	}
+	frontend.BumpPSEThemesGeneration()
+}
+
+// pseAlkoTitleSeen suit un fichier vérifié trouvé hors synchronisation : les
+// listes mises en cache sont périmées, et le filtre est relu tant qu'un type
+// coché attend son premier titre.
+func (a *App) pseAlkoTitleSeen() {
+	for _, t := range pseAlkoImportTypes() {
+		if !alkoonly.Active(t) {
+			a.pseAlkoOnlyRefresh()
+			return
+		}
+	}
+	if a.catalog != nil {
+		a.catalog.PSEListsChanged()
+	}
+	frontend.BumpPSEThemesGeneration()
 }
