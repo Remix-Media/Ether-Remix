@@ -17,6 +17,8 @@ func init() {
 		"pse_ftp_files", "pse_ftp_downloads",
 		// source Alkodiques (API StreamFusion) : miroir des fichiers vérifiés, clés TMDB sans clé de titre
 		"pse_alko_files", "pse_alko_checked",
+		// file d'import des fiches Alkodiques : identifiants TMDB et essais, aucune intention de spectateur
+		"pse_alko_import",
 		// « à suivre » de Continuer à regarder : recalculé depuis l'historique, sans référence propre
 		"pse_continue_next", "pse_continue_next_",
 	)

@@ -62,7 +62,14 @@ it("starts a sync", async () => {
   expect(vi.mocked(apiFetch).mock.calls[0]?.[0]).toBe("/pse/alko/sync");
 });
 it("shows the import progress and says when the filter is not applied", () => {
-  const progress = { running: true, pending: 41, imported: 7, notFound: 1, failed: 0, unmatched: 2 };
+  const progress = {
+    running: true,
+    pending: 41,
+    imported: 7,
+    notFound: 1,
+    failed: 0,
+    unmatched: 2,
+  };
   render(
     <AlkoStatus
       status={{ active: true, state, only: { movie: true, show: false }, import: progress }}
