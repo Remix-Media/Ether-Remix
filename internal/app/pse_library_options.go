@@ -104,10 +104,12 @@ const pseLangGrace = 3
 
 // pseLangState : titres des bibliothèques « toutes langues » retenus.
 type pseLangState struct {
-	loaded  bool
-	libs    []core.LibraryID
-	keys    []core.RatingKey // triés
-	missing map[core.RatingKey]int
+	loaded bool
+	libs   []core.LibraryID
+	// suspended : bibliothèques au-delà de la limite.
+	suspended []core.LibraryID
+	keys      []core.RatingKey // triés
+	missing   map[core.RatingKey]int
 	// removals compte les relectures ayant retiré des titres.
 	removals int
 }
@@ -151,6 +153,7 @@ func (a *App) pseLibraryLang(ctx context.Context) (pseLangState, error) {
 	}
 	libs := libopts.LangLibraries()
 	fresh := []core.RatingKey{}
+	var suspended []core.LibraryID
 	for _, id := range libs {
 		keys, count, err := a.pseLibraryKeys(ctx, id, libopts.Sources(id))
 		if err != nil {
@@ -158,11 +161,14 @@ func (a *App) pseLibraryLang(ctx context.Context) (pseLangState, error) {
 		}
 		if keys == nil {
 			a.log.Warn("« toutes langues » suspendu : bibliothèque trop grande", "library", id, "titles", count, "limit", libopts.MaxLangTitles)
+			suspended = append(suspended, id)
 			continue
 		}
 		fresh = append(fresh, keys...)
 	}
-	return previous.next(libs, fresh), nil
+	next := previous.next(libs, fresh)
+	next.suspended = suspended
+	return next, nil
 }
 
 func (a *App) pseLangPublished() pseLangState {

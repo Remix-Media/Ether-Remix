@@ -39,6 +39,10 @@ export const REMIX_UPDATES = [
         "Option « toutes langues » par bibliothèque : les titres sans version française y apparaissent. Une confirmation explique les effets sur la recherche de releases ; limite de 20 000 titres.",
         "Per-library “all languages” option: titles without a French version show there. A confirmation explains the effects on release search; limited to 20,000 titles.",
       ],
+      [
+        "Onglet Indexation : les bibliothèques en toutes langues et la liste paginée des titres que l’option ajoute.",
+        "Indexing tab: all-languages libraries and the paginated list of titles the option adds.",
+      ],
     ],
   },
   {

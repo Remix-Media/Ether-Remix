@@ -411,6 +411,10 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 			http.StripPrefix("/quality", qualityAPI).ServeHTTP(w, r)
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/library-lang/") {
+			http.StripPrefix("/library-lang", http.HandlerFunc(a.pseLibraryLangAPI)).ServeHTTP(w, r)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/library-options/") {
 			http.StripPrefix("/library-options", libraryOptionsAPI).ServeHTTP(w, r)
 			return

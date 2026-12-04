@@ -41,6 +41,7 @@ import { AlkoStatus } from "./AlkoStatus";
 import { FtpStatus } from "./FtpStatus";
 import { ScrobLinks } from "./ScrobLinks";
 import { ThemeLibraries } from "./ThemeLibraries";
+import { LibraryLanguages } from "./LibraryLanguages";
 import { SearchPriority } from "./SearchPriority";
 import { RemixSources } from "./RemixSources";
 import { REMIX_TABS, visibleRemixViews, legacyRemixRoute } from "./navigation";
@@ -475,6 +476,7 @@ function PseSettings() {
                 .filter((f) => f.id !== "predb")
                 .map((f) => renderFeature(f))}
               <SearchPriority />
+              <LibraryLanguages />
               <p className="text-sm text-fg-muted">
                 {L(
                   "Les recherches en cours et récentes se suivent dans Statistiques → Recherches.",

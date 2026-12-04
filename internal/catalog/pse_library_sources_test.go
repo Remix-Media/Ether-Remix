@@ -71,3 +71,34 @@ func TestPSELibrarySources(t *testing.T) {
 		restore()
 	}
 }
+
+// Les titres ajoutés par un filtre plus large sont listés page par page.
+func TestPSELangAdded(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.OpenMemory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	c, err := New(db, nil, config.Catalog{Language: "fr-FR", Region: "FR"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id := int64(1); id <= 3; id++ {
+		if err := c.UpsertTitle(ctx, core.Title{Key: core.MovieKey(id), Type: core.TypeMovie, Title: "Film", Year: 2000, Released: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO pse_alko_titles(title_key,episodes) VALUES(?,1)`, int64(core.MovieKey(2))); err != nil {
+		t.Fatal(err)
+	}
+	with := core.Filter{Type: core.TypeMovie, PSESources: libopts.All}
+	without := core.Filter{Type: core.TypeMovie, PSESources: libopts.Alko}
+	items, total, err := c.PSELangAdded(ctx, with, without, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 2 || len(items) != 1 || items[0].Key != core.MovieKey(3) || items[0].State != "never" {
+		t.Fatalf("total %d, page %+v", total, items)
+	}
+}
