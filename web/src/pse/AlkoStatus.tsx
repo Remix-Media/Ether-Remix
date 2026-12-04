@@ -120,14 +120,19 @@ async function post<T>(path: string): Promise<T> {
 // du miroir local, état du journal et dernière erreur générique. La clé et
 // les liens ne transitent jamais ici.
 export function AlkoStatus({ status }: { status?: Record<string, unknown> }) {
-  const [fresh, setFresh] = useState<AlkoState>();
+  const [fresh, setFresh] = useState<Record<string, unknown>>();
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<TestResult>();
-  const state = fresh ?? (status?.state as AlkoState | undefined);
+  // Tout l'état relu remplace celui de la page : synchronisation, filtre et import.
+  const current = fresh ?? status;
+  const state = current?.state as AlkoState | undefined;
   useEffect(() => setFresh(undefined), [status]);
-  const active = status?.active === true;
-  const problem = typeof status?.problem === "string" ? status.problem : "";
+  const active = current?.active === true;
+  const problem = typeof current?.problem === "string" ? current.problem : "";
+  const only = current?.only as { movie?: boolean; show?: boolean } | undefined;
+  const imported = current?.import as AlkoImport | undefined;
+  const working = imported?.running === true || state?.state === "syncing";
 
   async function refresh() {
     setBusy(true);
@@ -135,7 +140,8 @@ export function AlkoStatus({ status }: { status?: Record<string, unknown> }) {
       const doc = await apiFetch<{ features: { id: string; status?: Record<string, unknown> }[] }>(
         "/pse/",
       );
-      setFresh(doc.features.find((f) => f.id === "alko")?.status?.state as AlkoState | undefined);
+      const next = doc.features.find((f) => f.id === "alko")?.status;
+      if (next) setFresh(next);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -165,8 +171,13 @@ export function AlkoStatus({ status }: { status?: Record<string, unknown> }) {
     }
   }
 
-  const only = status?.only as { movie?: boolean; show?: boolean } | undefined;
-  const imported = status?.import as AlkoImport | undefined;
+  // Suivi sans clic tant qu'un import ou une synchronisation tourne.
+  useEffect(() => {
+    if (!working) return;
+    const timer = setInterval(() => void refresh(), 10_000);
+    return () => clearInterval(timer);
+  }, [working]);
+
   const [journalLabel, journalVariant] = journalText(state?.journal);
   return (
     <div className="space-y-4 border-b border-border px-4 py-3 text-sm">

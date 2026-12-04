@@ -78,3 +78,20 @@ it("shows the import progress and says when the filter is not applied", () => {
   expect(screen.getByRole("alert").textContent).toMatch(/séries|shows/);
   expect(screen.getByText(/41 (à importer|to import)/)).toBeTruthy();
 });
+it("refreshes the import counters, not only the sync state", async () => {
+  const progress = {
+    running: false,
+    pending: 41,
+    imported: 7,
+    notFound: 0,
+    failed: 0,
+    unmatched: 0,
+  };
+  const status = { active: true, state, only: { movie: true }, import: progress };
+  vi.mocked(apiFetch).mockResolvedValue({
+    features: [{ id: "alko", status: { ...status, import: { ...progress, pending: 12 } } }],
+  });
+  render(<AlkoStatus status={status} />);
+  fireEvent.click(screen.getByRole("button", { name: /^(Refresh|Actualiser)$/ }));
+  expect(await screen.findByText(/12 (à importer|to import)/)).toBeTruthy();
+});
