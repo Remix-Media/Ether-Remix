@@ -736,6 +736,7 @@ func (e *Engine) homeWithPolicy(ctx context.Context, user *core.User, hc core.Hu
 	if section != "" && hc.SectionID == 0 {
 		hc.SectionID = e.firstSectionID(ctx, section)
 	}
+	ctx = pseSourcesContext(ctx, section, hc) // PSE-HOOK: sources des titres par bibliothèque — voir docs/pse/FORK.fr.md
 	u := core.User{}
 	if user != nil {
 		u = *user

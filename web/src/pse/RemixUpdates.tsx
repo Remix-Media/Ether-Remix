@@ -32,8 +32,8 @@ export const REMIX_UPDATES = [
     title: ["Sources des titres par bibliothèque", "Title sources per library"],
     items: [
       [
-        "Dans les réglages d’une bibliothèque Ether, choisissez de suivre le réglage global, de ne montrer que les titres Alkodiques ou de montrer toutes les sources. Ce choix concerne la grille ; les rangées recommandées suivent encore le réglage global.",
-        "In an Ether library’s settings, choose to follow the global setting, show Alkodiques titles only or show all sources. This applies to the grid; recommended rows still follow the global setting.",
+        "Dans les réglages d’une bibliothèque Ether, choisissez de suivre le réglage global, de ne montrer que les titres Alkodiques ou de montrer toutes les sources. Ce choix concerne la grille et les rangées recommandées ; l’accueil et la recherche suivent le réglage global.",
+        "In an Ether library’s settings, choose to follow the global setting, show Alkodiques titles only or show all sources. This applies to the grid and recommended rows; Home and search follow the global setting.",
       ],
     ],
   },

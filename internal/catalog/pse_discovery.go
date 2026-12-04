@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"github.com/braedonsaunders/ether/internal/pse/alkoonly"
+	"github.com/braedonsaunders/ether/internal/pse/libopts"
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
 	"strings"
 
@@ -19,7 +20,7 @@ const pseDiscoveryBatch = 400
 // pseDiscoveryAllowed renvoie les clés qui respectent pseCatalogWhere.
 // active est faux quand aucune règle Remix n'est activée.
 func (c *Catalog) pseDiscoveryAllowed(ctx context.Context, keys []core.RatingKey) (allowed map[core.RatingKey]bool, active bool, err error) {
-	conds, condArgs := pseCatalogWhere(nil, nil, core.Filter{CatalogViewerID: core.CatalogViewerID(ctx), PSELangFree: core.PSELangFree(ctx), PSEThemed: core.PSEThemed(ctx)}, c.now().Unix())
+	conds, condArgs := pseCatalogWhere(nil, nil, core.Filter{CatalogViewerID: core.CatalogViewerID(ctx), PSELangFree: core.PSELangFree(ctx), PSEThemed: core.PSEThemed(ctx), PSESources: core.PSESources(ctx)}, c.now().Unix())
 	if c.localMedia.Load() {
 		conds = append(conds, localMediaWhere(core.CatalogViewerID(ctx)))
 	}
@@ -126,15 +127,17 @@ func (c *Catalog) PSEDiscovery(ctx context.Context, items []core.Title) []core.T
 
 // pseAlkoHidden désigne les films et séries retirés par « uniquement les
 // Alkodiques » : ni un ajout du propriétaire ni une sortie à venir ne les
-// ramène. Vide dans une bibliothèque Remix.
+// ramène. Vide dans une bibliothèque Remix ; le choix d’une bibliothèque Ether
+// (core.PSESources) l’emporte sur le réglage global.
 func (c *Catalog) pseAlkoHidden(ctx context.Context, keys []core.RatingKey) (map[core.RatingKey]bool, error) {
 	hidden := map[core.RatingKey]bool{}
-	if core.PSEThemed(ctx) {
+	sources := core.PSESources(ctx)
+	if core.PSEThemed(ctx) || sources == libopts.All {
 		return hidden, nil
 	}
 	var check []core.RatingKey
 	for _, k := range keys {
-		if kind := k.Kind(); !localmedia.IsKey(k) && (kind == core.KindMovie && alkoonly.Active(core.TypeMovie) || kind == core.KindShow && alkoonly.Active(core.TypeShow)) {
+		if kind := k.Kind(); !localmedia.IsKey(k) && (kind == core.KindMovie && (sources == libopts.Alko || alkoonly.Active(core.TypeMovie)) || kind == core.KindShow && (sources == libopts.Alko || alkoonly.Active(core.TypeShow))) {
 			check = append(check, k)
 		}
 	}

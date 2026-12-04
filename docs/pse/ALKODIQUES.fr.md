@@ -63,7 +63,8 @@ Dans la carte Alkodiques, deux réglages indépendants, **désactivés par défa
 
 Dans les réglages d’une bibliothèque Ether créée à partir de sources du catalogue ou d’une collection, le bloc **Ether-Remix → Sources des titres** propose : **Suivre le réglage global** (défaut), **Alkodiques uniquement** ou **Toutes les sources**. Le choix est enregistré immédiatement et l’emporte sur « uniquement les Alkodiques ». Les bibliothèques intégrées Films et Séries n’ont pas ce réglage.
 
-- Il s’applique à la grille de la bibliothèque, à ses compteurs dans les applications et à ses listes d’épisodes. Les rangées recommandées, l’accueil, la recherche (générale ou lancée depuis la bibliothèque) et le compteur affiché dans la console suivent encore le réglage global.
+- Il s’applique à la grille de la bibliothèque, à ses compteurs dans les applications, à ses listes d’épisodes et à ses rangées recommandées. L’accueil, la recherche (générale ou lancée depuis la bibliothèque) et le compteur affiché dans la console suivent encore le réglage global.
+- Rangées : « Toutes les sources » concerne surtout les rangées de collections. Les rangées calculées par Ether (tendances, populaires, suggestions) partent d’un choix de titres établi avec le réglage global. La page ouverte depuis une rangée de collection (« tout voir ») suit aussi le réglage global.
 - « Toutes les sources » lève seulement la limite Alkodiques : « catalogue en français » et « lisible uniquement » continuent de s’appliquer.
 - « Alkodiques uniquement » sans le réglage global ne montre pas les titres sous les seuils de popularité et de votes.
 - Les priorités de lecture ne changent pas.

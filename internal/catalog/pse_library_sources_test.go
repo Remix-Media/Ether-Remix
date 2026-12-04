@@ -58,6 +58,16 @@ func TestPSELibrarySources(t *testing.T) {
 				}
 			}
 		}
+		// Rangées recommandées : le choix passe par le contexte.
+		for choice, want := range map[string][]core.RatingKey{libopts.Follow: follow, libopts.Alko: alko, libopts.All: both} {
+			got, err := c.PSEDiscoveryKeys(core.WithPSESources(ctx, choice), both)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("rangées global=%v choix=%q : %v, attendu %v", global, choice, got, want)
+			}
+		}
 		restore()
 	}
 }
