@@ -51,7 +51,7 @@ func TestPruneSelectionOnlyWhenCriteriaChange(t *testing.T) {
 		t.Fatalf("first pass: sig=%q rows=%d", sig, count())
 	}
 	insertRejected()
-	if again := a.pruneSelectionIfChanged(ctx, sig, nil); again != sig || count() != 1 {
+	if again := a.pruneSelectionIfChanged(ctx, sig, nil, 0); again != sig || count() != 1 {
 		t.Fatalf("unchanged criteria re-scanned: rows=%d", count())
 	}
 	changed := a.pruneSelectionIfChanged(ctx, sig, []core.RatingKey{core.MovieKey(7)}, 0)
