@@ -215,7 +215,7 @@ func (c *Catalog) searchWithOpts(ctx context.Context, query string, types []core
 		coldCtx = WithReadWaitBudget(ctx, coldSourceSearchWait)
 	}
 	// PSE-HOOK: fenêtre élargie quand des résultats seront retirés — voir docs/pse/FORK.fr.md
-	if !unfiltered && pseAlkoSearching(ctx) {
+	if !unfiltered && pseAlkoSearching(ctx, types...) {
 		want := limit
 		items, err := c.searchWithOpts(core.WithoutPSEUserSearch(ctx), query, types, max(3*want, 60), false)
 		if err != nil {

@@ -280,3 +280,19 @@ func (a *App) pseAlkoOnlyRefresh() {
 	}
 	frontend.BumpPSEThemesGeneration()
 }
+
+// pseAlkoTitleSeen suit un fichier vérifié trouvé hors synchronisation : les
+// listes mises en cache sont périmées, et le filtre est relu tant qu'un type
+// coché attend son premier titre.
+func (a *App) pseAlkoTitleSeen() {
+	for _, t := range pseAlkoImportTypes() {
+		if !alkoonly.Active(t) {
+			a.pseAlkoOnlyRefresh()
+			return
+		}
+	}
+	if a.catalog != nil {
+		a.catalog.PSEListsChanged()
+	}
+	frontend.BumpPSEThemesGeneration()
+}

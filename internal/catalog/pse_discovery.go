@@ -145,7 +145,9 @@ func (c *Catalog) pseAlkoHidden(ctx context.Context, keys []core.RatingKey) (map
 			args[i] = int64(k)
 			hidden[k] = true
 		}
-		rows, err := c.db.QueryContext(ctx, "SELECT title_key FROM pse_alko_titles WHERE title_key IN ("+placeholders(len(batch))+")", args...)
+		// Un titre dont le spectateur a le fichier en local reste visible,
+		// comme dans les listes.
+		rows, err := c.db.QueryContext(ctx, "SELECT t.key FROM catalog_titles t WHERE t.key IN ("+placeholders(len(batch))+") AND ("+alkoonly.Member("t.key")+" OR "+localmedia.KnownSQL("t.key", core.CatalogViewerID(ctx))+")", args...)
 		if err != nil {
 			return nil, err
 		}

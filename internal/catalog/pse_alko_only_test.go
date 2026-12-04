@@ -128,6 +128,9 @@ func TestPSEAlkoOnlySearch(t *testing.T) {
 		return len(items)
 	}
 	restore := alkoonly.Override(alkoonly.Settings{Movies: true, SearchMovies: true}, alkoonly.Available{Movies: true})
+	if pseAlkoSearching(user, core.TypeShow) {
+		t.Fatal("les séries ne sont pas filtrées : pas de fenêtre élargie")
+	}
 	if n := count(user); n != 1 {
 		t.Fatalf("recherche utilisateur : %d", n)
 	}

@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"slices"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/alkoonly"
@@ -9,8 +10,18 @@ import (
 
 // Recherche limitée aux titres Alkodiques — voir docs/pse/FORK.fr.md.
 
-func pseAlkoSearching(ctx context.Context) bool {
-	return core.PSEUserSearch(ctx) && (alkoonly.SearchActive(core.TypeMovie) || alkoonly.SearchActive(core.TypeShow))
+// pseAlkoSearching : la recherche d'un utilisateur porte sur un type limité
+// (types vide : tous).
+func pseAlkoSearching(ctx context.Context, types ...core.MediaType) bool {
+	if !core.PSEUserSearch(ctx) {
+		return false
+	}
+	if len(types) == 0 {
+		types = []core.MediaType{core.TypeMovie, core.TypeShow}
+	}
+	return slices.ContainsFunc(types, func(t core.MediaType) bool {
+		return (t == core.TypeMovie || t == core.TypeShow || t == core.TypeSeason || t == core.TypeEpisode) && alkoonly.SearchActive(t)
+	})
 }
 
 // pseAlkoSearch retire des résultats les films et séries (et leurs saisons et

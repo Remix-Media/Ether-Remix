@@ -74,7 +74,7 @@ func pseAlkoBrowsable(table string, typ core.MediaType) string {
 	if !alkoonly.Active(typ) {
 		return table + ".browsable=1"
 	}
-	return table + ".browsable IN (0,1) AND " + alkoonly.Member(table+".key")
+	return table + ".browsable IN (0,1) AND (" + alkoonly.Member(table+".key") + " OR " + localmedia.KnownSQL(table+".key", 0) + ")"
 }
 
 // pseFiltersCatalog indique si pseCatalogWhere restreint ce filtre : le

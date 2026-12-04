@@ -57,7 +57,7 @@ Dans la carte Alkodiques, deux réglages indépendants, **désactivés par défa
 - **Source désactivée ou sans titre publié** : le filtre reste sans effet et la carte le signale.
 - **Import des fiches** : les titres du miroir absents du catalogue sont demandés à TMDB, environ quatre par seconde, en pause pendant les lectures. L'import reprend après un redémarrage ; un titre introuvable est redemandé après 30 jours. La carte indique les fiches à importer, importées, introuvables, en erreur et importées sans fichier retenu.
 - **Après désactivation** : les fiches importées restent au catalogue. Celles qui passent les seuils d'Ether y apparaissent comme les autres.
-- **Limites** : les fichiers écartés par les règles de rapprochement ou de langue ne font pas apparaître leur titre. Les collections dont les règles se calculent sur le catalogue n'incluent pas les titres sous les seuils. La filmographie d'un acteur dans Plex et les décomptes de franchises ne sont pas filtrés, et la recherche descriptive (IA) suit le réglage de la bibliothèque.
+- **Limites** : les fichiers écartés par les règles de rapprochement ou de langue ne font pas apparaître leur titre. Les collections dont les règles se calculent sur le catalogue n'incluent pas les titres sous les seuils, et les collections de sorties à venir ou mixtes ne sont pas filtrées. La filmographie d'un acteur dans Plex et les décomptes de franchises ne sont pas filtrés, et la recherche descriptive (IA) suit le réglage de la bibliothèque.
 
 ## Bibliothèques limitées aux Alkodiques
 
