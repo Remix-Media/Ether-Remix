@@ -21,7 +21,12 @@ func TestHandler(t *testing.T) {
 	if err := Load(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	h := Handler(db, func(_ context.Context, id core.LibraryID) (bool, error) { return id == 7, nil }, nil)
+	count := 10
+	h := Handler(Deps{
+		DB:     db,
+		Exists: func(_ context.Context, id core.LibraryID) (bool, error) { return id == 7, nil },
+		Count:  func(context.Context, core.LibraryID, string) (int, error) { return count, nil },
+	})
 	call := func(method, path, body string) (int, string) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
@@ -45,5 +50,19 @@ func TestHandler(t *testing.T) {
 		if code != c.code || Sources(7) != c.sources {
 			t.Errorf("%s %s %s : %d %s, choix %q", c.method, c.path, c.body, code, body, Sources(7))
 		}
+	}
+
+	// « Toutes langues » : refusé au-delà de la limite, sans toucher aux sources.
+	count = MaxLangTitles + 1
+	if code, body := call(http.MethodPut, "/7", `{"allLanguages":true}`); code != 409 || AllLanguages(7) {
+		t.Errorf("trop grande : %d %s", code, body)
+	}
+	count = MaxLangTitles
+	call(http.MethodPut, "/7", `{"sources":"all"}`)
+	if code, body := call(http.MethodPut, "/7", `{"allLanguages":true}`); code != 200 || Get(7) != (Options{Sources: All, AllLanguages: true}) {
+		t.Errorf("activation : %d %s %+v", code, body, Get(7))
+	}
+	if code, _ := call(http.MethodPut, "/7", `{"allLanguages":false}`); code != 200 || Get(7) != (Options{Sources: All}) {
+		t.Errorf("désactivation : %+v", Get(7))
 	}
 }

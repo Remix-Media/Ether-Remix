@@ -18,6 +18,7 @@ func (s *Service) libraryBrowseFilter(ctx context.Context, v *core.User, lib cor
 	f.CatalogueSources = lib.Sources
 	// PSE-HOOK: sources d'une bibliothèque (Alkodiques ou toutes) — voir docs/pse/FORK.fr.md
 	f.PSESources = libopts.Sources(lib.ID)
+	f.PSELangFree = f.PSELangFree || libopts.AllLanguages(lib.ID) // PSE-HOOK: sources des titres par bibliothèque — voir docs/pse/FORK.fr.md
 	if lib.Source == core.LibraryCatalog {
 		f.ManualLibraryID = lib.ID
 	}

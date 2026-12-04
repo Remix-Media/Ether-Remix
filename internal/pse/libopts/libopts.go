@@ -1,5 +1,5 @@
 // Package libopts porte les réglages Ether-Remix d'une bibliothèque Ether :
-// pour l'instant, le choix des titres montrés vis-à-vis des Alkodiques.
+// le choix des titres montrés vis-à-vis des Alkodiques et « toutes langues ».
 // Voir docs/pse/ALKODIQUES.fr.md.
 package libopts
 
@@ -8,7 +8,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,25 +27,56 @@ const (
 	All    = "all"  // toutes les sources
 )
 
+// MaxLangTitles borne une bibliothèque « toutes langues » : chacun de ses
+// titres devient une exception de langue, cherchée en priorité par l'indexeur.
+const MaxLangTitles = 20000
+
+// Options sont les réglages d'une bibliothèque.
+type Options struct {
+	Sources      string `json:"sources"`
+	AllLanguages bool   `json:"allLanguages"`
+}
+
 func init() {
 	store.Register("pse_library_options", 1, `
 CREATE TABLE pse_library_options (
   library_id INTEGER PRIMARY KEY,
-  sources TEXT NOT NULL DEFAULT ''
+  sources TEXT NOT NULL DEFAULT '',
+  all_languages INTEGER NOT NULL DEFAULT 0
 );`)
 }
 
 var (
 	mu  sync.Mutex
-	cur atomic.Pointer[map[core.LibraryID]string]
+	cur atomic.Pointer[map[core.LibraryID]Options]
 )
 
-// Sources renvoie le choix d'une bibliothèque, sans accès à la base.
-func Sources(id core.LibraryID) string {
+// Get renvoie les réglages d'une bibliothèque, sans accès à la base.
+func Get(id core.LibraryID) Options {
 	if m := cur.Load(); m != nil {
 		return (*m)[id]
 	}
-	return Follow
+	return Options{}
+}
+
+// Sources renvoie le choix de sources d'une bibliothèque.
+func Sources(id core.LibraryID) string { return Get(id).Sources }
+
+// AllLanguages indique si la bibliothèque montre aussi les titres sans VF.
+func AllLanguages(id core.LibraryID) bool { return Get(id).AllLanguages }
+
+// LangLibraries liste les bibliothèques « toutes langues ».
+func LangLibraries() []core.LibraryID {
+	var out []core.LibraryID
+	if m := cur.Load(); m != nil {
+		for id, o := range *m {
+			if o.AllLanguages {
+				out = append(out, id)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Load lit les réglages enregistrés.
@@ -54,19 +87,19 @@ func Load(ctx context.Context, db *sql.DB) error {
 }
 
 func load(ctx context.Context, db *sql.DB) error {
-	rows, err := db.QueryContext(ctx, `SELECT library_id, sources FROM pse_library_options`)
+	rows, err := db.QueryContext(ctx, `SELECT library_id, sources, all_languages FROM pse_library_options`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	m := map[core.LibraryID]string{}
+	m := map[core.LibraryID]Options{}
 	for rows.Next() {
 		var id int64
-		var sources string
-		if err := rows.Scan(&id, &sources); err != nil {
+		var o Options
+		if err := rows.Scan(&id, &o.Sources, &o.AllLanguages); err != nil {
 			return err
 		}
-		m[core.LibraryID(id)] = sources
+		m[core.LibraryID(id)] = o
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -75,16 +108,17 @@ func load(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// Save enregistre le choix d'une bibliothèque ; Follow efface le réglage.
-func Save(ctx context.Context, db *sql.DB, id core.LibraryID, sources string) error {
+// Save enregistre les réglages d'une bibliothèque ; des réglages vides les
+// effacent.
+func Save(ctx context.Context, db *sql.DB, id core.LibraryID, o Options) error {
 	mu.Lock()
 	defer mu.Unlock()
 	var err error
-	if sources == Follow {
+	if o == (Options{}) {
 		_, err = db.ExecContext(ctx, `DELETE FROM pse_library_options WHERE library_id=?`, int64(id))
 	} else {
-		_, err = db.ExecContext(ctx, `INSERT INTO pse_library_options(library_id, sources) VALUES(?, ?)
-ON CONFLICT(library_id) DO UPDATE SET sources=excluded.sources`, int64(id), sources)
+		_, err = db.ExecContext(ctx, `INSERT INTO pse_library_options(library_id, sources, all_languages) VALUES(?, ?, ?)
+ON CONFLICT(library_id) DO UPDATE SET sources=excluded.sources, all_languages=excluded.all_languages`, int64(id), o.Sources, o.AllLanguages)
 	}
 	if err != nil {
 		return err
@@ -92,9 +126,35 @@ ON CONFLICT(library_id) DO UPDATE SET sources=excluded.sources`, int64(id), sour
 	return load(ctx, db)
 }
 
-// Handler sert GET et PUT /{id}. exists indique si la bibliothèque accepte le
-// réglage ; changed est appelé après un enregistrement.
-func Handler(db *sql.DB, exists func(context.Context, core.LibraryID) (bool, error), changed func()) http.Handler {
+// Indexer décrit la recherche automatique de releases, pour expliquer ce
+// qu'implique « toutes langues ».
+type Indexer struct {
+	Enabled bool `json:"enabled"`
+	// Daily : requêtes par jour et par source.
+	Daily int `json:"daily"`
+}
+
+// Deps relie les réglages à l'application. Changed est facultatif.
+type Deps struct {
+	DB *sql.DB
+	// Exists indique si la bibliothèque accepte les réglages.
+	Exists func(context.Context, core.LibraryID) (bool, error)
+	// Count compte les titres de la bibliothèque avec ce choix de sources,
+	// quelle que soit leur langue.
+	Count   func(context.Context, core.LibraryID, string) (int, error)
+	Indexer func() Indexer
+	Changed func()
+}
+
+type state struct {
+	Options
+	Count   int     `json:"count"`
+	Limit   int     `json:"limit"`
+	Indexer Indexer `json:"indexer"`
+}
+
+// Handler sert GET et PUT /{id}. Un champ absent d'un PUT reste inchangé.
+func Handler(d Deps) http.Handler {
 	reply := func(w http.ResponseWriter, code int, v any) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -111,7 +171,7 @@ func Handler(db *sql.DB, exists func(context.Context, core.LibraryID) (bool, err
 			fail(w, http.StatusNotFound, "bibliothèque sans réglage Remix")
 			return
 		}
-		ok, err := exists(r.Context(), id)
+		ok, err := d.Exists(r.Context(), id)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err.Error())
 			return
@@ -120,31 +180,60 @@ func Handler(db *sql.DB, exists func(context.Context, core.LibraryID) (bool, err
 			fail(w, http.StatusNotFound, "bibliothèque sans réglage Remix")
 			return
 		}
+		o := Get(id)
 		switch r.Method {
 		case http.MethodGet:
 		case http.MethodPut:
 			var body struct {
-				Sources *string `json:"sources"`
+				Sources      *string `json:"sources"`
+				AllLanguages *bool   `json:"allLanguages"`
 			}
 			err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body)
-			if err != nil || body.Sources == nil || (*body.Sources != Follow && *body.Sources != Alko && *body.Sources != All) {
-				fail(w, http.StatusBadRequest, `sources : "", "alko" ou "all"`)
+			if err != nil || body.Sources == nil && body.AllLanguages == nil ||
+				body.Sources != nil && *body.Sources != Follow && *body.Sources != Alko && *body.Sources != All {
+				fail(w, http.StatusBadRequest, `sources : "", "alko" ou "all" ; allLanguages : booléen`)
 				return
 			}
-			if err := Save(r.Context(), db, id, *body.Sources); err != nil {
+			if body.Sources != nil {
+				o.Sources = *body.Sources
+			}
+			enable := body.AllLanguages != nil && *body.AllLanguages && !o.AllLanguages
+			if body.AllLanguages != nil {
+				o.AllLanguages = *body.AllLanguages
+			}
+			if enable {
+				count, err := d.Count(r.Context(), id, o.Sources)
+				if err != nil {
+					fail(w, http.StatusInternalServerError, err.Error())
+					return
+				}
+				if count > MaxLangTitles {
+					fail(w, http.StatusConflict, fmt.Sprintf("« Toutes langues » est limité à %d titres : cette bibliothèque en a %d.", MaxLangTitles, count))
+					return
+				}
+			}
+			if err := Save(r.Context(), d.DB, id, o); err != nil {
 				if !errors.Is(err, context.Canceled) {
 					fail(w, http.StatusInternalServerError, err.Error())
 				}
 				return
 			}
-			if changed != nil {
-				changed()
+			if d.Changed != nil {
+				d.Changed()
 			}
 		default:
 			w.Header().Set("Allow", "GET, PUT")
 			fail(w, http.StatusMethodNotAllowed, "méthode non prise en charge")
 			return
 		}
-		reply(w, http.StatusOK, map[string]string{"sources": Sources(id)})
+		out := state{Options: Get(id), Limit: MaxLangTitles}
+		if out.Count, err = d.Count(r.Context(), id, out.Sources); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if d.Indexer != nil {
+			out.Indexer = d.Indexer()
+		}
+		reply(w, http.StatusOK, out)
 	})
 }

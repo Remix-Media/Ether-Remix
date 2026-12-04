@@ -24,7 +24,6 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/frenchcat"
 	"github.com/braedonsaunders/ether/internal/pse/jukebox"
 	"github.com/braedonsaunders/ether/internal/pse/layouts"
-	"github.com/braedonsaunders/ether/internal/pse/libopts"
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
 	"github.com/braedonsaunders/ether/internal/pse/music"
 	"github.com/braedonsaunders/ether/internal/pse/notifyfr"
@@ -71,6 +70,8 @@ type pseRuntime struct {
 	themes            *themes.Service
 	// exemptKick relance la mise à jour des exceptions de langue.
 	exemptKick chan struct{}
+	// libraryLang : titres des bibliothèques Ether « toutes langues » (mu).
+	libraryLang []core.RatingKey
 	// seerrSig résume les derniers titres SeerrCatalog rangés.
 	seerrSig  atomic.Value
 	lfmOnce   sync.Once
@@ -314,21 +315,7 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 			return "La HiFi API répond", err
 		},
 	})
-	var libraryOptionsAPI http.Handler = http.NotFoundHandler()
-	if a.libraries != nil {
-		libraryOptionsAPI = libopts.Handler(a.db, func(ctx context.Context, id core.LibraryID) (bool, error) {
-			lib, err := a.libraries.Get(ctx, id)
-			if errors.Is(err, core.ErrNotFound) {
-				return false, nil
-			}
-			return err == nil && (lib.Source == core.LibraryCatalog || lib.Source == core.LibraryCollection), err
-		}, func() {
-			if a.catalog != nil {
-				a.catalog.PSEListsChanged()
-			}
-			frontend.BumpPSEThemesGeneration()
-		})
-	}
+	libraryOptionsAPI := a.pseLibraryOptionsAPI()
 	var themeAPI http.Handler = http.NotFoundHandler()
 	if th := a.pseThemes(); th != nil {
 		var creator themes.Creator

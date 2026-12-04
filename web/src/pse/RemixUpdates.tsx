@@ -35,6 +35,10 @@ export const REMIX_UPDATES = [
         "Dans les réglages d’une bibliothèque Ether, choisissez de suivre le réglage global, de ne montrer que les titres Alkodiques ou de montrer toutes les sources. Ce choix concerne la grille et les rangées recommandées ; l’accueil et la recherche suivent le réglage global.",
         "In an Ether library’s settings, choose to follow the global setting, show Alkodiques titles only or show all sources. This applies to the grid and recommended rows; Home and search follow the global setting.",
       ],
+      [
+        "Option « toutes langues » par bibliothèque : les titres sans version française y apparaissent. Une confirmation explique les effets sur la recherche de releases ; limite de 20 000 titres.",
+        "Per-library “all languages” option: titles without a French version show there. A confirmation explains the effects on release search; limited to 20,000 titles.",
+      ],
     ],
   },
   {

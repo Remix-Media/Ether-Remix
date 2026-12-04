@@ -2,6 +2,7 @@ package personalize
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -9,36 +10,46 @@ import (
 )
 
 // Rangées recommandées d'une bibliothèque Ether : elles suivent son choix de
-// sources (voir docs/pse/ALKODIQUES.fr.md). L'accueil, y compris les rangées
-// qu'il demande par bibliothèque, suit le réglage global.
+// sources et « toutes langues » (voir docs/pse/ALKODIQUES.fr.md). L'accueil,
+// y compris les rangées qu'il demande par bibliothèque, suit le réglage global.
 
-const pseSourcesMark = "|pse-sources:"
+const pseSourcesMark = "|pse-library:"
 
-func pseLibrarySources(hc core.HubContext) string {
+func pseLibraryOptions(hc core.HubContext) libopts.Options {
 	if hc.HomeScoped || hc.SectionID <= 0 {
-		return libopts.Follow
+		return libopts.Options{}
 	}
-	return libopts.Sources(core.LibraryID(hc.SectionID))
+	return libopts.Get(core.LibraryID(hc.SectionID))
 }
 
-// pseSourcesContext remplace aussi le choix d'un contexte parent.
+func pseWithOptions(ctx context.Context, o libopts.Options) context.Context {
+	ctx = core.WithPSESources(ctx, o.Sources)
+	if o.AllLanguages {
+		return core.WithPSELangFree(ctx)
+	}
+	return core.WithoutPSELangFree(ctx)
+}
+
+// pseSourcesContext remplace aussi les choix d'un contexte parent.
 func pseSourcesContext(ctx context.Context, section core.MediaType, hc core.HubContext) context.Context {
 	if section == "" {
-		return core.WithPSESources(ctx, libopts.Follow)
+		return pseWithOptions(ctx, libopts.Options{})
 	}
-	return core.WithPSESources(ctx, pseLibrarySources(hc))
+	return pseWithOptions(ctx, pseLibraryOptions(hc))
 }
 
-// pseSourcesScope sépare en cache les rangées de collections par choix.
+// pseSourcesScope sépare en cache les rangées de collections par réglages.
 func pseSourcesScope(hc core.HubContext) string {
-	if sources := pseLibrarySources(hc); sources != libopts.Follow {
-		return pseSourcesMark + sources
+	o := pseLibraryOptions(hc)
+	if o == (libopts.Options{}) {
+		return ""
 	}
-	return ""
+	return pseSourcesMark + o.Sources + ":" + strconv.FormatBool(o.AllLanguages)
 }
 
-// pseSourcesFromScope rend le choix à la construction en arrière-plan.
+// pseSourcesFromScope rend les réglages à la construction en arrière-plan.
 func pseSourcesFromScope(ctx context.Context, key string) context.Context {
-	_, sources, _ := strings.Cut(key, pseSourcesMark)
-	return core.WithPSESources(ctx, sources)
+	_, mark, _ := strings.Cut(key, pseSourcesMark)
+	sources, lang, _ := strings.Cut(mark, ":")
+	return pseWithOptions(ctx, libopts.Options{Sources: sources, AllLanguages: lang == "true"})
 }

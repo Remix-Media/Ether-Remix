@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -93,10 +94,18 @@ func (a *App) runPSELangExempt(ctx context.Context, svc *themes.Service, kick <-
 			a.log.Warn("collections SeerrCatalog Ether-Remix non mises à jour", "err", err)
 		}
 		selectionReady := true
-		exempt := svc.ExemptKeys(run)
-		if err := st.SetLangExempt(run, exempt); err != nil {
+		before := a.pseLibraryLangKeys()
+		libKeys, libErr := a.pseLibraryLang(run)
+		exempt := append(svc.ExemptKeys(run), libKeys...)
+		if libErr != nil {
+			// Ne pas retirer des exceptions faute d'avoir pu les relire.
+			selectionReady = false
+			a.log.Warn("bibliothèques « toutes langues » non relues", "err", libErr)
+		} else if err := st.SetLangExempt(run, exempt); err != nil {
 			selectionReady = false
 			a.log.Warn("exceptions de langue Ether-Remix non enregistrées", "err", err)
+		} else if !slices.Equal(before, libKeys) {
+			a.pseLibraryListsChanged()
 		}
 		cancel()
 		// Large catalogues need an independent budget: Seerr and language updates
@@ -185,7 +194,7 @@ func (a *App) pseThemePriority(ctx context.Context, typ core.MediaType) []releas
 	}
 	// Exceptions de langue d'abord : sans release indexée, elles ne
 	// peuvent pas apparaître au catalogue.
-	for _, k := range append(t.ExemptKeys(ctx), t.AllKeys(ctx, typ)...) {
+	for _, k := range append(append(t.ExemptKeys(ctx), a.pseLibraryLangKeys()...), t.AllKeys(ctx, typ)...) {
 		out = append(out, releasedb.PriorityKey{Key: k})
 	}
 	return out

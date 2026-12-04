@@ -69,6 +69,15 @@ Dans les réglages d’une bibliothèque Ether créée à partir de sources du c
 - « Alkodiques uniquement » sans le réglage global ne montre pas les titres sous les seuils de popularité et de votes.
 - Les priorités de lecture ne changent pas.
 
+### Toutes langues
+
+Le même bloc propose **Toutes langues** : la grille, les listes d’épisodes et les rangées de collections de la bibliothèque montrent aussi les titres sans version française. Films, Séries et l’accueil ne changent pas.
+
+- L’activation demande une confirmation, qui indique le nombre de titres et l’état de la recherche automatique de releases.
+- Les titres deviennent des **exceptions de langue** : si la recherche automatique est active, ils sont cherchés en priorité (appels externes). Sinon rien n’est cherché ; avec « lisible uniquement », seuls les titres ayant déjà une source connue apparaissent. L’activer plus tard les fait chercher sans nouvelle confirmation.
+- Limite : **20 000 titres** par bibliothèque. Au-delà, l’activation est refusée ; une bibliothèque qui dépasse ensuite la limite est suspendue (aucune exception) jusqu’à repasser dessous.
+- La liste est relue après un changement du réglage puis périodiquement : l’effet peut prendre quelques instants.
+
 ## Bibliothèques limitées aux Alkodiques
 
 Dans l’éditeur d’une bibliothèque Remix, ouvrez **Contenus visibles** et cochez **Seulement les titres disponibles sur Alkodiques**. La source doit être active et configurée. Le filtre croise les collections de cette bibliothèque avec les références Alkodiques acceptées par Remix lors de la synchronisation ou des recherches SFR, quelle que soit leur source. Il s’applique aux rangées, à la recherche limitée à la bibliothèque et aux compteurs, avant pagination, avec les règles de visibilité et les droits habituels.

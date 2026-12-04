@@ -137,6 +137,7 @@ func splitStoredFilter(f core.Filter, childKind core.KeyKind) (show core.Filter,
 		TabFallback:             f.TabFallback,
 		CollectionMembers:       f.CollectionMembers,
 		PSESources:              f.PSESources, // PSE-HOOK: sources des titres par bibliothèque — voir docs/pse/FORK.fr.md
+		PSELangFree:             f.PSELangFree, // PSE-HOOK: sources des titres par bibliothèque — voir docs/pse/FORK.fr.md
 		CatalogueSources:        f.CatalogueSources,
 		ExcludeGenres:           f.ExcludeGenres,
 		ExcludeKeywords:         f.ExcludeKeywords,
