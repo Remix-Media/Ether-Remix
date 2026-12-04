@@ -285,7 +285,7 @@ func (s Search) Find(ctx context.Context, viewer *core.User, query string, types
 	if strings.TrimSpace(query) == "" || len(types) == 0 {
 		return nil, nil
 	}
-	ctx = s.withViewer(core.WithExplicitSearch(ctx), viewer)
+	ctx = s.withViewer(core.WithPSEUserSearch(core.WithExplicitSearch(ctx)), viewer) // PSE-HOOK: uniquement les Alkodiques
 	allowed := make(map[core.MediaType]bool, len(types))
 	for _, typ := range types {
 		allowed[typ] = true
@@ -470,7 +470,7 @@ func (s Search) Keyword(ctx context.Context, viewer *core.User, query string, ty
 	if strings.TrimSpace(query) == "" {
 		return nil, nil
 	}
-	searchCtx := s.withViewer(core.WithExplicitSearch(ctx), viewer)
+	searchCtx := s.withViewer(core.WithPSEUserSearch(core.WithExplicitSearch(ctx)), viewer) // PSE-HOOK: uniquement les Alkodiques
 	items, err := s.Catalog(searchCtx, query, types, limit)
 	if err != nil {
 		return nil, err

@@ -214,6 +214,15 @@ func (c *Catalog) searchWithOpts(ctx context.Context, query string, types []core
 		// the same provider allowance.
 		coldCtx = WithReadWaitBudget(ctx, coldSourceSearchWait)
 	}
+	// PSE-HOOK: fenêtre élargie quand des résultats seront retirés — voir docs/pse/FORK.fr.md
+	if !unfiltered && pseAlkoSearching(ctx) {
+		want := limit
+		items, err := c.searchWithOpts(core.WithoutPSEUserSearch(ctx), query, types, max(3*want, 60), false)
+		if err != nil {
+			return nil, err
+		}
+		return c.pseAlkoSearch(ctx, items, want)
+	}
 	items, err := c.searchTitlesOpts(ctx, coldCtx, query, types, limit, 0, unfiltered)
 	if err != nil || len(items) > 0 {
 		return items, err

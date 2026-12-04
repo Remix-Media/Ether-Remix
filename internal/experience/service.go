@@ -2131,6 +2131,10 @@ func (s *Service) search(ctx context.Context, viewer *core.Viewer, device core.D
 	if page, ok, err := s.pseJellyfinThemeOnlySearch(ctx, viewer, device, v, query, q); ok || err != nil {
 		return page, ok, err
 	}
+	// PSE-HOOK: uniquement les Alkodiques, hors bibliothèques Remix — voir docs/pse/FORK.fr.md
+	if !q.Filter.PSEThemed && q.Filter.IncludeKeys == nil {
+		ctx = core.WithPSEUserSearch(ctx)
+	}
 	var types []core.MediaType
 	show := false
 	seenType := make(map[core.MediaType]bool)

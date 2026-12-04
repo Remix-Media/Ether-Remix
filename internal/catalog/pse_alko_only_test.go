@@ -97,3 +97,46 @@ func TestPSEAlkoOnly(t *testing.T) {
 	}
 	want("découverte Remix", kept, movies...)
 }
+
+func TestPSEAlkoOnlySearch(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.OpenMemory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	c, err := New(db, nil, config.Catalog{Language: "fr-FR", Region: "FR"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id := range int64(2) {
+		if err := c.UpsertTitle(ctx, core.Title{Key: core.MovieKey(id + 1), Type: core.TypeMovie, Title: "Aventure", Year: 2000, Released: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO pse_alko_titles(title_key,episodes) VALUES(?,0)`, int64(core.MovieKey(2))); err != nil {
+		t.Fatal(err)
+	}
+	user := core.WithPSEUserSearch(core.WithExplicitSearch(ctx))
+	count := func(ctx context.Context) int {
+		t.Helper()
+		c.PSEListsChanged()
+		items, err := c.Search(ctx, "Aventure", []core.MediaType{core.TypeMovie}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(items)
+	}
+	restore := alkoonly.Override(alkoonly.Settings{Movies: true, SearchMovies: true}, alkoonly.Available{Movies: true})
+	if n := count(user); n != 1 {
+		t.Fatalf("recherche utilisateur : %d", n)
+	}
+	if n := count(core.WithExplicitSearch(ctx)); n != 2 {
+		t.Fatalf("recherche d'administration : %d", n)
+	}
+	restore()
+	t.Cleanup(alkoonly.Override(alkoonly.Settings{Movies: true}, alkoonly.Available{Movies: true}))
+	if n := count(user); n != 2 {
+		t.Fatalf("case recherche décochée : %d", n)
+	}
+}
