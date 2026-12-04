@@ -26,3 +26,11 @@ func TestPSELangGrace(t *testing.T) {
 		t.Fatalf("désactivée : %v, retraits %d", s.keys, s.removals)
 	}
 }
+
+// La console compte comme les applications.
+func TestPSELibraryScopeFilterOptions(t *testing.T) {
+	f := pseLibraryFilter(core.Filter{PSELangFree: true}, 999)
+	if !f.PSELangFree || f.PSESources != "" {
+		t.Fatalf("%+v", f)
+	}
+}

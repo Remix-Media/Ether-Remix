@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
@@ -77,70 +76,25 @@ func (a *App) pseLibraryKeys(ctx context.Context, id core.LibraryID, sources str
 		f := libraryScopeFilter(lib, core.Filter{Type: typ})
 		f.Type, f.PSEUnplayable = typ, true
 		alko := sources == libopts.Alko || sources == libopts.Follow && alkoonly.Active(typ)
-		for offset := 0; ; {
-			page, err := a.catalog.Browse(ctx, core.BrowseQuery{Filter: f, Sort: core.SortTitle, Offset: offset, Limit: 500})
-			if err != nil {
-				return nil, 0, err
-			}
-			// Une bibliothèque trop grande n'est pas parcourue en entier.
-			if offset == 0 && !alko && count+page.Total > libopts.MaxLangTitles {
-				return nil, count + page.Total, nil
-			}
-			batch := make([]core.RatingKey, len(page.Items))
-			for i, t := range page.Items {
-				batch[i] = t.Key
-			}
-			if alko {
-				if batch, err = a.pseAlkoMembers(ctx, batch); err != nil {
-					return nil, 0, err
-				}
-			}
-			keys, count = append(keys, batch...), count+len(batch)
-			if count > libopts.MaxLangTitles {
-				return nil, count, nil
-			}
-			offset += len(page.Items)
-			if len(page.Items) < 500 {
-				break
-			}
+		batch, err := a.catalog.PSEFilterKeys(ctx, f, alko, libopts.MaxLangTitles+1-len(keys))
+		if err != nil {
+			return nil, 0, err
+		}
+		keys = append(keys, batch...)
+		// Une bibliothèque trop grande n'est pas lue en entier.
+		if len(keys) > libopts.MaxLangTitles {
+			return nil, len(keys), nil
 		}
 	}
-	return keys, count, nil
+	return keys, len(keys), nil
 }
 
-// pseAlkoMembers garde les titres ayant un fichier Alkodiques (une requête
-// par page).
-func (a *App) pseAlkoMembers(ctx context.Context, keys []core.RatingKey) ([]core.RatingKey, error) {
-	if len(keys) == 0 {
-		return keys, nil
-	}
-	args := make([]any, len(keys))
-	for i, k := range keys {
-		args[i] = int64(k)
-	}
-	rows, err := a.db.QueryContext(ctx, `SELECT title_key FROM pse_alko_titles WHERE title_key IN (?`+strings.Repeat(",?", len(keys)-1)+`)`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	member := map[core.RatingKey]bool{}
-	for rows.Next() {
-		var k int64
-		if err := rows.Scan(&k); err != nil {
-			return nil, err
-		}
-		member[core.RatingKey(k)] = true
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	out := make([]core.RatingKey, 0, len(member))
-	for _, k := range keys {
-		if member[k] {
-			out = append(out, k)
-		}
-	}
-	return out, nil
+// pseLibraryFilter applique à la console les réglages d'une bibliothèque,
+// comme ses grilles dans les applications.
+func pseLibraryFilter(f core.Filter, id core.LibraryID) core.Filter {
+	o := libopts.Get(id)
+	f.PSESources, f.PSELangFree = o.Sources, f.PSELangFree || o.AllLanguages
+	return f
 }
 
 // pseLangGrace : relectures pendant lesquelles un titre disparu d'une
