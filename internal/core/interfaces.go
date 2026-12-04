@@ -249,7 +249,7 @@ type Filter struct {
 	PSEUnplayable bool   `json:"-"` // Ignore le catalogue « lisible uniquement » pour l’indexeur.
 	PSEThemed     bool   `json:"-"` // Appliquer aussi le filtre VF aux bibliothèques à thème.
 	PSELangFree   bool   `json:"-"` // Bibliothèque « toutes langues » : les exceptions de langue comptent.
-	PSESources    string `json:"-"` // Choix Alkodiques d’une bibliothèque Ether (libopts) ; vide : réglage global.
+	PSESources    string `json:"-"` // PSE-HOOK: sources d’une bibliothèque — voir docs/pse/FORK.fr.md
 }
 
 // BrowseSeekable reports whether Browse continues a page after AfterKey in
