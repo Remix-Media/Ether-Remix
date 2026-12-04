@@ -107,7 +107,7 @@ func (c *Catalog) recentMovieKeys(ctx context.Context, now int64, exclude []core
 		}
 	}
 	rows, err := c.db.QueryContext(ctx, `SELECT key, released_ts FROM catalog_titles
-WHERE type='movie' AND browsable=1 AND adult=0 AND release_known=1 AND released_ts<=?`+notIn+`
+WHERE type='movie' AND `+pseAlkoBrowsable("catalog_titles", core.TypeMovie)+` AND adult=0 AND release_known=1 AND released_ts<=?`+notIn+`
 ORDER BY released_ts DESC, key ASC
 LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
@@ -146,7 +146,7 @@ func (c *Catalog) recentShowKeys(ctx context.Context, now int64, exclude []core.
 	}
 	rows, err := c.db.QueryContext(ctx, `SELECT e.show_key, e.released_ts FROM catalog_titles e
 WHERE e.type='episode' AND e.adult=0 AND e.release_known=1 AND e.released_ts<=?
-AND EXISTS (SELECT 1 FROM catalog_titles s WHERE s.key=e.show_key AND s.browsable=1 AND s.adult=0`+showGate+`)
+AND EXISTS (SELECT 1 FROM catalog_titles s WHERE s.key=e.show_key AND `+pseAlkoBrowsable("s", core.TypeShow)+` AND s.adult=0`+showGate+`)
 `+hidden+` ORDER BY e.released_ts DESC, e.key ASC
 LIMIT ?`, append(args, bound)...)
 	if err != nil {

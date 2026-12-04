@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/alkoonly"
 	"github.com/braedonsaunders/ether/internal/pse/frenchcat"
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
@@ -37,6 +38,12 @@ func pseCatalogWhere(conds []string, args []any, f core.Filter, nowTS int64) ([]
 	if f.PSEUnplayable {
 		return conds, args
 	}
+	// « Uniquement les Alkodiques » : hors bibliothèques à thème.
+	if !f.PSEThemed {
+		if clause := alkoonly.Restriction(col, typeCol, f.Type); clause != "" {
+			conds = append(conds, "("+clause+" OR "+localmedia.KnownSQL(col, f.CatalogViewerID)+")")
+		}
+	}
 	if clause, values := releasedb.Playable().PlayableSQL(col, f.PSELangFree); clause != "" {
 		conds, args = append(conds, "("+clause+" OR "+localmedia.KnownSQL(col, f.CatalogViewerID)+")"), append(args, values...)
 	}
@@ -44,6 +51,30 @@ func pseCatalogWhere(conds []string, args []any, f core.Filter, nowTS int64) ([]
 		conds, args = append(conds, "("+clause+" OR "+localmedia.KnownSQL(col, f.CatalogViewerID)+")"), append(args, values...)
 	}
 	return conds, args
+}
+
+// pseAlkoVisible renvoie la condition qui remplace « t.browsable=1 » quand
+// « uniquement les Alkodiques » s'applique à ce filtre (mêmes exemptions que
+// pseCatalogWhere).
+func pseAlkoVisible(f core.Filter) (string, bool) {
+	if f.PSEThemed || f.IncludeKeys != nil || f.RuleVisibility != "" || f.PSEUnplayable {
+		return "", false
+	}
+	col := "t.key"
+	if f.Type == core.TypeEpisode || f.Type == core.TypeSeason {
+		col = "t.show_key"
+	}
+	return alkoonly.Visible(col, f.Type)
+}
+
+// pseAlkoBrowsable est la condition de visibilité d'une requête qui ne passe
+// pas par pseCatalogWhere : « browsable=1 », ou les titres Alkodiques seuls
+// quand le type est filtré.
+func pseAlkoBrowsable(table string, typ core.MediaType) string {
+	if !alkoonly.Active(typ) {
+		return table + ".browsable=1"
+	}
+	return table + ".browsable IN (0,1) AND " + alkoonly.Member(table+".key")
 }
 
 // pseFiltersCatalog indique si pseCatalogWhere restreint ce filtre : le
@@ -57,6 +88,10 @@ func pseFiltersCatalog(f core.Filter) bool {
 // pseNeedsHomeReleases demande la récupération des dates de sortie
 // numériques pour le catalogue en français.
 func pseNeedsHomeReleases() bool { return frenchcat.Current().NeedsHomeReleases() }
+
+// PSEListsChanged périme les listes et décomptes mis en cache quand un filtre
+// Remix change.
+func (c *Catalog) PSEListsChanged() { c.writeGen.Add(1) }
 
 // LocalMediaChanged invalidates browse caches after a local scan or removal.
 func (c *Catalog) LocalMediaChanged() { c.localMedia.Store(true); c.writeGen.Add(1) }

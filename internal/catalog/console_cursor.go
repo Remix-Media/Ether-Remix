@@ -109,7 +109,10 @@ func (c *Catalog) consoleCursorPage(ctx context.Context, q core.BrowseQuery) (co
 				if store.DialectOf(c.db) == store.Postgres {
 					from = "catalog_rank r JOIN catalog_titles t ON t.key=r.key"
 				}
-				where += " AND r.type='" + string(typ) + "' AND r.browsable=1 AND r.adult=0"
+				where += " AND r.type='" + string(typ) + "' AND r.adult=0"
+				if _, alko := pseAlkoVisible(typed); !alko { // PSE-HOOK: uniquement les Alkodiques
+					where += " AND r.browsable=1"
+				}
 			}
 			orders[0] = columns[0] + " ASC"
 			if specs[0].Desc {

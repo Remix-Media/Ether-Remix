@@ -14,6 +14,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/pse/alko"
+	"github.com/braedonsaunders/ether/internal/pse/alkoonly"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 )
 
@@ -62,7 +63,7 @@ func (rt *pseRuntime) reloadAlko(a *App) {
 		Settings: s, DB: a.db, Log: log,
 		Seal: func(v string) (string, error) { return a.cfg.Seal(alkoSealPurpose, []byte(v)) },
 		Open: func(v string) (string, error) { b, err := a.cfg.Unseal(alkoSealPurpose, v); return string(b), err },
-		Publisher: &releasedb.AlkoPublisher{DB: a.db, Changed: frontend.BumpPSEThemesGeneration, Remember: func(ctx context.Context, key core.RatingKey, rs []core.Release) {
+		Publisher: &releasedb.AlkoPublisher{DB: a.db, Changed: a.pseAlkoOnlyRefresh, Remember: func(ctx context.Context, key core.RatingKey, rs []core.Release) {
 			a.rememberReleases(ctx, &core.Title{Key: key}, rs)
 		}},
 		Idle: a.pseAlkoIdle,
@@ -103,6 +104,7 @@ func (rt *pseRuntime) stopAlko() {
 func (a *App) startPSEAlko() {
 	rt := pseRuntimeOf(a)
 	rt.reloadAlko(a)
+	a.pseAlkoOnlyRefresh()
 	a.closers = append(a.closers, rt.stopAlko)
 }
 
@@ -194,4 +196,18 @@ func (a *App) pseAlkoAPI(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// pseAlkoOnlyRefresh relit « uniquement les Alkodiques » (réglages et titres
+// disponibles) et périme les listes mises en cache.
+func (a *App) pseAlkoOnlyRefresh() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := alkoonly.Refresh(ctx, a.db, releasedb.AlkoAPIEnabled()); err != nil {
+		a.log.Warn("filtre Alkodiques non actualisé", "err", err)
+	}
+	if a.catalog != nil {
+		a.catalog.PSEListsChanged()
+	}
+	frontend.BumpPSEThemesGeneration()
 }

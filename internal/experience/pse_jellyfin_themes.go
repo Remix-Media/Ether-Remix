@@ -516,7 +516,7 @@ func (s *Service) pseJellyfinDiscoveryKeys(ctx context.Context, keys []core.Rati
 		if len(batch.keys) == 0 {
 			continue
 		}
-		selected, err := s.d.PSEThemeDiscoveryKeys(batch.ctx, batch.keys)
+		selected, err := s.d.PSEThemeDiscoveryKeys(core.WithPSEThemed(batch.ctx), batch.keys)
 		if err != nil {
 			return nil, err
 		}
