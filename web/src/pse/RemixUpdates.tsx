@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-04-alkodiques-only",
+    id: "2026-12-04-library-title-sources",
     version: "current",
+    date: "2026-12-04",
+    title: ["Sources des titres par bibliothèque", "Title sources per library"],
+    items: [
+      [
+        "Dans les réglages d’une bibliothèque Ether, choisissez de suivre le réglage global, de ne montrer que les titres Alkodiques ou de montrer toutes les sources. Ce choix concerne la grille ; les rangées recommandées suivent encore le réglage global.",
+        "In an Ether library’s settings, choose to follow the global setting, show Alkodiques titles only or show all sources. This applies to the grid; recommended rows still follow the global setting.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-04-alkodiques-only",
+    version: "0.2.37-remix.183.1",
     date: "2026-12-04",
     title: ["Films et séries : uniquement les Alkodiques", "Movies and shows: Alkodiques only"],
     items: [

@@ -14,6 +14,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/pse/frenchcat"
+	"github.com/braedonsaunders/ether/internal/pse/libopts"
 	"github.com/braedonsaunders/ether/internal/pse/quality"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 	"github.com/braedonsaunders/ether/internal/pse/themes"
@@ -33,6 +34,9 @@ func (a *App) pseThemes() *themes.Service {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		if err := libopts.Load(ctx, a.db); err != nil {
+			a.log.Warn("réglages Ether-Remix des bibliothèques illisibles", "err", err)
+		}
 		svc, err := themes.New(ctx, a.db, cols)
 		if err != nil {
 			a.log.Warn("bibliothèques à thème Ether-Remix illisibles", "err", err)

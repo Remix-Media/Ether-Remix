@@ -59,6 +59,15 @@ Dans la carte Alkodiques, deux réglages indépendants, **désactivés par défa
 - **Après désactivation** : les fiches importées restent au catalogue. Celles qui passent les seuils d'Ether y apparaissent comme les autres.
 - **Limites** : les fichiers écartés par les règles de rapprochement ou de langue ne font pas apparaître leur titre. Un titre affiché n'est pas forcément lisible avec les Alkodiques : un fichier rattaché au mauvais titre (écarté à la lecture, par exemple sur sa durée) ou au-dessus de la résolution maximale du profil compte pour l'affichage. Les collections dont les règles se calculent sur le catalogue n'incluent pas les titres sous les seuils, et les collections de sorties à venir ou mixtes ne sont pas filtrées. La filmographie d'un acteur dans Plex et les décomptes de franchises ne sont pas filtrés, et la recherche descriptive (IA) suit le réglage de la bibliothèque.
 
+## Choix par bibliothèque Ether
+
+Dans les réglages d’une bibliothèque Ether créée à partir de sources du catalogue ou d’une collection, le bloc **Ether-Remix → Sources des titres** propose : **Suivre le réglage global** (défaut), **Alkodiques uniquement** ou **Toutes les sources**. Le choix est enregistré immédiatement et l’emporte sur « uniquement les Alkodiques ». Les bibliothèques intégrées Films et Séries n’ont pas ce réglage.
+
+- Il s’applique à la grille de la bibliothèque, à ses compteurs et à sa recherche. Les rangées recommandées, l’accueil et la recherche générale suivent encore le réglage global.
+- « Toutes les sources » lève seulement la limite Alkodiques : « catalogue en français » et « lisible uniquement » continuent de s’appliquer.
+- « Alkodiques uniquement » sans le réglage global ne montre pas les titres sous les seuils de popularité et de votes.
+- Les priorités de lecture ne changent pas.
+
 ## Bibliothèques limitées aux Alkodiques
 
 Dans l’éditeur d’une bibliothèque Remix, ouvrez **Contenus visibles** et cochez **Seulement les titres disponibles sur Alkodiques**. La source doit être active et configurée. Le filtre croise les collections de cette bibliothèque avec les références Alkodiques acceptées par Remix lors de la synchronisation ou des recherches SFR, quelle que soit leur source. Il s’applique aux rangées, à la recherche limitée à la bibliothèque et aux compteurs, avant pagination, avec les règles de visibilité et les droits habituels.

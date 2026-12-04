@@ -246,9 +246,10 @@ type Filter struct {
 	ExcludeCollectionNames []string `json:"-"`
 
 	// Remix-only catalogue filters, kept apart from upstream filter fields.
-	PSEUnplayable bool `json:"-"` // Ignore le catalogue « lisible uniquement » pour l’indexeur.
-	PSEThemed     bool `json:"-"` // Appliquer aussi le filtre VF aux bibliothèques à thème.
-	PSELangFree   bool `json:"-"` // Bibliothèque « toutes langues » : les exceptions de langue comptent.
+	PSEUnplayable bool   `json:"-"` // Ignore le catalogue « lisible uniquement » pour l’indexeur.
+	PSEThemed     bool   `json:"-"` // Appliquer aussi le filtre VF aux bibliothèques à thème.
+	PSELangFree   bool   `json:"-"` // Bibliothèque « toutes langues » : les exceptions de langue comptent.
+	PSESources    string `json:"-"` // Choix Alkodiques d’une bibliothèque Ether (libopts) ; vide : réglage global.
 }
 
 // BrowseSeekable reports whether Browse continues a page after AfterKey in

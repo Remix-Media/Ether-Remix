@@ -7,6 +7,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/contentrating"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
+	"github.com/braedonsaunders/ether/internal/pse/libopts"
 )
 
 var _ frontend.LibraryScopeReader = (*Service)(nil)
@@ -15,6 +16,8 @@ var _ frontend.LibraryScopeReader = (*Service)(nil)
 func (s *Service) libraryBrowseFilter(ctx context.Context, v *core.User, lib core.Library, req core.Filter) core.Filter {
 	f := req
 	f.CatalogueSources = lib.Sources
+	// PSE-HOOK: sources d'une bibliothèque (Alkodiques ou toutes) — voir docs/pse/FORK.fr.md
+	f.PSESources = libopts.Sources(lib.ID)
 	if lib.Source == core.LibraryCatalog {
 		f.ManualLibraryID = lib.ID
 	}
