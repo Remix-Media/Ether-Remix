@@ -61,3 +61,13 @@ it("starts a sync", async () => {
   await vi.waitFor(() => expect(apiFetch).toHaveBeenCalled());
   expect(vi.mocked(apiFetch).mock.calls[0]?.[0]).toBe("/pse/alko/sync");
 });
+it("shows the import progress and says when the filter is not applied", () => {
+  const progress = { running: true, pending: 41, imported: 7, notFound: 1, failed: 0, unmatched: 2 };
+  render(
+    <AlkoStatus
+      status={{ active: true, state, only: { movie: true, show: false }, import: progress }}
+    />,
+  );
+  expect(screen.getByRole("alert").textContent).toMatch(/séries|shows/);
+  expect(screen.getByText(/41 (à importer|to import)/)).toBeTruthy();
+});

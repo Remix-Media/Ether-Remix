@@ -92,6 +92,7 @@ Captures d’une installation réelle, avec ses sources et bibliothèques config
 <summary><strong>Catalogue, disponibilité et recherche : les distinctions utiles</strong></summary>
 
 - Une fiche au catalogue ne garantit pas une source lisible. Le mode « lisible uniquement » utilise les releases connues et vos critères ; la recherche, la watchlist et la reprise conservent leurs propres règles.
+- **Films et séries « uniquement Alkodiques »** : réglage facultatif par type pour les bibliothèques, l’accueil, les recommandations et la recherche, avec import des fiches manquantes.
 - **Catalogue Alkodiques intégral** : sépare le contenu d’une bibliothèque Remix de ses recommandations facultatives, sans plafond de 5 000 titres pour la bibliothèque. Couvre les titres reconnus localement, avec les filtres et droits habituels.
 - Alkodiques inclut les références acceptées de la synchronisation et des recherches SFR ; les titres encore sans fichier restent prioritaires pour la recherche. StreamFusion vérifie les liens. Une série peut apparaître dès qu’un épisode est disponible.
 - La recherche automatique prépare les références sans télécharger ni débrider les fichiers ; les addons externes peuvent effectuer leurs propres appels. Pour une série, la recherche initiale couvre S01E01, pas toute la saison.

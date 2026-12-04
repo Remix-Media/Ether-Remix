@@ -106,6 +106,7 @@ func (c *Catalog) recentMovieKeys(ctx context.Context, now int64, exclude []core
 			args = append(args, int64(k))
 		}
 	}
+	// PSE-HOOK: uniquement les Alkodiques — voir docs/pse/FORK.fr.md
 	rows, err := c.db.QueryContext(ctx, `SELECT key, released_ts FROM catalog_titles
 WHERE type='movie' AND `+pseAlkoBrowsable("catalog_titles", core.TypeMovie)+` AND adult=0 AND release_known=1 AND released_ts<=?`+notIn+`
 ORDER BY released_ts DESC, key ASC
@@ -144,6 +145,7 @@ func (c *Catalog) recentShowKeys(ctx context.Context, now int64, exclude []core.
 		hidden += ` AND NOT EXISTS (SELECT 1 FROM availability_hidden ah WHERE ah.kind='show' AND ah.from_seq<=? AND ah.to_seq>? AND ah.rating_key=e.show_key)`
 		args = append(args, f.HiddenShowSeq, f.HiddenShowSeq)
 	}
+	// PSE-HOOK: uniquement les Alkodiques — voir docs/pse/FORK.fr.md
 	rows, err := c.db.QueryContext(ctx, `SELECT e.show_key, e.released_ts FROM catalog_titles e
 WHERE e.type='episode' AND e.adult=0 AND e.release_known=1 AND e.released_ts<=?
 AND EXISTS (SELECT 1 FROM catalog_titles s WHERE s.key=e.show_key AND `+pseAlkoBrowsable("s", core.TypeShow)+` AND s.adult=0`+showGate+`)

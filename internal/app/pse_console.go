@@ -199,6 +199,9 @@ func (rt *pseRuntime) apply(a *App) {
 	rt.reloadFTP(a)
 	rt.reloadAlko(a)
 	a.pseAlkoOnlyRefresh()
+	if imp := a.pseAlkoImport(); imp != nil {
+		imp.Wake()
+	}
 	rt.reloadMusic(a)
 	a.reapplyAddonIndexers()
 	a.pseLangExemptChanged()

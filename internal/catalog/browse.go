@@ -480,6 +480,7 @@ func (c *Catalog) CountBrowsable(ctx context.Context, typ core.MediaType) (int, 
 	}
 	c.cacheMu.RUnlock()
 	var total int
+	// PSE-HOOK: uniquement les Alkodiques — voir docs/pse/FORK.fr.md
 	if err := c.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog_titles WHERE type=? AND `+pseAlkoBrowsable("catalog_titles", typ)+` AND adult=0`, string(typ)).Scan(&total); err != nil {
 		return 0, err
 	}
@@ -506,6 +507,7 @@ func (c *Catalog) LibraryPosters(ctx context.Context, typ core.MediaType, limit 
 	if limit <= 0 || limit > 16 {
 		limit = 16
 	}
+	// PSE-HOOK: uniquement les Alkodiques — voir docs/pse/FORK.fr.md
 	rows, err := c.db.QueryContext(ctx, `SELECT key, poster FROM catalog_titles WHERE type=? AND `+pseAlkoBrowsable("catalog_titles", typ)+` AND adult=0 AND poster<>'' ORDER BY popularity DESC LIMIT ?`, string(typ), limit)
 	if err != nil {
 		return nil, err

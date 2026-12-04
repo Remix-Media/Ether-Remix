@@ -14,6 +14,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/pse/alko"
+	"github.com/braedonsaunders/ether/internal/pse/alkoimport"
 	"github.com/braedonsaunders/ether/internal/pse/alkoonly"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 )
@@ -33,6 +34,7 @@ type pseAlkoState struct {
 	mu  sync.Mutex
 	key [32]byte
 	svc *alko.Service
+	imp *alkoimport.Service // fiches manquantes, « uniquement les Alkodiques »
 }
 
 // reloadAlko applique les réglages PSE_ALKO_* : arrêt de l'ancienne source,
@@ -106,6 +108,58 @@ func (a *App) startPSEAlko() {
 	rt.reloadAlko(a)
 	a.pseAlkoOnlyRefresh()
 	a.closers = append(a.closers, rt.stopAlko)
+	a.startPSEAlkoImport()
+}
+
+// startPSEAlkoImport lance l'import des fiches manquantes ; il ne demande rien
+// tant que « uniquement les Alkodiques » est désactivé.
+func (a *App) startPSEAlkoImport() {
+	if a.db == nil || a.catalog == nil {
+		return
+	}
+	st := &pseRuntimeOf(a).alko
+	imp := &alkoimport.Service{
+		DB: a.db, Log: a.log.With("component", "pse-alko-import"),
+		Types: pseAlkoImportTypes,
+		Idle:  a.pseAlkoIdle,
+		Fetch: func(ctx context.Context, key core.RatingKey) error {
+			_, err := a.catalog.RefreshTitle(ctx, key, true)
+			return err
+		},
+		// La synchronisation publie les fichiers des nouvelles fiches.
+		Imported: func() {
+			if svc := a.pseAlko(); svc != nil {
+				svc.Wake()
+			}
+		},
+	}
+	imp.Start()
+	st.mu.Lock()
+	st.imp = imp
+	st.mu.Unlock()
+	a.closers = append(a.closers, imp.Close)
+}
+
+func pseAlkoImportTypes() []core.MediaType {
+	if !releasedb.AlkoAPIEnabled() {
+		return nil
+	}
+	s := alkoonly.Load()
+	var out []core.MediaType
+	if s.Movies {
+		out = append(out, core.TypeMovie)
+	}
+	if s.Shows {
+		out = append(out, core.TypeShow)
+	}
+	return out
+}
+
+func (a *App) pseAlkoImport() *alkoimport.Service {
+	st := &pseRuntimeOf(a).alko
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.imp
 }
 
 // pseAlko renvoie la source active, ou nil.
@@ -168,7 +222,22 @@ func (a *App) pseAlkoStatus(ctx context.Context) map[string]any {
 		}
 		return out
 	}
-	return map[string]any{"active": true, "state": svc.Status(ctx)}
+	out := map[string]any{"active": true, "state": svc.Status(ctx)}
+	// « Uniquement les Alkodiques » : par type coché, filtre effectif ou en
+	// attente d'un premier titre, et avancement de l'import.
+	if types := pseAlkoImportTypes(); len(types) > 0 {
+		only := map[core.MediaType]bool{}
+		for _, t := range types {
+			only[t] = alkoonly.Active(t)
+		}
+		out["only"] = only
+		if imp := a.pseAlkoImport(); imp != nil {
+			if st, err := imp.Status(ctx); err == nil {
+				out["import"] = st
+			}
+		}
+	}
+	return out
 }
 
 // pseAlkoAPI répond aux actions Alkodiques de la console (/ether/api/pse/alko/…),

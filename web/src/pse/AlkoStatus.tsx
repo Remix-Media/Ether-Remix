@@ -22,6 +22,16 @@ export interface AlkoState {
   error?: string;
 }
 
+export interface AlkoImport {
+  running: boolean;
+  pending: number;
+  imported: number;
+  notFound: number;
+  failed: number;
+  unmatched: number;
+  problem?: "tmdb" | "unavailable";
+}
+
 interface TestResult {
   ok: boolean;
   message: string;
@@ -155,6 +165,8 @@ export function AlkoStatus({ status }: { status?: Record<string, unknown> }) {
     }
   }
 
+  const only = status?.only as { movie?: boolean; show?: boolean } | undefined;
+  const imported = status?.import as AlkoImport | undefined;
   const [journalLabel, journalVariant] = journalText(state?.journal);
   return (
     <div className="space-y-4 border-b border-border px-4 py-3 text-sm">
@@ -195,6 +207,7 @@ export function AlkoStatus({ status }: { status?: Record<string, unknown> }) {
           {L(`Source inactive : ${problem}.`, `Source inactive: ${problem}.`)}
         </p>
       ) : null}
+      {only ? <AlkoOnly only={only} progress={imported} /> : null}
       {active && state ? (
         <ul className="space-y-1">
           <li className="flex flex-wrap items-center gap-2">
@@ -254,6 +267,55 @@ export function AlkoStatus({ status }: { status?: Record<string, unknown> }) {
             </span>
           </li>
         </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** « Uniquement les Alkodiques » : types encore sans effet et import des fiches. */
+function AlkoOnly({
+  only,
+  progress,
+}: {
+  only: { movie?: boolean; show?: boolean };
+  progress?: AlkoImport;
+}) {
+  const waiting = [
+    only.movie === false ? L("films", "movies") : "",
+    only.show === false ? L("séries", "shows") : "",
+  ].filter(Boolean);
+  return (
+    <div className="space-y-1">
+      {waiting.length ? (
+        <p role="alert" className="text-destructive">
+          {L(
+            `Filtre sans effet pour les ${waiting.join(", ")} : aucun titre Alkodiques publié pour le moment.`,
+            `Filter not applied to ${waiting.join(", ")}: no Alkodiques title published yet.`,
+          )}
+        </p>
+      ) : null}
+      {progress ? (
+        <p className="flex flex-wrap items-center gap-2">
+          <Badge variant={progress.problem ? "warning" : progress.pending ? "info" : "success"}>
+            {L("Fiches", "Metadata")}
+          </Badge>
+          <span className="text-fg-muted">
+            {L(
+              `${progress.pending} à importer · ${progress.imported} importées · ${progress.notFound} introuvables · ${progress.failed} en erreur · ${progress.unmatched} importées sans fichier retenu`,
+              `${progress.pending} to import · ${progress.imported} imported · ${progress.notFound} not found · ${progress.failed} failed · ${progress.unmatched} imported with no accepted file`,
+            )}
+          </span>
+        </p>
+      ) : null}
+      {progress?.problem ? (
+        <p className="text-destructive">
+          {progress.problem === "tmdb"
+            ? L("Import en pause : TMDB n’est pas configuré.", "Import paused: TMDB is not set up.")
+            : L(
+                "Import en pause : TMDB ne répond pas, nouvel essai plus tard.",
+                "Import paused: TMDB is not responding, will retry later.",
+              )}
+        </p>
       ) : null}
     </div>
   );

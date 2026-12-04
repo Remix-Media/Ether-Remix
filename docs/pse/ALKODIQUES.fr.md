@@ -43,6 +43,22 @@ La carte affiche le nombre de fichiers (films et épisodes), le nombre de fichie
 | Injoignable | Adresse fausse ou réseau Docker non partagé. |
 | Journal inactif ou en retard | SFR applique des lots sans journal : Remix relit tout périodiquement (au plus toutes les 6 heures). |
 
+## Films et séries : uniquement les Alkodiques
+
+Dans la carte Alkodiques, deux réglages indépendants, **désactivés par défaut** : **Films : uniquement les Alkodiques** et **Séries : uniquement les Alkodiques**. Chacun a une case **Appliquer aussi à la recherche**, cochée par défaut.
+
+| Réglage | Défaut | Rôle |
+| --- | --- | --- |
+| `PSE_ALKO_ONLY_MOVIES`, `PSE_ALKO_ONLY_SHOWS` | désactivé | N'affiche que les titres du type ayant un fichier Alkodiques. |
+| `PSE_ALKO_ONLY_SEARCH_MOVIES`, `PSE_ALKO_ONLY_SEARCH_SHOWS` | oui | Applique le filtre à la recherche des spectateurs. |
+
+- **Portée** : les bibliothèques Films et Séries et les bibliothèques Ether, l'accueil, les collections, les titres similaires et les recommandations. Les bibliothèques Remix, la reprise de lecture, la liste de suivi, les médias locaux, l'indexation et la recherche d'administration ne changent pas.
+- **Visibilité** : les titres Alkodiques sous les seuils de popularité et de votes apparaissent ; les titres ajoutés à la main sans fichier Alkodiques sont masqués ; une série apparaît dès qu'un épisode est disponible. « Catalogue en français » et « lisible uniquement » continuent de s'appliquer.
+- **Source désactivée ou sans titre publié** : le filtre reste sans effet et la carte le signale.
+- **Import des fiches** : les titres du miroir absents du catalogue sont demandés à TMDB, environ quatre par seconde, en pause pendant les lectures. L'import reprend après un redémarrage ; un titre introuvable est redemandé après 30 jours. La carte indique les fiches à importer, importées, introuvables, en erreur et importées sans fichier retenu.
+- **Après désactivation** : les fiches importées restent au catalogue. Celles qui passent les seuils d'Ether y apparaissent comme les autres.
+- **Limites** : les fichiers écartés par les règles de rapprochement ou de langue ne font pas apparaître leur titre. Les collections dont les règles se calculent sur le catalogue n'incluent pas les titres sous les seuils. La filmographie d'un acteur dans Plex et les décomptes de franchises ne sont pas filtrés, et la recherche descriptive (IA) suit le réglage de la bibliothèque.
+
 ## Bibliothèques limitées aux Alkodiques
 
 Dans l’éditeur d’une bibliothèque Remix, ouvrez **Contenus visibles** et cochez **Seulement les titres disponibles sur Alkodiques**. La source doit être active et configurée. Le filtre croise les collections de cette bibliothèque avec les références Alkodiques acceptées par Remix lors de la synchronisation ou des recherches SFR, quelle que soit leur source. Il s’applique aux rangées, à la recherche limitée à la bibliothèque et aux compteurs, avant pagination, avec les règles de visibilité et les droits habituels.
