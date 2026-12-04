@@ -17,6 +17,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/alkoimport"
 	"github.com/braedonsaunders/ether/internal/pse/alkoonly"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
+	"github.com/braedonsaunders/ether/internal/tmdb"
 )
 
 // Source « Alkodiques (API StreamFusion) » en option (PSE_ALKO, désactivée par
@@ -123,7 +124,8 @@ func (a *App) startPSEAlkoImport() {
 		Types: pseAlkoImportTypes,
 		Idle:  a.pseAlkoIdle,
 		Fetch: func(ctx context.Context, key core.RatingKey) error {
-			_, err := a.catalog.RefreshTitle(ctx, key, true)
+			// Tâche de fond : le limiteur TMDB garde la priorité à la navigation.
+			_, err := a.catalog.RefreshTitle(tmdb.Background(ctx), key, true)
 			return err
 		},
 		// La synchronisation publie les fichiers des nouvelles fiches.

@@ -3,6 +3,7 @@ package alkoimport
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func TestImport(t *testing.T) {
 	var asked []core.RatingKey
 	types := []core.MediaType{}
 	published := 0
-	s := &Service{DB: db, Pace: time.Nanosecond, Now: func() time.Time { return now },
+	s := &Service{DB: db, Workers: 1, Now: func() time.Time { return now },
 		Types:    func() []core.MediaType { return types },
 		Imported: func() { published++ },
 		Fetch: func(ctx context.Context, key core.RatingKey) error {
@@ -87,5 +88,64 @@ func TestImport(t *testing.T) {
 	now = now.Add(notFoundRetry + errorMax)
 	if st := run(); st.Problem != "tmdb" {
 		t.Fatalf("TMDB absent : %+v", st)
+	}
+}
+
+func TestImportParallel(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.OpenMemory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	const total = 250
+	for i := 1; i <= total; i++ {
+		if _, err := db.ExecContext(ctx, `INSERT INTO pse_alko_files(playback_id,kind,tmdb,filename,filesize,url_sealed) VALUES(?,'movie',?,'f',1,'x')`, i, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var mu sync.Mutex
+	asked := map[core.RatingKey]int{}
+	published := 0
+	s := &Service{DB: db,
+		Types:    func() []core.MediaType { return []core.MediaType{core.TypeMovie} },
+		Imported: func() { mu.Lock(); published++; mu.Unlock() },
+		Fetch: func(_ context.Context, key core.RatingKey) error {
+			mu.Lock()
+			asked[key]++
+			mu.Unlock()
+			return nil
+		}}
+	if err := s.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for key, n := range asked {
+		if n != 1 {
+			t.Fatalf("%s demandé %d fois", key, n)
+		}
+	}
+	if len(asked) != total || published != 1 {
+		t.Fatalf("%d fiches, %d publications", len(asked), published)
+	}
+	// TMDB en panne : tous les ouvriers s'arrêtent.
+	if _, err := db.ExecContext(ctx, `DELETE FROM pse_alko_import`); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	s.Fetch = func(context.Context, core.RatingKey) error {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return errors.New("panne")
+	}
+	if err := s.Run(ctx); err == nil {
+		t.Fatal("panne non signalée")
+	}
+	st, err := s.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Problem != "unavailable" || calls >= failuresStop+workers {
+		t.Fatalf("arrêt sur panne : %d appels, %+v", calls, st)
 	}
 }

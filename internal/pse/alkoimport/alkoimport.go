@@ -39,7 +39,8 @@ const (
 	stateError    = 3
 
 	batchSize     = 100
-	wakeEvery     = 200 // fiches entre deux publications
+	workers       = 6 // fiches demandées en même temps
+	publishEvery  = 2 * time.Minute
 	notFoundRetry = 30 * 24 * time.Hour
 	errorRetry    = 15 * time.Minute // doublé à chaque échec, au plus errorMax
 	errorMax      = 24 * time.Hour
@@ -71,9 +72,11 @@ type Service struct {
 	// Imported signale de nouvelles fiches, à publier.
 	Imported func()
 	Log      *slog.Logger
-	Pace     time.Duration // entre deux fiches (défaut 250ms)
-	Every    time.Duration // entre deux passages sans réveil (défaut 10m)
-	Now      func() time.Time
+	Workers  int // fiches en parallèle (défaut 6)
+	// PublishEvery espace les publications pendant un passage (défaut 2m).
+	PublishEvery time.Duration
+	Every        time.Duration // entre deux passages sans réveil (défaut 10m)
+	Now          func() time.Time
 
 	mu      sync.Mutex
 	running bool
@@ -92,9 +95,7 @@ func (s *Service) now() time.Time {
 
 // Start lance la file.
 func (s *Service) Start() {
-	if s.Pace == 0 {
-		s.Pace = 250 * time.Millisecond
-	}
+	s.defaults()
 	if s.Every == 0 {
 		s.Every = 10 * time.Minute
 	}
@@ -200,6 +201,15 @@ ON CONFLICT(kind,tmdb) DO UPDATE SET state=excluded.state,attempts=excluded.atte
 	return err
 }
 
+func (s *Service) defaults() {
+	if s.Workers <= 0 {
+		s.Workers = workers
+	}
+	if s.PublishEvery <= 0 {
+		s.PublishEvery = publishEvery
+	}
+}
+
 // Run importe tout ce qui est à importer, puis rend la main.
 func (s *Service) Run(ctx context.Context) error {
 	types := s.Types()
@@ -207,17 +217,11 @@ func (s *Service) Run(ctx context.Context) error {
 		s.set(false, "")
 		return nil
 	}
+	s.defaults()
 	s.set(true, "")
-	problem := ""
-	defer func() { s.set(false, problem) }()
-	unpublished, failures := 0, 0
-	flush := func() {
-		if unpublished > 0 && s.Imported != nil {
-			s.Imported()
-		}
-		unpublished = 0
-	}
-	defer flush()
+	p := &pass{published: s.now()}
+	defer func() { s.set(false, p.problem) }()
+	defer s.publish(p)
 	for _, t := range types {
 		for {
 			ids, err := s.candidates(ctx, t)
@@ -227,59 +231,137 @@ func (s *Service) Run(ctx context.Context) error {
 			if len(ids) == 0 {
 				break
 			}
-			for _, id := range ids {
-				// Réglage changé en cours de route : arrêt.
-				if !contains(s.Types(), t) {
-					return nil
-				}
-				if s.Idle != nil {
-					if err := s.Idle(ctx); err != nil {
-						return err
-					}
-				}
-				key := core.MovieKey(id)
-				if t == core.TypeShow {
-					key = core.ShowKey(id)
-				}
-				fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
-				err := s.Fetch(fctx, key)
-				cancel()
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				switch {
-				case err == nil:
-					failures = 0
-					unpublished++
-					err = s.record(ctx, t, id, stateDone, 0)
-				case errors.Is(err, core.ErrUnsupported):
-					problem = "tmdb"
-					return nil
-				case errors.Is(err, core.ErrNotFound):
-					failures = 0
-					err = s.record(ctx, t, id, stateNotFound, notFoundRetry)
-				default:
-					if failures++; failures >= failuresStop {
-						problem = "unavailable"
-						return err
-					}
-					err = s.record(ctx, t, id, stateError, errorRetry)
-				}
-				if err != nil {
-					return err
-				}
-				if unpublished >= wakeEvery {
-					flush()
-				}
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case <-time.After(s.Pace):
-				}
+			// Le lot entier est traité avant de relire les candidats : une
+			// fiche en cours n'est pas redemandée.
+			s.batch(ctx, p, t, ids)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			// Réglage changé, TMDB indisponible ou échec d'écriture : arrêt.
+			if p.stop {
+				return p.err
 			}
 		}
 	}
 	return nil
+}
+
+// pass est l'état d'un passage, partagé entre les ouvriers.
+type pass struct {
+	mu          sync.Mutex
+	stop        bool
+	problem     string
+	err         error
+	failures    int // d'affilée
+	unpublished int
+	published   time.Time
+}
+
+func (p *pass) stopped() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.stop
+}
+
+// batch demande les fiches d'un lot, à plusieurs ; le rythme vers TMDB est
+// celui du limiteur d'Ether.
+func (s *Service) batch(ctx context.Context, p *pass, t core.MediaType, ids []int64) {
+	queue := make(chan int64, len(ids))
+	for _, id := range ids {
+		queue <- id
+	}
+	close(queue)
+	var wg sync.WaitGroup
+	for range min(s.Workers, len(ids)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for id := range queue {
+				if ctx.Err() != nil || p.stopped() {
+					return
+				}
+				s.one(ctx, p, t, id)
+				if s.due(p) {
+					s.publish(p)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func (s *Service) one(ctx context.Context, p *pass, t core.MediaType, id int64) {
+	halt := func(problem string, err error) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if !p.stop {
+			p.stop, p.problem, p.err = true, problem, err
+		}
+	}
+	if !contains(s.Types(), t) {
+		halt("", nil)
+		return
+	}
+	if s.Idle != nil && s.Idle(ctx) != nil {
+		return // arrêt demandé
+	}
+	key := core.MovieKey(id)
+	if t == core.TypeShow {
+		key = core.ShowKey(id)
+	}
+	fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	err := s.Fetch(fctx, key)
+	cancel()
+	if ctx.Err() != nil {
+		return
+	}
+	switch {
+	case err == nil:
+		p.mu.Lock()
+		p.failures = 0
+		p.unpublished++
+		p.mu.Unlock()
+		err = s.record(ctx, t, id, stateDone, 0)
+	case errors.Is(err, core.ErrUnsupported):
+		halt("tmdb", nil)
+		return
+	case errors.Is(err, core.ErrNotFound):
+		p.mu.Lock()
+		p.failures = 0
+		p.mu.Unlock()
+		err = s.record(ctx, t, id, stateNotFound, notFoundRetry)
+	default:
+		p.mu.Lock()
+		p.failures++
+		down := p.failures >= failuresStop
+		p.mu.Unlock()
+		if down {
+			halt("unavailable", err)
+			return
+		}
+		err = s.record(ctx, t, id, stateError, errorRetry)
+	}
+	if err != nil && ctx.Err() == nil {
+		halt("", err)
+	}
+}
+
+// due indique qu'une publication est à faire. Elle reconstruit la liste
+// entière : elle est espacée dans le temps et non comptée en fiches.
+func (s *Service) due(p *pass) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return s.now().Sub(p.published) >= s.PublishEvery
+}
+
+func (s *Service) publish(p *pass) {
+	p.mu.Lock()
+	n := p.unpublished
+	p.unpublished, p.published = 0, s.now()
+	p.mu.Unlock()
+	if n > 0 && s.Imported != nil {
+		s.Imported()
+	}
 }
 
 func contains(types []core.MediaType, t core.MediaType) bool {
