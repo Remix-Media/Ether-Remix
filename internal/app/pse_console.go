@@ -322,7 +322,12 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 				return false, nil
 			}
 			return err == nil && (lib.Source == core.LibraryCatalog || lib.Source == core.LibraryCollection), err
-		}, nil)
+		}, func() {
+			if a.catalog != nil {
+				a.catalog.PSEListsChanged()
+			}
+			frontend.BumpPSEThemesGeneration()
+		})
 	}
 	var themeAPI http.Handler = http.NotFoundHandler()
 	if th := a.pseThemes(); th != nil {
