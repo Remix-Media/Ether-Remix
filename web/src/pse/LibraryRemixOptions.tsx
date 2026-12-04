@@ -40,8 +40,8 @@ function Consequences({ options }: { options: Options & { count: number } }) {
       {options.indexer.enabled ? (
         <p>
           {L(
-            `La recherche automatique de releases est active : jusqu’à ${N(options.count)} titres seront cherchés en priorité, dans la limite de ${N(options.indexer.daily)} requêtes par jour et par source. Cela représente des appels externes et peut durer plusieurs jours pour une grande bibliothèque.`,
-            `Automatic release search is on: up to ${N(options.count)} titles will be searched first, within ${N(options.indexer.daily)} requests per day per source. This means external calls and can take several days for a large library.`,
+            `La recherche automatique de releases est active : ces titres seront cherchés, dans la limite de ${N(options.indexer.daily)} requêtes par jour et par source. Seuls les ${N(2000)} premiers titres prioritaires du serveur passent avant le reste du catalogue. Cela représente des appels externes et peut durer plusieurs jours pour une grande bibliothèque.`,
+            `Automatic release search is on: these titles will be searched, within ${N(options.indexer.daily)} requests per day per source. Only the first ${N(2000)} priority titles of the server go ahead of the rest of the catalogue. This means external calls and can take several days for a large library.`,
           )}
         </p>
       ) : (

@@ -69,8 +69,8 @@ export function LibraryLanguages() {
             <p className="text-sm text-fg-muted">
               {data.indexer
                 ? L(
-                    "La recherche automatique est active : ces titres passent avant le reste du catalogue.",
-                    "Automatic search is on: these titles are searched before the rest of the catalogue.",
+                    "La recherche automatique est active. Seuls les 2 000 premiers titres prioritaires du serveur passent avant le reste du catalogue.",
+                    "Automatic search is on. Only the first 2,000 priority titles of the server go ahead of the rest of the catalogue.",
                   )
                 : L(
                     "La recherche automatique est désactivée : ces titres ne sont pas cherchés.",
