@@ -635,6 +635,22 @@ func (h *Handler) handleTestSubDL(w http.ResponseWriter, r *http.Request) {
 	h.runTest(w, r, func(ctx context.Context) error { return h.deps.TestSubDL(ctx, cfg) })
 }
 
+func (h *Handler) handleTestAddic7ed(w http.ResponseWriter, r *http.Request) {
+	prev := h.deps.Config.Get().Addic7ed
+	cfg := prev
+	cfg.Cookie = redact(prev.Cookie)
+	if !decodeTestBody(w, r, &cfg) {
+		return
+	}
+	var perrs placeholderErrors
+	cfg.Cookie = perrs.restore("addic7ed.cookie", cfg.Cookie, prev.Cookie, prev.Cookie != "")
+	if len(perrs) > 0 {
+		writeSecretRequired(w, perrs)
+		return
+	}
+	h.runTest(w, r, func(ctx context.Context) error { return h.deps.TestAddic7ed(ctx, cfg) })
+}
+
 func (h *Handler) handleTestSubSource(w http.ResponseWriter, r *http.Request) {
 	prev := h.deps.Config.Get().SubSource
 	cfg := prev

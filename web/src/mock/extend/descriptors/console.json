@@ -314,6 +314,34 @@
   },
   {
     "kind": "integration",
+    "id": "addic7ed",
+    "owner": "builtin",
+    "label": {
+      "source": "Addic7ed"
+    },
+    "hint": {
+      "source": "Find TV episode subtitles with your Addic7ed browser session."
+    },
+    "group": "playback-extras",
+    "order": 13,
+    "meta": {
+      "category": "playback-extras",
+      "adds": [
+        {
+          "source": "Subtitles"
+        }
+      ],
+      "connect": "fields",
+      "tab": "addic7ed",
+      "configKey": "addic7ed",
+      "endpoint": "addic7ed",
+      "test": "addic7ed",
+      "flag": "enabled",
+      "readyField": "cookie"
+    }
+  },
+  {
+    "kind": "integration",
     "id": "introdb",
     "owner": "builtin",
     "label": {
@@ -1263,6 +1291,15 @@
           },
           "keywords": {
             "source": "subtitles"
+          }
+        },
+        {
+          "key": "addic7ed",
+          "label": {
+            "source": "Addic7ed"
+          },
+          "keywords": {
+            "source": "subtitles account session"
           }
         }
       ]

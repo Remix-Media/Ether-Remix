@@ -98,6 +98,7 @@ func ValidateConfig(cfg config.Config) []FieldError {
 	openSubtitles := false
 	subdl := false
 	subsource := false
+	addic7ed := false
 	for i, provider := range cfg.Subtitles.Providers {
 		field := fmt.Sprintf("subtitles.providers[%d]", i)
 		if strings.TrimSpace(provider.ID) == "" || ids[provider.ID] {
@@ -115,6 +116,11 @@ func ValidateConfig(cfg config.Config) []FieldError {
 				v.add(field+".kind", "SubDL can only appear once")
 			}
 			subdl = true
+		case config.SubtitleProviderAddic7ed:
+			if addic7ed {
+				v.add(field+".kind", "Addic7ed can only appear once")
+			}
+			addic7ed = true
 		case config.SubtitleProviderSubSource:
 			if subsource {
 				v.add(field+".kind", "SubSource can only appear once")

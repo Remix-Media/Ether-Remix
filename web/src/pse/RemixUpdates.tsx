@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-05-shelfmark-acquisition",
+    id: "2026-12-05-addic7ed-account",
     version: "current",
+    date: "2026-12-05",
+    title: ["Sous-titres de séries avec Addic7ed", "TV subtitles with Addic7ed"],
+    items: [
+      [
+        "Dans Intégrations > Addic7ed, renseignez le cookie de votre session ouverte dans le navigateur, puis testez et activez le fournisseur. Les épisodes sont filtrés par langue et version. Le cookie est chiffré côté serveur et doit être remplacé à expiration ; les limites du compte sont respectées. Films non pris en charge.",
+        "Under Integrations > Addic7ed, enter the cookie from your signed-in browser session, then test and enable the provider. Episodes are filtered by language and release. The cookie is encrypted on the server and must be replaced when it expires; account limits are respected. Movies are not supported.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-05-shelfmark-acquisition",
+    version: "0.2.37-remix.190.1",
     date: "2026-12-05",
     title: ["Livres audio : ReadMeABook ou Shelfmark", "Audiobooks: ReadMeABook or Shelfmark"],
     items: [

@@ -763,6 +763,25 @@ export const SUBDL: FieldGroup[] = localized(() => [
   },
 ]);
 
+export const ADDIC7ED: FieldGroup[] = localized(() => [
+  {
+    title: "Addic7ed",
+    description: getLocale().startsWith("fr")
+      ? "Sous-titres de séries avec votre compte Addic7ed. Films non pris en charge."
+      : "TV episode subtitles with your Addic7ed account. Movies are not supported.",
+    fields: [
+      {
+        key: "cookie",
+        label: getLocale().startsWith("fr") ? "Cookie de session" : "Session cookie",
+        kind: "secret",
+        help: getLocale().startsWith("fr")
+          ? "Connectez-vous sur https://www.addic7ed.com dans votre navigateur. Dans les outils de développement > Réseau, rechargez une page du site et copiez la valeur de l'en-tête de requête Cookie (name=value; name=value), sans le préfixe Cookie:. Collez-la ici puis testez. Le cookie est chiffré sur le serveur ; remplacez-le si la session expire. Aucun CAPTCHA n'est automatisé."
+          : "Sign in at https://www.addic7ed.com in your browser. In developer tools > Network, reload a site page and copy the Cookie request header value (name=value; name=value), without the Cookie: prefix. Paste it here and test. The cookie is encrypted on the server; replace it when the session expires. CAPTCHAs are not automated.",
+      },
+    ],
+  },
+]);
+
 export const SUBSOURCE: FieldGroup[] = localized(() => [
   {
     title: "SubSource",

@@ -52,6 +52,8 @@ type Options struct {
 	Config           config.OpenSubtitles
 	SubDL            config.SubDL
 	SubSource        config.SubSource
+	Addic7ed         config.Addic7ed
+	Addic7edURL      string // test override only
 	Providers        []config.SubtitleProvider
 	CacheDir         string // data dir subfolder for downloaded subtitles
 	BaseURL          string // override for tests
@@ -83,6 +85,10 @@ type Service struct {
 	cfg             config.OpenSubtitles
 	subdl           config.SubDL
 	subsource       config.SubSource
+	addic7ed        config.Addic7ed
+	addicBase       string
+	addicMu         sync.Mutex
+	addicState      addic7edState
 	providers       []config.SubtitleProvider
 	pluginProviders map[string]PluginProvider
 	dir             string
@@ -147,6 +153,9 @@ func New(opts Options) *Service {
 	if opts.SubDLDownloadURL == "" {
 		opts.SubDLDownloadURL = subdlDownloadURL
 	}
+	if opts.Addic7edURL == "" {
+		opts.Addic7edURL = addic7edBaseURL
+	}
 	if opts.SubSourceURL == "" {
 		opts.SubSourceURL = subsourceBaseURL
 	}
@@ -186,6 +195,8 @@ func New(opts Options) *Service {
 		cfg:           opts.Config,
 		subdl:         opts.SubDL,
 		subsource:     opts.SubSource,
+		addic7ed:      opts.Addic7ed,
+		addicBase:     strings.TrimRight(opts.Addic7edURL, "/"),
 		providers:     append([]config.SubtitleProvider(nil), opts.Providers...),
 		dir:           opts.CacheDir,
 		base:          strings.TrimSuffix(opts.BaseURL, "/"),
@@ -791,6 +802,9 @@ func (s *Service) download(ctx context.Context, c Candidate) ([]byte, error) {
 			defer release()
 		}
 		return s.downloadSubDL(ctx, c)
+	}
+	if c.ProviderID == config.SubtitleProviderAddic7ed {
+		return s.downloadAddic7ed(ctx, c)
 	}
 	if c.ProviderID == config.SubtitleProviderSubSource {
 		if parsed, err := url.Parse(c.DownloadURL); err == nil && parsed.Host != "" {

@@ -9,6 +9,7 @@ it.each([
   "OpenSubtitles",
   "SubDL",
   "SubSource",
+  "Addic7ed",
   "TheIntroDB",
   "OMDb and MDBList",
   "PostersPlus",
@@ -25,6 +26,7 @@ it.each([
     f.state.config.openSubtitles.enabled = false;
     f.state.config.subdl.enabled = false;
     f.state.config.subsource.enabled = false;
+    f.state.config.addic7ed.enabled = false;
     f.state.config.markers = { theIntroDb: false, apiKey: "" };
   });
   const toggle =
@@ -47,6 +49,7 @@ it.each([
     OpenSubtitles: "opensubtitles",
     SubDL: "subdl",
     SubSource: "subsource",
+    Addic7ed: "addic7ed",
     TheIntroDB: "introdb",
     TMDB: "tmdb",
     "OMDb and MDBList": "ratings",
@@ -64,6 +67,7 @@ it.each([
     f.state.config.openSubtitles.enabled = true;
     f.state.config.subdl = { enabled: true, apiKey: "" };
     f.state.config.subsource = { enabled: true, apiKey: "" };
+    f.state.config.addic7ed = { enabled: true, cookie: "" };
     f.state.config.markers = { theIntroDb: true, apiKey: "" };
     f.state.config.posters = {
       version: 1,

@@ -318,6 +318,7 @@ function resolveBuiltinSubparts(
         opensubtitles: () => "OpenSubtitles",
         subdl: () => "SubDL",
         subsource: () => "SubSource",
+        addic7ed: () => "Addic7ed",
         ratings: () => t("Ratings"),
         introdb: () => "TheIntroDB",
       });

@@ -615,6 +615,7 @@ export interface EtherConfig {
     enabled: boolean;
     apiKey: string;
   };
+  addic7ed: { enabled: boolean; cookie: string };
   subsource: {
     enabled: boolean;
     apiKey: string;

@@ -21,6 +21,8 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 - **Avec votre installation** : Remix peut coexister avec un serveur Plex, Jellyfin ou Emby existant.
 - **Selon vos sources** : certains connecteurs écrivent sur disque. Un titre au catalogue ne garantit pas sa lecture.
 
+- **Sous-titres Addic7ed** : séries avec votre compte, session navigateur chiffrée, recherche par langue et version, cache et gestion des limites. [Configuration](docs/pse/ADDIC7ED.fr.md).
+
 - **Livres audio** : bibliothèques de plugins séparées, albums et pistes dans Plex, type livre audio dans Jellyfin et reprise d’écoute. [Configuration](docs/pse/AUDIOBOOKS.fr.md).
 
 - **Livres audio locaux** : choisissez ce type dans Sources > Fichiers locaux pour importer des M4B ou des livres en plusieurs fichiers, avec partage et reprise par partie.
