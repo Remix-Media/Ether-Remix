@@ -27,6 +27,8 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 
 - **Demandes de livres audio** : connexion facultative à ReadMeABook, recherche française et suivi des demandes depuis Sources > Livres audio. Le service reste responsable des téléchargements.
 
+- **Shelfmark au choix** : utilisez-le à la place de ReadMeABook pour envoyer des demandes de livres audio français ; le choix de la release reste dans Shelfmark.
+
 ## En images
 
 Captures d’une installation réelle, avec ses sources et bibliothèques configurées.

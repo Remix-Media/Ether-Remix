@@ -25,3 +25,15 @@ Select Audible France and enable the French language filter in ReadMeABook. Crea
 Search by title/author, then explicitly request a book. Only metadata marked French is offered; this is not proof of downloaded audio language. The selection preserves the ASIN, author and narrator. Searching never submits requests. Duplicate requests to the same instance are suppressed. If receipt is uncertain, check ReadMeABook directly: ambiguous writes are never retried automatically. The 50 most recent local requests can be refreshed by remote ID.
 
 Mount the final output directory in Remix and add it as a local Audiobooks source. Hourly/manual scans import the files. External `available` status means availability in ReadMeABook, not necessarily in Remix. The connection uses `/api/auth/me`, `/api/audiobooks/search` and `/api/requests`; connection tests never download or change remote settings. Remote actions use the token account, without creating users. Use HTTPS outside trusted networks.
+
+## Shelfmark
+
+Shelfmark is an alternative to ReadMeABook in the same panel; only one service is active. Enable its request workflow, create an administrator account and configure `SHELFMARK_API_KEY`. The read-only key is insufficient. Enter the base URL and key in Remix, save and test. The test checks the request workflow and its required admin identity.
+
+Search uses Shelfmark's audiobook metadata provider (`content_type=audiobook`), sends a French preference where supported, and keeps only records explicitly marked French. Metadata can describe a print book rather than a specific audio edition; unknown languages are excluded.
+
+The button sends a book-level audiobook request. It does not choose a torrent/NZB or call the direct download API. Select and approve the release in Shelfmark, under its request policies. Actions use the first admin associated with the API key. Configure French acquisition preferences there before downloading.
+
+Status refresh follows requests sent from Remix. If the remote history exceeds the read limit (2,000 entries without finding the tracked IDs), Remix reports the limit instead of inventing a status. `fulfilled` does not prove a local import. Mount the output directory in Remix and scan it as a local Audiobooks source.
+
+Switching services invalidates current selections and requires the new key; previous requests keep their originating service label. Deduplication is scoped to the instance and metadata provider identity. Requests are not automatically matched between ReadMeABook and Shelfmark.

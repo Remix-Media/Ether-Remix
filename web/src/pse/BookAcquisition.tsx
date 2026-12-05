@@ -61,8 +61,8 @@ export function BookAcquisition() {
       <h3 className="font-semibold">{L("Acquisition de livres audio", "Audiobook acquisition")}</h3>
       <p className="text-sm text-fg-muted">
         {L(
-          "Choisissez un service pour rechercher des éditions françaises et envoyer des demandes. Ces actions sont réservées à l'administration. Configurez Audible France et le filtre français dans ReadMeABook.",
-          "Choose a service to find French editions and send requests. These actions are administrator-only. Configure Audible France and the French filter in ReadMeABook.",
+          "Choisissez un service pour rechercher des éditions françaises et envoyer des demandes. Ces actions sont réservées à l'administration. Un seul service est actif à la fois.",
+          "Choose a service to find French editions and send requests. These actions are administrator-only. Only one service is active at a time.",
         )}
       </p>
       <form
@@ -92,6 +92,7 @@ export function BookAcquisition() {
           >
             <option value="">{L("Désactivé", "Disabled")}</option>
             <option value="readmeabook">ReadMeABook</option>
+            <option value="shelfmark">Shelfmark</option>
           </select>
         </label>
         <label>
@@ -139,6 +140,22 @@ export function BookAcquisition() {
           </Button>
         </div>
       </form>
+      {settings.provider === "readmeabook" && (
+        <p className="text-sm text-fg-muted">
+          {L(
+            "Configurez Audible France et le filtre français dans ReadMeABook.",
+            "Configure Audible France and the French filter in ReadMeABook.",
+          )}
+        </p>
+      )}
+      {settings.provider === "shelfmark" && (
+        <p className="text-sm text-fg-muted">
+          {L(
+            "Shelfmark reçoit une demande de livre audio. Choisissez ensuite la release et validez l'acquisition dans Shelfmark ; une fiche française peut décrire le livre papier plutôt qu'une édition audio précise. Activez les demandes et créez un compte administrateur dans Shelfmark.",
+            "Shelfmark receives an audiobook request. Select the release and approve acquisition in Shelfmark; French metadata may describe the print book rather than a specific audio edition. Enable requests and create an administrator account in Shelfmark.",
+          )}
+        </p>
+      )}
       <p className="text-sm text-fg-muted">
         {L(
           "Montez le dossier de sortie du service dans Remix, puis ajoutez-le dans Sources > Fichiers locaux avec le type Livres audio. Un statut externe terminé ne garantit pas que le fichier est déjà lisible dans Remix.",

@@ -69,6 +69,9 @@ type provider interface {
 }
 
 func getProvider(name string) (provider, error) {
+	if name == "shelfmark" {
+		return shelfmark{}, nil
+	}
 	if name == "readmeabook" {
 		return readMeABook{}, nil
 	}

@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-05-readmeabook-acquisition",
+    id: "2026-12-05-shelfmark-acquisition",
     version: "current",
+    date: "2026-12-05",
+    title: ["Livres audio : ReadMeABook ou Shelfmark", "Audiobooks: ReadMeABook or Shelfmark"],
+    items: [
+      [
+        "Shelfmark est disponible comme alternative à ReadMeABook dans Sources > Livres audio. Recherchez des fiches françaises et envoyez une demande ; le choix de la release reste dans Shelfmark.",
+        "Shelfmark is available as an alternative to ReadMeABook under Sources > Audiobooks. Search French records and submit a request; release selection stays in Shelfmark.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-05-readmeabook-acquisition",
+    version: "0.2.37-remix.189.1",
     date: "2026-12-05",
     title: ["Livres audio et demandes ReadMeABook", "Audiobooks and ReadMeABook requests"],
     items: [

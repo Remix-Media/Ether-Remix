@@ -29,3 +29,15 @@ Cette connexion est facultative et réservée à l'administration de Remix. Inst
 5. Montez le dossier final dans Remix et ajoutez-le comme source locale "Livres audio". Le scan horaire ou manuel rend les fichiers disponibles. Un statut externe `available` signifie disponible pour ReadMeABook, pas nécessairement importé dans Remix.
 
 La connexion utilise `/api/auth/me`, `/api/audiobooks/search` et `/api/requests`. Aucun téléchargement ni réglage externe n'est déclenché par le bouton de test. Une réponse d'erreur HTTP est affichée sans son corps ni son jeton. L'authentification externe reste celle du compte du jeton, sans création d'utilisateurs distants. Utilisez HTTPS hors réseau de confiance.
+
+## Shelfmark
+
+Shelfmark est une alternative à ReadMeABook dans le même panneau ; un seul service est actif à la fois. Activez son système de demandes, créez un compte administrateur et configurez `SHELFMARK_API_KEY`. La clé de lecture seule ne suffit pas. Saisissez l'URL de base et cette clé dans Remix, enregistrez puis testez. Le test vérifie l'accès au parcours de demandes, qui exige une identité administrateur existante.
+
+La recherche interroge le fournisseur de métadonnées configuré dans Shelfmark pour les audiobooks (`content_type=audiobook`). Elle transmet une préférence française, lorsqu'elle est prise en charge, et Remix conserve uniquement les fiches explicitement marquées françaises. Les fournisseurs peuvent retourner des métadonnées de livre papier : une fiche française n'identifie donc pas forcément une édition audio précise. Les langues inconnues sont exclues.
+
+Le bouton envoie une demande de niveau livre, avec `content_type=audiobook`. Il ne choisit pas de torrent/NZB et n'appelle pas l'API de téléchargement direct. Choisissez et validez la release dans Shelfmark, qui applique ses propres règles de demandes. Les actions portent l'identité du premier administrateur associé à la clé API. Configurez la recherche et la validation françaises dans Shelfmark avant acquisition.
+
+L'actualisation suit les demandes créées depuis Remix. Si l'historique distant dépasse la limite de lecture (2 000 demandes sans retrouver les identifiants suivis), Remix signale la limite au lieu d'inventer un statut. Un statut `fulfilled` n'est pas une preuve d'import local. Le dossier final doit être monté dans Remix et analysé comme source locale "Livres audio", de la même façon qu'avec ReadMeABook.
+
+Changer de service invalide les sélections en cours et exige sa clé ; les demandes déjà envoyées restent affichées avec leur service d'origine. Le filtre anti-doublons est propre à l'instance et à l'identifiant du fournisseur de métadonnées : deux fournisseurs ne sont pas assimilés arbitrairement au même livre. Il n'y a pas de rapprochement automatique entre les anciennes demandes ReadMeABook et Shelfmark.
