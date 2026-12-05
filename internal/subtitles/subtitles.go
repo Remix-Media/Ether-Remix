@@ -49,20 +49,21 @@ const defaultBaseURL = "https://api.opensubtitles.com/api/v1"
 // Options construct a Service. Config is a snapshot; call UpdateConfig on
 // config changes if desired.
 type Options struct {
-	Config           config.OpenSubtitles
-	SubDL            config.SubDL
-	SubSource        config.SubSource
-	Addic7ed         config.Addic7ed
-	Addic7edURL      string // test override only
-	Providers        []config.SubtitleProvider
-	CacheDir         string // data dir subfolder for downloaded subtitles
-	BaseURL          string // override for tests
-	SubDLURL         string // override for tests
-	SubDLDownloadURL string // override for tests
-	SubSourceURL     string // override for tests
-	HTTPClient       *http.Client
-	Logger           *slog.Logger
-	UserAgent        string // OpenSubtitles requires an app User-Agent
+	Config             config.OpenSubtitles
+	SubDL              config.SubDL
+	SubSource          config.SubSource
+	Addic7ed           config.Addic7ed
+	Addic7edURL        string                                                     // test override only
+	Addic7edShowLookup func(context.Context, core.RatingKey) (*core.Title, error) // cached series identity only
+	Providers          []config.SubtitleProvider
+	CacheDir           string // data dir subfolder for downloaded subtitles
+	BaseURL            string // override for tests
+	SubDLURL           string // override for tests
+	SubDLDownloadURL   string // override for tests
+	SubSourceURL       string // override for tests
+	HTTPClient         *http.Client
+	Logger             *slog.Logger
+	UserAgent          string // OpenSubtitles requires an app User-Agent
 	// NegativeTTL is how long "no subtitle found" for a title+language is
 	// remembered before searching again (default 6h).
 	NegativeTTL time.Duration
@@ -87,6 +88,7 @@ type Service struct {
 	subsource       config.SubSource
 	addic7ed        config.Addic7ed
 	addicBase       string
+	addicShowLookup func(context.Context, core.RatingKey) (*core.Title, error)
 	addicMu         sync.Mutex
 	addicState      addic7edState
 	providers       []config.SubtitleProvider
@@ -192,18 +194,19 @@ func New(opts Options) *Service {
 		}
 	}
 	return &Service{
-		cfg:           opts.Config,
-		subdl:         opts.SubDL,
-		subsource:     opts.SubSource,
-		addic7ed:      opts.Addic7ed,
-		addicBase:     strings.TrimRight(opts.Addic7edURL, "/"),
-		providers:     append([]config.SubtitleProvider(nil), opts.Providers...),
-		dir:           opts.CacheDir,
-		base:          strings.TrimSuffix(opts.BaseURL, "/"),
-		subdlBase:     strings.TrimSuffix(opts.SubDLURL, "/"),
-		subdlDownload: strings.TrimSuffix(opts.SubDLDownloadURL, "/"),
-		subsourceBase: strings.TrimSuffix(opts.SubSourceURL, "/"),
-		http:          opts.HTTPClient, log: opts.Logger, agent: opts.UserAgent,
+		cfg:             opts.Config,
+		subdl:           opts.SubDL,
+		subsource:       opts.SubSource,
+		addic7ed:        opts.Addic7ed,
+		addicBase:       strings.TrimRight(opts.Addic7edURL, "/"),
+		addicShowLookup: opts.Addic7edShowLookup,
+		providers:       append([]config.SubtitleProvider(nil), opts.Providers...),
+		dir:             opts.CacheDir,
+		base:            strings.TrimSuffix(opts.BaseURL, "/"),
+		subdlBase:       strings.TrimSuffix(opts.SubDLURL, "/"),
+		subdlDownload:   strings.TrimSuffix(opts.SubDLDownloadURL, "/"),
+		subsourceBase:   strings.TrimSuffix(opts.SubSourceURL, "/"),
+		http:            opts.HTTPClient, log: opts.Logger, agent: opts.UserAgent,
 		negative:        map[string]time.Time{},
 		subsourceMovies: map[string]subsourceMovieCacheEntry{},
 		negTTL:          opts.NegativeTTL,

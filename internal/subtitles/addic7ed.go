@@ -354,6 +354,35 @@ func (s *Service) searchAddic7ed(ctx context.Context, title *core.Title, lang st
 	if season < 0 || episode < 1 {
 		return nil, nil
 	}
+	// Episode metadata does not carry its show's origin country. Read the
+	// already mirrored parent only; never fetch TMDB on the subtitle path.
+	if s.addicShowLookup != nil {
+		key := title.ShowKey
+		if key == 0 && title.Key.Kind() == core.KindEpisode {
+			key = core.ShowKey(title.Key.TMDB())
+		}
+		if key != 0 {
+			if parent, err := s.addicShowLookup(ctx, key); err == nil && parent != nil && parent.Key == key && parent.Type == core.TypeShow {
+				enriched := *title
+				if len(parent.Countries) > 0 {
+					enriched.Countries = parent.Countries
+				}
+				if enriched.ShowTitle == "" {
+					enriched.ShowTitle = parent.Title
+				}
+				if enriched.ShowOriginalTitle == "" {
+					enriched.ShowOriginalTitle = parent.OriginalTitle
+				}
+				if enriched.ShowEnglishTitle == "" {
+					enriched.ShowEnglishTitle = parent.EnglishTitle
+				}
+				if enriched.ShowYear == 0 {
+					enriched.ShowYear = parent.Year
+				}
+				title = &enriched
+			}
+		}
+	}
 	s.addicMu.Lock()
 	defer s.addicMu.Unlock()
 	if err := s.addicSession(ctx); err != nil {

@@ -212,3 +212,43 @@ func TestAddic7edTitleMatchingAndFilms(t *testing.T) {
 		}
 	}
 }
+
+func TestAddic7edUsesCachedParentCountry(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/addic7ed/season.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := addicTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `<a href="/logout.php">Logout</a>`)
+		case "/shows.php":
+			fmt.Fprint(w, `<a href="/show/293">Shameless</a><a href="/show/1277">Shameless (US)</a>`)
+		case "/ajax_loadShow.php":
+			if r.URL.Query().Get("show") != "1277" {
+				t.Error("selected another country's series")
+			}
+			w.Write(fixture)
+		default:
+			w.WriteHeader(404)
+		}
+	})
+	var calls int
+	svc.addicShowLookup = func(_ context.Context, key core.RatingKey) (*core.Title, error) {
+		calls++
+		if key != core.ShowKey(10) {
+			t.Fatal("wrong parent key")
+		}
+		return &core.Title{Key: key, Type: core.TypeShow, Title: "Shameless", Countries: []string{"US"}, Year: 2011}, nil
+	}
+	title := addicTestTitle()
+	title.ShowTitle = "Shameless"
+	title.ShowYear = 2011
+	cands, err := svc.searchAddic7ed(context.Background(), title, "fr")
+	if err != nil || len(cands) != 1 || calls != 1 {
+		t.Fatalf("parent lookup: candidates=%d calls=%d err=%v", len(cands), calls, err)
+	}
+	if len(title.Countries) != 0 {
+		t.Fatal("mutated shared episode metadata")
+	}
+}
