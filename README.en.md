@@ -111,7 +111,7 @@ Screenshots from a real installation with its configured sources and libraries.
 - Automatic searching prepares references without downloading or debriding files; external addons may make their own calls. Initial show searches cover S01E01, not a whole season.
 - Disabling automatic searching keeps the index. Changing its budgets, timing or sources preserves playback caches.
 
-[Catalogue](docs/pse/CATALOGUE.en.md) · [Index and limits](docs/pse/RELEASE_LIBRARY.en.md) · [Alkodiques (FR)](docs/pse/ALKODIQUES.fr.md)
+[Catalogue](docs/pse/CATALOGUE.en.md) · [Index and limits](docs/pse/RELEASE_LIBRARY.en.md) · [Alkodiques (FR)](docs/pse/ALKODIQUES.fr.md) · [Illustrated first Alkodiques setup (FR)](docs/pse/ALKODIQUES-SETUP.fr.md)
 
 </details>
 
