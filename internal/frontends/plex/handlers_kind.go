@@ -599,6 +599,16 @@ func kindTypeForBase(base, projected string, t *frontend.Title) string {
 			// A flat playable album's own playable incarnation.
 			return plexBaseTrack
 		}
+		if t != nil && t.MediaClass == frontend.MediaClassAudiobook {
+			switch t.MediaRole {
+			case frontend.MediaRolePart, frontend.MediaRoleTrack:
+				return plexBaseTrack
+			case frontend.MediaRoleArtist:
+				return plexBaseArtist
+			default:
+				return plexBaseAlbum
+			}
+		}
 		if t != nil && t.KindLevel != "" {
 			switch t.KindLevel {
 			case "artist", "album", "track":

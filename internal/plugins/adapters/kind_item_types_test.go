@@ -374,3 +374,44 @@ func TestKindSyncSelfHealsStaleRowsAndPreservesOwnerSwitches(t *testing.T) {
 		t.Fatalf("owner Stremio ON override lost or stale HOW across update: %+v", lib.Present.Stremio)
 	}
 }
+
+func TestAudiobookFlatLibraryKeepsResumeAndJellyfinType(t *testing.T) {
+	h := newKindTestHarness(t, 0, nil)
+	ctx := t.Context()
+	const pluginID = "community.example.audiobook"
+	installStudioManifest(t, h.mgr, map[string]any{
+		"id": pluginID, "version": "1.0.0", "name": "Audiobook",
+		"ether": map[string]any{"protocol": 1, "kind": "content", "summary": "Spoken books",
+			"runtime":      map[string]any{"kind": "hosted", "entry": "dist/plugin.js"},
+			"capabilities": []string{"catalog_provider", "kind_resolver"},
+			"contributes": map[string]any{"mediaKinds": []map[string]any{{
+				"key": "audiobooks", "label": "Audiobooks", "media": "audiobook",
+				"library": map[string]any{"name": "Livres audio"},
+				"levels":  []map[string]any{{"key": "audiobook", "label": "Audiobook", "role": "audiobook", "playable": true}},
+				"sync":    map[string]any{"mode": "push"},
+			}}},
+		},
+	}, nil)
+	lib := pluginLibraryOf(t, h, pluginID)
+	if lib.Present.Plex == nil || lib.Present.Plex.Base != "artist" {
+		t.Fatalf("Plex presentation: %+v", lib.Present)
+	}
+	if _, err := h.items.KindUpsert(ctx, pluginID, "audiobooks", []core.KindItem{{ID: "book-1", Level: "audiobook", Title: "Un livre", Playable: true}}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := h.catalog.Browse(ctx, lib, frontend.ItemQuery{}, "", 10)
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("browse: %+v %v", page, err)
+	}
+	book := page.Items[0]
+	if book.MBItemType != "AudioBook" {
+		t.Fatalf("Jellyfin item type: %s", book.MBItemType)
+	}
+	if h.catalog.SkipResume(ctx, book.Key) {
+		t.Fatal("audiobook resume disabled")
+	}
+	kids, err := h.catalog.Children(ctx, book.Key, false, "", 10)
+	if err != nil || len(kids.Items) != 1 || !kids.Items[0].SelfChild {
+		t.Fatalf("single-file audiobook track: %+v %v", kids, err)
+	}
+}

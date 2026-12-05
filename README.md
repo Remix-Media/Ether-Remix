@@ -21,6 +21,8 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 - **Avec votre installation** : Remix peut coexister avec un serveur Plex, Jellyfin ou Emby existant.
 - **Selon vos sources** : certains connecteurs écrivent sur disque. Un titre au catalogue ne garantit pas sa lecture.
 
+- **Livres audio** : bibliothèques de plugins séparées, albums et pistes dans Plex, type livre audio dans Jellyfin et reprise d’écoute. [Configuration](docs/pse/AUDIOBOOKS.fr.md).
+
 ## En images
 
 Captures d’une installation réelle, avec ses sources et bibliothèques configurées.
