@@ -141,3 +141,7 @@ Owned media: `internal/pse/localmedia` confines file access to configured roots;
 Ether revision `16053c6572ff7c53d4ad5452458e4ec9af6573a4` is integrated: local media membership checks, Scrob views alongside Jellyfin/Emby collections, and SubMaker and quality profiles alongside episode identity checks are preserved. Jellyfin/Emby credential generation retains the `userId` needed by Scrob.
 
 Jellyfin/Emby collections use bit 60 for their virtual view in Remix. Bit 61 + 1 and + 2 remain reserved for existing Scrob views; check collisions before adopting an upstream constant. `TestPSEScrobViewIDsDoNotCollideWithEther` protects this separation.
+
+## On-demand music lyrics
+
+LRCLIB supplies on-demand lyrics to music routes `getLyrics`, `getLyricsBySongId` (`songLyrics` v1 extension), and Jellyfin `/Audio/{id}/Lyrics`. The memory cache is bounded, failures are backed off, and IDs are resolved in the viewer context before cache access. No extra scan or audio download. [Usage, privacy and limitations](GUIDE.en.md).

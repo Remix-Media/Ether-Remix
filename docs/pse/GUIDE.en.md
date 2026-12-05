@@ -191,9 +191,13 @@ TorBox enforces cached-only additions. Real-Debrid no longer provides a cache pr
 
 **Sending plays to Last.fm**: with the Last.fm API key and shared secret, each viewer can click **Connect Last.fm** in **Console → Ether-Remix → Sources → Music streaming**, authorize Ether-Remix on last.fm, then **I authorized Ether-Remix**. Their completed plays are then sent every 2 minutes (plays from before linking or older than 14 days are not sent). The **Overview** also shows a **Music** panel: plays, hours and listeners over the last 30 days, top tracks and artists.
 
+**Lyrics in music clients**: Remix looks up lyrics on [LRCLIB](https://lrclib.net) when you open the lyrics panel, without an account or API key. Feishin and compatible OpenSubsonic clients receive synchronized lines when available, otherwise plain text; legacy Subsonic clients receive plain text. Jellyfin uses its lyrics API. In Feishin, open the expanded player and its lyrics tab, and select server lyrics if several sources are offered. After an update, reconnect the server or clear Feishin's cache if an earlier empty response is retained.
+
+The lookup sends only the available title, artist, album and duration, including for local/iBroadcast tracks; no audio file or account identifier is sent to LRCLIB. Results stay in memory for 24 hours, misses for 1 hour and errors for 1 minute (bounded to 4,096 references, cleared on restart). LRCLIB rate limits pause requests according to `Retry-After`. Lyrics follow the metadata proxy setting. Missing lyrics or a provider failure do not prevent audio playback. Availability and timing accuracy depend on the track and client. This path does not add lyrics to Plex/Plexamp or read local `.lrc` files or embedded tags.
+
 **Arpeggi, Feishin and other Subsonic clients**: use the generated music credentials above with token authentication. If using the local account password instead, enable **Enable legacy authentication**.
 
-The library fills up with favourites (artists, albums, tracks) and plays. Search queries Deezer live; on playback Ether-Remix resolves the track through the enabled sources and relays the stream. Playlists and genres are supported. Lyrics and audio transcoding are not: the stream is relayed as is.
+The library fills up with favourites (artists, albums, tracks) and plays. Search queries Deezer live; on playback Ether-Remix resolves the track through the enabled sources and relays the stream. Playlists and genres are supported. Audio transcoding is not supported: the stream is relayed as is.
 
 **Free audio sources:** Audius was validated with a complete 320 kbit/s MP3 track through Ether-Remix. No new account-free FLAC/Hi-Res source is certified. Diagnostics inspect the first bytes and report FLAC bit depth/sample rate; this is not a full playback test. [Audit, excluded sources, configuration and limitations (French)](AUDIO-SOURCES.fr.md).
 

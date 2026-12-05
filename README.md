@@ -66,6 +66,7 @@ Captures d’une installation réelle, avec ses sources et bibliothèques config
 - **Découvertes** : genres, tops par pays, nouveautés et artistes similaires ; recommandations AudioMuse et Digarr facultatives.
 - **Playlists personnelles** : imports Deezer, Spotify, ListenBrainz, CSV/XSPF ; synchronisations et mixes programmés par spectateur.
 - **Vos habitudes d’écoute** : favoris, historique, scrobbling Last.fm et statistiques ; Plexamp, clients Jellyfin et applications Subsonic.
+- **Paroles musicales** : simples ou synchronisées via LRCLIB, à la demande dans Feishin et les clients OpenSubsonic/Jellyfin compatibles.
 
 ### <img src="docs/assets/icons/plug.svg" width="24" height="24" alt=""> Réunir vos sources et préparer la lecture
 

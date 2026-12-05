@@ -16,11 +16,14 @@ const APIVersion = "1.16.1"
 // En JSON, les attributs deviennent des champs et les enfants de même nom
 // sont regroupés ; list force un tableau même pour un seul enfant.
 type el struct {
-	name  string
-	attrs []kv
-	kids  []*el
-	list  bool
-	text  string // contenu texte (« value » en JSON)
+	name        string
+	attrs       []kv
+	kids        []*el
+	list        bool
+	hasText     bool
+	numberLists map[string][]int
+	emptyLists  []string
+	text        string // contenu texte (« value » en JSON)
 }
 
 type kv struct {
@@ -61,6 +64,7 @@ func (e *el) opt(k string, v int64) *el {
 // value fixe le contenu texte de l'élément (genres).
 func (e *el) value(v string) *el {
 	e.text = v
+	e.hasText = true
 	return e
 }
 
@@ -76,12 +80,27 @@ func (e *el) item(kid *el) *el {
 	return e
 }
 
+// numbers keeps primitive lists consistent between JSON and XML.
+func (e *el) numbers(name string, values ...int) *el {
+	if e.numberLists == nil {
+		e.numberLists = map[string][]int{}
+	}
+	e.numberLists[name] = values
+	return e
+}
+
 func (e *el) jsonValue() map[string]any {
 	m := make(map[string]any, len(e.attrs)+len(e.kids))
 	for _, a := range e.attrs {
 		m[a.k] = a.v
 	}
-	if e.text != "" {
+	for _, name := range e.emptyLists {
+		m[name] = []any{}
+	}
+	for name, values := range e.numberLists {
+		m[name] = values
+	}
+	if e.hasText {
 		m["value"] = e.text
 	}
 	order := []string{}
@@ -118,6 +137,13 @@ func (e *el) writeXML(enc *xml.Encoder) error {
 	if e.text != "" {
 		if err := enc.EncodeToken(xml.CharData(e.text)); err != nil {
 			return err
+		}
+	}
+	for name, values := range e.numberLists {
+		for _, v := range values {
+			if err := node(name).value(fmt.Sprint(v)).writeXML(enc); err != nil {
+				return err
+			}
 		}
 	}
 	for _, k := range e.kids {
