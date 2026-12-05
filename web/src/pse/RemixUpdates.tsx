@@ -47,6 +47,10 @@ export const REMIX_UPDATES = [
         "Sur ces bibliothèques : niveau de priorité, « chercher maintenant », actualiser. La recherche se désactive aussi par collection ou bibliothèque dans l’onglet Indexation.",
         "On those libraries: priority level, search now, refresh. Search can also be turned off per collection or library in the Indexing tab.",
       ],
+      [
+        "Dans l’onglet Indexation, cochez des lignes ou toutes pour les désactiver, les activer, les prioriser, les chercher ou les actualiser ensemble.",
+        "In the Indexing tab, tick some rows or all of them to disable, enable, prioritize, search or refresh them together.",
+      ],
     ],
   },
   {

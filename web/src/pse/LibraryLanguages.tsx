@@ -1,6 +1,7 @@
 import {
   Badge,
   Button,
+  Checkbox,
   Select,
   Table,
   TableBody,
@@ -16,6 +17,7 @@ import { CollapsibleBlock } from "../components/CollapsibleSections";
 import { getLocale } from "../i18n";
 import { apiFetch, errorMessage } from "../lib/api";
 import { useAsync } from "../lib/hooks";
+import { BulkActions } from "./BulkActions";
 import type { Counts } from "./IndexerDetails";
 import {
   isSearchOff,
@@ -62,6 +64,7 @@ export function LibraryLanguages() {
   const [open, setOpen] = useState<number>();
   const prio = useAsync(() => apiFetch<PriorityData>("/pse/themes/priority"), []);
   const [busy, setBusy] = useState(false);
+  const [checked, setChecked] = useState(new Set<string>());
   // Les titres affichés sont relus après chaque action.
   const [version, setVersion] = useState(0);
   const data = summary.data;
@@ -102,6 +105,17 @@ export function LibraryLanguages() {
   const searchOff = (id: number) => isSearchOff(prio.data, "ether", String(id));
   const toggleSearch = (lib: Library) =>
     run(() => toggleSearchOff("ether", String(lib.id), lib.name, !searchOff(lib.id)));
+  const targets = (data?.libraries ?? []).map((l) => ({
+    kind: "ether" as const,
+    id: String(l.id),
+    name: l.name,
+  }));
+  const check = (key: string, on: boolean) => {
+    const next = new Set(checked);
+    if (on) next.add(key);
+    else next.delete(key);
+    setChecked(next);
+  };
   return (
     <CollapsibleBlock title={L("Bibliothèques en toutes langues", "All-languages libraries")}>
       <div className="space-y-3 p-4">
@@ -129,10 +143,31 @@ export function LibraryLanguages() {
                     "Automatic search is off: these titles are not searched.",
                   )}
             </p>
+            <BulkActions
+              targets={targets}
+              checked={checked}
+              setChecked={setChecked}
+              isOff={(t) => searchOff(Number(t.id))}
+              refresh={async (selected) => {
+                for (const t of selected)
+                  await apiFetch(`/pse/library-lang/${t.id}/refresh`, { method: "POST" });
+              }}
+              onDone={() => {
+                setVersion((v) => v + 1);
+                summary.reload();
+                prio.reload();
+              }}
+              disabled={busy || !prio.data}
+            />
             {data.libraries.map((lib) => (
               <div key={lib.id} className="space-y-2 rounded-lg border border-border p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                    <Checkbox
+                      aria-label={L(`Sélectionner ${lib.name}`, `Select ${lib.name}`)}
+                      checked={checked.has(`ether:${lib.id}`)}
+                      onChange={(e) => check(`ether:${lib.id}`, e.currentTarget.checked)}
+                    />
                     <Link className="underline" to={`/libraries/${lib.id}/settings`}>
                       {lib.name}
                     </Link>

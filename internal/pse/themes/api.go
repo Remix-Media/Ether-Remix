@@ -25,6 +25,20 @@ type apiCollection struct {
 	BuiltIn   bool   `json:"builtIn"`
 }
 
+// targetBody désigne une cible, ou plusieurs avec "targets".
+type targetBody struct {
+	Kind    string   `json:"kind"`
+	ID      string   `json:"id"`
+	Targets []Target `json:"targets"`
+}
+
+func (b targetBody) list() []Target {
+	if b.Targets != nil {
+		return b.Targets
+	}
+	return []Target{{Kind: b.Kind, ID: b.ID}}
+}
+
 // Handler renvoie le routeur de l'API. creator crée les collections des
 // modèles ; changed est appelé après chaque modification.
 func (s *Service) Handler(creator Creator, changed func()) http.Handler {
@@ -174,7 +188,8 @@ func (s *Service) Handler(creator Creator, changed func()) http.Handler {
 		}
 		done(w, r, s.SetExceptions(r.Context(), body.Collections), nil)
 	})
-	// Priorité de recherche : {"kind": "collection"|"library", "id": "…", "level": 0-2}.
+	// Priorité de recherche : {"kind": "collection"|"library"|"ether", "id": "…",
+	// "level": 0-2}. Les actions groupées envoient "targets": [{kind, id}].
 	priorities := func(w http.ResponseWriter, r *http.Request) {
 		ps, total, err := s.Priorities(r.Context())
 		if err != nil {
@@ -198,35 +213,47 @@ func (s *Service) Handler(creator Creator, changed func()) http.Handler {
 	mux.HandleFunc("GET /priority", priorities)
 	mux.HandleFunc("PUT /priority", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Kind  string `json:"kind"`
-			ID    string `json:"id"`
-			Level int    `json:"level"`
+			targetBody
+			Level int `json:"level"`
 		}
 		if !decode(w, r, &body) {
 			return
 		}
-		if err := s.SetPriority(r.Context(), body.Kind, body.ID, body.Level); err != nil {
+		targets := body.list()
+		if err := s.checkTargets(r.Context(), targets); err != nil {
 			fail(w, err)
 			return
+		}
+		for _, t := range targets {
+			if err := s.SetPriority(r.Context(), t.Kind, t.ID, body.Level); err != nil {
+				fail(w, err)
+				return
+			}
 		}
 		if h := s.priorityHooks(); h.Changed != nil {
 			h.Changed()
 		}
 		priorities(w, r)
 	})
-	// Recherche désactivée : {"kind": …, "id": "…", "off": true|false}.
+	// Recherche désactivée : cible(s) et "off": true|false.
 	mux.HandleFunc("PUT /priority/off", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Kind string `json:"kind"`
-			ID   string `json:"id"`
-			Off  bool   `json:"off"`
+			targetBody
+			Off bool `json:"off"`
 		}
 		if !decode(w, r, &body) {
 			return
 		}
-		if err := s.SetSearchOff(r.Context(), body.Kind, body.ID, body.Off); err != nil {
+		targets := body.list()
+		if err := s.checkTargets(r.Context(), targets); err != nil {
 			fail(w, err)
 			return
+		}
+		for _, t := range targets {
+			if err := s.SetSearchOff(r.Context(), t.Kind, t.ID, body.Off); err != nil {
+				fail(w, err)
+				return
+			}
 		}
 		if h := s.priorityHooks(); h.Changed != nil {
 			h.Changed()
@@ -234,10 +261,7 @@ func (s *Service) Handler(creator Creator, changed func()) http.Handler {
 		priorities(w, r)
 	})
 	mux.HandleFunc("POST /priority/search", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Kind string `json:"kind"`
-			ID   string `json:"id"`
-		}
+		var body targetBody
 		if !decode(w, r, &body) {
 			return
 		}
@@ -246,7 +270,7 @@ func (s *Service) Handler(creator Creator, changed func()) http.Handler {
 			fail(w, invalid("indexation indisponible"))
 			return
 		}
-		keys, err := s.SearchKeys(r.Context(), body.Kind, body.ID)
+		keys, err := s.SearchKeys(r.Context(), body.list()...)
 		if err != nil {
 			fail(w, err)
 			return

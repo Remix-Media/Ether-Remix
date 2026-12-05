@@ -2,6 +2,7 @@ import type { Counts } from "./IndexerDetails";
 import {
   Badge,
   Button,
+  Checkbox,
   Input,
   Select,
   confirmDialog,
@@ -12,6 +13,7 @@ import { CollapsibleBlock } from "../components/CollapsibleSections";
 import { getLocale } from "../i18n";
 import { api, apiFetch } from "../lib/api";
 import { useAsync } from "../lib/hooks";
+import { BulkActions, targetKey } from "./BulkActions";
 import type { ThemeData } from "./ThemeLibraries";
 
 /**
@@ -146,6 +148,7 @@ export function SearchPriority() {
   const prio = useAsync(() => apiFetch<PriorityData>(ENDPOINT + "priority"), []);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [checked, setChecked] = useState(new Set<string>());
   const reloadThemes = themes.reload;
   const reloadPrio = prio.reload;
 
@@ -211,6 +214,13 @@ export function SearchPriority() {
       return L(`Actualisation de « ${t.name} » lancée`, `“${t.name}” refresh started`);
     });
 
+  const check = (key: string, on: boolean) => {
+    const next = new Set(checked);
+    if (on) next.add(key);
+    else next.delete(key);
+    setChecked(next);
+  };
+
   const total = prio.data.total ?? 0;
   const max = prio.data.max ?? 0;
   return (
@@ -248,8 +258,20 @@ export function SearchPriority() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
+          <BulkActions
+            targets={targets}
+            checked={checked}
+            setChecked={setChecked}
+            isOff={(t) => isSearchOff(prio.data, t.kind, t.id)}
+            refresh={async (selected) => {
+              for (const id of new Set(selected.flatMap((t) => t.collections)))
+                await api.rebuildCollection(id);
+            }}
+            onDone={() => prio.reload()}
+            disabled={busy !== null}
+          />
           {targets.slice(0, VISIBLE).map((t) => {
-            const key = `${t.kind}:${t.id}`;
+            const key = targetKey(t);
             const counts = (
               t.kind === "library" ? coverage.data?.libraries : coverage.data?.collections
             )?.find((r) => String(r.id) === t.id);
@@ -260,6 +282,11 @@ export function SearchPriority() {
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3"
               >
                 <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium">
+                  <Checkbox
+                    aria-label={L(`Sélectionner ${t.name}`, `Select ${t.name}`)}
+                    checked={checked.has(key)}
+                    onChange={(e) => check(key, e.currentTarget.checked)}
+                  />
                   {t.name}
                   <Badge variant="secondary">
                     {t.kind === "library"

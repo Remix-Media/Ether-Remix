@@ -148,3 +148,26 @@ func TestSearchOff(t *testing.T) {
 		}
 	}
 }
+
+// Action groupée : cibles validées avant d'agir, titres sans doublon.
+func TestSearchKeysTargets(t *testing.T) {
+	ctx := context.Background()
+	cols := &fakeCols{specs: []core.CollectionSpec{{ID: "a"}, {ID: "b"}}, keys: map[string][]core.RatingKey{
+		"a": {core.MovieKey(1), core.MovieKey(2)}, "b": {core.MovieKey(2), core.MovieKey(3)},
+	}}
+	s, err := New(ctx, store.OpenTest(t), cols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := Target{PriorityCollection, "a"}, Target{PriorityCollection, "b"}
+	keys, err := s.SearchKeys(ctx, a, b)
+	if err != nil || len(keys) != 3 {
+		t.Fatalf("%v %v", keys, err)
+	}
+	if _, err := s.SearchKeys(ctx, a, Target{PriorityCollection, "z"}); err == nil {
+		t.Fatal("cible inconnue acceptée")
+	}
+	if _, err := s.SearchKeys(ctx); err == nil {
+		t.Fatal("liste vide acceptée")
+	}
+}

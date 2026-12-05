@@ -194,6 +194,19 @@ func (s *Service) checkTarget(ctx context.Context, kind, id string) error {
 	return invalid("cible « collection », « library » ou « ether » attendue")
 }
 
+// checkTargets valide toutes les cibles d'une action groupée avant d'agir.
+func (s *Service) checkTargets(ctx context.Context, targets []Target) error {
+	if len(targets) == 0 {
+		return invalid("aucune cible")
+	}
+	for _, t := range targets {
+		if err := s.checkTarget(ctx, t.Kind, t.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SetPriority enregistre le niveau d'une cible ; le niveau 0 l'efface.
 func (s *Service) SetPriority(ctx context.Context, kind, id string, level int) error {
 	if level < 0 || level > MaxPriorityLevel {
@@ -211,12 +224,23 @@ func (s *Service) SetPriority(ctx context.Context, kind, id string, level int) e
 	return err
 }
 
-// SearchKeys renvoie les titres d'une cible, pour « Chercher maintenant ».
-func (s *Service) SearchKeys(ctx context.Context, kind, id string) ([]core.RatingKey, error) {
-	if err := s.checkTarget(ctx, kind, id); err != nil {
+// SearchKeys renvoie les titres des cibles, sans doublon, pour
+// « Chercher maintenant ».
+func (s *Service) SearchKeys(ctx context.Context, targets ...Target) ([]core.RatingKey, error) {
+	if err := s.checkTargets(ctx, targets); err != nil {
 		return nil, err
 	}
-	return s.targetKeys(ctx, kind, id), nil
+	var out []core.RatingKey
+	seen := map[core.RatingKey]bool{}
+	for _, t := range targets {
+		for _, k := range s.targetKeys(ctx, t.Kind, t.ID) {
+			if !seen[k] {
+				seen[k] = true
+				out = append(out, k)
+			}
+		}
+	}
+	return out, nil
 }
 
 func forgetLibraryPriority(ctx context.Context, db *sql.DB, id int64) error {
