@@ -23,6 +23,8 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 - **Audiobooks**: separate plugin libraries, albums and tracks in Plex, audiobook type in Jellyfin and resume support. [Setup](docs/pse/AUDIOBOOKS.en.md).
 
+- **Local audiobooks**: select this type in Sources > Local files to import M4B or multipart books, with sharing controls and per-part resume.
+
 ## Screenshots
 
 Screenshots from a real installation with its configured sources and libraries.

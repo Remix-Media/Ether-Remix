@@ -49,6 +49,7 @@ const (
 
 // KindCatalogDeps configures a KindCatalog adapter.
 type KindCatalogDeps struct {
+	LibraryAllowed  func(context.Context, core.Library) bool
 	TitleInLibrary  func(context.Context, core.Library, core.RatingKey) (bool, error)
 	TitlesInLibrary func(context.Context, core.Library, []core.RatingKey) (map[core.RatingKey]bool, error)
 
@@ -89,6 +90,7 @@ type liveSearchMemo struct {
 // experience.PluginLibraries so client surfaces read exclusively from the
 // local store on browse, detail, children and facet paths.
 type KindCatalog struct {
+	libraryAllowed  func(context.Context, core.Library) bool
 	titleInLibrary  func(context.Context, core.Library, core.RatingKey) (bool, error)
 	titlesInLibrary func(context.Context, core.Library, []core.RatingKey) (map[core.RatingKey]bool, error)
 
@@ -141,6 +143,7 @@ func AttachKindCatalog(syncCtx context.Context, deps KindCatalogDeps) *KindCatal
 		timeout = defaultLiveSearchTimeout
 	}
 	c := &KindCatalog{
+		libraryAllowed:    deps.LibraryAllowed,
 		syncCtx:           syncCtx,
 		titleInLibrary:    deps.TitleInLibrary,
 		titlesInLibrary:   deps.TitlesInLibrary,
@@ -464,6 +467,9 @@ func (c *KindCatalog) Library(ctx context.Context, id core.LibraryID) (core.Libr
 // intentionally does NOT hide the library so synced items remain browsable
 // offline when a plugin fails at runtime.
 func (c *KindCatalog) IsPluginLibraryActive(ctx context.Context, lib core.Library) bool {
+	if c != nil && c.libraryAllowed != nil && !c.libraryAllowed(ctx, lib) {
+		return false
+	}
 	if c == nil || c.mgr == nil || lib.Source != core.LibraryPlugin || lib.PluginID == "" || lib.KindKey == "" {
 		return false
 	}

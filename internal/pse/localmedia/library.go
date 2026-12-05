@@ -27,6 +27,7 @@ import (
 
 const VideoBase int64 = 3_000_000_000_000
 const AudioBase int64 = 4_000_000_000_000
+const AudiobookBase int64 = 7_000_000_000_000
 const Span int64 = 1_000_000_000_000
 
 func init() {
@@ -121,8 +122,8 @@ func (l *Library) Add(ctx context.Context, r Root) error {
 	}
 	r.Name = strings.TrimSpace(r.Name)
 	r.Path = filepath.Clean(strings.TrimSpace(r.Path))
-	if !filepath.IsAbs(r.Path) || r.Path == "/" || len(r.Name) == 0 || len([]rune(r.Name)) > 60 || (r.Kind != "video" && r.Kind != "audio") {
-		return errors.New("nom, dossier absolu et type vidéo/audio requis")
+	if !filepath.IsAbs(r.Path) || r.Path == "/" || len(r.Name) == 0 || len([]rune(r.Name)) > 60 || (r.Kind != "video" && r.Kind != "audio" && r.Kind != "audiobook") {
+		return errors.New("nom, dossier absolu et type vidéo/musique/livre audio requis")
 	}
 	root, err := os.OpenRoot(r.Path)
 	if err != nil {
@@ -252,7 +253,7 @@ func (l *Library) scanRoot(ctx context.Context, r Root) error {
 			return nil
 		}
 		ext := strings.ToLower(filepath.Ext(path))
-		if mediaKind(ext) != r.Kind {
+		if mediaKind(ext) != r.Kind && !(r.Kind == "audiobook" && mediaKind(ext) == "audio") {
 			return nil
 		}
 		info, err := d.Info()
@@ -268,6 +269,9 @@ func (l *Library) scanRoot(ctx context.Context, r Root) error {
 		base := VideoBase
 		if r.Kind == "audio" {
 			base = AudioBase
+		}
+		if r.Kind == "audiobook" {
+			base = AudiobookBase
 		}
 		id := ID(r.ID, path, base)
 		var raw string
@@ -431,13 +435,14 @@ func (l *Library) Open(ctx context.Context, id int64) (*os.File, File, error) {
 		f.Close()
 		return nil, meta, core.ErrNotAvailable
 	}
+	meta.Path = path
 	return f, meta, nil
 }
 func mediaKind(ext string) string {
 	switch ext {
 	case ".mkv", ".mp4", ".m4v", ".avi", ".mov", ".webm", ".ts", ".m2ts", ".mpeg", ".mpg", ".wmv", ".flv", ".ogv", ".vob", ".3gp":
 		return "video"
-	case ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".aiff", ".aif", ".ape", ".wma", ".alac":
+	case ".mp3", ".flac", ".m4b", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".aiff", ".aif", ".ape", ".wma", ".alac":
 		return "audio"
 	}
 	return ""
@@ -505,7 +510,7 @@ func probeFile(ctx context.Context, f *os.File, ext string) (File, error) {
 	switch ext {
 	case ".mp3":
 		mime = "audio/mpeg"
-	case ".m4a", ".alac":
+	case ".m4a", ".m4b", ".alac":
 		mime = "audio/mp4"
 	case ".opus", ".ogg":
 		mime = "audio/ogg"

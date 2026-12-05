@@ -1,0 +1,143 @@
+package app
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/identity"
+	"github.com/braedonsaunders/ether/internal/pse/localmedia"
+)
+
+func TestLocalAudiobookCataloguePlaybackAndPrivacy(t *testing.T) {
+	a := setupTestApp(t, true)
+	local, err := identity.NewLocal(a.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := local.CreateViewer(t.Context(), "book-owner", "password-1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := local.CreateViewer(t.Context(), "book-other", "password-5678")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.users.RefreshViewers(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	viewer := &core.User{ID: owner}
+	ctx := core.WithCatalogViewer(t.Context(), viewer)
+	dir := t.TempDir()
+	if err = os.Mkdir(filepath.Join(dir, "Un livre"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"chapitre 10.mp3", "chapitre 2.mp3", "chapitre 1.m4b"} {
+		if err = os.WriteFile(filepath.Join(dir, "Un livre", name), []byte("spoken audio"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := &localmedia.Library{DB: a.db, Publish: a.publishLocalMedia, Probe: func(context.Context, *os.File, string) (localmedia.File, error) {
+		return localmedia.File{Duration: 120, MIME: "audio/mp4"}, nil
+	}}
+	if err = l.Add(ctx, localmedia.Root{Name: "Livres audio", Path: dir, Kind: "audiobook"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = l.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	roots, err := l.Roots(ctx)
+	if err != nil || len(roots) != 1 {
+		t.Fatalf("roots %v %v", roots, err)
+	}
+	plugin := localmedia.AudiobookPluginID(roots[0].ID)
+	page, err := a.pluginsRT.pluginitems.KindItems(ctx, plugin, "audiobooks", "", 100)
+	if err != nil || len(page.Items) != 4 {
+		t.Fatalf("items %+v %v", page, err)
+	}
+	var leaf core.KindItem
+	for _, item := range page.Items {
+		if item.Level == "part" && item.Index == 1 {
+			leaf = item
+		}
+	}
+	if leaf.Title != "chapitre 1" {
+		t.Fatalf("first chapter %+v", leaf)
+	}
+	item, err := a.pluginsRT.kindCatalog.Item(ctx, leaf.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.pluginsRT.kindCatalog.IsPluginLibraryActive(ctx, item.Library) {
+		t.Fatal("owner library hidden")
+	}
+	denied := core.WithCatalogViewer(t.Context(), &core.User{ID: other})
+	if a.pluginsRT.kindCatalog.IsPluginLibraryActive(denied, item.Library) {
+		t.Fatal("private library exposed")
+	}
+	for _, protocol := range []core.Protocol{"plex", "jellyfin"} {
+		exp, err := a.newSurfaceExperience(protocol)
+		if err != nil {
+			t.Fatal(err)
+		}
+		views, err := exp.Views(ctx, viewer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, v := range views {
+			if v.PluginID == plugin {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%s owner views missing audiobook", protocol)
+		}
+		views, err = exp.Views(denied, &core.User{ID: other})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range views {
+			if v.PluginID == plugin {
+				t.Fatalf("%s private view exposed", protocol)
+			}
+		}
+	}
+	if _, err = a.openLocalAudiobook(denied, &core.User{ID: other}, leaf.Key); err == nil {
+		t.Fatal("private audio exposed")
+	}
+	media, err := a.openLocalAudiobook(ctx, viewer, leaf.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := make([]byte, media.Size)
+	if _, err = media.ReadAt(data, 0); err != nil && err != io.EOF {
+		t.Fatal(err)
+	}
+	media.Close()
+	if string(data) != "spoken audio" {
+		t.Fatal("wrong source")
+	}
+	in, err := a.kindSourceFunc()(ctx, viewer, leaf.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := in.Open(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.Close()
+	if a.pluginsRT.kindCatalog.SkipResume(ctx, leaf.Key) {
+		t.Fatal("spoken audio lost resume")
+	}
+	if err = l.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	again, _, err := a.pluginsRT.pluginitems.GetByExternal(ctx, plugin, "audiobooks", leaf.ID)
+	if err != nil || again.Key != leaf.Key {
+		t.Fatal("scan changed progress key", err)
+	}
+}
