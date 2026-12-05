@@ -111,7 +111,7 @@ Captures d’une installation réelle, avec ses sources et bibliothèques config
 - La recherche automatique prépare les références sans télécharger ni débrider les fichiers ; les addons externes peuvent effectuer leurs propres appels. Pour une série, la recherche initiale couvre S01E01, pas toute la saison.
 - Couper la recherche automatique conserve l’index. Changer ses quotas, son rythme ou ses sources préserve les caches de lecture.
 
-[Catalogue](docs/pse/CATALOGUE.fr.md) · [Index et limites](docs/pse/RELEASE_LIBRARY.fr.md) · [Alkodiques](docs/pse/ALKODIQUES.fr.md)
+[Catalogue](docs/pse/CATALOGUE.fr.md) · [Index et limites](docs/pse/RELEASE_LIBRARY.fr.md) · [Alkodiques](docs/pse/ALKODIQUES.fr.md) · [Première installation Alkodiques en images](docs/pse/ALKODIQUES-SETUP.fr.md)
 
 </details>
 

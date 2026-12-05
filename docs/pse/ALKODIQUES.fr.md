@@ -8,11 +8,13 @@ Prérequis : un StreamFusion Reborn qui expose l'API ALKO (`SFR_ALKO_ENABLED=tru
 
 ### Première installation, pas à pas
 
+Version illustrée : [première installation en images](ALKODIQUES-SETUP.fr.md).
+
 Il vous faut un compte **AllDebrid** actif et un **StreamFusion** avec l’API ALKO, sur le même réseau Docker que Remix.
 
 1. **Langue**, **Applications**, **Compte** : comme pour toute installation (Plex peut être connecté plus tard).
 2. **Sources** : choisissez Alkodiques, saisissez les clés, testez.
-3. **Résumé** : dossier et taille du cache, clé TMDB personnelle facultative. La clé intégrée suffit.
+3. **Résumé** : dossier et taille du cache, clé API TMDB à saisir et tester si le serveur n’en a pas déjà une (cas des images Ether-Remix).
 4. **Terminer** : la console est utilisable tout de suite. Le panneau de fin, puis **Remix → Sources**, suivent la lecture du catalogue et l’import des fiches ; les titres arrivent au fil de l’eau.
 
 À la première installation, choisissez **Alkodiques** à l’étape **Sources** : clé AllDebrid (avec son proxy facultatif), adresse et clé de lecture StreamFusion, puis **Tester**. Les deux tests doivent réussir ; aucun indexeur n’est demandé. Films et séries sont alors limités aux Alkodiques (recherche comprise), le filtre FR/MULTi/VOSTFR est activé si le français est choisi et la recherche automatique de releases est désactivée ; tout se modifie ensuite dans la console. `PSE_ALKO_URL` et `PSE_ALKO_KEY`, s’ils sont définis, préremplissent le formulaire.
