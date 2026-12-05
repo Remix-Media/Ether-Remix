@@ -9,17 +9,20 @@ export function SourceProxyFields({
   title,
   value,
   onChange,
+  defaultOpen,
 }: {
   title: string;
   value?: SourceProxy;
   onChange: (p: SourceProxy) => void;
+  /** Déplié à l'affichage (première configuration). */
+  defaultOpen?: boolean;
 }) {
   const id = useId();
   const [error, setError] = useState("");
   const p = value ?? { enabled: false, url: "", username: "", password: "" };
   const patch = (v: Partial<SourceProxy>) => onChange({ ...p, ...v });
   return (
-    <details className="rounded-lg border border-border p-3">
+    <details open={defaultOpen} className="rounded-lg border border-border p-3">
       <summary className="cursor-pointer font-medium">
         {title} · {p.enabled ? L("Personnalisé", "Custom") : L("Hérité", "Inherited")}
       </summary>

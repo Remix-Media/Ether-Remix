@@ -11,7 +11,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 )
 
-// DefaultURL est l'adresse interne conseillée par SFR (page /admin/alko-lecture).
+// DefaultURL est l'adresse interne conseillée par SFR (page /admin/api-keys#alko).
 const DefaultURL = releasedb.AlkoDefaultURL
 
 const (
@@ -71,7 +71,7 @@ func (s Settings) Problem() string {
 		return "adresse de l'API invalide"
 	}
 	if s.Key == "" {
-		return "clé de lecture manquante (page /admin/alko-lecture de StreamFusion)"
+		return "clé de lecture manquante (page /admin/api-keys#alko de StreamFusion)"
 	}
 	return ""
 }

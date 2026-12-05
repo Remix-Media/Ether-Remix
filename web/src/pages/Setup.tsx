@@ -41,7 +41,7 @@ import {
   metadataSources,
   type BuiltinMetadataSource,
 } from "../lib/metadataSources";
-import { loadLocale, localized, rememberLocale, t, tn, tx } from "../i18n";
+import { getLocale, loadLocale, localized, rememberLocale, t, tn, tx } from "../i18n";
 import { api, apiFetch, getToken, newId, setToken } from "../lib/api";
 import { usePageTitle } from "../lib/document-title";
 import { formatBytes } from "../lib/format";
@@ -55,6 +55,28 @@ import { ProviderImportDrawer } from "./sources/ProviderImport";
 import { DEBRID_TOKEN_URL } from "./sources/cards";
 import { addonUrlHasDebridKey, isStremio, normalizeAddonUrl } from "./sources/Indexers";
 import { LanguageStep } from "./setup/LanguageStep";
+// PSE-HOOK: Alkodiques au premier lancement et proxy du compte debrid — voir docs/pse/FORK.fr.md
+import {
+  AlkoSource,
+  alkoConfirm,
+  alkoDefaults,
+  alkoFrench,
+  alkoLeaving,
+  alkoOnly,
+  alkoOtherSources,
+  alkoReady,
+  alkoSignature,
+  type AlkoDraft,
+  type AlkoTest,
+} from "../pse/AlkoSetup";
+import {
+  AlkoProgress,
+  AlkoSummary,
+  alkoSummaryHeading,
+  alkoSummaryTitle,
+  TmdbTestHint,
+} from "../pse/AlkoFinish";
+import { SourceProxyFields } from "../pse/SourceProxyFields";
 import { StarterBundlesCard } from "./setup/StarterBundlesCard";
 import { SetupReady, connectDevicePath } from "./setup/SetupReady";
 export { connectDevicePath };
@@ -68,7 +90,7 @@ import { normalizeRules, type StreamRules } from "./viewers/shared";
 import { MIN_LOCAL_PASSWORD } from "./me/SignInMethods";
 
 export type WizardStepId =
-  "language" | "apps" | "account" | "sources" | "indexers" | "cache" | "catalog";
+  "language" | "apps" | "account" | "sources" | "indexers" | "cache" | "catalog" | "summary";
 
 /** Survives a remount after the owner account is created so the visit does not start over. */
 export const SETUP_STEP_KEY = "ether.setup.step";
@@ -124,8 +146,9 @@ export interface SetupApp {
 
 export function wizardSteps(
   plexClaimNow: boolean,
+  alko = false,
 ): { id: WizardStepId; title: string; heading: string }[] {
-  return [
+  const all: { id: WizardStepId; title: string; heading: string }[] = [
     { id: "language", title: STEP_COPY.languageTitle, heading: STEP_COPY.languageHeading },
     { id: "apps", title: STEP_COPY.appsTitle, heading: STEP_COPY.appsHeading },
     plexClaimNow
@@ -136,6 +159,18 @@ export function wizardSteps(
     { id: "cache", title: STEP_COPY.cacheTitle, heading: STEP_COPY.cacheHeading },
     { id: "catalog", title: STEP_COPY.catalogTitle, heading: STEP_COPY.catalogHeading },
   ];
+  // PSE-HOOK: Alkodiques remplace Indexeurs, Cache et Catalogue par un résumé — voir docs/pse/FORK.fr.md
+  if (!alko) return all;
+  return [
+    ...all.filter((item) => !["indexers", "cache", "catalog"].includes(item.id)),
+    { id: "summary", title: alkoSummaryTitle(), heading: alkoSummaryHeading() },
+  ];
+}
+
+/** Compte AllDebrid utilisé par Alkodiques : l'actif d'abord. */
+function alkoAccountOf(cfg: EtherConfig): DebridProvider | undefined {
+  const rows = (cfg.debrid?.providers ?? []).filter((d) => d.kind === "alldebrid");
+  return rows.find((d) => d.enabled) ?? rows[0];
 }
 
 function storedStep(): number {
@@ -418,6 +453,7 @@ export function canAdvance(
       });
     }
     case "catalog":
+    case "summary":
       return opts.metadataReady !== false;
     default:
       return true;
@@ -429,6 +465,15 @@ export default function Setup() {
   const [params, setParams] = useSearchParams();
   const resumePending = useRef(params.get("resume") === "1");
   const [finishReview, setFinishReview] = useState(false);
+  const [alko, setAlko] = useState(false);
+  const [alkoDraft, setAlkoDraft] = useState<AlkoDraft>({
+    url: "http://stream-fusion:8080",
+    key: "",
+    keySet: false,
+  });
+  const [alkoTest, setAlkoTest] = useState<AlkoTest>();
+  // Source déjà active : ses valeurs enregistrées comptent comme essayées.
+  const [alkoSaved, setAlkoSaved] = useState<string>();
   const app = useAppOptional();
   const [cfg, setCfg] = useState<EtherConfig | null>(null);
   const [languageChoice, setLanguageChoice] = useState<HouseholdLanguage | null>(null);
@@ -530,8 +575,18 @@ export default function Setup() {
         { descriptor: { id: string; name: string }; status?: { webPlayerReady?: boolean } }[]
       >("/frontends").catch(() => null),
       apiFetch<Partial<StreamRules>>("/stream-preferences/0").catch(() => ({})),
+      apiFetch<{ enabled?: boolean; url?: string; keySet?: boolean }>("/pse/alko/setup", {
+        method: "POST",
+      }).catch(() => null),
     ])
-      .then(([c, status, list, rules]) => {
+      .then(([c, status, list, rules, source]) => {
+        if (source?.url) {
+          const stored = { url: source.url, key: "", keySet: Boolean(source.keySet) };
+          setAlkoDraft(stored);
+          setAlko(Boolean(source.enabled));
+          const account = alkoAccountOf(c);
+          if (source.enabled && account) setAlkoSaved(alkoSignature(account, stored));
+        }
         const catalog = appCatalog(list);
         setApps(catalog);
         setFrontends(
@@ -573,8 +628,11 @@ export default function Setup() {
             (item) => item.required && !item.complete && !deferred.some((id) => id === item.id),
           );
           if (missing) {
-            const id = missing.id === "plex" ? "account" : missing.id;
-            const next = wizardSteps(true).findIndex((item) => item.id === id);
+            let id = missing.id === "plex" ? "account" : missing.id;
+            if (source?.enabled && (id === "cache" || id === "catalog")) id = "summary";
+            const next = wizardSteps(true, Boolean(source?.enabled)).findIndex(
+              (item) => item.id === id,
+            );
             if (next < 0) throw new Error(t("Finish the remaining setup step in Settings."));
             setStep(next);
           } else {
@@ -616,7 +674,7 @@ export default function Setup() {
   }, []);
   const plexSelected = Boolean(frontends.plex);
   const showLocalOwner = !plexSelected || plexLater;
-  const steps = wizardSteps(plexSelected && !plexLater);
+  const steps = wizardSteps(plexSelected && !plexLater, alko);
   const stepId = steps[step]?.id ?? "apps";
   const activeStepTitle =
     !cfg || cacheRestartRequired || finished || finishReview ? null : steps[step]?.title;
@@ -625,7 +683,7 @@ export default function Setup() {
     sessionStorage.setItem("ether.setup.skipped", JSON.stringify(skipped));
   }, [skipped]);
   useEffect(() => {
-    if (stepId !== "cache" || !cfg || !disk) return;
+    if ((stepId !== "cache" && stepId !== "summary") || !cfg || !disk) return;
     if (cachePresetKey(cfg.cache)) return;
     const untouched = !cfg.cache.mode && cfg.cache.budgetBytes === 50 * 1024 ** 3;
     if (!untouched) return;
@@ -634,11 +692,18 @@ export default function Setup() {
     setCfg({ ...cfg, cache: { ...cfg.cache, ...preset.values } });
   }, [stepId, disk, cfg]);
   useEffect(() => {
-    if (stepId === "cache" && cfg) refreshDisk(cfg.cache.dir);
+    if ((stepId === "cache" || stepId === "summary") && cfg) refreshDisk(cfg.cache.dir);
     return () => {
       diskRun.current++;
     };
   }, [stepId, cfg?.cache.dir]);
+
+  // PSE-HOOK: chaque étape s'ouvre en haut de page — voir docs/pse/FORK.fr.md
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const body = headingRef.current?.closest(".app-scroll");
+    if (body) body.scrollTop = 0;
+  }, [stepId]);
 
   const claimServer = async () => {
     if (!mounted.current || claiming.current) return;
@@ -766,12 +831,14 @@ export default function Setup() {
   };
 
   const metadata = useAsync(
-    (signal) => (stepId === "catalog" ? metadataSources(signal) : Promise.resolve([])),
+    (signal) =>
+      stepId === "catalog" || stepId === "summary" ? metadataSources(signal) : Promise.resolve([]),
     [stepId],
   );
   const tmdb = metadata.data?.find((source) => source.id === "tmdb");
   const tvdb = metadata.data?.find((source) => source.id === "tvdb");
   const tvdbConfigured = Boolean(tvdb?.configured || cfg?.catalog.tvdbKey?.trim());
+  const alkoAccount = cfg ? alkoAccountOf(cfg) : undefined;
   const advanceOk = useMemo(
     () =>
       cfg
@@ -823,6 +890,13 @@ export default function Setup() {
       readyMade,
     ],
   );
+
+  // Un échec Alkodiques bloque : pas de dérogation au test.
+  const canContinue =
+    alko && stepId === "sources"
+      ? alkoReady(alkoAccount, alkoDraft, alkoTest) ||
+        Boolean(alkoAccount && alkoSignature(alkoAccount, alkoDraft) === alkoSaved)
+      : advanceOk;
 
   if (loadError && !cfg)
     return (
@@ -892,6 +966,21 @@ export default function Setup() {
     });
   const patchDebrid = (i: number, d: Partial<DebridProvider>) =>
     setDebrid(debrid.map((x, j) => (j === i ? { ...x, ...d } : x)));
+  const chooseAlko = () => {
+    if (alko) return;
+    if (!alkoAccount) {
+      setDebrid([...debrid, { ...blankDebrid(), kind: "alldebrid" }]);
+    }
+    setReadyMade(false);
+    setAlko(true);
+  };
+  // Choisir une autre source quitte Alkodiques et retire son compte resté vide.
+  const leaveAlko = () => {
+    if (!alko) return false;
+    setAlko(false);
+    setDebrid(debrid.filter((d) => d.kind !== "alldebrid" || d.apiKey.trim() !== ""));
+    return true;
+  };
   // Debrid streams torrents, Usenet providers stream Newznab results.
   const hasDebrid = debrid.some((d) => d.enabled);
   const hasUsenet = providers.some((p) => p.enabled);
@@ -949,7 +1038,7 @@ export default function Setup() {
       }
       let draft = await readImportedProviders(cfg);
       if (draft !== cfg) setCfg(draft);
-      if (stepId === "catalog") {
+      if (stepId === "catalog" || stepId === "summary") {
         const catalog = { ...cfg.catalog };
         if (tmdbEnabled !== null) catalog.tmdbDisabled = !tmdbEnabled;
         for (const source of opts?.skipMetadata ? [] : SETUP_METADATA_SOURCES) {
@@ -1000,6 +1089,13 @@ export default function Setup() {
         rememberLocale(languageChoice.console);
         await loadLocale(languageChoice.console);
       }
+      const alkoAccount = alko && stepId === "sources" ? alkoAccountOf(draft) : undefined;
+      if (alkoAccount) {
+        const others = alkoOtherSources(draft, alkoAccount.id);
+        if (others > 0 && !window.confirm(alkoConfirm(others))) return;
+        draft = alkoOnly(draft, alkoAccount.id);
+      }
+      const leavingAlko = !alko && stepId === "sources" && alkoSaved !== undefined;
       const saved = await api.putConfig(
         savedDraft(
           mergeFrontendSelection(
@@ -1009,6 +1105,41 @@ export default function Setup() {
           ),
         ),
       );
+      if (alkoAccount) {
+        await apiFetch("/pse/", {
+          method: "PUT",
+          body: JSON.stringify({
+            values: {
+              PSE_ALKO: "on",
+              ...(alkoSaved === undefined &&
+                alkoDefaults(
+                  alkoFrench(
+                    languageChoice?.console,
+                    languageChoice?.audio,
+                    languageChoice?.metadata ?? draft.catalog.language,
+                  ),
+                )),
+              PSE_ALKO_URL: alkoDraft.url.trim(),
+              ...(alkoDraft.key && { PSE_ALKO_KEY: alkoDraft.key }),
+            },
+          }),
+        });
+        const stored = { url: alkoDraft.url.trim(), key: "", keySet: true };
+        const account = alkoAccountOf(saved);
+        setAlkoDraft(stored);
+        if (account) setAlkoSaved(alkoSignature(account, stored));
+      }
+      if (leavingAlko) {
+        await apiFetch("/pse/", {
+          method: "PUT",
+          body: JSON.stringify({ values: { PSE_ALKO: "off" } }),
+        });
+        setAlkoSaved(undefined);
+      }
+      if (alkoAccount || leavingAlko) {
+        const status = await api.setupStatus();
+        setServerSteps(Object.fromEntries(status.steps.map((item) => [item.id, item.complete])));
+      }
       // The empty addon is not stored until it has an address. Keep the row so the next step can take it.
       if (readyMade && !(saved.indexers ?? []).some((item) => isStremio(item))) {
         saved.indexers = [...(saved.indexers ?? []), blankIndexer("stremio")];
@@ -1034,6 +1165,8 @@ export default function Setup() {
     sessionStorage.removeItem("ether.setup.skipped");
     sessionStorage.removeItem(DEFERRED_KEY);
     await app?.reloadBoot();
+    // La clé TMDB vient d'être saisie : ne pas attendre le prochain passage.
+    if (alko) void apiFetch("/pse/alko/sync", { method: "POST" }).catch(() => {});
     if (status.cacheRestartRequired) setCacheRestartRequired(true);
     else setFinished(true);
   };
@@ -1042,7 +1175,13 @@ export default function Setup() {
   const passwordLongEnough = localPassword.length >= MIN_LOCAL_PASSWORD;
   const passwordsMatch = passwordLongEnough && localPassword === localPasswordAgain;
 
-  if (finished) return <SetupReady initialConfig={cfg} metadataAvailable={metadataConfigured} />;
+  if (finished)
+    return (
+      <>
+        <SetupReady initialConfig={cfg} metadataAvailable={metadataConfigured} />
+        {alko ? <AlkoProgress /> : null}
+      </>
+    );
 
   if (finishReview)
     return (
@@ -1087,6 +1226,89 @@ export default function Setup() {
         </div>
       </div>
     );
+
+  // Étape Catalogue, reprise en tête du résumé Alkodiques.
+  const metadataBlock = (
+    <div className="space-y-6">
+      <div className="grid gap-3 sm:grid-cols-2">
+        {SETUP_METADATA_SOURCES.filter((id) => stepId === "catalog" || id === "tmdb").map(
+          (source) => {
+            const provider = builtinMetadataSources[source];
+            const fromEnvironment = (source === "tmdb" ? tmdb : tvdb)?.keySource === "environment";
+            const value = metadataKeys[source] ?? cfg.catalog[provider.key];
+            return (
+              <section
+                key={source}
+                className="space-y-3 rounded-xl border border-border bg-surface p-4"
+              >
+                <div>
+                  <h3 className="text-sm font-semibold text-fg">{provider.name}</h3>
+                  <p className="text-sm text-fg-muted">{provider.description()}</p>
+                </div>
+                {source === "tmdb" && tmdb?.keySource === "built-in" ? (
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <span>{t("Use built-in TMDB")}</span>
+                    <Switch
+                      aria-label={t("Use built-in TMDB")}
+                      checked={tmdbEnabled ?? tmdb.enabled}
+                      disabled={saving}
+                      onChange={(event) => setTmdbEnabled(event.currentTarget.checked)}
+                    />
+                  </div>
+                ) : null}
+                {fromEnvironment ? (
+                  <p className="text-sm text-fg-muted">
+                    {t(
+                      "Set by the {name} environment variable, which takes precedence over a key saved here.",
+                      { name: provider.environment },
+                    )}
+                  </p>
+                ) : null}
+                <MetadataKeyFields
+                  source={source}
+                  value={value}
+                  test={optTests[source] ?? { status: "idle" }}
+                  disabled={saving || metadata.loading}
+                  readOnly={fromEnvironment}
+                  allowEmptyTest={
+                    fromEnvironment ||
+                    (source === "tmdb" &&
+                      tmdb?.keySource === "built-in" &&
+                      (tmdbEnabled ?? tmdb.enabled))
+                  }
+                  onChange={(key) => {
+                    setMetadataKeys((current) => ({ ...current, [source]: key }));
+                    setOptTests((current) => ({ ...current, [source]: { status: "idle" } }));
+                  }}
+                  onTest={() =>
+                    void runTest("opt", source, () =>
+                      provider.test(fromEnvironment ? "" : value.trim()),
+                    )
+                  }
+                />
+                {/* PSE-HOOK: explication du test TMDB — voir docs/pse/FORK.fr.md */}
+                {source === "tmdb" ? (
+                  <TmdbTestHint
+                    typed={Boolean(metadataKeys.tmdb?.trim())}
+                    tested={optTests.tmdb?.status === "ok"}
+                    needed={tmdb?.keySource === "none" && !metadataConfigured}
+                  />
+                ) : null}
+              </section>
+            );
+          },
+        )}
+      </div>
+      {stepId === "catalog" ? <StarterBundlesCard /> : null}
+      <Alert variant="info">
+        <AlertDescription>
+          {t(
+            "Finishing setup locks this admin page to your owner account. You can reopen setup later from General.",
+          )}
+        </AlertDescription>
+      </Alert>
+    </div>
+  );
 
   return (
     <WizardLayout
@@ -1178,7 +1400,7 @@ export default function Setup() {
             >
               {t("Back")}
             </Button>
-            {stepId === "sources" || stepId === "indexers" ? (
+            {(stepId === "sources" && !alko) || stepId === "indexers" ? (
               <label className="flex items-center gap-2 text-xs text-fg-muted">
                 <Checkbox
                   checked={Boolean(skipped[stepId])}
@@ -1196,7 +1418,7 @@ export default function Setup() {
               >
                 {t("Skip this step")}
               </Button>
-            ) : stepId === "catalog" ? (
+            ) : stepId === "catalog" || stepId === "summary" ? (
               <Button
                 variant="ghost"
                 disabled={saving}
@@ -1207,7 +1429,7 @@ export default function Setup() {
             ) : null}
             <Button
               className="px-4 py-2 shrink-0"
-              disabled={!advanceOk || saving}
+              disabled={!canContinue || saving}
               onClick={() => void next()}
             >
               {saving
@@ -1220,7 +1442,7 @@ export default function Setup() {
         </div>
       }
     >
-      <h2 className="text-base font-semibold text-fg">
+      <h2 ref={headingRef} className="text-base font-semibold text-fg">
         {stepId === "account" && showLocalOwner && localDone
           ? t("Owner account")
           : steps[step]?.heading}
@@ -1422,6 +1644,11 @@ export default function Setup() {
 
       {stepId === "sources" ? (
         <div className="space-y-3">
+          {!alko && alkoSaved !== undefined ? (
+            <Alert>
+              <AlertDescription>{alkoLeaving()}</AlertDescription>
+            </Alert>
+          ) : null}
           {getToken() ? (
             <Button variant="outline" disabled={saving} onClick={() => setProviderImport(true)}>
               {t("Import")}
@@ -1437,11 +1664,15 @@ export default function Setup() {
           />
           {debridSupported ? (
             <SourceChoice
-              pressed={debrid.length > 0}
+              pressed={!alko && debrid.length > 0}
               logo={<KeyRound size={18} />}
               title={t("Debrid service")}
               line={t("Real-Debrid, TorBox, AllDebrid… (fast, paid)")}
               onClick={() => {
+                if (leaveAlko()) {
+                  if (!debrid.some((d) => d.apiKey.trim())) setDebrid([blankDebrid()]);
+                  return;
+                }
                 if (debrid.length === 0) {
                   setDebrid([blankDebrid()]);
                   return;
@@ -1494,6 +1725,20 @@ export default function Setup() {
                       </Field>
                     ) : null}
                   </div>
+                  {d.kind ? (
+                    <div className="mt-3">
+                      <SourceProxyFields
+                        defaultOpen
+                        title={
+                          getLocale().startsWith("fr")
+                            ? "Proxy du compte · API et lecture"
+                            : "Account proxy · API and playback"
+                        }
+                        value={d.proxy}
+                        onChange={(proxy) => patchDebrid(i, { proxy })}
+                      />
+                    </div>
+                  ) : null}
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                     <label className="flex items-center gap-2 text-sm text-fg">
                       <Switch
@@ -1528,12 +1773,42 @@ export default function Setup() {
               </Button>
             </SourceChoice>
           ) : null}
+          {debridSupported ? (
+            // PSE-HOOK: choix Alkodiques — voir docs/pse/FORK.fr.md
+            <SourceChoice
+              pressed={alko}
+              logo={<KeyRound size={18} />}
+              title="Alkodiques"
+              line={
+                getLocale().startsWith("fr")
+                  ? "Fichiers déjà vérifiés de votre StreamFusion, lus avec AllDebrid"
+                  : "Verified files from your StreamFusion, played through AllDebrid"
+              }
+              onClick={chooseAlko}
+            >
+              {alkoAccount ? (
+                <AlkoSource
+                  account={alkoAccount}
+                  onAccount={(patch) => patchDebrid(debrid.indexOf(alkoAccount), patch)}
+                  draft={alkoDraft}
+                  onDraft={setAlkoDraft}
+                  test={alkoTest}
+                  onTest={setAlkoTest}
+                />
+              ) : null}
+            </SourceChoice>
+          ) : null}
           <SourceChoice
-            pressed={providers.length > 0}
+            pressed={!alko && providers.length > 0}
             logo={<Newspaper size={18} />}
             title={t("Usenet provider")}
             line={t("NZB login from a provider you pay")}
             onClick={() => {
+              if (alko) {
+                setAlko(false);
+                if (providers.length === 0) setProviders([blankProvider()]);
+                return;
+              }
               if (providers.length === 0) {
                 setProviders([blankProvider()]);
                 return;
@@ -1649,8 +1924,9 @@ export default function Setup() {
           </SourceChoice>
           <SourceChoice
             pressed={
-              readyMade ||
-              indexers.some((item) => isStremio(item) && item.url.trim() === TORRENTIO_URL)
+              (!alko && readyMade) ||
+              (!alko &&
+                indexers.some((item) => isStremio(item) && item.url.trim() === TORRENTIO_URL))
             }
             logo={<StremioMark />}
             title="Torrentio"
@@ -1659,7 +1935,7 @@ export default function Setup() {
               "Lookups go to torrentio.strem.fun. Prefer your own? Use Torznab (Prowlarr, Jackett, Zilean).",
             )}
             note={
-              readyMade ||
+              (!alko && readyMade) ||
               indexers.some((item) => isStremio(item) && item.url.trim() === TORRENTIO_URL)
                 ? t("Added. You'll test it on the next step.")
                 : undefined
@@ -1668,7 +1944,13 @@ export default function Setup() {
               const chosen = indexers.some(
                 (item) => isStremio(item) && item.url.trim() === TORRENTIO_URL,
               );
-              if (readyMade || chosen) {
+              if (alko) {
+                setAlko(false);
+                if (chosen) {
+                  setReadyMade(true);
+                  return;
+                }
+              } else if (readyMade || chosen) {
                 const removed = indexers.filter(
                   (item) => isStremio(item) && item.url.trim() === TORRENTIO_URL,
                 );
@@ -1866,7 +2148,20 @@ export default function Setup() {
         </div>
       ) : null}
 
-      {stepId === "cache" ? (
+      {stepId === "summary" ? (
+        <AlkoSummary
+          french={alkoFrench(
+            languageChoice?.console,
+            languageChoice?.audio,
+            languageChoice?.metadata ?? cfg.catalog.language,
+          )}
+          needsTmdbKey={Boolean(tmdb) && tmdb?.keySource === "none" && !metadataConfigured}
+        />
+      ) : null}
+
+      {stepId === "summary" ? metadataBlock : null}
+
+      {stepId === "cache" || stepId === "summary" ? (
         <div className="space-y-5 rounded-xl border border-border bg-surface p-4">
           <Field
             label={t("Cache folder")}
@@ -1931,78 +2226,7 @@ export default function Setup() {
         </div>
       ) : null}
 
-      {stepId === "catalog" ? (
-        <div className="space-y-6">
-          <div className="grid gap-3 sm:grid-cols-2">
-            {SETUP_METADATA_SOURCES.map((source) => {
-              const provider = builtinMetadataSources[source];
-              const fromEnvironment =
-                (source === "tmdb" ? tmdb : tvdb)?.keySource === "environment";
-              const value = metadataKeys[source] ?? cfg.catalog[provider.key];
-              return (
-                <section
-                  key={source}
-                  className="space-y-3 rounded-xl border border-border bg-surface p-4"
-                >
-                  <div>
-                    <h3 className="text-sm font-semibold text-fg">{provider.name}</h3>
-                    <p className="text-sm text-fg-muted">{provider.description()}</p>
-                  </div>
-                  {source === "tmdb" && tmdb?.keySource === "built-in" ? (
-                    <div className="flex items-center justify-between gap-2 text-sm">
-                      <span>{t("Use built-in TMDB")}</span>
-                      <Switch
-                        aria-label={t("Use built-in TMDB")}
-                        checked={tmdbEnabled ?? tmdb.enabled}
-                        disabled={saving}
-                        onChange={(event) => setTmdbEnabled(event.currentTarget.checked)}
-                      />
-                    </div>
-                  ) : null}
-                  {fromEnvironment ? (
-                    <p className="text-sm text-fg-muted">
-                      {t(
-                        "Set by the {name} environment variable, which takes precedence over a key saved here.",
-                        { name: provider.environment },
-                      )}
-                    </p>
-                  ) : null}
-                  <MetadataKeyFields
-                    source={source}
-                    value={value}
-                    test={optTests[source] ?? { status: "idle" }}
-                    disabled={saving || metadata.loading}
-                    readOnly={fromEnvironment}
-                    allowEmptyTest={
-                      fromEnvironment ||
-                      (source === "tmdb" &&
-                        tmdb?.keySource === "built-in" &&
-                        (tmdbEnabled ?? tmdb.enabled))
-                    }
-                    onChange={(key) => {
-                      setMetadataKeys((current) => ({ ...current, [source]: key }));
-                      setOptTests((current) => ({ ...current, [source]: { status: "idle" } }));
-                    }}
-                    onTest={() =>
-                      void runTest("opt", source, () =>
-                        provider.test(fromEnvironment ? "" : value.trim()),
-                      )
-                    }
-                  />
-                </section>
-              );
-            })}
-          </div>
-          <StarterBundlesCard />
-          <Alert variant="info">
-            <AlertDescription>
-              {t(
-                "Finishing setup locks this admin page to your owner account. You can reopen setup later from General.",
-              )}
-            </AlertDescription>
-          </Alert>
-        </div>
-      ) : null}
+      {stepId === "catalog" ? metadataBlock : null}
       {stepId === "language" ? (
         <p className="pt-2 text-center text-xs text-fg-muted">
           <Button className="px-4 py-2" variant="link" onClick={() => navigate("/cluster")}>
