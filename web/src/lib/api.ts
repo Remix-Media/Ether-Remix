@@ -473,6 +473,7 @@ export const api = {
   testOpenSubtitles: (cfg: EtherConfig["openSubtitles"]) =>
     post<TestResult>("/test/opensubtitles", cfg),
   testSubDL: (cfg: EtherConfig["subdl"]) => post<TestResult>("/test/subdl", cfg),
+  testAddic7ed: (cfg: EtherConfig["addic7ed"]) => post<TestResult>("/test/addic7ed", cfg),
   testSubSource: (cfg: EtherConfig["subsource"]) => post<TestResult>("/test/subsource", cfg),
   testLLM: (cfg: EtherConfig["llm"]) => post<TestResult>("/test/llm", cfg),
   llmProviders: async () =>

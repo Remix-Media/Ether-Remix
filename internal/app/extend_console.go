@@ -184,6 +184,7 @@ func consolePages() []consolePage {
 				section("opensubtitles", T("OpenSubtitles"), T("subtitles")),
 				section("subdl", T("SubDL"), T("subtitles")),
 				section("subsource", T("SubSource"), T("subtitles")),
+				section("addic7ed", T("Addic7ed"), T("subtitles account session")),
 			},
 		}},
 		{id: "plugins", label: T("Plugins"), icon: "Puzzle", order: 30, meta: extend.PageMeta{
@@ -353,6 +354,9 @@ func consoleIntegrations() []extend.Descriptor {
 				Flag: "enabled", ReadyField: "apiKey",
 				Adds: []extend.Text{T("Subtitles")},
 			}},
+		{id: "addic7ed", label: T("Addic7ed"), order: 13,
+			hint: T("Find TV episode subtitles with your Addic7ed browser session."),
+			meta: extend.IntegrationMeta{Category: "playback-extras", Connect: "fields", Tab: "addic7ed", ConfigKey: "addic7ed", Endpoint: "addic7ed", Test: "addic7ed", Flag: "enabled", ReadyField: "cookie", Adds: []extend.Text{T("Subtitles")}}},
 		{id: "introdb", label: T("TheIntroDB"), order: 20,
 			hint: T("Intro and credits markers so viewers can skip them."),
 			meta: extend.IntegrationMeta{

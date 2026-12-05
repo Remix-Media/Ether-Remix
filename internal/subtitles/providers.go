@@ -73,6 +73,7 @@ func (s *Service) providerList() []config.SubtitleProvider {
 	hasOpenSubtitles := false
 	hasSubDL := false
 	hasSubSource := false
+	hasAddic7ed := false
 	for _, p := range s.providers {
 		switch p.Kind {
 		case config.SubtitleProviderOpenSubtitles:
@@ -81,10 +82,15 @@ func (s *Service) providerList() []config.SubtitleProvider {
 			hasSubDL = true
 		case config.SubtitleProviderSubSource:
 			hasSubSource = true
+		case config.SubtitleProviderAddic7ed:
+			hasAddic7ed = true
 		}
 		if p.Enabled {
 			out = append(out, p)
 		}
+	}
+	if !hasAddic7ed && s.addic7ed.Enabled && strings.TrimSpace(s.addic7ed.Cookie) != "" {
+		out = append(out, config.SubtitleProvider{ID: "addic7ed", Kind: config.SubtitleProviderAddic7ed, Enabled: true})
 	}
 	if !hasSubDL && s.subdl.Enabled && s.subdl.APIKey != "" {
 		out = append(out, config.SubtitleProvider{ID: "subdl", Kind: config.SubtitleProviderSubDL, Enabled: true})
@@ -117,6 +123,10 @@ func (s *Service) searchEnabled() bool {
 			}
 		case config.SubtitleProviderSubDL:
 			if s.subdlEnabled() {
+				return true
+			}
+		case config.SubtitleProviderAddic7ed:
+			if s.addic7edEnabled() {
 				return true
 			}
 		case config.SubtitleProviderSubSource:
@@ -179,6 +189,11 @@ func (s *Service) searchProviders(ctx context.Context, title *core.Title, lang, 
 				continue
 			}
 			cands, err = s.searchSubSource(ctx, title, lang, releaseName)
+		case config.SubtitleProviderAddic7ed:
+			if !s.addic7edEnabled() {
+				continue
+			}
+			cands, err = s.searchAddic7ed(ctx, title, lang)
 		default:
 			pluginID := strings.TrimSuffix(strings.TrimPrefix(p.Kind, "plugin:"), "/subtitles")
 			s.mu.Lock()

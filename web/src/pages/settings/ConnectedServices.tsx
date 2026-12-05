@@ -37,7 +37,7 @@ import { MDBListMark, SimklMark, TraktMark } from "../../components/integration-
 import { useOwnerViewerPath } from "../../components/pickers";
 import { SaveBar } from "../../components/SaveBar";
 import { LevelBadge } from "../../components/status";
-import { localized, t, tn } from "../../i18n";
+import { getLocale, localized, t, tn } from "../../i18n";
 import { api, apiFetch, ApiError, errorMessage, type TestFn } from "../../lib/api";
 import { useAsync } from "../../lib/hooks";
 import type { EtherConfig } from "../../lib/types";
@@ -77,6 +77,7 @@ export type ServiceTab =
   | "opensubtitles"
   | "subdl"
   | "subsource"
+  | "addic7ed"
   | "ratings"
   | "introdb";
 
@@ -97,6 +98,7 @@ const TAB_ORDER: ServiceTab[] = [
   "opensubtitles",
   "subdl",
   "subsource",
+  "addic7ed",
   "ratings",
   "introdb",
 ];
@@ -123,6 +125,7 @@ export function integrationTabs(
     opensubtitles: "OpenSubtitles",
     subdl: "SubDL",
     subsource: "SubSource",
+    addic7ed: "Addic7ed",
     ratings: t("Ratings"),
     introdb: "TheIntroDB",
   };
@@ -145,6 +148,7 @@ interface Service {
     | "openSubtitles"
     | "subdl"
     | "subsource"
+    | "addic7ed"
     | "markers";
   endpoint: string;
   /** Boolean this card's switch writes. Omitted fields stay stored. */
@@ -249,6 +253,16 @@ const SERVICES: Service[] = localized(() => [
     groups: S.SUBDL,
     testLabel: t("Test SubDL"),
     test: (v) => api.testSubDL(v as EtherConfig["subdl"]),
+  },
+  {
+    tab: "addic7ed",
+    configKey: "addic7ed",
+    endpoint: "addic7ed",
+    flag: "enabled",
+    label: "Addic7ed",
+    groups: S.ADDIC7ED,
+    testLabel: "Test Addic7ed",
+    test: (v) => api.testAddic7ed(v as EtherConfig["addic7ed"]),
   },
   {
     tab: "subsource",
@@ -445,6 +459,14 @@ function mergeSection(
         subdl: {
           enabled: boolField(section, "enabled", base.subdl?.enabled ?? false),
           apiKey: textField(section, "apiKey", base.subdl?.apiKey ?? ""),
+        },
+      };
+    case "addic7ed":
+      return {
+        ...base,
+        addic7ed: {
+          enabled: boolField(section, "enabled", base.addic7ed?.enabled ?? false),
+          cookie: textField(section, "cookie", base.addic7ed?.cookie ?? ""),
         },
       };
     case "subsource":
@@ -1035,7 +1057,10 @@ export function ConnectedServices({
               href={
                 s.tab === "introdb"
                   ? "/playback/extras"
-                  : s.tab === "opensubtitles" || s.tab === "subdl" || s.tab === "subsource"
+                  : s.tab === "opensubtitles" ||
+                      s.tab === "subdl" ||
+                      s.tab === "subsource" ||
+                      s.tab === "addic7ed"
                     ? "/playback/subtitles"
                     : s.tab === "llm"
                       ? "/recommendations"
@@ -1048,7 +1073,10 @@ export function ConnectedServices({
               usage={
                 s.tab === "introdb"
                   ? t("Choose intro lookups in Playback › Extras.")
-                  : s.tab === "opensubtitles" || s.tab === "subdl" || s.tab === "subsource"
+                  : s.tab === "opensubtitles" ||
+                      s.tab === "subdl" ||
+                      s.tab === "subsource" ||
+                      s.tab === "addic7ed"
                     ? t("Supplies subtitles during playback.")
                     : s.tab === "llm"
                       ? t("Powers search, collections and Home recommendations.")
@@ -1520,6 +1548,30 @@ function ServiceOverview({
           onToggle={(next) => onToggle(service("subsource"), next)}
           configureHref="/services/subsource"
           configureLabel={on("subsource") ? t("Manage SubSource") : t("Set up SubSource")}
+        />
+        <IntegrationAppCard
+          identity={{ id: "addic7ed", name: "Addic7ed" }}
+          description={
+            getLocale().startsWith("fr")
+              ? "Sous-titres de séries avec votre session Addic7ed."
+              : "TV episode subtitles with your Addic7ed session."
+          }
+          status={
+            <>
+              <Badge variant="secondary">{t("Built-in")}</Badge>
+              {switchStatus(
+                on("addic7ed"),
+                Boolean(saved("addic7ed").cookie),
+                getLocale().startsWith("fr") ? "Session requise" : "Session required",
+              )}
+            </>
+          }
+          enabled={on("addic7ed")}
+          busy={locked || busyId === "addic7ed"}
+          disabled={switchesHeld}
+          onToggle={(next) => onToggle(service("addic7ed"), next)}
+          configureHref="/services/addic7ed"
+          configureLabel={getLocale().startsWith("fr") ? "Configurer Addic7ed" : "Set up Addic7ed"}
         />
         {subtitlePlugins.map((provider) => {
           const name = textOf(provider.label) || provider.owner;

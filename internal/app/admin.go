@@ -153,6 +153,7 @@ func (a *App) buildAdmin() http.Handler {
 		TestOpenSubtitles: subtitles.Test,
 		TestSubDL:         subtitles.TestSubDL,
 		TestSubSource:     subtitles.TestSubSource,
+		TestAddic7ed:      subtitles.TestAddic7ed,
 		TestTrakt:         trakt.Test,
 		TestIntroDB: func(ctx context.Context, apiKey string) error {
 			return markers.Probe(ctx, "", apiKey)

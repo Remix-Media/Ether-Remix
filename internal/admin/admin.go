@@ -225,6 +225,7 @@ type Deps struct {
 	TestOpenSubtitles func(ctx context.Context, cfg config.OpenSubtitles) error
 	TestSubDL         func(ctx context.Context, cfg config.SubDL) error
 	TestSubSource     func(ctx context.Context, cfg config.SubSource) error
+	TestAddic7ed      func(ctx context.Context, cfg config.Addic7ed) error
 	TestLLM           func(ctx context.Context, cfg config.LLM) error
 	// LLMModels lists the models the provider in cfg offers.
 	LLMModels func(ctx context.Context, cfg config.LLM) ([]LLMModel, error)
@@ -574,6 +575,7 @@ func (h *Handler) routes() *route.Mux {
 	api("POST /api/test/opensubtitles", h.handleTestOpenSubtitles)
 	api("POST /api/test/subdl", h.handleTestSubDL)
 	api("POST /api/test/subsource", h.handleTestSubSource)
+	api("POST /api/test/addic7ed", h.handleTestAddic7ed)
 	api("POST /api/test/llm", h.handleTestLLM)
 	api("GET /api/llm/providers", h.handleLLMProviders)
 	api("POST /api/llm/models", h.handleLLMModels)

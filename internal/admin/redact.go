@@ -85,6 +85,7 @@ func RedactConfig(cfg config.Config) config.Config {
 	out.OpenSubtitles = redactOpenSubtitles(out.OpenSubtitles)
 	out.SubDL.APIKey = redact(out.SubDL.APIKey)
 	out.SubSource.APIKey = redact(out.SubSource.APIKey)
+	out.Addic7ed.Cookie = redact(out.Addic7ed.Cookie)
 	if cfg.Subtitles.Providers != nil {
 		out.Subtitles.Providers = make([]config.SubtitleProvider, len(cfg.Subtitles.Providers))
 		for i, p := range cfg.Subtitles.Providers {
@@ -292,6 +293,7 @@ func UnredactConfig(next, prev config.Config) (config.Config, []FieldError) {
 	out.OpenSubtitles = errs.unredactOpenSubtitles(next.OpenSubtitles, prev.OpenSubtitles)
 	out.SubDL.APIKey = errs.restore("subdl.apiKey", next.SubDL.APIKey, prev.SubDL.APIKey, true)
 	out.SubSource.APIKey = errs.restore("subsource.apiKey", next.SubSource.APIKey, prev.SubSource.APIKey, true)
+	out.Addic7ed.Cookie = errs.restore("addic7ed.cookie", next.Addic7ed.Cookie, prev.Addic7ed.Cookie, prev.Addic7ed.Cookie != "")
 	if next.Subtitles.Providers != nil {
 		out.Subtitles.Providers = make([]config.SubtitleProvider, len(next.Subtitles.Providers))
 		for i, p := range next.Subtitles.Providers {

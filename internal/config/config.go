@@ -59,6 +59,7 @@ type Config struct {
 	OpenSubtitles OpenSubtitles `json:"openSubtitles"`
 	SubDL         SubDL         `json:"subdl"`
 	SubSource     SubSource     `json:"subsource"`
+	Addic7ed      Addic7ed      `json:"addic7ed"`
 	// Subtitles is the ordered subtitle provider list (OpenSubtitles and
 	// Stremio subtitle add-ons). Empty means OpenSubtitles alone, as before.
 	Subtitles Subtitles `json:"subtitles,omitempty"`
@@ -918,6 +919,12 @@ type SubSource struct {
 	APIKey  string `json:"apiKey"`
 }
 
+// Addic7ed uses a browser-authenticated account session. No automated CAPTCHA login.
+type Addic7ed struct {
+	Enabled bool   `json:"enabled"`
+	Cookie  string `json:"cookie"`
+}
+
 // Subtitle provider kinds (SubtitleProvider.Kind). An installed add-on's
 // subtitles are kind "plugin:<id>/subtitles".
 const (
@@ -926,6 +933,7 @@ const (
 	SubtitleProviderSubDL = "subdl"
 	// SubtitleProviderSubSource is the SubSource (subsource.net) subtitle provider.
 	SubtitleProviderSubSource = "subsource"
+	SubtitleProviderAddic7ed  = "addic7ed"
 	// SubtitleProviderStremio is the retired kind of a subtitle add-on
 	// entered with its link (URL, sealed at rest and redacted). Such
 	// entries are migrated once into installed add-ons and never written.
