@@ -1,3 +1,4 @@
+import { allFrench, freshInstallLanguages, frenchOverDefaults } from "../../pse/frenchDefault";
 import { negotiateLocale, type AppLocale } from "@braedonsaunders/appkit-i18n";
 import { rememberedLocale } from "../../i18n";
 import { LANGUAGE_TAGS, REGION_CODES } from "../libraries/browser/CatalogPickers";
@@ -199,6 +200,9 @@ function initialHouseholdLanguage(input: {
   subtitleLanguages: readonly string[];
   preferOriginal: boolean;
 }): HouseholdLanguage {
+  // PSE-HOOK: français proposé à la première installation — voir docs/pse/FORK.fr.md
+  const proposed = freshInstallLanguages(input);
+  if (proposed) return freshHouseholdLanguage(proposed);
   const untouched =
     !input.setupComplete &&
     input.remembered == null &&
@@ -215,13 +219,14 @@ export function withConsoleLanguage(
   locale: AppLocale,
 ): HouseholdLanguage {
   const audio = baseLanguage(locale);
-  return {
+  // PSE-HOOK: choisir le français choisit aussi la région — voir docs/pse/FORK.fr.md
+  return allFrench({
     ...choice,
     console: locale,
     metadata: metadataFor(locale, choice.region),
     audio,
     subtitle: audio,
-  };
+  });
 }
 
 /** First-run suggestion, or the languages this server already stores. */
@@ -234,11 +239,14 @@ export function householdLanguageFor(input: {
   preferOriginal: boolean;
   browserLanguages?: readonly string[];
 }): HouseholdLanguage {
-  return initialHouseholdLanguage({
-    ...input,
-    remembered: rememberedLocale(),
-    browserLanguages: input.browserLanguages ?? browserLanguageList(),
-  });
+  // PSE-HOOK: interface en français, tout en français — voir docs/pse/FORK.fr.md
+  return frenchOverDefaults(
+    initialHouseholdLanguage({
+      ...input,
+      remembered: rememberedLocale(),
+      browserLanguages: input.browserLanguages ?? browserLanguageList(),
+    }),
+  );
 }
 
 export function sameHouseholdLanguage(a: HouseholdLanguage, b: HouseholdLanguage): boolean {

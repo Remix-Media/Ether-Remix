@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -253,9 +254,22 @@ func (a *App) pseAlkoAPI(w http.ResponseWriter, r *http.Request) {
 	case "test":
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
-		s := alko.LoadSettings()
+		// Corps facultatif : valeurs saisies, pas encore enregistrées.
+		var draft struct {
+			URL string `json:"url"`
+			Key string `json:"key"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&draft); err != nil && !errors.Is(err, io.EOF) {
+			http.Error(w, "requête invalide", http.StatusBadRequest)
+			return
+		}
+		s := alko.LoadSettings().Draft(draft.URL, draft.Key)
 		s.Enabled = true
 		writePSEJSON(w, http.StatusOK, alko.Test(ctx, s, nil))
+	case "setup":
+		// Préremplissage de l'assistant : la clé n'est jamais renvoyée.
+		s := alko.LoadSettings()
+		writePSEJSON(w, http.StatusOK, map[string]any{"enabled": s.Enabled, "url": s.URL, "keySet": s.Key != ""})
 	case "sync":
 		svc := a.pseAlko()
 		if svc == nil {
@@ -263,6 +277,9 @@ func (a *App) pseAlkoAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		svc.Wake()
+		if imp := a.pseAlkoImport(); imp != nil {
+			imp.Wake()
+		}
 		writePSEJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "Synchronisation lancée"})
 	default:
 		http.NotFound(w, r)

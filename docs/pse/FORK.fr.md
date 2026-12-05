@@ -33,6 +33,11 @@ Les fichiers d'Ether ne sont modifiés que pour des **points d'accroche** : quel
 | `internal/core/interfaces.go` (`Filter.PSEUnplayable`, `Filter.PSEThemed`) | parcours de l'indexeur PSE hors catalogue « lisible uniquement » (`internal/app/pse_indexer.go`) ; filtre VF des bibliothèques à thème malgré `IncludeKeys` (`internal/catalog/pse_hooks.go`) |
 | `internal/core/interfaces.go` (`Filter.PSESources`), `internal/experience/library_collection.go` (`libraryBrowseFilter`), `internal/experience/service.go` (`scopedShowFilter`), `internal/catalog/stored_episodes.go` (`splitStoredFilter`), `internal/app/libraries_console.go` (`libraryScopeFilter`) | sources des titres et « toutes langues » d’une bibliothèque Ether (`internal/pse/libopts`, appliqué par `internal/catalog/pse_hooks.go`) |
 | `internal/personalize/engine.go` (`homeWithPolicy`), `internal/personalize/arrange.go` (`HubItemsFor`), `internal/personalize/build.go` (`ownerRows`, `cachedOwnerCollection`, `fetchOwnerRows`) | rangées recommandées d’une bibliothèque Ether : son choix de sources suit le contexte (`pse_library_sources.go`) |
+| `web/src/pages/Setup.tsx` | choix Alkodiques à l’étape Sources, résumé à la place d’Indexeurs, Cache et Catalogue, progression finale et proxy du compte debrid (`web/src/pse/AlkoSetup.tsx`, `web/src/pse/AlkoFinish.tsx`) |
+| `web/src/pages/setup/language.ts` | français proposé à la première installation et appliqué à tous les champs de langue (`web/src/pse/frenchDefault.ts`) |
+| `web/src/test/setup-wizard.test.tsx` | test d’Ether : choisit l’anglais, la première installation proposant le français, et attend la région FR quand le français est choisi |
+| `web/src/pages/Setup.tsx` (défilement) | chaque étape de la configuration s’ouvre en haut de page |
+| `internal/admin/handlers.go` (`SetupStatus`) | étapes Sources et Indexeurs complètes avec Alkodiques et AllDebrid (`internal/pse/releasedb/alko_setup.go`) |
 | `web/src/pages/libraries/LibrarySettings.tsx` | bloc Ether-Remix des réglages d’une bibliothèque (`web/src/pse/LibraryRemixOptions.tsx`) |
 | `internal/catalog/sync.go` (tâche de fond) | dates de sortie pour le catalogue en français (`internal/catalog/pse_hooks.go`) |
 | `internal/frontends/mediabrowser/browse.go` (vues, `/Items`, dossier) | bibliothèques Vus et notés, `AnyProviderIdEquals` (`internal/frontends/mediabrowser/pse_scrob.go`) |

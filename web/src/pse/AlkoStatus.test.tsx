@@ -49,7 +49,7 @@ it("explains a generic error code without any address or key", () => {
   render(
     <AlkoStatus status={{ active: true, state: { ...state, state: "error", error: "key" } }} />,
   );
-  expect(screen.getByRole("alert").textContent).toMatch(/alko-lecture/);
+  expect(screen.getByRole("alert").textContent).toMatch(/api-keys#alko/);
   for (const code of ["key", "old", "views", "unreachable", "protocol", "internal"]) {
     expect(alkoErrorText(code)).not.toMatch(/https?:\/\/|alko-key/);
   }

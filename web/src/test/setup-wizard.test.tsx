@@ -174,7 +174,8 @@ function renderWizard(configure?: (fake: ReturnType<typeof createFakeServer>) =>
   sessionStorage.removeItem(SETUP_STEP_KEY);
   sessionStorage.removeItem("ether.setup.skipped");
   sessionStorage.removeItem("ether.setup.deferred");
-  localStorage.removeItem("ether.locale");
+  // PSE-HOOK: sans choix mémorisé, Ether-Remix propose le français — voir docs/pse/FORK.fr.md
+  localStorage.setItem("ether.locale", "en");
   const fake = createFakeServer();
   fake.state.streamDefaults = {
     audioLanguages: [],
@@ -913,7 +914,8 @@ describe("setup wizard", () => {
       catalog: { language: string; region: string };
     };
     expect(config.catalog.language).toBe("fr-FR");
-    expect(config.catalog.region).toBe("US");
+    // PSE-HOOK: en français, la région d'origine « US » devient « FR » — voir docs/pse/FORK.fr.md
+    expect(config.catalog.region).toBe("FR");
     expect(calls(fake, "PUT", "/stream-preferences/0").at(-1)?.body).toMatchObject({
       audioLanguages: ["fr"],
       subtitleLanguages: ["fr"],

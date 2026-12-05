@@ -38,6 +38,38 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-05-setup-alkodiques",
+    version: "0.2.37-remix.191.1",
+    date: "2026-12-05",
+    title: ["Alkodiques dès la première installation", "Alkodiques from the first setup"],
+    items: [
+      [
+        "À l’étape Sources de la première configuration, un choix Alkodiques demande la clé AllDebrid, l’adresse et la clé de lecture StreamFusion, puis teste les deux. Aucun indexeur n’est demandé.",
+        "On the Sources step of the first setup, an Alkodiques choice asks for the AllDebrid key and the StreamFusion address and read key, then tests both. No indexer is required.",
+      ],
+      [
+        "Choisir Alkodiques limite les films et les séries aux Alkodiques, recherche comprise, garde le filtre français si cette langue est choisie et désactive la recherche automatique de releases.",
+        "Choosing Alkodiques limits movies and shows to Alkodiques, search included, keeps the French filter when French is chosen and turns automatic release search off.",
+      ],
+      [
+        "Avec Alkodiques, un résumé remplace les étapes Indexeurs, Cache et Catalogue, et la progression de la première synchronisation s’affiche à la fin.",
+        "With Alkodiques, a summary replaces the Indexers, Cache and Catalogue steps, and the first synchronisation progress is shown at the end.",
+      ],
+      [
+        "Une première installation propose désormais le français. Choisir le français règle aussi les fiches, la région, l’audio et les sous-titres.",
+        "A first install now proposes French. Choosing French also sets metadata, region, audio and subtitles.",
+      ],
+      [
+        "En rouvrant la configuration, Alkodiques reste proposé. Le choisir désactive les autres sources après confirmation, sans les supprimer ; choisir une autre source le désactive.",
+        "When setup is reopened, Alkodiques stays available. Choosing it turns other sources off after confirmation without deleting them; choosing another source turns it off.",
+      ],
+      [
+        "Le proxy du compte debrid peut être réglé pendant la configuration.",
+        "The debrid account proxy can be set during setup.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-05-shelfmark-acquisition",
     version: "0.2.37-remix.190.1",
     date: "2026-12-05",
@@ -66,23 +98,28 @@ export const REMIX_UPDATES = [
     version: "0.2.37-remix.188.1",
     date: "2026-12-05",
     title: ["Importer vos livres audio", "Import your audiobooks"],
-    items: [[
-      "Dans Sources, ajoutez un dossier de type Livres audio. Les M4B et fichiers audio sont regroupés par dossier, avec des parties ordonnées et une reprise par fichier. Les droits de partage du dossier restent appliqués.",
-      "In Sources, add an Audiobooks folder. M4B and audio files are grouped by directory, with ordered parts and per-file resume. Folder sharing permissions still apply.",
-    ], [
-      "La bibliothèque reste séparée de la musique : albums et pistes dans Plex, livres audio dans Jellyfin.",
-      "The library stays separate from music: albums and tracks in Plex, audiobooks in Jellyfin.",
-    ]],
+    items: [
+      [
+        "Dans Sources, ajoutez un dossier de type Livres audio. Les M4B et fichiers audio sont regroupés par dossier, avec des parties ordonnées et une reprise par fichier. Les droits de partage du dossier restent appliqués.",
+        "In Sources, add an Audiobooks folder. M4B and audio files are grouped by directory, with ordered parts and per-file resume. Folder sharing permissions still apply.",
+      ],
+      [
+        "La bibliothèque reste séparée de la musique : albums et pistes dans Plex, livres audio dans Jellyfin.",
+        "The library stays separate from music: albums and tracks in Plex, audiobooks in Jellyfin.",
+      ],
+    ],
   },
   {
     id: "2026-12-05-audiobook-clients",
     version: "0.2.37-remix.187.1",
     date: "2026-12-05",
     title: ["Livres audio dans Plex et Jellyfin", "Audiobooks in Plex and Jellyfin"],
-    items: [[
-      "Les bibliothèques de livres audio des plugins apparaissent dans Plex sous forme d'albums et de pistes. Jellyfin conserve le type livre audio. La reprise reste activée pour les pistes parlées.",
-      "Plugin audiobook libraries appear in Plex as albums and tracks. Jellyfin keeps the audiobook type. Spoken tracks retain resume support.",
-    ]],
+    items: [
+      [
+        "Les bibliothèques de livres audio des plugins apparaissent dans Plex sous forme d'albums et de pistes. Jellyfin conserve le type livre audio. La reprise reste activée pour les pistes parlées.",
+        "Plugin audiobook libraries appear in Plex as albums and tracks. Jellyfin keeps the audiobook type. Spoken tracks retain resume support.",
+      ],
+    ],
   },
   {
     id: "2026-12-05-music-client-lyrics",

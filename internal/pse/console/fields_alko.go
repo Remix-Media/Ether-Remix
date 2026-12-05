@@ -18,8 +18,8 @@ func alkoFeature() Feature {
 			"Reads the verified AllDebrid files (Alkodiques) of your StreamFusion Reborn through its read-only API, with no PostgreSQL access. Remix keeps a local copy, updated from the change journal, and publishes it for the titles in your catalogue, every episode included. One link unlock per playback. Off by default."),
 		Fields: []Field{
 			{Key: "PSE_ALKO", Kind: KindToggle, Default: "off", Label: tx("Activer", "Enable"),
-				Help: tx("Nécessite la clé de lecture affichée par StreamFusion (page /admin/alko-lecture). Le premier passage lit tout le catalogue, par pages ; il peut durer plusieurs minutes. Quand la source est active, la lecture PostgreSQL des Alkodiques est ignorée.",
-					"Needs the read key shown by StreamFusion (page /admin/alko-lecture). The first pass reads the whole catalogue, page by page; it can take several minutes. When the source is active, the PostgreSQL reading of Alkodiques is ignored.")},
+				Help: tx("Nécessite la clé de lecture affichée par StreamFusion (page /admin/api-keys#alko). Le premier passage lit tout le catalogue, par pages ; il peut durer plusieurs minutes. Quand la source est active, la lecture PostgreSQL des Alkodiques est ignorée.",
+					"Needs the read key shown by StreamFusion (page /admin/api-keys#alko). The first pass reads the whole catalogue, page by page; it can take several minutes. When the source is active, the PostgreSQL reading of Alkodiques is ignored.")},
 			{Key: "PSE_ALKO_URL", Kind: KindURL, Default: alko.DefaultURL, Placeholder: alko.DefaultURL, Label: tx("Adresse de l'API", "API address"),
 				Help: tx("Adresse interne conseillée par StreamFusion (réseau Docker commun), sans identifiants ni chemin.", "Internal address recommended by StreamFusion (shared Docker network), with no credentials or path.")},
 			{Key: "PSE_ALKO_KEY", Kind: KindKey, Default: "", Label: tx("Clé de lecture", "Read key"),

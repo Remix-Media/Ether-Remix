@@ -21,6 +21,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/datafs"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/plextv"
+	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 	"github.com/braedonsaunders/ether/internal/tmdb"
 	"github.com/braedonsaunders/ether/internal/tvdb"
 )
@@ -85,6 +86,14 @@ func SetupStatus(cfg config.Config) (steps []SetupStep, complete bool) {
 			Detail: "Trakt, OpenSubtitles, LLM, cam policy"},
 	}
 	complete = cfg.SetupComplete
+	// PSE-HOOK: Alkodiques rend Sources et Indexeurs complètes — voir docs/pse/FORK.fr.md
+	if releasedb.AlkoPlaybackReady(cfg.Debrid.Providers) {
+		for i := range steps {
+			if steps[i].ID == "sources" || steps[i].ID == "indexers" {
+				steps[i].Complete = true
+			}
+		}
+	}
 	return steps, complete
 }
 

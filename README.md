@@ -104,6 +104,7 @@ Captures d’une installation réelle, avec ses sources et bibliothèques config
 
 - Une fiche au catalogue ne garantit pas une source lisible. Le mode « lisible uniquement » utilise les releases connues et vos critères ; la recherche, la watchlist et la reprise conservent leurs propres règles.
 - **Sources par bibliothèque** : chaque bibliothèque Ether peut suivre ce réglage, se limiter aux Alkodiques ou montrer toutes les sources, dans sa grille et ses rangées recommandées. Option « toutes langues » avec confirmation, limitée à 20 000 titres, avec priorité et recherche réglables dans l’onglet Indexation. Indexation : actions groupées sur les lignes cochées.
+- **Alkodiques à la première installation** : choix dédié à l’étape Sources, avec test d’AllDebrid et de StreamFusion, sans indexeur, résumé et progression de la première synchronisation.
 - **Films et séries « uniquement Alkodiques »** : réglage facultatif par type pour les bibliothèques, l’accueil, les recommandations et la recherche, avec import des fiches manquantes.
 - **Catalogue Alkodiques intégral** : sépare le contenu d’une bibliothèque Remix de ses recommandations facultatives, sans plafond de 5 000 titres pour la bibliothèque. Couvre les titres reconnus localement, avec les filtres et droits habituels.
 - Alkodiques inclut les références acceptées de la synchronisation et des recherches SFR ; les titres encore sans fichier restent prioritaires pour la recherche. StreamFusion vérifie les liens. Une série peut apparaître dès qu’un épisode est disponible.

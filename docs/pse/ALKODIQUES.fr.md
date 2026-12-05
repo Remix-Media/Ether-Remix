@@ -6,7 +6,22 @@ Prérequis : un StreamFusion Reborn qui expose l'API ALKO (`SFR_ALKO_ENABLED=tru
 
 ## Mise en place
 
-1. Dans l'administration de StreamFusion, ouvrez `/admin/alko-lecture` : elle affiche l'**adresse interne** conseillée (`http://stream-fusion:8080`) et la **clé de lecture**, une seule fois. La clé change si `SECRET_API_KEY` change : il faut alors la recopier.
+### Première installation, pas à pas
+
+Il vous faut un compte **AllDebrid** actif et un **StreamFusion** avec l’API ALKO, sur le même réseau Docker que Remix.
+
+1. **Langue**, **Applications**, **Compte** : comme pour toute installation (Plex peut être connecté plus tard).
+2. **Sources** : choisissez Alkodiques, saisissez les clés, testez.
+3. **Résumé** : dossier et taille du cache, clé TMDB personnelle facultative. La clé intégrée suffit.
+4. **Terminer** : la console est utilisable tout de suite. Le panneau de fin, puis **Remix → Sources**, suivent la lecture du catalogue et l’import des fiches ; les titres arrivent au fil de l’eau.
+
+À la première installation, choisissez **Alkodiques** à l’étape **Sources** : clé AllDebrid (avec son proxy facultatif), adresse et clé de lecture StreamFusion, puis **Tester**. Les deux tests doivent réussir ; aucun indexeur n’est demandé. Films et séries sont alors limités aux Alkodiques (recherche comprise), le filtre FR/MULTi/VOSTFR est activé si le français est choisi et la recherche automatique de releases est désactivée ; tout se modifie ensuite dans la console. `PSE_ALKO_URL` et `PSE_ALKO_KEY`, s’ils sont définis, préremplissent le formulaire.
+
+En rouvrant la configuration, la carte reste proposée et les valeurs enregistrées sont acceptées sans ressaisie. Choisir Alkodiques désactive les autres sources après confirmation, sans les supprimer ; choisir une autre source désactive Alkodiques à l’enregistrement.
+
+Réglage manuel, hors assistant :
+
+1. Dans l'administration de StreamFusion, ouvrez `/admin/api-keys#alko` : elle affiche l'**adresse interne** conseillée (`http://stream-fusion:8080`) et la **clé de lecture**, consultable à tout moment. La clé change si `SECRET_API_KEY` change : il faut alors la recopier.
 2. Remix et StreamFusion doivent partager un réseau Docker (voir [STREAMFUSION.fr.md](STREAMFUSION.fr.md), étape 2). L'adresse peut être privée : Remix ne la fait pas passer par le filtre des adresses publiques.
 3. Dans **Ether-Remix → Sources → Alkodiques (API StreamFusion)**, renseignez l'adresse et la clé, enregistrez, puis **Tester la connexion**. Activez la source.
 
@@ -37,7 +52,7 @@ La carte affiche le nombre de fichiers (films et épisodes), le nombre de fichie
 
 | Message | Cause |
 | --- | --- |
-| Clé refusée | Clé absente, fausse ou changée (`SECRET_API_KEY`). Recopiez-la depuis `/admin/alko-lecture`. |
+| Clé refusée | Clé absente, fausse ou changée (`SECRET_API_KEY`). Recopiez-la depuis `/admin/api-keys#alko`. |
 | API absente | StreamFusion trop ancien, ou lecture ALKO désactivée. |
 | Vues indisponibles | Migration ALKO non appliquée côté StreamFusion. |
 | Injoignable | Adresse fausse ou réseau Docker non partagé. |
