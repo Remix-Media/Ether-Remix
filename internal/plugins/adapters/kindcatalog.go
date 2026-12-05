@@ -2893,6 +2893,9 @@ func ResolveKindMediaClass(decl plugins.MediaKindMeta, present core.Presentation
 
 func shouldSkipItemContinue(decl plugins.MediaKindMeta, present core.Presentations, levelKey string) bool {
 	levelClass, levelRole := pluginitems.ResolveMediaClassAndRole(levelKey, decl, present)
+	if levelClass == core.MediaClassAudiobook {
+		return false
+	}
 	if levelClass == core.MediaClassMusic {
 		return true
 	}

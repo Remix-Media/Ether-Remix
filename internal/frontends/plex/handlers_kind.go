@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/frontends/plex/model"
 )
@@ -598,6 +599,16 @@ func kindTypeForBase(base, projected string, t *frontend.Title) string {
 		if t != nil && t.SelfChild {
 			// A flat playable album's own playable incarnation.
 			return plexBaseTrack
+		}
+		if t != nil && t.MediaClass == frontend.MediaClassAudiobook {
+			switch t.MediaRole {
+			case core.MediaRolePart, core.MediaRoleTrack:
+				return plexBaseTrack
+			case core.MediaRoleArtist:
+				return plexBaseArtist
+			default:
+				return plexBaseAlbum
+			}
 		}
 		if t != nil && t.KindLevel != "" {
 			switch t.KindLevel {

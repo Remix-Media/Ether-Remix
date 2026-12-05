@@ -185,7 +185,7 @@ func TestResolveKindPresentations_PureInferenceShapes(t *testing.T) {
 				wantVela:    "shows",
 				wantMBCol:   "audiobooks",
 				wantMBTypes: map[string]string{"book": "MusicAlbum", "chapter": "Audio"},
-				wantPlexWhy: reasonPlexAudiobook,
+				wantPlex:    "artist",
 			},
 			{
 				class: core.MediaClassPodcast,

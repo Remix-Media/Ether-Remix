@@ -802,7 +802,8 @@ func inferPlexBase(class core.MediaClass, multiLevel bool) (base, reason string)
 	case core.MediaClassBook:
 		return "", reasonPlexBook
 	case core.MediaClassAudiobook:
-		return "", reasonPlexAudiobook
+		// Plex exposes spoken audio through a separate music library.
+		return "artist", ""
 	case core.MediaClassPodcast:
 		return "", reasonPlexPodcast
 	default:

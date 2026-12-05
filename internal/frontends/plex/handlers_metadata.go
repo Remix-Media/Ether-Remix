@@ -914,7 +914,7 @@ func (s *Server) handleChildren(w http.ResponseWriter, r *http.Request) {
 		s.writePluginPlaylistItems(w, r, parent)
 		return
 	}
-	if parent.Type == frontend.TypeMovie || parent.Type == frontend.TypeEpisode {
+	if (parent.Type == frontend.TypeMovie || parent.Type == frontend.TypeEpisode) && !(k.IsPluginKey() && s.plexTypeFor(parent) == plexBaseAlbum) {
 		writeHTTPError(w, http.StatusBadRequest)
 		return
 	}
