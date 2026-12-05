@@ -118,14 +118,14 @@ type Service struct {
 	urgent   map[core.MediaType][]core.Title // « Chercher maintenant »
 	// viewer : titres de urgent demandés par un spectateur, cherchés même
 	// désactivés.
-	viewer map[core.RatingKey]bool
-	turn     int
-	done     int
-	stop     context.CancelFunc
-	sfrStop  context.CancelFunc
-	preStop  context.CancelFunc
-	openSFR  func(context.Context, string) (sfrReader, error)
-	wg       sync.WaitGroup
+	viewer  map[core.RatingKey]bool
+	turn    int
+	done    int
+	stop    context.CancelFunc
+	sfrStop context.CancelFunc
+	preStop context.CancelFunc
+	openSFR func(context.Context, string) (sfrReader, error)
+	wg      sync.WaitGroup
 }
 
 const (

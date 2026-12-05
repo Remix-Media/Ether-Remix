@@ -82,7 +82,7 @@ func TestSearchNowJumpsTheQueue(t *testing.T) {
 	if n, err := s.SearchNow(ctx, []core.RatingKey{key, key}); err != nil || n != 1 {
 		t.Fatalf("SearchNow = %d, %v", n, err)
 	}
-	got, ok, err := s.nextPriority(ctx, core.TypeMovie, now)
+	got, ok, err := s.nextPriority(ctx, core.TypeMovie, now, nil)
 	if err != nil || !ok || got.Key != key {
 		t.Fatalf("titre suivant = %v, %v, %v", got.Key, ok, err)
 	}
