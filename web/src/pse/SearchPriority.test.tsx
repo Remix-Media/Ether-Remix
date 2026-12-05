@@ -119,3 +119,20 @@ it("keeps priority controls usable when coverage counts are unavailable", async 
   expect(screen.queryByText(/^0 in catalogue/)).toBeNull();
   expect(screen.getAllByText(/Counts unavailable|loading/i).length).toBeGreaterThan(0);
 });
+
+it("locks row buttons while a grouped action runs", async () => {
+  const base = apiFetch.getMockImplementation()!;
+  apiFetch.mockImplementation((path: string) =>
+    path.endsWith("priority/search") ? new Promise(() => {}) : base(path),
+  );
+  render(<SearchPriority />);
+  fireEvent.click(await screen.findByText("Collection indexing"));
+  fireEvent.click(await screen.findByLabelText("Select Services"));
+  const row = screen
+    .getByLabelText("Services priority")
+    .closest("[data-priority-target]") as HTMLElement;
+  const refresh = () => within(row).getByRole("button", { name: "Refresh" }) as HTMLButtonElement;
+  expect(refresh().disabled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Search selection" }));
+  await waitFor(() => expect(refresh().disabled).toBe(true));
+});

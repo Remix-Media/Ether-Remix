@@ -35,9 +35,11 @@ func (s *Service) PSEKeys(ctx context.Context, id string, user *core.User) []cor
 	return keys
 }
 
-// PSEMembers est PSEKeys pour les exclusions de l'indexeur : une erreur est
-// rendue, au lieu de passer pour une collection vide. Une collection
-// supprimée ou pas encore construite n'a aucun titre.
+// PSEMembers donne aux exclusions de l'indexeur tous les membres enregistrés
+// d'une collection : sans rotation, limite d'affichage ni droits, et même
+// désactivée. Une erreur est rendue, au lieu de passer pour une collection
+// vide. Seule une collection jamais construite est lancée en arrière-plan ;
+// elle n'a aucun titre en attendant. Les autres ne sont pas reconstruites.
 func (s *Service) PSEMembers(ctx context.Context, id string) ([]core.RatingKey, error) {
 	row, err := s.rowByID(ctx, id)
 	if errors.Is(err, core.ErrNotFound) {
@@ -49,11 +51,18 @@ func (s *Service) PSEMembers(ctx context.Context, id string) ([]core.RatingKey, 
 	if row.owner != 0 {
 		return nil, nil
 	}
-	keys, err := s.pseServeMembers(ctx, row, nil, false)
+	if _, local := localFacetSpec(row.spec); !local && !row.lastBuilt.IsZero() && row.buildHash != "" {
+		keys, _, err := s.loadMembers(ctx, row.id)
+		return keys, err
+	}
+	members, err := s.membersFor(ctx, row, false)
 	if errors.Is(err, errNotBuilt) {
 		return nil, nil
 	}
-	return keys, err
+	if err != nil {
+		return nil, err
+	}
+	return append([]core.RatingKey(nil), members.keys...), nil
 }
 
 // PSEQualityKeys uses the materialized membership before visibility/quality

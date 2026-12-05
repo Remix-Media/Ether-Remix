@@ -171,3 +171,33 @@ func TestSearchKeysTargets(t *testing.T) {
 		t.Fatal("liste vide acceptée")
 	}
 }
+
+// Une action groupée refusée n'écrit rien.
+func TestGroupedWritesAllOrNothing(t *testing.T) {
+	ctx := context.Background()
+	s, err := New(ctx, store.OpenTest(t), &fakeCols{specs: []core.CollectionSpec{{ID: "a"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Target{PriorityCollection, "a"}
+	bad := []Target{a, {PriorityCollection, "z"}}
+	tooMany := make([]Target, maxTargets+1)
+	for i := range tooMany {
+		tooMany[i] = a
+	}
+	for _, targets := range [][]Target{bad, tooMany} {
+		if err := s.SetSearchOffs(ctx, targets, true); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("désactivation acceptée : %v", err)
+		}
+		if err := s.SetPriorities(ctx, targets, 1); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("priorité acceptée : %v", err)
+		}
+	}
+	off, err := s.SearchOff(ctx)
+	if err != nil || len(off) != 0 {
+		t.Fatalf("écrit malgré le refus : %v %v", off, err)
+	}
+	if ps, _, err := s.Priorities(ctx); err != nil || len(ps) != 0 {
+		t.Fatalf("écrit malgré le refus : %v %v", ps, err)
+	}
+}

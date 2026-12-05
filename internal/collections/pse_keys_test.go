@@ -62,3 +62,34 @@ func TestPSEQualityMembershipIgnoresPresentationLimit(t *testing.T) {
 		t.Fatalf("visible=%d policy members=%d", len(visible), len(members))
 	}
 }
+
+// Les exclusions de l'indexeur portent sur tous les membres, même au-delà de
+// la limite d'affichage et collection désactivée.
+func TestPSEMembersIgnoresPresentation(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	sp := themes.PresetSpecs("services")[0]
+	sp.Name = "Exclusions"
+	sp.Sources = []core.CollectionSource{{Kind: "catalog"}}
+	got, err := e.svc.CreateSpec(ctx, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := e.svc.PSEQualityKeys(ctx, got.ID)
+	if len(all) < 2 {
+		t.Fatalf("membres : %v", all)
+	}
+	sp = *got
+	sp.Limit, sp.Enabled = 1, false
+	if _, err := e.svc.UpdateSpec(ctx, got.ID, sp); err != nil {
+		t.Fatal(err)
+	}
+	_ = e.svc.PSEQualityKeys(ctx, got.ID)
+	members, err := e.svc.PSEMembers(ctx, got.ID)
+	if err != nil || len(members) == 0 {
+		t.Fatalf("collection désactivée : %v %v", members, err)
+	}
+	if members, err = e.svc.PSEMembers(ctx, "999999"); err != nil || members != nil {
+		t.Fatalf("collection supprimée : %v %v", members, err)
+	}
+}

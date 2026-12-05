@@ -80,6 +80,7 @@ func (a *App) pseIndexerService() *releasedb.Service {
 type pseNoIndex struct {
 	loaded bool
 	gen    uint64
+	builds uint64
 	keys   map[core.RatingKey]bool
 	err    error
 	at     time.Time
@@ -87,6 +88,20 @@ type pseNoIndex struct {
 
 // pseNoIndexRetry : délai avant de relire après une erreur.
 const pseNoIndexRetry = 10 * time.Second
+
+// pseNoIndexRebuilt : après la reconstruction de collections, les titres sont
+// relus au plus une fois par pseNoIndexRebuildEvery.
+const pseNoIndexRebuildEvery = time.Minute
+
+func (c pseNoIndex) fresh(gen, builds uint64, now time.Time) bool {
+	switch {
+	case !c.loaded || c.gen != gen:
+		return false
+	case c.err != nil:
+		return now.Sub(c.at) < pseNoIndexRetry
+	}
+	return c.builds == builds || now.Sub(c.at) < pseNoIndexRebuildEvery
+}
 
 // pseNoIndexReset fait relire les titres à ne pas chercher. Une lecture en
 // cours est alors périmée.
@@ -101,17 +116,13 @@ func (a *App) pseNotIndexed(ctx context.Context) (map[core.RatingKey]bool, error
 	defer rt.noIndexMu.Unlock()
 	c := rt.noIndex
 	gen := rt.noIndexGen.Load()
-	if c.loaded && c.gen == gen && (c.err == nil || time.Since(c.at) < pseNoIndexRetry) {
+	builds := rt.noIndexBuilds.Load()
+	if c.fresh(gen, builds, time.Now()) {
 		return c.keys, c.err
 	}
-	c = pseNoIndex{loaded: true, gen: gen, at: time.Now()}
+	c = pseNoIndex{loaded: true, gen: gen, builds: builds, at: time.Now()}
 	if th := a.pseThemes(); th != nil {
 		c.keys, c.err = th.ExcludedKeys(ctx)
-	} else if a.db != nil {
-		c.err = errors.New("bibliothèques à thème indisponibles")
-	}
-	if c.err != nil {
-		a.log.Warn("titres exclus de l'indexation illisibles", "err", c.err)
 	}
 	// Une requête annulée n'est pas une erreur à retenir.
 	if ctx.Err() == nil {
