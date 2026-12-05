@@ -66,6 +66,7 @@ Screenshots from a real installation with its configured sources and libraries.
 - **Discovery**: genres, country charts, new releases and similar artists; optional AudioMuse and Digarr recommendations.
 - **Personal playlists**: Deezer, Spotify, ListenBrainz and CSV/XSPF imports; scheduled syncs and mixes per viewer.
 - **Listening habits**: favourites, history, Last.fm scrobbling and statistics; Plexamp, Jellyfin clients and Subsonic apps.
+- **Song lyrics**: plain or synchronized lyrics from LRCLIB, on demand in Feishin and compatible OpenSubsonic/Jellyfin clients.
 
 ### <img src="docs/assets/icons/plug.svg" width="24" height="24" alt=""> Connect sources and prepare playback
 

@@ -274,3 +274,7 @@ Les migrations déjà publiées ne changent pas : `plugins/13` reste `replace_li
 Ether fournit maintenant les routes Jellyfin `POST …/UserData`, y compris les notes Scrob. Ne pas les enregistrer une deuxième fois ; le raccordement Remix conserve seulement `POST /Library/Refresh`. Les pages JSON MediaBrowser ne renvoient plus de 304, conformément au contrat amont ; une révocation doit toujours refuser un corps déjà mis en cache.
 
 L'historique rapide passe par `queueHistory`, comme le parcours avancé, et conserve les champs ajoutés par #240. Les snapshots atomiques `entry.config()` remplacent les accès directs à `entry.cfg` pour les comptes debrid. Les originaux d'affiches respectent la durée `PSE_POSTER_REFRESH_HOURS` et les validateurs HTTP du fournisseur.
+
+## Paroles musicales à la demande
+
+LRCLIB fournit les paroles à la demande aux routes musicales `getLyrics`, `getLyricsBySongId` (extension `songLyrics` v1) et Jellyfin `/Audio/{id}/Lyrics`. Le cache mémoire est borné, les échecs sont temporisés et les identifiants sont résolus dans le contexte du spectateur avant son accès. Aucun scan ni téléchargement audio supplémentaire. [Utilisation, confidentialité et limites](GUIDE.fr.md).

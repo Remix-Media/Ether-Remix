@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-05-search-off-whole-collection",
+    id: "2026-12-05-music-client-lyrics",
     version: "current",
+    date: "2026-12-05",
+    title: ["Paroles dans les clients musicaux", "Lyrics in music clients"],
+    items: [
+      [
+        "Feishin et les clients OpenSubsonic/Jellyfin compatibles affichent les paroles simples ou synchronisées disponibles sur LRCLIB. Ouvrez le panneau des paroles ; dans Feishin, sélectionnez les paroles du serveur si nécessaire.",
+        "Feishin and compatible OpenSubsonic/Jellyfin clients display plain or synchronized lyrics available on LRCLIB. Open the lyrics panel; in Feishin, select server lyrics if needed.",
+      ],
+      [
+        "La recherche à la demande transmet les métadonnées du morceau, sans fichier audio ni compte. Les réponses et absences sont mises en cache ; les paroles manquantes ne bloquent pas la musique.",
+        "On-demand lookup sends track metadata, without audio files or account details. Results and misses are cached; missing lyrics never block music playback.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-05-search-off-whole-collection",
+    version: "0.2.37-remix.185.1",
     date: "2026-12-05",
     title: ["Désactivation de la recherche plus complète", "More complete search disabling"],
     items: [

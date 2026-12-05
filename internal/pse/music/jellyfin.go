@@ -195,9 +195,16 @@ func (s *Server) ServeJellyfin(w http.ResponseWriter, r *http.Request, viewer in
 		}
 		return false
 	case low[0] == "audio" && len(low) >= 3 && get:
-		_, id, ok := ParseJellyfinGUID(segs[1])
-		if !ok || low[2] == "lyrics" {
-			return ok && q.notFound()
+		kind, id, ok := ParseJellyfinGUID(segs[1])
+		if !ok {
+			return false
+		}
+		if low[2] == "lyrics" {
+			if kind != guidTrack || len(low) != 3 {
+				return q.notFound()
+			}
+			q.lyrics(id)
+			return true
 		}
 		if err := s.relayAudio(w, r, id); err != nil {
 			http.Error(w, "Flux indisponible", http.StatusBadGateway)
@@ -313,7 +320,13 @@ func (q *jfReq) item(base string, rest []string, kind int, id int64) {
 			return
 		}
 		q.reply([]any{})
-	case "lyrics", "remoteimages", "externalidinfos":
+	case "lyrics":
+		if kind == guidTrack {
+			q.lyrics(id)
+		} else {
+			http.NotFound(q.w, q.r)
+		}
+	case "remoteimages", "externalidinfos":
 		http.NotFound(q.w, q.r)
 	case "instantmix", "similar":
 		if !q.discover(JellyfinGUID(kind, id), sub) {
@@ -546,7 +559,7 @@ func (q *jfReq) trackDTO(t Track, st jfState) map[string]any {
 	d["IsFolder"] = false
 	d["MediaType"] = "Audio"
 	d["Container"] = suffix
-	d["HasLyrics"] = false
+	d["HasLyrics"] = q.j.Protocol != "emby" && q.s.lyrics.possible(t)
 	d["RunTimeTicks"] = int64(t.Duration) * 10_000_000
 	if t.Number > 0 {
 		d["IndexNumber"] = t.Number

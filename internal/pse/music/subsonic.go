@@ -52,6 +52,7 @@ type Server struct {
 	discover *memo
 	// recherches des frontaux Jellyfin et Plex
 	searches *memo
+	lyrics   *lyricsClient
 	// fresh : « Nouveautés de vos artistes », par spectateur.
 	fresh freshCache
 }
@@ -75,7 +76,7 @@ func NewServer(o Options) *Server {
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &Server{o: o, auth: newAuthCache(), clock: time.Now,
+	return &Server{lyrics: newLyricsClient(), o: o, auth: newAuthCache(), clock: time.Now,
 		cache: newMemo(10*time.Minute, 2000), charts: newMemo(time.Hour, 16), discover: newMemo(discoverTTL, 1000), searches: newMemo(2*time.Minute, 500)}
 }
 
@@ -126,7 +127,7 @@ func (s *Server) routes() map[string]func(*call) {
 	return map[string]func(*call){
 		"ping":                      func(c *call) { c.ok(nil) },
 		"getLicense":                s.license,
-		"getOpenSubsonicExtensions": func(c *call) { c.ok(node("openSubsonicExtensions").add()) },
+		"getOpenSubsonicExtensions": s.lyricsExtensions,
 		"getMusicFolders":           s.musicFolders,
 		"getUser":                   s.user,
 		"getScanStatus":             s.scanStatus,
@@ -164,7 +165,8 @@ func (s *Server) routes() map[string]func(*call) {
 		"getSimilarSongs":           s.similarSongs("similarSongs"),
 		"getSimilarSongs2":          s.similarSongs("similarSongs2"),
 		"getTopSongs":               s.topSongs,
-		"getLyrics":                 func(c *call) { c.ok(node("lyrics")) },
+		"getLyrics":                 s.getLyrics,
+		"getLyricsBySongId":         s.getLyricsBySongID,
 		"getNowPlaying":             func(c *call) { c.ok(node("nowPlaying")) },
 	}
 }
