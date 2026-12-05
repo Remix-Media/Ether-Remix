@@ -46,6 +46,16 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-05-audiobook-clients",
+    version: "0.2.37-remix.187.1",
+    date: "2026-12-05",
+    title: ["Livres audio dans Plex et Jellyfin", "Audiobooks in Plex and Jellyfin"],
+    items: [[
+      "Les bibliothèques de livres audio des plugins apparaissent dans Plex sous forme d'albums et de pistes. Jellyfin conserve le type livre audio. La reprise reste activée pour les pistes parlées.",
+      "Plugin audiobook libraries appear in Plex as albums and tracks. Jellyfin keeps the audiobook type. Spoken tracks retain resume support.",
+    ]],
+  },
+  {
     id: "2026-12-05-music-client-lyrics",
     version: "0.2.37-remix.186.1",
     date: "2026-12-05",
