@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
+	"strconv"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
@@ -39,6 +42,20 @@ func (a *App) pseLibraryOptionsAPI() http.Handler {
 		},
 		Changed: func() {
 			a.pseLibraryListsChanged()
+			a.pseNoIndexReset()
+			if th := a.pseThemesIfReady(); th != nil {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				if err := th.PruneEtherPriorities(ctx, func(id string) bool {
+					n, err := strconv.ParseInt(id, 10, 64)
+					return err == nil && libopts.AllLanguages(core.LibraryID(n))
+				}); err != nil {
+					a.log.Warn("priorités des bibliothèques non nettoyées", "err", err)
+				}
+			}
+			if ix := a.pseIndexerService(); ix != nil {
+				ix.InvalidatePriority()
+			}
 			// Les exceptions de langue et la priorité d'indexation suivent.
 			a.pseLangExemptChanged()
 		},
@@ -52,10 +69,90 @@ func (a *App) pseLibraryListsChanged() {
 	frontend.BumpPSEThemesGeneration()
 }
 
+func (a *App) pseIndexerService() *releasedb.Service {
+	rt := pseRuntimeOf(a)
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.indexer
+}
+
+// pseNoIndexReset fait relire les titres à ne pas chercher.
+func (a *App) pseNoIndexReset() { pseRuntimeOf(a).noIndex.Store(nil) }
+
+// pseNotIndexed désigne les titres d'une bibliothèque dont la recherche est
+// coupée. La liste est lue au premier besoin : l'indexeur ne cherche rien
+// avant de la connaître. En cas d'erreur, rien n'est cherché.
+func (a *App) pseNotIndexed(ctx context.Context, key core.RatingKey) bool {
+	rt := pseRuntimeOf(a)
+	m := rt.noIndex.Load()
+	if m == nil {
+		out := map[core.RatingKey]bool{}
+		for _, id := range libopts.IndexingOffLibraries() {
+			keys, _, err := a.pseLibraryAllKeys(ctx, id, libopts.Sources(id), math.MaxInt32)
+			if err != nil {
+				a.log.Warn("titres exclus de l'indexation illisibles", "library", id, "err", err)
+				return true
+			}
+			for _, k := range keys {
+				out[k] = true
+			}
+		}
+		m = &out
+		rt.noIndex.Store(m)
+	}
+	return (*m)[key]
+}
+
+// pseEtherPriorityKeys donne les titres d'une bibliothèque « toutes
+// langues », jamais cherchés d'abord (la file est bornée).
+func (a *App) pseEtherPriorityKeys(ctx context.Context, id string) ([]core.RatingKey, bool) {
+	n, err := strconv.ParseInt(id, 10, 64)
+	lib := core.LibraryID(n)
+	if err != nil || !libopts.AllLanguages(lib) {
+		return nil, false
+	}
+	keys, _, err := a.pseLibraryKeys(ctx, lib, libopts.Sources(lib))
+	if err != nil {
+		a.log.Warn("titres de la bibliothèque illisibles", "library", lib, "err", err)
+		return nil, true
+	}
+	indexed := map[core.RatingKey]bool{}
+	rows, err := a.db.QueryContext(ctx, `SELECT title_key FROM pse_index_titles WHERE last_indexed>0`)
+	if err != nil {
+		return keys, true
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k int64
+		if rows.Scan(&k) == nil {
+			indexed[core.RatingKey(k)] = true
+		}
+	}
+	slices.SortStableFunc(keys, func(x, y core.RatingKey) int {
+		switch {
+		case indexed[x] == indexed[y]:
+			return 0
+		case indexed[y]:
+			return -1
+		}
+		return 1
+	})
+	return keys, true
+}
+
 // pseLibraryKeys liste les titres d'une bibliothèque, quelle que soit leur
 // langue. Au-delà de la limite, le parcours s'arrête : keys est nil et count
 // dépasse la limite sans être forcément le total.
-func (a *App) pseLibraryKeys(ctx context.Context, id core.LibraryID, sources string) (keys []core.RatingKey, count int, err error) {
+func (a *App) pseLibraryKeys(ctx context.Context, id core.LibraryID, sources string) ([]core.RatingKey, int, error) {
+	keys, count, err := a.pseLibraryAllKeys(ctx, id, sources, libopts.MaxLangTitles+1)
+	if err != nil || count > libopts.MaxLangTitles {
+		return nil, count, err
+	}
+	return keys, count, nil
+}
+
+// pseLibraryAllKeys lit au plus max titres.
+func (a *App) pseLibraryAllKeys(ctx context.Context, id core.LibraryID, sources string, limit int) (keys []core.RatingKey, count int, err error) {
 	if a.catalog == nil || a.libraries == nil {
 		return []core.RatingKey{}, 0, nil
 	}
@@ -76,14 +173,13 @@ func (a *App) pseLibraryKeys(ctx context.Context, id core.LibraryID, sources str
 		f := libraryScopeFilter(lib, core.Filter{Type: typ})
 		f.Type, f.PSEUnplayable = typ, true
 		alko := sources == libopts.Alko || sources == libopts.Follow && alkoonly.Active(typ)
-		batch, err := a.catalog.PSEFilterKeys(ctx, f, alko, libopts.MaxLangTitles+1-len(keys))
+		batch, err := a.catalog.PSEFilterKeys(ctx, f, alko, limit-len(keys))
 		if err != nil {
 			return nil, 0, err
 		}
 		keys = append(keys, batch...)
-		// Une bibliothèque trop grande n'est pas lue en entier.
-		if len(keys) > libopts.MaxLangTitles {
-			return nil, len(keys), nil
+		if len(keys) >= limit {
+			break
 		}
 	}
 	return keys, len(keys), nil

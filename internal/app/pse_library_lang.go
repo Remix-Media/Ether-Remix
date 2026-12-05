@@ -26,7 +26,10 @@ type pseLangLibrary struct {
 	// (pas encore relue).
 	Status string `json:"status"`
 	// Added : titres montrés grâce à l'option.
-	Added int `json:"added"`
+	Added       int  `json:"added"`
+	IndexingOff bool `json:"indexingOff"`
+	// Counts : mêmes compteurs que les autres cibles de priorité.
+	Counts releasedb.Counts `json:"counts"`
 }
 
 // pseLibraryLangPage liste les titres ajoutés par l'option dans une
@@ -39,8 +42,9 @@ func (a *App) pseLibraryLangPage(ctx context.Context, lib core.Library, offset, 
 }
 
 func (a *App) pseLibraryLangAPI(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", "GET")
+	refresh := r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/refresh")
+	if r.Method != http.MethodGet && !refresh {
+		w.Header().Set("Allow", "GET, POST")
 		writePSEJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "méthode non prise en charge"})
 		return
 	}
@@ -52,7 +56,7 @@ func (a *App) pseLibraryLangAPI(w http.ResponseWriter, r *http.Request) {
 	fail := func(err error) {
 		writePSEJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
-	if id := strings.Trim(r.URL.Path, "/"); id != "" {
+	if id := strings.TrimSuffix(strings.Trim(r.URL.Path, "/"), "/refresh"); id != "" {
 		n, err := strconv.ParseInt(id, 10, 64)
 		if err != nil || !libopts.AllLanguages(core.LibraryID(n)) {
 			http.NotFound(w, r)
@@ -67,6 +71,19 @@ func (a *App) pseLibraryLangAPI(w http.ResponseWriter, r *http.Request) {
 			fail(err)
 			return
 		}
+		if refresh {
+			if lib.Source == core.LibraryCollection && lib.CollectionID > 0 && a.collections != nil {
+				if _, err := a.collections.Rebuild(ctx, strconv.FormatInt(lib.CollectionID, 10)); err != nil {
+					fail(err)
+					return
+				}
+			}
+			a.pseNoIndexReset()
+			a.pseLangExemptChanged()
+			a.pseLibraryListsChanged()
+			writePSEJSON(w, http.StatusOK, map[string]bool{"ok": true})
+			return
+		}
 		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 		items, total, err := a.pseLibraryLangPage(ctx, lib, max(offset, 0), pseLangPageSize)
 		if err != nil {
@@ -76,7 +93,12 @@ func (a *App) pseLibraryLangAPI(w http.ResponseWriter, r *http.Request) {
 		writePSEJSON(w, http.StatusOK, map[string]any{"items": items, "total": total, "limit": pseLangPageSize})
 		return
 	}
+	if refresh {
+		http.NotFound(w, r)
+		return
+	}
 	state := a.pseLangPublished()
+	st, shown := releasedb.NewStore(a.db), releasedb.Playable().ShowMin()
 	out := []pseLangLibrary{}
 	for _, id := range libopts.LangLibraries() {
 		lib, err := a.libraries.Get(ctx, id)
@@ -87,7 +109,7 @@ func (a *App) pseLibraryLangAPI(w http.ResponseWriter, r *http.Request) {
 			fail(err)
 			return
 		}
-		row := pseLangLibrary{ID: id, Name: lib.Name, Status: "pending"}
+		row := pseLangLibrary{ID: id, Name: lib.Name, Status: "pending", IndexingOff: libopts.Get(id).IndexingOff}
 		switch {
 		case slices.Contains(state.suspended, id):
 			row.Status = "suspended"
@@ -95,6 +117,15 @@ func (a *App) pseLibraryLangAPI(w http.ResponseWriter, r *http.Request) {
 			row.Status = "active"
 		}
 		if _, row.Added, err = a.pseLibraryLangPage(ctx, lib, 0, 0); err != nil {
+			fail(err)
+			return
+		}
+		keys, _, err := a.pseLibraryKeys(ctx, id, libopts.Sources(id))
+		if err != nil {
+			fail(err)
+			return
+		}
+		if row.Counts, err = st.KeyCounts(ctx, keys, shown); err != nil {
 			fail(err)
 			return
 		}

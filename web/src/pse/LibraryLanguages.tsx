@@ -1,12 +1,14 @@
 import {
   Badge,
   Button,
+  Select,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
+  toast,
 } from "@braedonsaunders/appkit-ui";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -14,6 +16,8 @@ import { CollapsibleBlock } from "../components/CollapsibleSections";
 import { getLocale } from "../i18n";
 import { apiFetch, errorMessage } from "../lib/api";
 import { useAsync } from "../lib/hooks";
+import type { Counts } from "./IndexerDetails";
+import { levelOptions, setSearchPriority, type PriorityData } from "./SearchPriority";
 
 const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
 const N = (n: number) => n.toLocaleString(getLocale());
@@ -23,6 +27,8 @@ type Library = {
   name: string;
   status: "active" | "suspended" | "pending";
   added: number;
+  indexingOff: boolean;
+  counts: Counts;
 };
 type Summary = { libraries: Library[]; indexer: boolean };
 type Page = {
@@ -49,7 +55,54 @@ const state = (s: Page["items"][number]["state"]) =>
 export function LibraryLanguages() {
   const summary = useAsync(() => apiFetch<Summary>("/pse/library-lang/"), []);
   const [open, setOpen] = useState<number>();
+  const prio = useAsync(() => apiFetch<PriorityData>("/pse/themes/priority"), []);
+  const [busy, setBusy] = useState(false);
+  // Les titres affichés sont relus après chaque action.
+  const [version, setVersion] = useState(0);
   const data = summary.data;
+  const run = async (action: () => Promise<string>) => {
+    setBusy(true);
+    try {
+      toast.success(await action());
+      setVersion((v) => v + 1);
+      summary.reload();
+      prio.reload();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const level = (id: number) =>
+    prio.data?.priorities?.find((p) => p.kind === "ether" && p.id === String(id))?.level ?? 0;
+  const changeLevel = (lib: Library, value: number) =>
+    run(async () => {
+      await setSearchPriority("ether", String(lib.id), value);
+      return L(`Priorité de « ${lib.name} » enregistrée`, `“${lib.name}” priority saved`);
+    });
+  const searchNow = (lib: Library) =>
+    run(async () => {
+      const res = await apiFetch<{ queued: number }>("/pse/themes/priority/search", {
+        method: "POST",
+        body: JSON.stringify({ kind: "ether", id: String(lib.id) }),
+      });
+      return L(`${res.queued} titre(s) en tête de file`, `${res.queued} title(s) queued first`);
+    });
+  const refresh = (lib: Library) =>
+    run(async () => {
+      await apiFetch(`/pse/library-lang/${lib.id}/refresh`, { method: "POST" });
+      return L(`Actualisation de « ${lib.name} » lancée`, `“${lib.name}” refresh started`);
+    });
+  const toggleSearch = (lib: Library) =>
+    run(async () => {
+      await apiFetch(`/pse/library-options/${lib.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ indexingOff: !lib.indexingOff }),
+      });
+      return lib.indexingOff
+        ? L(`Recherche de « ${lib.name} » activée`, `“${lib.name}” search enabled`)
+        : L(`Recherche de « ${lib.name} » désactivée`, `“${lib.name}” search disabled`);
+    });
   return (
     <CollapsibleBlock title={L("Bibliothèques en toutes langues", "All-languages libraries")}>
       <div className="space-y-3 p-4">
@@ -85,6 +138,11 @@ export function LibraryLanguages() {
                       {lib.name}
                     </Link>
                     <Badge variant="secondary">{status(lib.status)}</Badge>
+                    {lib.indexingOff ? (
+                      <Badge variant="secondary">
+                        {L("Recherche désactivée", "Search disabled")}
+                      </Badge>
+                    ) : null}
                     <span className="text-xs font-normal text-fg-muted">
                       {L(
                         `${N(lib.added)} titre(s) ajouté(s) par l’option`,
@@ -103,12 +161,55 @@ export function LibraryLanguages() {
                       : L("Voir les titres", "Show titles")}
                   </Button>
                 </div>
-                {open === lib.id ? <Titles id={lib.id} /> : null}
+                <p className="text-xs text-fg-muted">
+                  {L(
+                    `${N(lib.counts.titles)} au catalogue · ${N(lib.counts.indexed)} recherchés · ${N(lib.counts.found)} avec release · ${N(lib.counts.playable)} affichés`,
+                    `${N(lib.counts.titles)} in catalogue · ${N(lib.counts.indexed)} searched · ${N(lib.counts.found)} with releases · ${N(lib.counts.playable)} shown`,
+                  )}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    className="h-9 w-72 max-w-full text-sm"
+                    aria-label={L(`Priorité de ${lib.name}`, `${lib.name} priority`)}
+                    value={String(level(lib.id))}
+                    disabled={busy || !prio.data}
+                    onChange={(e) => void changeLevel(lib, Number(e.target.value))}
+                  >
+                    {levelOptions().map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </Select>
+                  <Button
+                    size="sm"
+                    disabled={busy || lib.indexingOff}
+                    onClick={() => void searchNow(lib)}
+                  >
+                    {L("Chercher maintenant", "Search now")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void refresh(lib)}
+                  >
+                    {L("Actualiser", "Refresh")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void toggleSearch(lib)}
+                  >
+                    {lib.indexingOff
+                      ? L("Activer la recherche", "Enable search")
+                      : L("Désactiver la recherche", "Disable search")}
+                  </Button>
+                </div>
+                {open === lib.id ? <Titles key={version} id={lib.id} /> : null}
               </div>
             ))}
-            <Button size="sm" variant="outline" onClick={() => void summary.reload()}>
-              {L("Actualiser", "Refresh")}
-            </Button>
           </>
         )}
       </div>

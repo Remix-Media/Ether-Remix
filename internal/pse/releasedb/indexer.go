@@ -95,6 +95,9 @@ type Deps struct {
 	// Priority renvoie les titres à indexer avant le reste du catalogue
 	// (bibliothèques à thème, priorités de la console) ; facultatif.
 	Priority func(context.Context, core.MediaType) []PriorityKey
+	// Excluded désigne les titres à ne jamais chercher (clé d'un film ou
+	// d'une série) ; facultatif.
+	Excluded func(context.Context, core.RatingKey) bool
 	Now      func() time.Time
 	Logger   *slog.Logger
 	Settings Settings
@@ -346,6 +349,17 @@ func (s *Service) sources() []source {
 	return out
 }
 
+// excluded : un épisode ou une saison suit sa série.
+func (s *Service) excluded(ctx context.Context, key core.RatingKey) bool {
+	if s.d.Excluded == nil {
+		return false
+	}
+	if k := key.Kind(); k == core.KindEpisode || k == core.KindSeason {
+		key = core.ShowKey(key.TMDB())
+	}
+	return s.d.Excluded(ctx, key)
+}
+
 // next choisit le prochain titre à échéance, en alternant films et séries
 // et en parcourant le catalogue par popularité décroissante.
 func (s *Service) next(ctx context.Context) (core.Title, error) {
@@ -361,7 +375,7 @@ func (s *Service) next(ctx context.Context) (core.Title, error) {
 		if (s.turn-1)/len(types)%2 == 0 {
 			if t, ok, err := s.nextReferenceBackfill(ctx, typ, now); err != nil {
 				return core.Title{}, err
-			} else if ok {
+			} else if ok && !s.excluded(ctx, t.Key) {
 				return t, nil
 			}
 		}
@@ -381,7 +395,7 @@ func (s *Service) next(ctx context.Context) (core.Title, error) {
 			}
 			t := s.queue[typ][0]
 			s.queue[typ] = s.queue[typ][1:]
-			if t.Key.Kind() == core.KindLocal {
+			if t.Key.Kind() == core.KindLocal || s.excluded(ctx, t.Key) {
 				continue
 			}
 			due, err := s.st.dueAt(ctx, t.Key)
@@ -402,7 +416,7 @@ func (s *Service) nextPriority(ctx context.Context, typ core.MediaType, now time
 	for len(s.urgent[typ]) > 0 {
 		t := s.urgent[typ][0]
 		s.urgent[typ] = s.urgent[typ][1:]
-		if t.Key.Kind() == core.KindLocal {
+		if t.Key.Kind() == core.KindLocal || s.excluded(ctx, t.Key) {
 			continue
 		}
 		return t, true, nil
@@ -429,7 +443,7 @@ func (s *Service) nextPriority(ctx context.Context, typ core.MediaType, now time
 	for len(s.prio[typ]) > 0 {
 		t := s.prio[typ][0]
 		s.prio[typ] = s.prio[typ][1:]
-		if t.Key.Kind() == core.KindLocal {
+		if t.Key.Kind() == core.KindLocal || s.excluded(ctx, t.Key) {
 			continue
 		}
 		due, err := s.st.dueFor(ctx, t.Key, s.levels[t.Key])

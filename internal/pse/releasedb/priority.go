@@ -204,6 +204,9 @@ func (s *Service) enqueue(ctx context.Context, keys []core.RatingKey, limit int)
 	for _, typ := range s.d.Settings.Types {
 		var want []core.RatingKey
 		for _, k := range keys {
+			if s.excluded(ctx, k) {
+				continue
+			}
 			if (typ == core.TypeMovie && k.Kind() == core.KindMovie) || (typ == core.TypeShow && k.Kind() == core.KindShow) {
 				want = append(want, k)
 			}

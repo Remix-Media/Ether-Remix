@@ -101,6 +101,7 @@ func (a *App) runPSELangExempt(ctx context.Context, svc *themes.Service, kick <-
 		// Budget propre : le parcours des bibliothèques ne prend rien aux thèmes.
 		libRun, libCancel := context.WithTimeout(ctx, 2*time.Minute)
 		lang, libErr := a.pseLibraryLang(libRun)
+		a.pseNoIndexReset()
 		libCancel()
 		if libErr != nil {
 			// La liste précédente reste exemptée ; rien n'est nettoyé.
@@ -230,7 +231,8 @@ func (a *App) psePriorityHooks(rt *pseRuntime) themes.PriorityHooks {
 		return rt.indexer
 	}
 	return themes.PriorityHooks{
-		Max: releasedb.PriorityMax,
+		Max:       releasedb.PriorityMax,
+		EtherKeys: a.pseEtherPriorityKeys,
 		Changed: func() {
 			if ix := current(); ix != nil {
 				ix.InvalidatePriority()

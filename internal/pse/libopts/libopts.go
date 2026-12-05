@@ -35,15 +35,23 @@ const MaxLangTitles = 20000
 type Options struct {
 	Sources      string `json:"sources"`
 	AllLanguages bool   `json:"allLanguages"`
+	// IndexingOff : l'indexeur ne cherche plus les titres de la
+	// bibliothèque ; n'existe qu'avec « toutes langues ».
+	IndexingOff bool `json:"indexingOff"`
 }
 
-func init() {
-	store.Register("pse_library_options", 1, `
+const schemaV1 = `
 CREATE TABLE pse_library_options (
   library_id INTEGER PRIMARY KEY,
   sources TEXT NOT NULL DEFAULT '',
   all_languages INTEGER NOT NULL DEFAULT 0
-);`)
+);`
+
+const schemaV2 = `ALTER TABLE pse_library_options ADD COLUMN indexing_off INTEGER NOT NULL DEFAULT 0;`
+
+func init() {
+	store.Register("pse_library_options", 1, schemaV1)
+	store.Register("pse_library_options", 2, schemaV2)
 }
 
 var (
@@ -64,6 +72,17 @@ func Sources(id core.LibraryID) string { return Get(id).Sources }
 
 // AllLanguages indique si la bibliothèque montre aussi les titres sans VF.
 func AllLanguages(id core.LibraryID) bool { return Get(id).AllLanguages }
+
+// IndexingOffLibraries liste les bibliothèques dont la recherche est coupée.
+func IndexingOffLibraries() []core.LibraryID {
+	var out []core.LibraryID
+	for _, id := range LangLibraries() {
+		if Get(id).IndexingOff {
+			out = append(out, id)
+		}
+	}
+	return out
+}
 
 // LangLibraries liste les bibliothèques « toutes langues ».
 func LangLibraries() []core.LibraryID {
@@ -87,7 +106,7 @@ func Load(ctx context.Context, db *sql.DB) error {
 }
 
 func load(ctx context.Context, db *sql.DB) error {
-	rows, err := db.QueryContext(ctx, `SELECT library_id, sources, all_languages FROM pse_library_options`)
+	rows, err := db.QueryContext(ctx, `SELECT library_id, sources, all_languages, indexing_off FROM pse_library_options`)
 	if err != nil {
 		return err
 	}
@@ -96,7 +115,7 @@ func load(ctx context.Context, db *sql.DB) error {
 	for rows.Next() {
 		var id int64
 		var o Options
-		if err := rows.Scan(&id, &o.Sources, &o.AllLanguages); err != nil {
+		if err := rows.Scan(&id, &o.Sources, &o.AllLanguages, &o.IndexingOff); err != nil {
 			return err
 		}
 		m[core.LibraryID(id)] = o
@@ -117,8 +136,8 @@ func Save(ctx context.Context, db *sql.DB, id core.LibraryID, o Options) error {
 	if o == (Options{}) {
 		_, err = db.ExecContext(ctx, `DELETE FROM pse_library_options WHERE library_id=?`, int64(id))
 	} else {
-		_, err = db.ExecContext(ctx, `INSERT INTO pse_library_options(library_id, sources, all_languages) VALUES(?, ?, ?)
-ON CONFLICT(library_id) DO UPDATE SET sources=excluded.sources, all_languages=excluded.all_languages`, int64(id), o.Sources, o.AllLanguages)
+		_, err = db.ExecContext(ctx, `INSERT INTO pse_library_options(library_id, sources, all_languages, indexing_off) VALUES(?, ?, ?, ?)
+ON CONFLICT(library_id) DO UPDATE SET sources=excluded.sources, all_languages=excluded.all_languages, indexing_off=excluded.indexing_off`, int64(id), o.Sources, o.AllLanguages, o.IndexingOff)
 	}
 	if err != nil {
 		return err
@@ -189,11 +208,12 @@ func Handler(d Deps) http.Handler {
 			var body struct {
 				Sources      *string `json:"sources"`
 				AllLanguages *bool   `json:"allLanguages"`
+				IndexingOff  *bool   `json:"indexingOff"`
 			}
 			err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body)
-			if err != nil || body.Sources == nil && body.AllLanguages == nil ||
+			if err != nil || body.Sources == nil && body.AllLanguages == nil && body.IndexingOff == nil ||
 				body.Sources != nil && *body.Sources != Follow && *body.Sources != Alko && *body.Sources != All {
-				fail(w, http.StatusBadRequest, `sources : "", "alko" ou "all" ; allLanguages : booléen`)
+				fail(w, http.StatusBadRequest, `sources : "", "alko" ou "all" ; allLanguages, indexingOff : booléens`)
 				return
 			}
 			if body.Sources != nil {
@@ -203,6 +223,10 @@ func Handler(d Deps) http.Handler {
 			if body.AllLanguages != nil {
 				o.AllLanguages = *body.AllLanguages
 			}
+			if body.IndexingOff != nil {
+				o.IndexingOff = *body.IndexingOff
+			}
+			o.IndexingOff = o.IndexingOff && o.AllLanguages
 			if enable {
 				count, err := d.Count(r.Context(), id, o.Sources)
 				if err != nil {

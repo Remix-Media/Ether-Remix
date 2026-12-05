@@ -27,6 +27,9 @@ CREATE TABLE pse_theme_priority (
 const (
 	PriorityCollection = "collection"
 	PriorityLibrary    = "library"
+	// PriorityEther : bibliothèque Ether « toutes langues » (ses numéros
+	// sont distincts de ceux des bibliothèques Remix).
+	PriorityEther = "ether"
 )
 
 // MaxPriorityLevel est le niveau le plus haut.
@@ -42,6 +45,10 @@ type Priority struct {
 
 // targetKeys renvoie les titres d'une cible.
 func (s *Service) targetKeys(ctx context.Context, kind, id string) []core.RatingKey {
+	if kind == PriorityEther {
+		keys, _ := s.etherKeys(ctx, id)
+		return keys
+	}
 	if s.cols == nil {
 		return nil
 	}
@@ -62,6 +69,30 @@ func (s *Service) targetKeys(ctx context.Context, kind, id string) []core.Rating
 		}
 	}
 	return out
+}
+
+func (s *Service) etherKeys(ctx context.Context, id string) ([]core.RatingKey, bool) {
+	if h := s.priorityHooks(); h.EtherKeys != nil {
+		return h.EtherKeys(ctx, id)
+	}
+	return nil, false
+}
+
+// PruneEtherPriorities efface les priorités des bibliothèques Ether qui n'ont
+// plus l'option.
+func (s *Service) PruneEtherPriorities(ctx context.Context, keep func(id string) bool) error {
+	ps, err := s.loadPriorities(ctx)
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		if p.Kind == PriorityEther && !keep(p.ID) {
+			if _, err := s.db.ExecContext(ctx, `DELETE FROM pse_theme_priority WHERE kind=? AND target=?`, p.Kind, p.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) loadPriorities(ctx context.Context) ([]Priority, error) {
@@ -143,8 +174,13 @@ func (s *Service) checkTarget(ctx context.Context, kind, id string) error {
 			}
 		}
 		return invalid("bibliothèque %s introuvable", id)
+	case PriorityEther:
+		if _, ok := s.etherKeys(ctx, id); ok {
+			return nil
+		}
+		return invalid("bibliothèque %s sans « toutes langues »", id)
 	}
-	return invalid("cible « collection » ou « library » attendue")
+	return invalid("cible « collection », « library » ou « ether » attendue")
 }
 
 // SetPriority enregistre le niveau d'une cible ; le niveau 0 l'efface.
@@ -182,6 +218,9 @@ type PriorityHooks struct {
 	Search  func(context.Context, []core.RatingKey) (int, error)
 	Changed func()
 	Max     int
+	// EtherKeys donne les titres d'une bibliothèque Ether « toutes
+	// langues » ; false si elle n'a pas l'option.
+	EtherKeys func(context.Context, string) ([]core.RatingKey, bool)
 }
 
 // SetPriorityHooks enregistre les liens vers l'indexeur.

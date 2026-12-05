@@ -43,6 +43,10 @@ export const REMIX_UPDATES = [
         "Onglet Indexation : les bibliothèques en toutes langues et la liste paginée des titres que l’option ajoute.",
         "Indexing tab: all-languages libraries and the paginated list of titles the option adds.",
       ],
+      [
+        "Sur ces bibliothèques : niveau de priorité, « chercher maintenant », actualiser, et désactivation de la recherche.",
+        "On those libraries: priority level, search now, refresh, and turning search off.",
+      ],
     ],
   },
   {

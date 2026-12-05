@@ -106,6 +106,7 @@ func (a *App) newPSEIndexer() *releasedb.Service {
 			return rels, err
 		},
 		Priority: a.pseThemePriority,
+		Excluded: a.pseNotIndexed,
 		Active:   func() bool { return a.playback != nil && len(a.playback.Sessions()) > 0 },
 		Logger:   a.log.With("component", "pse-indexer"),
 		Settings: releasedb.LoadSettings(),

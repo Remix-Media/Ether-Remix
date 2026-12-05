@@ -18,7 +18,7 @@ const VISIBLE = 50;
 /** Prévient la liste qu'un import vient de changer les priorités. */
 export const PRIORITY_CHANGED = "pse-search-priority-changed";
 
-export type TargetKind = "collection" | "library";
+export type TargetKind = "collection" | "library" | "ether";
 
 interface PriorityRow {
   kind: TargetKind;
@@ -27,7 +27,7 @@ interface PriorityRow {
   titles: number;
 }
 
-interface PriorityData {
+export interface PriorityData {
   priorities?: PriorityRow[];
   total?: number;
   max?: number;

@@ -71,6 +71,8 @@ type pseRuntime struct {
 	exemptKick chan struct{}
 	// libraryLang : titres des bibliothèques Ether « toutes langues » (mu).
 	libraryLang pseLangState
+	// noIndex : titres que l'indexeur ne cherche pas ; nil : à relire.
+	noIndex atomic.Pointer[map[core.RatingKey]bool]
 	// seerrSig résume les derniers titres SeerrCatalog rangés.
 	seerrSig  atomic.Value
 	lfmOnce   sync.Once
