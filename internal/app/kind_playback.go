@@ -15,6 +15,7 @@ import (
 // surfaceKindStreams stamps the frontend's live-app surface onto every
 // KindResolver call so per-app library presentation is enforced consistently.
 type surfaceKindStreams struct {
+	app     *App
 	inner   *adapters.KindResolver
 	surface string
 }
@@ -33,6 +34,9 @@ func (s surfaceKindStreams) withSurface(ctx context.Context) context.Context {
 }
 
 func (s surfaceKindStreams) OpenKind(ctx context.Context, viewer *core.Viewer, key core.RatingKey, accept []string) (*frontend.KindMedia, error) {
+	if s.app != nil && s.app.isLocalAudiobook(ctx, key) {
+		return s.app.openLocalAudiobook(s.withSurface(ctx), viewer, key)
+	}
 	return s.inner.OpenKind(s.withSurface(ctx), viewer, key, accept)
 }
 
@@ -64,6 +68,14 @@ func (a *App) pluginKindVersions(ctx context.Context, viewer *core.Viewer, key c
 	if a.pluginsRT == nil || a.pluginsRT.kindResolver == nil || viewer == nil || !key.IsPluginKey() {
 		return nil, core.ErrNotFound
 	}
+	if a.isLocalAudiobook(ctx, key) {
+		media, err := a.openLocalAudiobook(ctx, viewer, key)
+		if err != nil {
+			return nil, err
+		}
+		defer media.Close()
+		return []core.ReleaseVariant{{ID: core.KindAutoVersionID, Label: "Fichier local", Auto: true, Availability: core.VersionInstant, Release: media.Release, Info: core.MediaInfo{Duration: media.Duration, Estimated: true}}}, nil
+	}
 	return a.pluginsRT.kindResolver.KindVersions(ctx, viewer, key, kindAccept, true)
 }
 
@@ -93,6 +105,15 @@ func (a *App) kindSourceFunc() func(context.Context, *core.Viewer, core.RatingKe
 		title := *authorized
 		if title.MediaClass == core.MediaClassBook || title.MBItemType == "Book" {
 			return nil, core.ErrNoUsableFile
+		}
+		if a.isLocalAudiobook(ctx, key) {
+			return &core.KindInput{Title: &title, SourceID: key.String(), Open: func(octx context.Context) (core.MediaSource, error) {
+				media, err := a.openLocalAudiobook(core.WithLiveApp(octx, core.LiveApp(ctx)), viewer, key)
+				if err != nil {
+					return nil, err
+				}
+				return media.MediaSource, nil
+			}}, nil
 		}
 		liveApp := core.LiveApp(ctx)
 		in := &core.KindInput{

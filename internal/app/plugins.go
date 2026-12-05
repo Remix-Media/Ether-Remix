@@ -439,6 +439,7 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 	blobs := a.mediaFiles
 
 	kindCatalog := adapters.AttachKindCatalog(runCtx, adapters.KindCatalogDeps{
+		LibraryAllowed: a.localAudiobookLibraryAllowed,
 		TitleInLibrary: func(ctx context.Context, lib core.Library, key core.RatingKey) (bool, error) {
 			return a.catalog.TitleInFilter(ctx, libraryAccessFilter(lib), key)
 		},

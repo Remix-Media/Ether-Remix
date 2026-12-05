@@ -26,13 +26,16 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-05-audiobook-clients",
+    id: "2026-12-05-local-audiobooks",
     version: "current",
     date: "2026-12-05",
-    title: ["Livres audio dans Plex et Jellyfin", "Audiobooks in Plex and Jellyfin"],
+    title: ["Importer vos livres audio", "Import your audiobooks"],
     items: [[
-      "Les bibliothèques de livres audio des plugins apparaissent dans Plex sous forme d'albums et de pistes. Jellyfin conserve le type livre audio. La reprise reste activée pour les pistes parlées.",
-      "Plugin audiobook libraries appear in Plex as albums and tracks. Jellyfin keeps the audiobook type. Spoken tracks retain resume support.",
+      "Dans Sources, ajoutez un dossier de type Livres audio. Les M4B et fichiers audio sont regroupés par dossier, avec des parties ordonnées et une reprise par fichier. Les droits de partage du dossier restent appliqués.",
+      "In Sources, add an Audiobooks folder. M4B and audio files are grouped by directory, with ordered parts and per-file resume. Folder sharing permissions still apply.",
+    ], [
+      "La bibliothèque reste séparée de la musique : albums et pistes dans Plex, livres audio dans Jellyfin.",
+      "The library stays separate from music: albums and tracks in Plex, audiobooks in Jellyfin.",
     ]],
   },
   {

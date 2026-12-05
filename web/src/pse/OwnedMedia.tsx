@@ -143,7 +143,8 @@ export function LocalMedia() {
             onChange={(e) => setDraft({ ...draft, kind: e.target.value })}
           >
             <option value="video">{L("Vidéos", "Videos")}</option>
-            <option value="audio">{L("Musique et audio", "Music and audio")}</option>
+            <option value="audio">{L("Musique", "Music")}</option>
+            <option value="audiobook">{L("Livres audio", "Audiobooks")}</option>
           </select>
         </label>
         <div className="flex items-end">
@@ -160,7 +161,7 @@ export function LocalMedia() {
           <div>
             <strong>{r.name}</strong>
             <span className="ml-2 text-xs text-fg-muted">
-              {r.kind === "audio" ? L("Musique", "Music") : L("Vidéos", "Videos")}
+              {r.kind === "audiobook" ? L("Livres audio", "Audiobooks") : r.kind === "audio" ? L("Musique", "Music") : L("Vidéos", "Videos")}
             </span>
             <p className="break-all text-sm text-fg-muted">{r.path}</p>
             {r.kind === "video" && <LocalDestinations rootId={r.id} />}

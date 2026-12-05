@@ -23,6 +23,8 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 
 - **Livres audio** : bibliothèques de plugins séparées, albums et pistes dans Plex, type livre audio dans Jellyfin et reprise d’écoute. [Configuration](docs/pse/AUDIOBOOKS.fr.md).
 
+- **Livres audio locaux** : choisissez ce type dans Sources > Fichiers locaux pour importer des M4B ou des livres en plusieurs fichiers, avec partage et reprise par partie.
+
 ## En images
 
 Captures d’une installation réelle, avec ses sources et bibliothèques configurées.

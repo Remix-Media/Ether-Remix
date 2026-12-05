@@ -112,6 +112,9 @@ func wakeOwned(ch chan struct{}) {
 }
 
 func (a *App) publishLocalMedia(ctx context.Context, r localmedia.Root, files []localmedia.File) error {
+	if r.Kind == "audiobook" {
+		return a.publishLocalAudiobooks(ctx, r, files)
+	}
 	if r.Kind == "audio" {
 		return music.ImportLocal(ctx, a.db, r, files)
 	}
@@ -196,6 +199,13 @@ func (a *App) removeLocalMedia(ctx context.Context, id string) error {
 	rt := pseRuntimeOf(a)
 	if err := rt.local.Remove(ctx, id); err != nil {
 		return err
+	}
+	if a.pluginsRT != nil {
+		if _, err := a.pluginsRT.mgr.Get(ctx, localmedia.AudiobookPluginID(id)); err == nil {
+			if err = a.pluginsRT.mgr.Remove(ctx, localmedia.AudiobookPluginID(id), false); err != nil {
+				return err
+			}
+		}
 	}
 	if _, err := a.db.ExecContext(ctx, "DELETE FROM pse_music_owned WHERE provider=?", "local:"+id); err != nil {
 		return err
