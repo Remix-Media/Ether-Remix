@@ -27,6 +27,8 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 - **Audiobook requests**: optional ReadMeABook connection, French search and request tracking under Sources > Audiobooks. Downloads remain managed by that service.
 
+- **Optional Shelfmark**: use it instead of ReadMeABook to send French audiobook requests; release selection remains in Shelfmark.
+
 ## Screenshots
 
 Screenshots from a real installation with its configured sources and libraries.

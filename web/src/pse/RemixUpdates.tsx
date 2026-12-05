@@ -26,14 +26,14 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-05-readmeabook-acquisition",
+    id: "2026-12-05-shelfmark-acquisition",
     version: "current",
     date: "2026-12-05",
-    title: ["Livres audio et demandes ReadMeABook", "Audiobooks and ReadMeABook requests"],
+    title: ["Livres audio : ReadMeABook ou Shelfmark", "Audiobooks: ReadMeABook or Shelfmark"],
     items: [
       [
-        "Dans Sources > Livres audio, connectez ReadMeABook, cherchez des éditions françaises et envoyez une demande explicite. Le jeton reste côté serveur ; les demandes identiques ne sont pas renvoyées.",
-        "Under Sources > Audiobooks, connect ReadMeABook, search French editions and explicitly submit a request. Tokens stay on the server; identical requests are not sent twice.",
+        "Dans Sources > Livres audio, connectez ReadMeABook ou Shelfmark, cherchez des éditions françaises et envoyez une demande explicite. Le jeton reste côté serveur ; les demandes identiques ne sont pas renvoyées.",
+        "Under Sources > Audiobooks, connect ReadMeABook or Shelfmark, search French editions and explicitly submit a request. Tokens stay on the server; identical requests are not sent twice.",
       ],
       [
         "Dans Sources, ajoutez un dossier de type Livres audio. Les M4B et fichiers audio sont regroupés par dossier, avec des parties ordonnées et une reprise par fichier. Les droits de partage du dossier restent appliqués.",
