@@ -52,7 +52,7 @@ func (a *App) pseThemes() *themes.Service {
 			a.collections.SetBuiltHook(func() {
 				frontend.BumpPSEThemesGeneration()
 				// Le contenu d'une collection désactivée a pu changer.
-				a.pseNoIndexReset()
+				pseRuntimeOf(a).noIndexBuilds.Add(1)
 			})
 		}
 		if svc != nil {

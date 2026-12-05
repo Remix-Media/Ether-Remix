@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-04-library-title-sources",
+    id: "2026-12-05-search-off-whole-collection",
     version: "current",
+    date: "2026-12-05",
+    title: ["Désactivation de la recherche plus complète", "More complete search disabling"],
+    items: [
+      [
+        "Désactiver la recherche d’une collection vaut pour tous ses titres, même avec une rotation, une limite d’affichage ou une collection désactivée. Les relectures après reconstruction sont espacées.",
+        "Disabling search for a collection now covers all its titles, even with rotation, a display limit or a disabled collection. Re-reads after rebuilds are spaced out.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-04-library-title-sources",
+    version: "0.2.37-remix.184.1",
     date: "2026-12-04",
     title: ["Sources des titres par bibliothèque", "Title sources per library"],
     items: [
