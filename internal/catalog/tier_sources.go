@@ -177,17 +177,20 @@ var tierTouchSources = []touchSource{
 // the titles behind them would keep every title an Xtream client ever
 // listed, which is the whole mirror.
 var tierUntouchedTables = []string{
-	"pse_alko_titles",        // Derived availability snapshot, not viewer intent.
-	"pse_music_flows",        // Musical schedules reference tracks, not film/series catalogue titles.
-	"pse_reference_backfill", // Automatic reference recovery, no viewer intent.
-	"pse_release_library",    // Automatically observed source references; no viewer intent.
-	"pse_local_destinations", // Folder routing marker only; memberships carry title references.
-	"remix_submaker_budget",  // Daily counters, no title references.
-	"remix_submaker_scopes",  // Library/collection identifiers, no title keys.
-	"remix_quality_config",   // Release policy configuration, no viewer title references.
-	"transcode_decode_caps",  // Device capabilities hold no title references.
-	"personalize_meta",       // One-time migration markers, no titles.
-	"loudness_",              // Rebuilt loudness measurements.
+	"pse_book_acquisition_config",   // External connection settings, no catalogue title key.
+	"pse_book_acquisition_choices",  // Expiring external edition selections, no catalogue title key.
+	"pse_book_acquisition_requests", // Remote request IDs, no film/series catalogue references.
+	"pse_alko_titles",               // Derived availability snapshot, not viewer intent.
+	"pse_music_flows",               // Musical schedules reference tracks, not film/series catalogue titles.
+	"pse_reference_backfill",        // Automatic reference recovery, no viewer intent.
+	"pse_release_library",           // Automatically observed source references; no viewer intent.
+	"pse_local_destinations",        // Folder routing marker only; memberships carry title references.
+	"remix_submaker_budget",         // Daily counters, no title references.
+	"remix_submaker_scopes",         // Library/collection identifiers, no title keys.
+	"remix_quality_config",          // Release policy configuration, no viewer title references.
+	"transcode_decode_caps",         // Device capabilities hold no title references.
+	"personalize_meta",              // One-time migration markers, no titles.
+	"loudness_",                     // Rebuilt loudness measurements.
 	// Release identity memory (blocklist links, failed grabs) names releases, not titles.
 	"resolver_content_links",
 	"resolver_failed_grabs",

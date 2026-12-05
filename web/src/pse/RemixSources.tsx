@@ -1,3 +1,4 @@
+import { BookAcquisition } from "./BookAcquisition";
 import { IndexerGroups } from "./IndexerGroups";
 import { LocalMediaHealth } from "./LocalMediaHealth";
 import { LocalMedia } from "./OwnedMedia";
@@ -33,6 +34,7 @@ const CATEGORIES = [
   ["alko", "Alkodiques (API StreamFusion)", "Alkodiques (StreamFusion API)"],
   ["musique", "Streaming musical", "Music streaming"],
   ["local", "Fichiers locaux", "Local files"],
+  ["books", "Livres audio", "Audiobooks"],
   ["iptv", "IPTV", "IPTV"],
 ] as const;
 /** Catégories regroupées par usage ; celles de `expert` n’apparaissent qu’en mode Expert. */
@@ -54,6 +56,7 @@ const GROUPS = [
     ],
   },
   { fr: "Musique", en: "Music", ids: ["musique"] },
+  { fr: "Livres audio", en: "Audiobooks", ids: ["books"] },
   { fr: "Fichiers et télévision", en: "Files and TV", ids: ["local", "iptv"] },
 ] as const;
 const EXPERT_ONLY = new Set(["indexeurs", "torrent", "xdcc", "ftp", "amule", "slskd"]);
@@ -351,6 +354,7 @@ export function RemixSources({
         {category === "ftp" ? ftp : null}
         {category === "alko" ? alko : null}
         {category === "musique" ? <>{music}</> : null}
+        {category === "books" ? <BookAcquisition /> : null}
         {category === "local" ? (
           <>
             <CollapsibleBlock title={L("Fichiers locaux", "Local files")}>

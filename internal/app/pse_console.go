@@ -360,6 +360,10 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 		}).Handler()
 	}
 	m["pse"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/books/") {
+			a.pseBookAcquisitionAPI(w, r)
+			return
+		}
 		if r.URL.Path == "/layouts" || strings.HasPrefix(r.URL.Path, "/layouts/") {
 			http.StripPrefix("/layouts", layoutAPI).ServeHTTP(w, r)
 			return

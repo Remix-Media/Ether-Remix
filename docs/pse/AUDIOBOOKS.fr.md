@@ -17,3 +17,15 @@ Dans Sources > Fichiers locaux, ajoutez un dossier monté dans le conteneur et c
 Remix crée une bibliothèque de contenu gérée pour ce dossier, séparée de la musique. Elle apparaît aussi dans la liste des plugins ; gérez son contenu depuis la source locale. Les titres proviennent des tags ou noms de fichiers, sans rapprochement automatique avec Audible. La reprise est enregistrée par fichier et spectateur. Un M4B reste un fichier unique ; les chapitres intégrés dépendent du client et de l’analyse multimédia.
 
 Le partage du dossier s’applique à la bibliothèque et à chaque ouverture de fichier. Un fichier modifié depuis le dernier scan nécessite une nouvelle analyse. Une indisponibilité du montage conserve les fiches ; retirer la source supprime son catalogue, jamais les fichiers sur disque. Un déplacement ou renommage de fichier change son identité ; un simple changement de tags conserve sa clé de progression.
+
+## ReadMeABook
+
+Cette connexion est facultative et réservée à l'administration de Remix. Installez et configurez ReadMeABook séparément : sa connexion Plex ou Audiobookshelf, ses indexeurs, son client de téléchargement et son dossier de sortie restent nécessaires. Remix ne se fait pas passer pour un serveur Plex doté d'ASIN Audnexus.
+
+1. Dans ReadMeABook, choisissez Audible France et activez son filtre de langue française. Créez un jeton API pour le compte qui portera les demandes.
+2. Dans Remix > Sources > Livres audio, choisissez ReadMeABook, saisissez son URL de base et son jeton, enregistrez puis testez. Le jeton est chiffré dans la base et jamais renvoyé à l'interface. Changer d'URL impose de fournir le jeton à nouveau.
+3. Recherchez un titre/auteur et cliquez sur "Demander ce livre audio". Seules les métadonnées déclarées françaises sont proposées ; cela ne prouve pas la langue des fichiers téléchargés. Le choix conserve l'ASIN, l'auteur et le narrateur. Une recherche ne crée aucune demande.
+4. Actualisez les statuts. Une requête identique n'est pas envoyée deux fois à la même instance. En cas de réception incertaine, vérifiez directement ReadMeABook : Remix ne réessaie pas automatiquement une écriture dont l'issue est inconnue. Les 50 dernières demandes locales sont affichées et actualisées, sans pagination distante approximative.
+5. Montez le dossier final dans Remix et ajoutez-le comme source locale "Livres audio". Le scan horaire ou manuel rend les fichiers disponibles. Un statut externe `available` signifie disponible pour ReadMeABook, pas nécessairement importé dans Remix.
+
+La connexion utilise `/api/auth/me`, `/api/audiobooks/search` et `/api/requests`. Aucun téléchargement ni réglage externe n'est déclenché par le bouton de test. Une réponse d'erreur HTTP est affichée sans son corps ni son jeton. L'authentification externe reste celle du compte du jeton, sans création d'utilisateurs distants. Utilisez HTTPS hors réseau de confiance.

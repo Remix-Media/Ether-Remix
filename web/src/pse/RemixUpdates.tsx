@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-05-local-audiobooks",
+    id: "2026-12-05-readmeabook-acquisition",
     version: "current",
+    date: "2026-12-05",
+    title: ["Livres audio et demandes ReadMeABook", "Audiobooks and ReadMeABook requests"],
+    items: [
+      [
+        "Dans Sources > Livres audio, connectez ReadMeABook, cherchez des éditions françaises et envoyez une demande explicite. Le jeton reste côté serveur ; les demandes identiques ne sont pas renvoyées.",
+        "Under Sources > Audiobooks, connect ReadMeABook, search French editions and explicitly submit a request. Tokens stay on the server; identical requests are not sent twice.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-05-local-audiobooks",
+    version: "0.2.37-remix.188.1",
     date: "2026-12-05",
     title: ["Importer vos livres audio", "Import your audiobooks"],
     items: [[

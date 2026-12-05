@@ -25,6 +25,8 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 
 - **Livres audio locaux** : choisissez ce type dans Sources > Fichiers locaux pour importer des M4B ou des livres en plusieurs fichiers, avec partage et reprise par partie.
 
+- **Demandes de livres audio** : connexion facultative à ReadMeABook, recherche française et suivi des demandes depuis Sources > Livres audio. Le service reste responsable des téléchargements.
+
 ## En images
 
 Captures d’une installation réelle, avec ses sources et bibliothèques configurées.
