@@ -38,7 +38,8 @@ func (s *Service) PSEKeys(ctx context.Context, id string, user *core.User) []cor
 // PSEMembers donne aux exclusions de l'indexeur tous les membres enregistrés
 // d'une collection : sans rotation, limite d'affichage ni droits, et même
 // désactivée. Une erreur est rendue, au lieu de passer pour une collection
-// vide. Seule une collection jamais construite est lancée en arrière-plan ;
+// vide. Seule une collection jamais construite, ou dont les critères ont changé, est
+// lancée en arrière-plan ;
 // elle n'a aucun titre en attendant. Les autres ne sont pas reconstruites.
 func (s *Service) PSEMembers(ctx context.Context, id string) ([]core.RatingKey, error) {
 	row, err := s.rowByID(ctx, id)

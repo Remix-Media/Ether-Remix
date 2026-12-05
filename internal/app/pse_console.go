@@ -74,8 +74,8 @@ type pseRuntime struct {
 	// noIndex : titres que l'indexeur ne cherche pas ; nil : à relire.
 	noIndexGen    atomic.Uint64
 	noIndexBuilds atomic.Uint64
-	noIndexMu  sync.Mutex
-	noIndex    pseNoIndex
+	noIndexMu     sync.Mutex
+	noIndex       pseNoIndex
 	// seerrSig résume les derniers titres SeerrCatalog rangés.
 	seerrSig  atomic.Value
 	lfmOnce   sync.Once
