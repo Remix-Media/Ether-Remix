@@ -43,8 +43,8 @@ export function alkoErrorText(code: string): string {
   switch (code) {
     case "key":
       return L(
-        "Clé de lecture refusée : recopiez celle de la page /admin/alko-lecture de StreamFusion.",
-        "Read key refused: copy the one from StreamFusion’s /admin/alko-lecture page.",
+        "Clé de lecture refusée : recopiez celle de la page /admin/api-keys#alko de StreamFusion.",
+        "Read key refused: copy the one from StreamFusion’s /admin/api-keys#alko page.",
       );
     case "old":
       return L(

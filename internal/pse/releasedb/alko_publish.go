@@ -26,7 +26,7 @@ const (
 	AlkoIndexerName = "Alkodiques (API StreamFusion)"
 )
 
-// AlkoDefaultURL est l'adresse interne conseillée par SFR (page /admin/alko-lecture).
+// AlkoDefaultURL est l'adresse interne conseillée par SFR (page /admin/api-keys#alko).
 const AlkoDefaultURL = "http://stream-fusion:8080"
 
 // AlkoValidateURL vérifie l'adresse de l'API : http ou https, un hôte, aucun
