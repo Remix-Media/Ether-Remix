@@ -292,6 +292,7 @@ it("la page Sources du mode simple masque les catégories réservées aux expert
     "Debrid",
     "Fournisseurs Usenet",
     "Streaming musical",
+    "Livres audio",
     "Fichiers locaux",
     "IPTV",
   ]);

@@ -25,6 +25,8 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 - **Local audiobooks**: select this type in Sources > Local files to import M4B or multipart books, with sharing controls and per-part resume.
 
+- **Audiobook requests**: optional ReadMeABook connection, French search and request tracking under Sources > Audiobooks. Downloads remain managed by that service.
+
 ## Screenshots
 
 Screenshots from a real installation with its configured sources and libraries.
