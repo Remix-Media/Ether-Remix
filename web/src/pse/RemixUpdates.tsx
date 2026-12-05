@@ -26,8 +26,36 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-04-alkodiques-only",
+    id: "2026-12-04-library-title-sources",
     version: "current",
+    date: "2026-12-04",
+    title: ["Sources des titres par bibliothèque", "Title sources per library"],
+    items: [
+      [
+        "Dans les réglages d’une bibliothèque Ether, choisissez de suivre le réglage global, de ne montrer que les titres Alkodiques ou de montrer toutes les sources. Ce choix concerne la grille et les rangées recommandées ; l’accueil et la recherche suivent le réglage global.",
+        "In an Ether library’s settings, choose to follow the global setting, show Alkodiques titles only or show all sources. This applies to the grid and recommended rows; Home and search follow the global setting.",
+      ],
+      [
+        "Option « toutes langues » par bibliothèque : les titres sans version française y apparaissent. Une confirmation explique les effets sur la recherche de releases ; limite de 20 000 titres.",
+        "Per-library “all languages” option: titles without a French version show there. A confirmation explains the effects on release search; limited to 20,000 titles.",
+      ],
+      [
+        "Onglet Indexation : les bibliothèques en toutes langues et la liste paginée des titres que l’option ajoute.",
+        "Indexing tab: all-languages libraries and the paginated list of titles the option adds.",
+      ],
+      [
+        "Sur ces bibliothèques : niveau de priorité, « chercher maintenant », actualiser. La recherche se désactive aussi par collection ou bibliothèque dans l’onglet Indexation.",
+        "On those libraries: priority level, search now, refresh. Search can also be turned off per collection or library in the Indexing tab.",
+      ],
+      [
+        "Dans l’onglet Indexation, cochez des lignes ou toutes pour les désactiver, les activer, les prioriser, les chercher ou les actualiser ensemble.",
+        "In the Indexing tab, tick some rows or all of them to disable, enable, prioritize, search or refresh them together.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-04-alkodiques-only",
+    version: "0.2.37-remix.183.1",
     date: "2026-12-04",
     title: ["Films et séries : uniquement les Alkodiques", "Movies and shows: Alkodiques only"],
     items: [

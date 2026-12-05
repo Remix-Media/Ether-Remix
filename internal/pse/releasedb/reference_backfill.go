@@ -15,7 +15,7 @@ func init() { store.Register("pse_reference_backfill", 1, referenceBackfillSchem
 
 // Revisit old metadata through normal, budgeted searches. Never fabricate a
 // locator from its name. Failed/missing sources remain queued for a later pass.
-func (s *Service) nextReferenceBackfill(ctx context.Context, typ core.MediaType, now time.Time) (core.Title, bool, error) {
+func (s *Service) nextReferenceBackfill(ctx context.Context, typ core.MediaType, now time.Time, off map[core.RatingKey]bool) (core.Title, bool, error) {
 	// An empty/not-due queue needs no catalogue lookup. This also keeps
 	// metadata-only indexer integrations independent from the catalogue.
 	var due int
@@ -34,6 +34,14 @@ func (s *Service) nextReferenceBackfill(ctx context.Context, typ core.MediaType,
 		}
 		if err != nil {
 			return core.Title{}, false, err
+		}
+
+		if excluded(off, key) {
+			// Reporté sans compter de tentative.
+			if _, err = s.st.db.ExecContext(ctx, `UPDATE pse_reference_backfill SET next_due=? WHERE title_key=?`, now.Add(24*time.Hour).Unix(), key); err != nil {
+				return core.Title{}, false, err
+			}
+			continue
 		}
 
 		catalogKey := key

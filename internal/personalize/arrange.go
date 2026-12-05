@@ -946,6 +946,7 @@ func (e *Engine) HubItemsFor(ctx context.Context, u *core.User, hc core.HubConte
 	if section != "" && hc.SectionID == 0 {
 		hc.SectionID = e.firstSectionID(ctx, section)
 	}
+	ctx = pseSourcesContext(ctx, section, hc) // PSE-HOOK: sources des titres par bibliothèque — voir docs/pse/FORK.fr.md
 	pl := e.planFor(ctx, user.ID, e.sectionFor(section, hc))
 	owner, _ := e.ownerRows(ctx, &user, hc, section, pl, false)
 	e.mu.Lock()

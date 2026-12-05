@@ -1053,6 +1053,8 @@ func scopedShowFilter(f core.Filter, v *core.User) core.Filter {
 		TabFallback:             f.TabFallback,
 		CatalogueSources:        f.CatalogueSources,
 		CollectionMembers:       f.CollectionMembers,
+		PSESources:              f.PSESources,  // PSE-HOOK: sources des titres par bibliothèque — voir docs/pse/FORK.fr.md
+		PSELangFree:             f.PSELangFree, // PSE-HOOK: sources des titres par bibliothèque — voir docs/pse/FORK.fr.md
 	}
 	if v != nil {
 		show.MaxContentRating = v.MaxContentRating

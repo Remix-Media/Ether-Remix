@@ -92,6 +92,7 @@ Screenshots from a real installation with its configured sources and libraries.
 <summary><strong>Catalogue, availability and searching: key distinctions</strong></summary>
 
 - A catalogue entry does not guarantee playback. “Playable only” uses known releases and your criteria; search, watchlists and resume keep their own rules.
+- **Sources per library**: each Ether library can follow that setting, stick to Alkodiques or show all sources, in its grid and recommended rows. “All languages” option with confirmation, limited to 20,000 titles, with priority and search controls in the Indexing tab. Indexing: bulk actions on ticked rows.
 - **Alkodiques-only movies and shows**: optional per-type setting for libraries, Home, recommendations and search, with import of missing metadata.
 - **Full Alkodiques catalogue**: separates Remix library content from optional recommendations, without a 5,000-title library cap. Covers locally recognized titles, with existing filters and permissions.
 - Alkodiques includes accepted references from synchronization and SFR searches; titles without a file remain prioritized for search. StreamFusion checks the links. A show may appear as soon as one episode is available.

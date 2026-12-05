@@ -319,7 +319,7 @@ func libraryScopeFilter(lib core.Library, req core.Filter) core.Filter {
 			f.ExtraFallback = lib.VisibilityDefault
 		}
 	}
-	return f
+	return pseLibraryFilter(f, lib.ID) // PSE-HOOK: sources et langues par bibliothèque — voir docs/pse/FORK.fr.md
 }
 
 // libraryAccessFilter builds the membership filter for direct access, server-wide

@@ -7,6 +7,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/alkoonly"
 	"github.com/braedonsaunders/ether/internal/pse/frenchcat"
+	"github.com/braedonsaunders/ether/internal/pse/libopts"
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 )
@@ -38,9 +39,14 @@ func pseCatalogWhere(conds []string, args []any, f core.Filter, nowTS int64) ([]
 	if f.PSEUnplayable {
 		return conds, args
 	}
-	// « Uniquement les Alkodiques » : hors bibliothèques à thème.
-	if !f.PSEThemed {
-		if clause := alkoonly.Restriction(col, typeCol, f.Type); clause != "" {
+	// « Uniquement les Alkodiques » : hors bibliothèques à thème. Une
+	// bibliothèque Ether peut l'imposer ou s'en affranchir (PSESources).
+	if !f.PSEThemed && f.PSESources != libopts.All {
+		clause := alkoonly.Restriction(col, typeCol, f.Type)
+		if f.PSESources == libopts.Alko {
+			clause = alkoonly.Member(col)
+		}
+		if clause != "" {
 			conds = append(conds, "("+clause+" OR "+localmedia.KnownSQL(col, f.CatalogViewerID)+")")
 		}
 	}
@@ -57,7 +63,7 @@ func pseCatalogWhere(conds []string, args []any, f core.Filter, nowTS int64) ([]
 // « uniquement les Alkodiques » s'applique à ce filtre (mêmes exemptions que
 // pseCatalogWhere).
 func pseAlkoVisible(f core.Filter) (string, bool) {
-	if f.PSEThemed || f.IncludeKeys != nil || f.RuleVisibility != "" || f.PSEUnplayable {
+	if f.PSEThemed || f.IncludeKeys != nil || f.RuleVisibility != "" || f.PSEUnplayable || f.PSESources == libopts.All {
 		return "", false
 	}
 	col := "t.key"

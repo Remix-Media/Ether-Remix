@@ -13,6 +13,11 @@ func WithPSELangFree(ctx context.Context) context.Context {
 	return context.WithValue(ctx, pseLangFreeKey{}, true)
 }
 
+// WithoutPSELangFree efface la marque d'un contexte parent.
+func WithoutPSELangFree(ctx context.Context) context.Context {
+	return context.WithValue(ctx, pseLangFreeKey{}, false)
+}
+
 // PSELangFree indique si ctx a été marqué par WithPSELangFree.
 func PSELangFree(ctx context.Context) bool {
 	v, _ := ctx.Value(pseLangFreeKey{}).(bool)

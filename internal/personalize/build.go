@@ -881,6 +881,7 @@ func (e *Engine) cachedOwnerCollection(user *core.User, hc core.HubContext, pl *
 		return core.CollectionRow{}, false
 	}
 	prefix, scope := e.ownerScopeKey(user, pl)
+	scope += pseSourcesScope(hc) // PSE-HOOK: sources des titres par bibliothèque — voir docs/pse/FORK.fr.md
 	key := prefix + hc.Now.Format("2006-01-02") + scope
 	e.mu.Lock()
 	ent := e.owner[key]
@@ -917,6 +918,7 @@ func (e *Engine) ownerRows(ctx context.Context, user *core.User, hc core.HubCont
 		return nil, 0
 	}
 	prefix, scope := e.ownerScopeKey(user, pl)
+	scope += pseSourcesScope(hc) // PSE-HOOK: sources des titres par bibliothèque — voir docs/pse/FORK.fr.md
 	key := prefix + hc.Now.Format("2006-01-02") + scope
 	e.mu.Lock()
 	ent := e.owner[key]
@@ -980,6 +982,7 @@ func (e *Engine) fetchOwnerRows(key string, user *core.User, hc core.HubContext,
 	}()
 	ctx, cancel := context.WithTimeout(core.WithCatalogViewer(e.ctx, user), e.opts.SourceTimeout)
 	defer cancel()
+	ctx = pseSourcesFromScope(ctx, key) // PSE-HOOK: sources des titres par bibliothèque — voir docs/pse/FORK.fr.md
 	var rows []core.CollectionRow
 	failed := false
 	for _, id := range placed {

@@ -57,6 +57,7 @@ import {
   notifySyncResponse,
   resolveDeleteGuard,
 } from "./syncStatus";
+import { LibraryRemixOptions } from "../../pse/LibraryRemixOptions";
 
 function presentationHint(value: string): string {
   const hints: Record<string, string> = {
@@ -745,6 +746,8 @@ export function LibrarySettings({ library, onSaved }: { library: Library; onSave
               onChange={(presentApps) => setDraft({ ...draft, presentApps })}
             />
           )}
+          {/* PSE-HOOK: réglages Ether-Remix de la bibliothèque — voir docs/pse/FORK.fr.md */}
+          <LibraryRemixOptions library={library} />
           {!resolvedPresentations.adapterOnly && library.hasVideo ? (
             <LibraryReleasesSection library={library} />
           ) : null}

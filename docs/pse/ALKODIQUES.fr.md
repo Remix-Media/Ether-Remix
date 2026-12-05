@@ -59,6 +59,30 @@ Dans la carte Alkodiques, deux réglages indépendants, **désactivés par défa
 - **Après désactivation** : les fiches importées restent au catalogue. Celles qui passent les seuils d'Ether y apparaissent comme les autres.
 - **Limites** : les fichiers écartés par les règles de rapprochement ou de langue ne font pas apparaître leur titre. Un titre affiché n'est pas forcément lisible avec les Alkodiques : un fichier rattaché au mauvais titre (écarté à la lecture, par exemple sur sa durée) ou au-dessus de la résolution maximale du profil compte pour l'affichage. Les collections dont les règles se calculent sur le catalogue n'incluent pas les titres sous les seuils, et les collections de sorties à venir ou mixtes ne sont pas filtrées. La filmographie d'un acteur dans Plex et les décomptes de franchises ne sont pas filtrés, et la recherche descriptive (IA) suit le réglage de la bibliothèque.
 
+## Choix par bibliothèque Ether
+
+Dans les réglages d’une bibliothèque Ether créée à partir de sources du catalogue ou d’une collection, le bloc **Ether-Remix → Sources des titres** propose : **Suivre le réglage global** (défaut), **Alkodiques uniquement** ou **Toutes les sources**. Le choix est enregistré immédiatement et l’emporte sur « uniquement les Alkodiques ». Les bibliothèques intégrées Films et Séries n’ont pas ce réglage.
+
+- Il s’applique à la grille de la bibliothèque, à ses compteurs dans les applications et dans la console, à ses listes d’épisodes et à ses rangées recommandées. L’accueil et la recherche (générale ou lancée depuis la bibliothèque) suivent encore le réglage global. L’onglet Règles compte, lui, tous les titres des règles, sans filtre Remix.
+- Rangées : « Toutes les sources » concerne surtout les rangées de collections. Les rangées calculées par Ether (tendances, populaires, suggestions) partent d’un choix de titres établi avec le réglage global. La page ouverte depuis une rangée de collection (« tout voir ») suit aussi le réglage global.
+- « Toutes les sources » lève seulement la limite Alkodiques : « catalogue en français » et « lisible uniquement » continuent de s’appliquer.
+- « Alkodiques uniquement » sans le réglage global ne montre pas les titres sous les seuils de popularité et de votes.
+- Les priorités de lecture ne changent pas.
+
+### Toutes langues
+
+Le même bloc propose **Toutes langues** : la grille, les listes d’épisodes et les rangées de collections de la bibliothèque montrent aussi les titres sans version française. Films, Séries et l’accueil ne changent pas.
+
+- L’activation demande une confirmation, qui indique le nombre de titres et l’état de la recherche automatique de releases.
+- Les titres deviennent des **exceptions de langue** : si la recherche automatique est active, ils sont cherchés (appels externes). Seuls les 2 000 premiers titres prioritaires du serveur passent avant le reste, les priorités choisies à la main d’abord ; un titre présent dans plusieurs listes ne compte et n’est cherché qu’une fois. Sinon rien n’est cherché ; avec « lisible uniquement », seuls les titres ayant déjà une source connue apparaissent. L’activer plus tard les fait chercher sans nouvelle confirmation.
+- Limite : **20 000 titres** par bibliothèque. Au-delà, l’activation est refusée ; une bibliothèque qui dépasse ensuite la limite est suspendue (aucune exception) jusqu’à repasser dessous.
+- Suivi : **Ether-Remix → Indexation → Bibliothèques en toutes langues** liste ces bibliothèques, leur état et, page par page, les titres que l’option ajoute (source connue, cherché sans résultat ou jamais cherché). « Titres prioritaires », au-dessus, ne compte que les priorités choisies à la main.
+- Sur chaque bibliothèque de ce bloc : **niveau de priorité**, **Chercher maintenant** (jamais cherchés d’abord, 2 000 au plus), **Actualiser** et **Désactiver la recherche**. **Désactiver la recherche** existe aussi sur chaque collection et bibliothèque Remix de « Indexation des collections », avec confirmation. Désactivée, l’indexeur ne cherche plus du tout les titres concernés, y compris ceux présents aussi ailleurs ; ils restent affichés, la lecture et la recherche faite par un spectateur dans une application restent actives, et les imports ne changent pas.
+- Les deux blocs permettent de cocher des lignes, ou **Tout sélectionner** (toute la liste filtrée, même au-delà des 50 affichées), puis d’agir sur la sélection : désactiver, activer, régler la priorité, chercher maintenant, actualiser.
+- Avant un retour à une image antérieure, remettre à **Normale** les priorités des bibliothèques « toutes langues » (l’ancienne version les appliquerait à la bibliothèque Remix de même numéro). Les recherches désactivées y sont ignorées.
+- La liste est relue après un changement du réglage puis périodiquement : l’effet peut prendre quelques instants. Un titre qui quitte une bibliothèque reste exempté pendant quelques relectures ; désactiver l’option le retire à la relecture suivante.
+- Une exception vaut pour le titre : ses releases en VO sont aussi acceptées s’il est lu depuis Films ou Séries. Avec des profils qualité actifs, ce sont eux qui décident des releases retenues.
+
 ## Bibliothèques limitées aux Alkodiques
 
 Dans l’éditeur d’une bibliothèque Remix, ouvrez **Contenus visibles** et cochez **Seulement les titres disponibles sur Alkodiques**. La source doit être active et configurée. Le filtre croise les collections de cette bibliothèque avec les références Alkodiques acceptées par Remix lors de la synchronisation ou des recherches SFR, quelle que soit leur source. Il s’applique aux rangées, à la recherche limitée à la bibliothèque et aux compteurs, avant pagination, avec les règles de visibilité et les droits habituels.

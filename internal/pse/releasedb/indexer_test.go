@@ -205,7 +205,7 @@ func TestLocalVideosNeverReachRemoteIndexers(t *testing.T) {
 	s.urgent[core.TypeMovie] = []core.Title{local}
 	s.prio[core.TypeMovie] = []core.Title{local}
 	s.d.Priority = func(context.Context, core.MediaType) []PriorityKey { return nil }
-	if _, ok, err := s.nextPriority(t.Context(), core.TypeMovie, time.Now()); err != nil || ok {
+	if _, ok, err := s.nextPriority(t.Context(), core.TypeMovie, time.Now(), nil); err != nil || ok {
 		t.Fatal(ok, err)
 	}
 }

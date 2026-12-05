@@ -27,6 +27,9 @@ CREATE TABLE pse_theme_priority (
 const (
 	PriorityCollection = "collection"
 	PriorityLibrary    = "library"
+	// PriorityEther : bibliothèque Ether « toutes langues » (ses numéros
+	// sont distincts de ceux des bibliothèques Remix).
+	PriorityEther = "ether"
 )
 
 // MaxPriorityLevel est le niveau le plus haut.
@@ -42,6 +45,10 @@ type Priority struct {
 
 // targetKeys renvoie les titres d'une cible.
 func (s *Service) targetKeys(ctx context.Context, kind, id string) []core.RatingKey {
+	if kind == PriorityEther {
+		keys, _ := s.etherKeys(ctx, id)
+		return keys
+	}
 	if s.cols == nil {
 		return nil
 	}
@@ -62,6 +69,41 @@ func (s *Service) targetKeys(ctx context.Context, kind, id string) []core.Rating
 		}
 	}
 	return out
+}
+
+func (s *Service) etherKeys(ctx context.Context, id string) ([]core.RatingKey, bool) {
+	if h := s.priorityHooks(); h.EtherKeys != nil {
+		return h.EtherKeys(ctx, id)
+	}
+	return nil, false
+}
+
+// PruneEtherPriorities efface les priorités et recherches désactivées des
+// bibliothèques Ether qui n'ont plus l'option.
+func (s *Service) PruneEtherPriorities(ctx context.Context, keep func(id string) bool) error {
+	ps, err := s.loadPriorities(ctx)
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		if p.Kind == PriorityEther && !keep(p.ID) {
+			if _, err := s.db.ExecContext(ctx, `DELETE FROM pse_theme_priority WHERE kind=? AND target=?`, p.Kind, p.ID); err != nil {
+				return err
+			}
+		}
+	}
+	off, err := s.SearchOff(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range off {
+		if t.Kind == PriorityEther && !keep(t.ID) {
+			if _, err := s.db.ExecContext(ctx, `DELETE FROM pse_theme_nosearch WHERE kind=? AND target=?`, t.Kind, t.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) loadPriorities(ctx context.Context) ([]Priority, error) {
@@ -120,59 +162,136 @@ func (s *Service) PriorityLevels(ctx context.Context, typ core.MediaType) map[co
 	return out
 }
 
+// maxTargets borne une action groupée.
+const maxTargets = 1000
+
 func (s *Service) checkTarget(ctx context.Context, kind, id string) error {
-	switch kind {
-	case PriorityCollection:
-		if s.cols == nil {
-			return invalid("collections indisponibles")
+	return s.checkTargets(ctx, []Target{{Kind: kind, ID: id}})
+}
+
+// checkTargets valide toutes les cibles avant d'agir ; les listes ne sont
+// lues qu'une fois.
+func (s *Service) checkTargets(ctx context.Context, targets []Target) error {
+	if len(targets) == 0 {
+		return invalid("aucune cible")
+	}
+	if len(targets) > maxTargets {
+		return invalid("%d cibles au plus par action", maxTargets)
+	}
+	var collections, libraries map[string]bool
+	for _, t := range targets {
+		switch t.Kind {
+		case PriorityCollection:
+			if collections == nil {
+				if s.cols == nil {
+					return invalid("collections indisponibles")
+				}
+				specs, err := s.cols.ListSpecs(ctx)
+				if err != nil {
+					return err
+				}
+				collections = map[string]bool{}
+				for _, sp := range specs {
+					if sp.OwnerUserID == 0 {
+						collections[sp.ID] = true
+					}
+				}
+			}
+			if !collections[t.ID] {
+				return invalid("collection %s introuvable", t.ID)
+			}
+		case PriorityLibrary:
+			if libraries == nil {
+				libraries = map[string]bool{}
+				for _, l := range s.Libraries() {
+					libraries[strconv.FormatInt(l.ID, 10)] = true
+				}
+			}
+			if !libraries[t.ID] {
+				return invalid("bibliothèque %s introuvable", t.ID)
+			}
+		case PriorityEther:
+			if !s.etherOn(ctx, t.ID) {
+				return invalid("bibliothèque %s sans « toutes langues »", t.ID)
+			}
+		default:
+			return invalid("cible « collection », « library » ou « ether » attendue")
 		}
-		specs, err := s.cols.ListSpecs(ctx)
-		if err != nil {
+	}
+	return nil
+}
+
+// etherOn évite de lire les titres pour une simple vérification.
+func (s *Service) etherOn(ctx context.Context, id string) bool {
+	if h := s.priorityHooks(); h.EtherOn != nil {
+		return h.EtherOn(id)
+	}
+	_, ok := s.etherKeys(ctx, id)
+	return ok
+}
+
+// applyTargets écrit pour toutes les cibles dans une seule transaction.
+func (s *Service) applyTargets(ctx context.Context, targets []Target, write func(*sql.Tx, Target) error) error {
+	if err := s.checkTargets(ctx, targets); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, t := range targets {
+		if err := write(tx, t); err != nil {
 			return err
 		}
-		for _, sp := range specs {
-			if sp.ID == id && sp.OwnerUserID == 0 {
-				return nil
-			}
-		}
-		return invalid("collection %s introuvable", id)
-	case PriorityLibrary:
-		for _, l := range s.Libraries() {
-			if strconv.FormatInt(l.ID, 10) == id {
-				return nil
-			}
-		}
-		return invalid("bibliothèque %s introuvable", id)
 	}
-	return invalid("cible « collection » ou « library » attendue")
+	return tx.Commit()
 }
 
 // SetPriority enregistre le niveau d'une cible ; le niveau 0 l'efface.
 func (s *Service) SetPriority(ctx context.Context, kind, id string, level int) error {
+	return s.SetPriorities(ctx, []Target{{Kind: kind, ID: id}}, level)
+}
+
+// SetPriorities applique un niveau à plusieurs cibles, toutes ou aucune.
+func (s *Service) SetPriorities(ctx context.Context, targets []Target, level int) error {
 	if level < 0 || level > MaxPriorityLevel {
 		return invalid("niveau de 0 à %d attendu", MaxPriorityLevel)
 	}
-	if err := s.checkTarget(ctx, kind, id); err != nil {
+	return s.applyTargets(ctx, targets, func(tx *sql.Tx, t Target) error {
+		var err error
+		if level == 0 {
+			_, err = tx.ExecContext(ctx, `DELETE FROM pse_theme_priority WHERE kind=? AND target=?`, t.Kind, t.ID)
+		} else {
+			_, err = tx.ExecContext(ctx, `INSERT INTO pse_theme_priority(kind,target,level) VALUES(?,?,?) ON CONFLICT(kind,target) DO UPDATE SET level=excluded.level`, t.Kind, t.ID, level)
+		}
 		return err
-	}
-	var err error
-	if level == 0 {
-		_, err = s.db.ExecContext(ctx, `DELETE FROM pse_theme_priority WHERE kind=? AND target=?`, kind, id)
-	} else {
-		_, err = s.db.ExecContext(ctx, `INSERT INTO pse_theme_priority(kind,target,level) VALUES(?,?,?) ON CONFLICT(kind,target) DO UPDATE SET level=excluded.level`, kind, id, level)
-	}
-	return err
+	})
 }
 
-// SearchKeys renvoie les titres d'une cible, pour « Chercher maintenant ».
-func (s *Service) SearchKeys(ctx context.Context, kind, id string) ([]core.RatingKey, error) {
-	if err := s.checkTarget(ctx, kind, id); err != nil {
+// SearchKeys renvoie les titres des cibles, sans doublon, pour
+// « Chercher maintenant ».
+func (s *Service) SearchKeys(ctx context.Context, targets ...Target) ([]core.RatingKey, error) {
+	if err := s.checkTargets(ctx, targets); err != nil {
 		return nil, err
 	}
-	return s.targetKeys(ctx, kind, id), nil
+	var out []core.RatingKey
+	seen := map[core.RatingKey]bool{}
+	for _, t := range targets {
+		for _, k := range s.targetKeys(ctx, t.Kind, t.ID) {
+			if !seen[k] {
+				seen[k] = true
+				out = append(out, k)
+			}
+		}
+	}
+	return out, nil
 }
 
 func forgetLibraryPriority(ctx context.Context, db *sql.DB, id int64) error {
+	if _, err := db.ExecContext(ctx, `DELETE FROM pse_theme_nosearch WHERE kind=? AND target=?`, PriorityLibrary, strconv.FormatInt(id, 10)); err != nil {
+		return err
+	}
 	_, err := db.ExecContext(ctx, `DELETE FROM pse_theme_priority WHERE kind=? AND target=?`, PriorityLibrary, strconv.FormatInt(id, 10))
 	return err
 }
@@ -182,6 +301,13 @@ type PriorityHooks struct {
 	Search  func(context.Context, []core.RatingKey) (int, error)
 	Changed func()
 	Max     int
+	// EtherKeys donne les titres d'une bibliothèque Ether « toutes
+	// langues » ; false si elle n'a pas l'option.
+	EtherKeys func(context.Context, string) ([]core.RatingKey, bool)
+	// EtherOn dit si une bibliothèque Ether a l'option ; facultatif.
+	EtherOn func(string) bool
+	// EtherAllKeys donne tous les titres, sans limite de nombre.
+	EtherAllKeys func(context.Context, string) ([]core.RatingKey, error)
 }
 
 // SetPriorityHooks enregistre les liens vers l'indexeur.

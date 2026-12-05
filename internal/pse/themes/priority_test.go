@@ -94,3 +94,80 @@ func TestPriorityAPI(t *testing.T) {
 		t.Fatalf("recherche : %d %s", w.Code, w.Body)
 	}
 }
+
+// Une bibliothèque Ether n'est une cible qu'avec « toutes langues ».
+func TestPriorityEtherLibrary(t *testing.T) {
+	ctx := context.Background()
+	s, err := New(ctx, store.OpenTest(t), &fakeCols{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	s.SetPriorityHooks(PriorityHooks{EtherKeys: func(_ context.Context, id string) ([]core.RatingKey, bool) {
+		if id != "7" || !enabled {
+			return nil, false
+		}
+		return []core.RatingKey{core.MovieKey(1)}, true
+	}})
+	if err := s.SetPriority(ctx, PriorityEther, "8", 1); err == nil {
+		t.Fatal("bibliothèque sans l'option acceptée")
+	}
+	if err := s.SetPriority(ctx, PriorityEther, "7", 2); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.PriorityLevels(ctx, core.TypeMovie); got[core.MovieKey(1)] != 2 {
+		t.Fatalf("niveaux = %v", got)
+	}
+	enabled = false
+	if err := s.PruneEtherPriorities(ctx, func(string) bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	if ps, _, _ := s.Priorities(ctx); len(ps) != 0 {
+		t.Fatalf("priorité restée : %+v", ps)
+	}
+}
+
+// Recherche désactivée : les titres de la cible sont exclus.
+func TestSearchOff(t *testing.T) {
+	ctx := context.Background()
+	cols := &fakeCols{specs: []core.CollectionSpec{{ID: "a"}}, keys: map[string][]core.RatingKey{"a": {core.MovieKey(1)}}}
+	s, err := New(ctx, store.OpenTest(t), cols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSearchOff(ctx, PriorityCollection, "z", true); err == nil {
+		t.Fatal("cible inconnue acceptée")
+	}
+	for _, off := range []bool{true, true, false} {
+		if err := s.SetSearchOff(ctx, PriorityCollection, "a", off); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.ExcludedKeys(ctx)
+		if err != nil || got[core.MovieKey(1)] != off {
+			t.Fatalf("off=%v : %v %v", off, got, err)
+		}
+	}
+}
+
+// Action groupée : cibles validées avant d'agir, titres sans doublon.
+func TestSearchKeysTargets(t *testing.T) {
+	ctx := context.Background()
+	cols := &fakeCols{specs: []core.CollectionSpec{{ID: "a"}, {ID: "b"}}, keys: map[string][]core.RatingKey{
+		"a": {core.MovieKey(1), core.MovieKey(2)}, "b": {core.MovieKey(2), core.MovieKey(3)},
+	}}
+	s, err := New(ctx, store.OpenTest(t), cols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := Target{PriorityCollection, "a"}, Target{PriorityCollection, "b"}
+	keys, err := s.SearchKeys(ctx, a, b)
+	if err != nil || len(keys) != 3 {
+		t.Fatalf("%v %v", keys, err)
+	}
+	if _, err := s.SearchKeys(ctx, a, Target{PriorityCollection, "z"}); err == nil {
+		t.Fatal("cible inconnue acceptée")
+	}
+	if _, err := s.SearchKeys(ctx); err == nil {
+		t.Fatal("liste vide acceptée")
+	}
+}

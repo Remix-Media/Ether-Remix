@@ -69,6 +69,12 @@ type pseRuntime struct {
 	themes            *themes.Service
 	// exemptKick relance la mise à jour des exceptions de langue.
 	exemptKick chan struct{}
+	// libraryLang : titres des bibliothèques Ether « toutes langues » (mu).
+	libraryLang pseLangState
+	// noIndex : titres que l'indexeur ne cherche pas ; nil : à relire.
+	noIndexGen atomic.Uint64
+	noIndexMu  sync.Mutex
+	noIndex    pseNoIndex
 	// seerrSig résume les derniers titres SeerrCatalog rangés.
 	seerrSig  atomic.Value
 	lfmOnce   sync.Once
@@ -312,6 +318,7 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 			return "La HiFi API répond", err
 		},
 	})
+	libraryOptionsAPI := a.pseLibraryOptionsAPI()
 	var themeAPI http.Handler = http.NotFoundHandler()
 	if th := a.pseThemes(); th != nil {
 		var creator themes.Creator
@@ -406,6 +413,14 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 		}
 		if r.URL.Path == "/quality" || strings.HasPrefix(r.URL.Path, "/quality/") {
 			http.StripPrefix("/quality", qualityAPI).ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/library-lang/") {
+			http.StripPrefix("/library-lang", http.HandlerFunc(a.pseLibraryLangAPI)).ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/library-options/") {
+			http.StripPrefix("/library-options", libraryOptionsAPI).ServeHTTP(w, r)
 			return
 		}
 		if r.URL.Path == "/themes" || strings.HasPrefix(r.URL.Path, "/themes/") {
