@@ -50,7 +50,7 @@ func TestIndexerExcluded(t *testing.T) {
 	}
 	// « Chercher maintenant » l'ignore, la recherche d'un spectateur non.
 	failure = nil
-	s.urgent = nil
+	s.urgent = map[core.MediaType][]core.Title{}
 	if n, err := s.SearchNow(ctx, []core.RatingKey{hidden}); err != nil || n != 0 {
 		t.Fatalf("SearchNow = %d, %v", n, err)
 	}
