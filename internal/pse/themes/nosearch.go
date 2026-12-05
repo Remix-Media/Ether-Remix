@@ -2,6 +2,8 @@ package themes
 
 import (
 	"context"
+	"database/sql"
+	"strconv"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/store"
@@ -46,16 +48,56 @@ func (s *Service) SearchOff(ctx context.Context) ([]Target, error) {
 
 // SetSearchOff désactive ou réactive la recherche d'une cible.
 func (s *Service) SetSearchOff(ctx context.Context, kind, id string, off bool) error {
-	if err := s.checkTarget(ctx, kind, id); err != nil {
-		return err
-	}
-	var err error
+	return s.SetSearchOffs(ctx, []Target{{Kind: kind, ID: id}}, off)
+}
+
+// SetSearchOffs applique le même réglage à plusieurs cibles, toutes ou aucune.
+func (s *Service) SetSearchOffs(ctx context.Context, targets []Target, off bool) error {
+	query := `DELETE FROM pse_theme_nosearch WHERE kind=? AND target=?`
 	if off {
-		_, err = s.db.ExecContext(ctx, `INSERT INTO pse_theme_nosearch(kind,target) VALUES(?,?) ON CONFLICT(kind,target) DO NOTHING`, kind, id)
-	} else {
-		_, err = s.db.ExecContext(ctx, `DELETE FROM pse_theme_nosearch WHERE kind=? AND target=?`, kind, id)
+		query = `INSERT INTO pse_theme_nosearch(kind,target) VALUES(?,?) ON CONFLICT(kind,target) DO NOTHING`
 	}
-	return err
+	return s.applyTargets(ctx, targets, func(tx *sql.Tx, t Target) error {
+		_, err := tx.ExecContext(ctx, query, t.Kind, t.ID)
+		return err
+	})
+}
+
+type memberReader interface {
+	PSEMembers(ctx context.Context, id string) ([]core.RatingKey, error)
+}
+
+// memberKeys est targetKeys avec ses erreurs, pour une collection ou une
+// bibliothèque Remix.
+func (s *Service) memberKeys(ctx context.Context, t Target) ([]core.RatingKey, error) {
+	reader, ok := s.cols.(memberReader)
+	if !ok {
+		return s.targetKeys(ctx, t.Kind, t.ID), nil
+	}
+	if t.Kind == PriorityCollection {
+		return reader.PSEMembers(ctx, t.ID)
+	}
+	var out []core.RatingKey
+	for _, l := range s.Libraries() {
+		if strconv.FormatInt(l.ID, 10) != t.ID {
+			continue
+		}
+		if l.ContentMode == ContentAlko {
+			keys, err := s.AlkoKeys(ctx, l.Type)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, keys...)
+		}
+		for _, c := range l.Collections {
+			keys, err := reader.PSEMembers(ctx, c)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, keys...)
+		}
+	}
+	return out, nil
 }
 
 // ExcludedKeys renvoie les titres à ne pas chercher.
@@ -74,8 +116,8 @@ func (s *Service) ExcludedKeys(ctx context.Context) (map[core.RatingKey]bool, er
 					return nil, err
 				}
 			}
-		} else {
-			keys = s.targetKeys(ctx, t.Kind, t.ID)
+		} else if keys, err = s.memberKeys(ctx, t); err != nil {
+			return nil, err
 		}
 		for _, k := range keys {
 			out[k] = true

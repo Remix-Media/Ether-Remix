@@ -2,6 +2,7 @@ package collections
 
 import (
 	"context"
+	"errors"
 	"strconv"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -32,6 +33,27 @@ func (s *Service) PSEKeys(ctx context.Context, id string, user *core.User) []cor
 		return nil
 	}
 	return keys
+}
+
+// PSEMembers est PSEKeys pour les exclusions de l'indexeur : une erreur est
+// rendue, au lieu de passer pour une collection vide. Une collection
+// supprimée ou pas encore construite n'a aucun titre.
+func (s *Service) PSEMembers(ctx context.Context, id string) ([]core.RatingKey, error) {
+	row, err := s.rowByID(ctx, id)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if row.owner != 0 {
+		return nil, nil
+	}
+	keys, err := s.pseServeMembers(ctx, row, nil, false)
+	if errors.Is(err, errNotBuilt) {
+		return nil, nil
+	}
+	return keys, err
 }
 
 // PSEQualityKeys uses the materialized membership before visibility/quality

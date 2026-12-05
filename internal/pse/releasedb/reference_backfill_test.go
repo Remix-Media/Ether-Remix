@@ -18,7 +18,7 @@ func TestReferenceBackfillRevisitsOldMetadataAndEpisodes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	q, ok, err := e.s.nextReferenceBackfill(e.ctx, core.TypeShow, e.now)
+	q, ok, err := e.s.nextReferenceBackfill(e.ctx, core.TypeShow, e.now, nil)
 	if err != nil || !ok || q.Key != ep || q.Type != core.TypeEpisode || q.Season != 2 || q.Episode != 3 {
 		t.Fatalf("episode %+v %v %v", q, ok, err)
 	}
@@ -35,7 +35,7 @@ func TestReferenceBackfillRevisitsOldMetadataAndEpisodes(t *testing.T) {
 	missing.ID = "missing"
 	missing.StreamURL = ""
 	e.stub.rels["a"] = []core.Release{good, wrong, missing}
-	q, ok, err = e.s.nextReferenceBackfill(e.ctx, core.TypeMovie, e.now)
+	q, ok, err = e.s.nextReferenceBackfill(e.ctx, core.TypeMovie, e.now, nil)
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
@@ -46,7 +46,7 @@ func TestReferenceBackfillRevisitsOldMetadataAndEpisodes(t *testing.T) {
 		t.Fatalf("captured %d", len(captured))
 	}
 	// A failure to save a source reference keeps the title queued, with backoff.
-	if _, ok, err = e.s.nextReferenceBackfill(e.ctx, core.TypeMovie, e.now); err != nil || ok {
+	if _, ok, err = e.s.nextReferenceBackfill(e.ctx, core.TypeMovie, e.now, nil); err != nil || ok {
 		t.Fatal("busy loop", ok, err)
 	}
 	e.s.d.ReferenceReady = func(context.Context, core.RatingKey) bool { return true }

@@ -219,16 +219,9 @@ func (s *Service) Handler(creator Creator, changed func()) http.Handler {
 		if !decode(w, r, &body) {
 			return
 		}
-		targets := body.list()
-		if err := s.checkTargets(r.Context(), targets); err != nil {
+		if err := s.SetPriorities(r.Context(), body.list(), body.Level); err != nil {
 			fail(w, err)
 			return
-		}
-		for _, t := range targets {
-			if err := s.SetPriority(r.Context(), t.Kind, t.ID, body.Level); err != nil {
-				fail(w, err)
-				return
-			}
 		}
 		if h := s.priorityHooks(); h.Changed != nil {
 			h.Changed()
@@ -244,16 +237,9 @@ func (s *Service) Handler(creator Creator, changed func()) http.Handler {
 		if !decode(w, r, &body) {
 			return
 		}
-		targets := body.list()
-		if err := s.checkTargets(r.Context(), targets); err != nil {
+		if err := s.SetSearchOffs(r.Context(), body.list(), body.Off); err != nil {
 			fail(w, err)
 			return
-		}
-		for _, t := range targets {
-			if err := s.SetSearchOff(r.Context(), t.Kind, t.ID, body.Off); err != nil {
-				fail(w, err)
-				return
-			}
 		}
 		if h := s.priorityHooks(); h.Changed != nil {
 			h.Changed()

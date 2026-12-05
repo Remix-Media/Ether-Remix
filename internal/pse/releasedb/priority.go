@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -128,13 +129,19 @@ func (s *Service) SearchNow(ctx context.Context, keys []core.RatingKey) (int, er
 	if !s.d.Settings.Enabled || len(s.d.Settings.Types) == 0 {
 		return 0, ErrIndexerOff
 	}
+	off, err := s.exclusions(ctx)
+	if err != nil {
+		return 0, err
+	}
+	// Retirés avant la limite et la remise à échéance.
+	keys = slices.DeleteFunc(slices.Clone(keys), func(k core.RatingKey) bool { return excluded(off, k) })
 	if len(keys) > priorityMax {
 		keys = keys[:priorityMax]
 	}
 	if err := s.st.clearDue(ctx, keys); err != nil {
 		return 0, err
 	}
-	return s.enqueue(ctx, keys, 0)
+	return s.enqueue(ctx, keys, 0, false)
 }
 
 // searchRetry : un titre cherché par un spectateur, déjà indexé sans
@@ -150,7 +157,7 @@ const (
 )
 
 // SearchSoon met en tête de file les premiers titres d'une recherche
-// Plex ou Jellyfin. Seuls les titres jamais indexés, ou sans release et
+// Plex ou Jellyfin, même désactivés : le spectateur le demande. Seuls les titres jamais indexés, ou sans release et
 // indexés depuis plus de searchRetry, sont ajoutés : les autres gardent
 // leur échéance normale. Les budgets par source restent appliqués.
 func (s *Service) SearchSoon(ctx context.Context, keys []core.RatingKey) (int, error) {
@@ -179,7 +186,7 @@ func (s *Service) SearchSoon(ctx context.Context, keys []core.RatingKey) (int, e
 	if len(want) == 0 {
 		return 0, nil
 	}
-	return s.enqueue(ctx, want, urgentMax)
+	return s.enqueue(ctx, want, urgentMax, true)
 }
 
 // searchStale indique qu'un titre n'a jamais été indexé, ou n'a rien
@@ -198,15 +205,13 @@ func (s *Store) searchStale(ctx context.Context, key core.RatingKey, now time.Ti
 }
 
 // enqueue ajoute des titres à la file « Chercher maintenant », sans
-// doublon ; limit borne la file par type (0 : sans limite).
-func (s *Service) enqueue(ctx context.Context, keys []core.RatingKey, limit int) (int, error) {
+// doublon ; limit borne la file par type (0 : sans limite). viewer marque
+// une demande d'un spectateur.
+func (s *Service) enqueue(ctx context.Context, keys []core.RatingKey, limit int, viewer bool) (int, error) {
 	added := 0
 	for _, typ := range s.d.Settings.Types {
 		var want []core.RatingKey
 		for _, k := range keys {
-			if s.excluded(ctx, k) {
-				continue
-			}
 			if (typ == core.TypeMovie && k.Kind() == core.KindMovie) || (typ == core.TypeShow && k.Kind() == core.KindShow) {
 				want = append(want, k)
 			}
@@ -231,6 +236,12 @@ func (s *Service) enqueue(ctx context.Context, keys []core.RatingKey, limit int)
 				queued[t.Key] = true
 				s.urgent[typ] = append(s.urgent[typ], t)
 				added++
+			}
+			if viewer {
+				if s.viewer == nil {
+					s.viewer = map[core.RatingKey]bool{}
+				}
+				s.viewer[t.Key] = true
 			}
 		}
 		s.mu.Unlock()

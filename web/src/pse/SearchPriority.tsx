@@ -14,6 +14,7 @@ import { getLocale } from "../i18n";
 import { api, apiFetch } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { BulkActions, targetKey } from "./BulkActions";
+import { levelOptions, type TargetKind } from "./priorityLevels";
 import type { ThemeData } from "./ThemeLibraries";
 
 /**
@@ -27,7 +28,7 @@ const VISIBLE = 50;
 /** Prévient la liste qu'un import vient de changer les priorités. */
 export const PRIORITY_CHANGED = "pse-search-priority-changed";
 
-export type TargetKind = "collection" | "library" | "ether";
+export { levelOptions, type TargetKind };
 
 interface PriorityRow {
   kind: TargetKind;
@@ -53,24 +54,6 @@ export interface Target {
   titles?: number;
 }
 
-export const levelOptions = () => [
-  { value: 0, label: L("Normale", "Normal") },
-  {
-    value: 1,
-    label: L(
-      "Prioritaire (sans release : retente après 1 jour)",
-      "High (no release: retry after 1 day)",
-    ),
-  },
-  {
-    value: 2,
-    label: L(
-      "Maximale (sans release : retente après 6 h)",
-      "Maximum (no release: retry after 6 h)",
-    ),
-  },
-];
-
 /** Applique un niveau à une collection ou une bibliothèque. */
 export function setSearchPriority(kind: TargetKind, id: string, level: number) {
   return apiFetch<PriorityData>(ENDPOINT + "priority", {
@@ -92,8 +75,8 @@ export async function toggleSearchOff(kind: TargetKind, id: string, name: string
     const ok = await confirmDialog({
       title: L(`Désactiver la recherche de « ${name} » ?`, `Disable search for “${name}”?`),
       message: L(
-        "L’indexeur ne cherchera plus aucun de ses titres, y compris ceux présents aussi dans une autre collection ou bibliothèque. Ils restent affichés, la lecture garde sa propre recherche et les imports ne changent pas.",
-        "The indexer will no longer search any of its titles, including those also in another collection or library. They stay visible, playback still searches and imports are unchanged.",
+        "L’indexeur ne cherchera plus aucun de ses titres, y compris ceux présents aussi dans une autre collection ou bibliothèque. Ils restent affichés, la lecture et la recherche d’un spectateur restent actives, et les imports ne changent pas.",
+        "The indexer will no longer search any of its titles, including those also in another collection or library. They stay visible, playback and viewer searches still run and imports are unchanged.",
       ),
       confirmLabel: L("Désactiver", "Disable"),
       cancelLabel: L("Annuler", "Cancel"),
@@ -269,6 +252,7 @@ export function SearchPriority() {
             }}
             onDone={() => prio.reload()}
             disabled={busy !== null}
+            onBusy={(on) => setBusy(on ? "bulk" : null)}
           />
           {targets.slice(0, VISIBLE).map((t) => {
             const key = targetKey(t);

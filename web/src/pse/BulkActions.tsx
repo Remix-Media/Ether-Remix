@@ -2,7 +2,7 @@ import { Button, Checkbox, Select, confirmDialog, toast } from "@braedonsaunders
 import { useState } from "react";
 import { getLocale } from "../i18n";
 import { apiFetch, errorMessage } from "../lib/api";
-import { levelOptions, type TargetKind } from "./SearchPriority";
+import { levelOptions, type TargetKind } from "./priorityLevels";
 
 /** Actions sur plusieurs collections ou bibliothèques cochées. */
 
@@ -20,6 +20,7 @@ export function BulkActions<T extends BulkTarget>({
   refresh,
   onDone,
   disabled,
+  onBusy,
 }: {
   /** Toutes les cibles de la liste, y compris celles non affichées. */
   targets: T[];
@@ -29,6 +30,8 @@ export function BulkActions<T extends BulkTarget>({
   refresh: (selected: T[]) => Promise<void>;
   onDone: () => void;
   disabled?: boolean;
+  /** Bloque les boutons des lignes pendant une action groupée. */
+  onBusy: (busy: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
   // Seules les cibles encore listées (filtre compris) sont concernées.
@@ -39,6 +42,7 @@ export function BulkActions<T extends BulkTarget>({
 
   const run = async (action: () => Promise<string>) => {
     setBusy(true);
+    onBusy(true);
     try {
       const done = await action();
       if (done) toast.success(done);
@@ -48,6 +52,7 @@ export function BulkActions<T extends BulkTarget>({
       // Une action interrompue a pu s'appliquer en partie.
       onDone();
       setBusy(false);
+      onBusy(false);
     }
   };
   const send = <R,>(path: string, method: string, list: T[], extra: object = {}) =>
@@ -66,8 +71,8 @@ export function BulkActions<T extends BulkTarget>({
         !(await confirm(
           L(`Désactiver la recherche (${n}) ?`, `Disable search (${n})?`),
           L(
-            "L’indexeur ne cherchera plus aucun titre de la sélection, y compris ceux présents aussi ailleurs. Ils restent affichés, la lecture garde sa propre recherche et les imports ne changent pas.",
-            "The indexer will no longer search any title of the selection, including those also found elsewhere. They stay visible, playback still searches and imports are unchanged.",
+            "L’indexeur ne cherchera plus aucun titre de la sélection, y compris ceux présents aussi ailleurs. Ils restent affichés, la lecture et la recherche d’un spectateur restent actives, et les imports ne changent pas.",
+            "The indexer will no longer search any title of the selection, including those also found elsewhere. They stay visible, playback and viewer searches still run and imports are unchanged.",
           ),
           L("Désactiver", "Disable"),
         ))

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -95,9 +96,10 @@ type Deps struct {
 	// Priority renvoie les titres à indexer avant le reste du catalogue
 	// (bibliothèques à thème, priorités de la console) ; facultatif.
 	Priority func(context.Context, core.MediaType) []PriorityKey
-	// Excluded désigne les titres à ne jamais chercher (clé d'un film ou
-	// d'une série) ; facultatif.
-	Excluded func(context.Context, core.RatingKey) bool
+	// Excluded liste les titres que l'indexeur ne cherche pas de lui-même
+	// (clés de films et de séries) ; facultatif. En cas d'erreur, rien n'est
+	// cherché et les files restent intactes.
+	Excluded func(context.Context) (map[core.RatingKey]bool, error)
 	Now      func() time.Time
 	Logger   *slog.Logger
 	Settings Settings
@@ -114,6 +116,9 @@ type Service struct {
 	prioAt   map[core.MediaType]time.Time
 	levels   map[core.RatingKey]int
 	urgent   map[core.MediaType][]core.Title // « Chercher maintenant »
+	// viewer : titres de urgent demandés par un spectateur, cherchés même
+	// désactivés.
+	viewer map[core.RatingKey]bool
 	turn     int
 	done     int
 	stop     context.CancelFunc
@@ -349,20 +354,29 @@ func (s *Service) sources() []source {
 	return out
 }
 
-// excluded : un épisode ou une saison suit sa série.
-func (s *Service) excluded(ctx context.Context, key core.RatingKey) bool {
+func (s *Service) exclusions(ctx context.Context) (map[core.RatingKey]bool, error) {
 	if s.d.Excluded == nil {
-		return false
+		return nil, nil
 	}
+	return s.d.Excluded(ctx)
+}
+
+// excluded : un épisode ou une saison suit sa série.
+func excluded(off map[core.RatingKey]bool, key core.RatingKey) bool {
 	if k := key.Kind(); k == core.KindEpisode || k == core.KindSeason {
 		key = core.ShowKey(key.TMDB())
 	}
-	return s.d.Excluded(ctx, key)
+	return off[key]
 }
 
 // next choisit le prochain titre à échéance, en alternant films et séries
 // et en parcourant le catalogue par popularité décroissante.
 func (s *Service) next(ctx context.Context) (core.Title, error) {
+	// Lu une fois, avant de retirer quoi que ce soit d'une file.
+	off, err := s.exclusions(ctx)
+	if err != nil {
+		return core.Title{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	types := s.d.Settings.Types
@@ -373,13 +387,13 @@ func (s *Service) next(ctx context.Context) (core.Title, error) {
 		// Alternate recovery with the normal catalogue so a large old index
 		// cannot indefinitely starve new titles or explicit priorities.
 		if (s.turn-1)/len(types)%2 == 0 {
-			if t, ok, err := s.nextReferenceBackfill(ctx, typ, now); err != nil {
+			if t, ok, err := s.nextReferenceBackfill(ctx, typ, now, off); err != nil {
 				return core.Title{}, err
-			} else if ok && !s.excluded(ctx, t.Key) {
+			} else if ok {
 				return t, nil
 			}
 		}
-		if t, ok, err := s.nextPriority(ctx, typ, now); err != nil {
+		if t, ok, err := s.nextPriority(ctx, typ, now, off); err != nil {
 			return core.Title{}, err
 		} else if ok {
 			return t, nil
@@ -395,7 +409,7 @@ func (s *Service) next(ctx context.Context) (core.Title, error) {
 			}
 			t := s.queue[typ][0]
 			s.queue[typ] = s.queue[typ][1:]
-			if t.Key.Kind() == core.KindLocal || s.excluded(ctx, t.Key) {
+			if t.Key.Kind() == core.KindLocal || excluded(off, t.Key) {
 				continue
 			}
 			due, err := s.st.dueAt(ctx, t.Key)
@@ -412,11 +426,13 @@ func (s *Service) next(ctx context.Context) (core.Title, error) {
 
 // nextPriority renvoie le prochain titre prioritaire à échéance. La liste
 // est relue au plus toutes les 30 minutes.
-func (s *Service) nextPriority(ctx context.Context, typ core.MediaType, now time.Time) (core.Title, bool, error) {
+func (s *Service) nextPriority(ctx context.Context, typ core.MediaType, now time.Time, off map[core.RatingKey]bool) (core.Title, bool, error) {
 	for len(s.urgent[typ]) > 0 {
 		t := s.urgent[typ][0]
 		s.urgent[typ] = s.urgent[typ][1:]
-		if t.Key.Kind() == core.KindLocal || s.excluded(ctx, t.Key) {
+		viewer := s.viewer[t.Key]
+		delete(s.viewer, t.Key)
+		if t.Key.Kind() == core.KindLocal || !viewer && excluded(off, t.Key) {
 			continue
 		}
 		return t, true, nil
@@ -426,7 +442,9 @@ func (s *Service) nextPriority(ctx context.Context, typ core.MediaType, now time
 	}
 	if len(s.prio[typ]) == 0 && now.Sub(s.prioAt[typ]) >= priorityEvery {
 		s.prioAt[typ] = now
-		keys, levels := orderPriority(s.d.Priority(ctx, typ))
+		// Retirés avant la limite : ils n'y prennent pas de place.
+		wanted := slices.DeleteFunc(s.d.Priority(ctx, typ), func(p PriorityKey) bool { return excluded(off, p.Key) })
+		keys, levels := orderPriority(wanted)
 		for k, l := range levels {
 			s.levels[k] = l
 		}
@@ -443,7 +461,7 @@ func (s *Service) nextPriority(ctx context.Context, typ core.MediaType, now time
 	for len(s.prio[typ]) > 0 {
 		t := s.prio[typ][0]
 		s.prio[typ] = s.prio[typ][1:]
-		if t.Key.Kind() == core.KindLocal || s.excluded(ctx, t.Key) {
+		if t.Key.Kind() == core.KindLocal || excluded(off, t.Key) {
 			continue
 		}
 		due, err := s.st.dueFor(ctx, t.Key, s.levels[t.Key])

@@ -49,7 +49,11 @@ func (a *App) pseThemes() *themes.Service {
 		}
 		frontend.SetPSEThemes(svc)
 		if a.collections != nil {
-			a.collections.SetBuiltHook(frontend.BumpPSEThemesGeneration)
+			a.collections.SetBuiltHook(func() {
+				frontend.BumpPSEThemesGeneration()
+				// Le contenu d'une collection désactivée a pu changer.
+				a.pseNoIndexReset()
+			})
 		}
 		if svc != nil {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -233,6 +237,7 @@ func (a *App) psePriorityHooks(rt *pseRuntime) themes.PriorityHooks {
 	return themes.PriorityHooks{
 		Max:          releasedb.PriorityMax,
 		EtherKeys:    a.pseEtherPriorityKeys,
+		EtherOn:      pseEtherOn,
 		EtherAllKeys: a.pseEtherAllKeys,
 		Changed: func() {
 			a.pseNoIndexReset()

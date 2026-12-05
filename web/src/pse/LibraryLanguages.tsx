@@ -158,6 +158,7 @@ export function LibraryLanguages() {
                 prio.reload();
               }}
               disabled={busy || !prio.data}
+              onBusy={setBusy}
             />
             {data.libraries.map((lib) => (
               <div key={lib.id} className="space-y-2 rounded-lg border border-border p-3">

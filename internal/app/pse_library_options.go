@@ -76,30 +76,53 @@ func (a *App) pseIndexerService() *releasedb.Service {
 	return rt.indexer
 }
 
-// pseNoIndexReset fait relire les titres à ne pas chercher.
-func (a *App) pseNoIndexReset() { pseRuntimeOf(a).noIndex.Store(nil) }
+// pseNoIndex : dernière lecture des titres à ne pas chercher.
+type pseNoIndex struct {
+	loaded bool
+	gen    uint64
+	keys   map[core.RatingKey]bool
+	err    error
+	at     time.Time
+}
 
-// pseNotIndexed désigne les titres d'une collection ou d'une bibliothèque
-// dont la recherche est désactivée. La liste est lue au premier besoin :
-// l'indexeur ne cherche rien avant de la connaître. En cas d'erreur, rien
-// n'est cherché.
-func (a *App) pseNotIndexed(ctx context.Context, key core.RatingKey) bool {
+// pseNoIndexRetry : délai avant de relire après une erreur.
+const pseNoIndexRetry = 10 * time.Second
+
+// pseNoIndexReset fait relire les titres à ne pas chercher. Une lecture en
+// cours est alors périmée.
+func (a *App) pseNoIndexReset() { pseRuntimeOf(a).noIndexGen.Add(1) }
+
+// pseNotIndexed liste les titres des collections et bibliothèques dont la
+// recherche est désactivée (la carte renvoyée n'est jamais modifiée). La
+// liste est lue au premier besoin.
+func (a *App) pseNotIndexed(ctx context.Context) (map[core.RatingKey]bool, error) {
 	rt := pseRuntimeOf(a)
-	m := rt.noIndex.Load()
-	if m == nil {
-		th := a.pseThemesIfReady()
-		if th == nil {
-			return false
-		}
-		out, err := th.ExcludedKeys(ctx)
-		if err != nil {
-			a.log.Warn("titres exclus de l'indexation illisibles", "err", err)
-			return true
-		}
-		m = &out
-		rt.noIndex.Store(m)
+	rt.noIndexMu.Lock()
+	defer rt.noIndexMu.Unlock()
+	c := rt.noIndex
+	gen := rt.noIndexGen.Load()
+	if c.loaded && c.gen == gen && (c.err == nil || time.Since(c.at) < pseNoIndexRetry) {
+		return c.keys, c.err
 	}
-	return (*m)[key]
+	c = pseNoIndex{loaded: true, gen: gen, at: time.Now()}
+	if th := a.pseThemes(); th != nil {
+		c.keys, c.err = th.ExcludedKeys(ctx)
+	} else if a.db != nil {
+		c.err = errors.New("bibliothèques à thème indisponibles")
+	}
+	if c.err != nil {
+		a.log.Warn("titres exclus de l'indexation illisibles", "err", c.err)
+	}
+	// Une requête annulée n'est pas une erreur à retenir.
+	if ctx.Err() == nil {
+		rt.noIndex = c
+	}
+	return c.keys, c.err
+}
+
+func pseEtherOn(id string) bool {
+	n, err := strconv.ParseInt(id, 10, 64)
+	return err == nil && libopts.AllLanguages(core.LibraryID(n))
 }
 
 // pseEtherAllKeys donne tous les titres d'une bibliothèque Ether.
