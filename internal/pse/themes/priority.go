@@ -78,8 +78,8 @@ func (s *Service) etherKeys(ctx context.Context, id string) ([]core.RatingKey, b
 	return nil, false
 }
 
-// PruneEtherPriorities efface les priorités des bibliothèques Ether qui n'ont
-// plus l'option.
+// PruneEtherPriorities efface les priorités et recherches désactivées des
+// bibliothèques Ether qui n'ont plus l'option.
 func (s *Service) PruneEtherPriorities(ctx context.Context, keep func(id string) bool) error {
 	ps, err := s.loadPriorities(ctx)
 	if err != nil {
@@ -88,6 +88,17 @@ func (s *Service) PruneEtherPriorities(ctx context.Context, keep func(id string)
 	for _, p := range ps {
 		if p.Kind == PriorityEther && !keep(p.ID) {
 			if _, err := s.db.ExecContext(ctx, `DELETE FROM pse_theme_priority WHERE kind=? AND target=?`, p.Kind, p.ID); err != nil {
+				return err
+			}
+		}
+	}
+	off, err := s.SearchOff(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range off {
+		if t.Kind == PriorityEther && !keep(t.ID) {
+			if _, err := s.db.ExecContext(ctx, `DELETE FROM pse_theme_nosearch WHERE kind=? AND target=?`, t.Kind, t.ID); err != nil {
 				return err
 			}
 		}
@@ -209,6 +220,9 @@ func (s *Service) SearchKeys(ctx context.Context, kind, id string) ([]core.Ratin
 }
 
 func forgetLibraryPriority(ctx context.Context, db *sql.DB, id int64) error {
+	if _, err := db.ExecContext(ctx, `DELETE FROM pse_theme_nosearch WHERE kind=? AND target=?`, PriorityLibrary, strconv.FormatInt(id, 10)); err != nil {
+		return err
+	}
 	_, err := db.ExecContext(ctx, `DELETE FROM pse_theme_priority WHERE kind=? AND target=?`, PriorityLibrary, strconv.FormatInt(id, 10))
 	return err
 }
@@ -221,6 +235,8 @@ type PriorityHooks struct {
 	// EtherKeys donne les titres d'une bibliothèque Ether « toutes
 	// langues » ; false si elle n'a pas l'option.
 	EtherKeys func(context.Context, string) ([]core.RatingKey, bool)
+	// EtherAllKeys donne tous les titres, sans limite de nombre.
+	EtherAllKeys func(context.Context, string) ([]core.RatingKey, error)
 }
 
 // SetPriorityHooks enregistre les liens vers l'indexeur.

@@ -265,7 +265,7 @@ Dans **Sources → Streaming musical**, les réglages sont regroupés par famill
 
 Dans **Sources → Debrid → Modifier**, **Afficher la clé API** révèle seulement celle du compte sélectionné au propriétaire connecté. **Masquer la clé API** ou la fermeture du formulaire retire cet affichage sans modifier la clé enregistrée.
 
-Dans **Indexation**, **Sources importées** se filtre et se trie par catégorie, nom ou contenus concernés. **Titres à indexer en priorité** se déplie à la demande. « Recherchés » inclut les recherches sans résultat ; « Affichés » compte les titres respectant les critères du catalogue. Les compteurs sont actualisables et peuvent refléter le dernier instantané mis en cache.
+Dans **Indexation**, **Sources importées** se filtre et se trie par catégorie, nom ou contenus concernés. **Indexation des collections** (priorité et recherche) se déplie à la demande. « Recherchés » inclut les recherches sans résultat ; « Affichés » compte les titres respectant les critères du catalogue. Les compteurs sont actualisables et peuvent refléter le dernier instantané mis en cache.
 
 <a id="nav-animes"></a>
 

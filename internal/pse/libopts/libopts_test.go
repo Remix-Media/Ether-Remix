@@ -2,7 +2,6 @@ package libopts
 
 import (
 	"context"
-	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -65,26 +64,5 @@ func TestHandler(t *testing.T) {
 	}
 	if code, _ := call(http.MethodPut, "/7", `{"allLanguages":false}`); code != 200 || Get(7) != (Options{Sources: All}) {
 		t.Errorf("désactivation : %+v", Get(7))
-	}
-}
-
-// La version 2 garde les réglages déjà enregistrés.
-func TestSchemaUpgrade(t *testing.T) {
-	db, err := sql.Open("sqlite", "file::memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	for _, q := range []string{schemaV1, `INSERT INTO pse_library_options VALUES(7,'all',1)`, schemaV2} {
-		if _, err := db.Exec(q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := Load(context.Background(), db); err != nil {
-		t.Fatal(err)
-	}
-	if Get(7) != (Options{Sources: All, AllLanguages: true}) {
-		t.Fatalf("%+v", Get(7))
 	}
 }

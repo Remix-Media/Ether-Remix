@@ -57,7 +57,7 @@ it("puts prioritized targets first and filters by name", () => {
 
 it("saves a level, searches now and refreshes every collection of a library", async () => {
   render(<SearchPriority />);
-  const summary = await screen.findByText("Titles to index first");
+  const summary = await screen.findByText("Collection indexing");
   expect(summary.closest("details")).not.toHaveAttribute("open");
   fireEvent.click(summary);
   await screen.findByText("2 priority title(s)");
@@ -114,7 +114,7 @@ it("keeps priority controls usable when coverage counts are unavailable", async 
     return path.endsWith("priority") ? prio : themes;
   });
   render(<SearchPriority />);
-  fireEvent.click(await screen.findByText("Titles to index first"));
+  fireEvent.click(await screen.findByText("Collection indexing"));
   expect(await screen.findByLabelText("Services priority")).toBeTruthy();
   expect(screen.queryByText(/^0 in catalogue/)).toBeNull();
   expect(screen.getAllByText(/Counts unavailable|loading/i).length).toBeGreaterThan(0);

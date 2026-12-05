@@ -79,28 +79,38 @@ func (a *App) pseIndexerService() *releasedb.Service {
 // pseNoIndexReset fait relire les titres à ne pas chercher.
 func (a *App) pseNoIndexReset() { pseRuntimeOf(a).noIndex.Store(nil) }
 
-// pseNotIndexed désigne les titres d'une bibliothèque dont la recherche est
-// coupée. La liste est lue au premier besoin : l'indexeur ne cherche rien
-// avant de la connaître. En cas d'erreur, rien n'est cherché.
+// pseNotIndexed désigne les titres d'une collection ou d'une bibliothèque
+// dont la recherche est désactivée. La liste est lue au premier besoin :
+// l'indexeur ne cherche rien avant de la connaître. En cas d'erreur, rien
+// n'est cherché.
 func (a *App) pseNotIndexed(ctx context.Context, key core.RatingKey) bool {
 	rt := pseRuntimeOf(a)
 	m := rt.noIndex.Load()
 	if m == nil {
-		out := map[core.RatingKey]bool{}
-		for _, id := range libopts.IndexingOffLibraries() {
-			keys, _, err := a.pseLibraryAllKeys(ctx, id, libopts.Sources(id), math.MaxInt32)
-			if err != nil {
-				a.log.Warn("titres exclus de l'indexation illisibles", "library", id, "err", err)
-				return true
-			}
-			for _, k := range keys {
-				out[k] = true
-			}
+		th := a.pseThemesIfReady()
+		if th == nil {
+			return false
+		}
+		out, err := th.ExcludedKeys(ctx)
+		if err != nil {
+			a.log.Warn("titres exclus de l'indexation illisibles", "err", err)
+			return true
 		}
 		m = &out
 		rt.noIndex.Store(m)
 	}
 	return (*m)[key]
+}
+
+// pseEtherAllKeys donne tous les titres d'une bibliothèque Ether.
+func (a *App) pseEtherAllKeys(ctx context.Context, id string) ([]core.RatingKey, error) {
+	n, err := strconv.ParseInt(id, 10, 64)
+	lib := core.LibraryID(n)
+	if err != nil || !libopts.AllLanguages(lib) {
+		return nil, nil
+	}
+	keys, _, err := a.pseLibraryAllKeys(ctx, lib, libopts.Sources(lib), math.MaxInt32)
+	return keys, err
 }
 
 // pseEtherPriorityKeys donne les titres d'une bibliothèque « toutes

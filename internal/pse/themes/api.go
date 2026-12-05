@@ -181,7 +181,12 @@ func (s *Service) Handler(creator Creator, changed func()) http.Handler {
 			apiJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		apiJSON(w, http.StatusOK, map[string]any{"priorities": ps, "total": total, "max": s.priorityHooks().Max})
+		off, err := s.SearchOff(r.Context())
+		if err != nil {
+			apiJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		apiJSON(w, http.StatusOK, map[string]any{"priorities": ps, "total": total, "max": s.priorityHooks().Max, "off": off})
 	}
 	fail := func(w http.ResponseWriter, err error) {
 		code := http.StatusInternalServerError
@@ -201,6 +206,25 @@ func (s *Service) Handler(creator Creator, changed func()) http.Handler {
 			return
 		}
 		if err := s.SetPriority(r.Context(), body.Kind, body.ID, body.Level); err != nil {
+			fail(w, err)
+			return
+		}
+		if h := s.priorityHooks(); h.Changed != nil {
+			h.Changed()
+		}
+		priorities(w, r)
+	})
+	// Recherche désactivée : {"kind": …, "id": "…", "off": true|false}.
+	mux.HandleFunc("PUT /priority/off", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Kind string `json:"kind"`
+			ID   string `json:"id"`
+			Off  bool   `json:"off"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		if err := s.SetSearchOff(r.Context(), body.Kind, body.ID, body.Off); err != nil {
 			fail(w, err)
 			return
 		}

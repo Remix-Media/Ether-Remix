@@ -26,8 +26,7 @@ type pseLangLibrary struct {
 	// (pas encore relue).
 	Status string `json:"status"`
 	// Added : titres montrés grâce à l'option.
-	Added       int  `json:"added"`
-	IndexingOff bool `json:"indexingOff"`
+	Added int `json:"added"`
 	// Counts : mêmes compteurs que les autres cibles de priorité.
 	Counts releasedb.Counts `json:"counts"`
 }
@@ -109,7 +108,7 @@ func (a *App) pseLibraryLangAPI(w http.ResponseWriter, r *http.Request) {
 			fail(err)
 			return
 		}
-		row := pseLangLibrary{ID: id, Name: lib.Name, Status: "pending", IndexingOff: libopts.Get(id).IndexingOff}
+		row := pseLangLibrary{ID: id, Name: lib.Name, Status: "pending"}
 		switch {
 		case slices.Contains(state.suspended, id):
 			row.Status = "suspended"

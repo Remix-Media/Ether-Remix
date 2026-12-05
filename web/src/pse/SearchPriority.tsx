@@ -1,5 +1,12 @@
 import type { Counts } from "./IndexerDetails";
-import { Badge, Button, Input, Select, toast } from "@braedonsaunders/appkit-ui";
+import {
+  Badge,
+  Button,
+  Input,
+  Select,
+  confirmDialog,
+  toast,
+} from "@braedonsaunders/appkit-ui";
 import { useEffect, useMemo, useState } from "react";
 import { CollapsibleBlock } from "../components/CollapsibleSections";
 import { getLocale } from "../i18n";
@@ -31,6 +38,8 @@ export interface PriorityData {
   priorities?: PriorityRow[];
   total?: number;
   max?: number;
+  /** Cibles dont la recherche est désactivée. */
+  off?: { kind: TargetKind; id: string }[];
 }
 
 export interface Target {
@@ -67,6 +76,35 @@ export function setSearchPriority(kind: TargetKind, id: string, level: number) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ kind, id, level }),
   });
+}
+
+export const isSearchOff = (data: PriorityData | null | undefined, kind: TargetKind, id: string) =>
+  Boolean(data?.off?.some((t) => t.kind === kind && t.id === id));
+
+/**
+ * Désactive ou réactive la recherche d'une cible ; la désactivation est
+ * confirmée. Renvoie le message à afficher, ou "" si elle est annulée.
+ */
+export async function toggleSearchOff(kind: TargetKind, id: string, name: string, off: boolean) {
+  if (off) {
+    const ok = await confirmDialog({
+      title: L(`Désactiver la recherche de « ${name} » ?`, `Disable search for “${name}”?`),
+      message: L(
+        "L’indexeur ne cherchera plus aucun de ses titres, y compris ceux présents aussi dans une autre collection ou bibliothèque. Ils restent affichés, la lecture garde sa propre recherche et les imports ne changent pas.",
+        "The indexer will no longer search any of its titles, including those also in another collection or library. They stay visible, playback still searches and imports are unchanged.",
+      ),
+      confirmLabel: L("Désactiver", "Disable"),
+      cancelLabel: L("Annuler", "Cancel"),
+    });
+    if (!ok) return "";
+  }
+  await apiFetch(ENDPOINT + "priority/off", {
+    method: "PUT",
+    body: JSON.stringify({ kind, id, off }),
+  });
+  return off
+    ? L(`Recherche de « ${name} » désactivée`, `“${name}” search disabled`)
+    : L(`Recherche de « ${name} » activée`, `“${name}” search enabled`);
 }
 
 /** Cibles à afficher : celles priorisées d'abord, puis par nom. */
@@ -129,7 +167,8 @@ export function SearchPriority() {
   const run = async (t: Target, action: () => Promise<string>) => {
     setBusy(`${t.kind}:${t.id}`);
     try {
-      toast.success(await action());
+      const done = await action();
+      if (done) toast.success(done);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -154,6 +193,18 @@ export function SearchPriority() {
       return L(`${res.queued} titre(s) en tête de file`, `${res.queued} title(s) queued first`);
     });
 
+  const toggleOff = (t: Target) =>
+    run(t, async () => {
+      const done = await toggleSearchOff(
+        t.kind,
+        t.id,
+        t.name,
+        !isSearchOff(prio.data, t.kind, t.id),
+      );
+      prio.reload();
+      return done;
+    });
+
   const refresh = (t: Target) =>
     run(t, async () => {
       for (const id of t.collections) await api.rebuildCollection(id);
@@ -163,7 +214,7 @@ export function SearchPriority() {
   const total = prio.data.total ?? 0;
   const max = prio.data.max ?? 0;
   return (
-    <CollapsibleBlock title={L("Titres à indexer en priorité", "Titles to index first")}>
+    <CollapsibleBlock title={L("Indexation des collections", "Collection indexing")}>
       <div className="p-4">
         <p className="mb-4 text-sm text-fg-muted">
           {L(
@@ -215,6 +266,11 @@ export function SearchPriority() {
                       ? L("Bibliothèque", "Library")
                       : L("Collection", "Collection")}
                   </Badge>
+                  {isSearchOff(prio.data, t.kind, t.id) ? (
+                    <Badge variant="secondary">
+                      {L("Recherche désactivée", "Search disabled")}
+                    </Badge>
+                  ) : null}
                   <span className="w-full text-xs font-normal text-fg-muted">
                     {counts
                       ? L(
@@ -241,7 +297,11 @@ export function SearchPriority() {
                       </option>
                     ))}
                   </Select>
-                  <Button size="sm" disabled={busy !== null} onClick={() => void searchNow(t)}>
+                  <Button
+                    size="sm"
+                    disabled={busy !== null || isSearchOff(prio.data, t.kind, t.id)}
+                    onClick={() => void searchNow(t)}
+                  >
                     {L("Chercher maintenant", "Search now")}
                   </Button>
                   <Button
@@ -251,6 +311,16 @@ export function SearchPriority() {
                     onClick={() => void refresh(t)}
                   >
                     {L("Actualiser", "Refresh")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() => void toggleOff(t)}
+                  >
+                    {isSearchOff(prio.data, t.kind, t.id)
+                      ? L("Activer la recherche", "Enable search")
+                      : L("Désactiver la recherche", "Disable search")}
                   </Button>
                 </span>
               </div>

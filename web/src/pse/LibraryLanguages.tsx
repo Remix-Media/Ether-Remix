@@ -17,7 +17,13 @@ import { getLocale } from "../i18n";
 import { apiFetch, errorMessage } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import type { Counts } from "./IndexerDetails";
-import { levelOptions, setSearchPriority, type PriorityData } from "./SearchPriority";
+import {
+  isSearchOff,
+  levelOptions,
+  setSearchPriority,
+  toggleSearchOff,
+  type PriorityData,
+} from "./SearchPriority";
 
 const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
 const N = (n: number) => n.toLocaleString(getLocale());
@@ -27,7 +33,6 @@ type Library = {
   name: string;
   status: "active" | "suspended" | "pending";
   added: number;
-  indexingOff: boolean;
   counts: Counts;
 };
 type Summary = { libraries: Library[]; indexer: boolean };
@@ -63,7 +68,8 @@ export function LibraryLanguages() {
   const run = async (action: () => Promise<string>) => {
     setBusy(true);
     try {
-      toast.success(await action());
+      const done = await action();
+      if (done) toast.success(done);
       setVersion((v) => v + 1);
       summary.reload();
       prio.reload();
@@ -93,16 +99,9 @@ export function LibraryLanguages() {
       await apiFetch(`/pse/library-lang/${lib.id}/refresh`, { method: "POST" });
       return L(`Actualisation de « ${lib.name} » lancée`, `“${lib.name}” refresh started`);
     });
+  const searchOff = (id: number) => isSearchOff(prio.data, "ether", String(id));
   const toggleSearch = (lib: Library) =>
-    run(async () => {
-      await apiFetch(`/pse/library-options/${lib.id}`, {
-        method: "PUT",
-        body: JSON.stringify({ indexingOff: !lib.indexingOff }),
-      });
-      return lib.indexingOff
-        ? L(`Recherche de « ${lib.name} » activée`, `“${lib.name}” search enabled`)
-        : L(`Recherche de « ${lib.name} » désactivée`, `“${lib.name}” search disabled`);
-    });
+    run(() => toggleSearchOff("ether", String(lib.id), lib.name, !searchOff(lib.id)));
   return (
     <CollapsibleBlock title={L("Bibliothèques en toutes langues", "All-languages libraries")}>
       <div className="space-y-3 p-4">
@@ -138,7 +137,7 @@ export function LibraryLanguages() {
                       {lib.name}
                     </Link>
                     <Badge variant="secondary">{status(lib.status)}</Badge>
-                    {lib.indexingOff ? (
+                    {searchOff(lib.id) ? (
                       <Badge variant="secondary">
                         {L("Recherche désactivée", "Search disabled")}
                       </Badge>
@@ -183,7 +182,7 @@ export function LibraryLanguages() {
                   </Select>
                   <Button
                     size="sm"
-                    disabled={busy || lib.indexingOff}
+                    disabled={busy || searchOff(lib.id)}
                     onClick={() => void searchNow(lib)}
                   >
                     {L("Chercher maintenant", "Search now")}
@@ -202,7 +201,7 @@ export function LibraryLanguages() {
                     disabled={busy}
                     onClick={() => void toggleSearch(lib)}
                   >
-                    {lib.indexingOff
+                    {searchOff(lib.id)
                       ? L("Activer la recherche", "Enable search")
                       : L("Désactiver la recherche", "Disable search")}
                   </Button>

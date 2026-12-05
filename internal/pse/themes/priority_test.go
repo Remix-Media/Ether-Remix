@@ -126,3 +126,25 @@ func TestPriorityEtherLibrary(t *testing.T) {
 		t.Fatalf("priorité restée : %+v", ps)
 	}
 }
+
+// Recherche désactivée : les titres de la cible sont exclus.
+func TestSearchOff(t *testing.T) {
+	ctx := context.Background()
+	cols := &fakeCols{specs: []core.CollectionSpec{{ID: "a"}}, keys: map[string][]core.RatingKey{"a": {core.MovieKey(1)}}}
+	s, err := New(ctx, store.OpenTest(t), cols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSearchOff(ctx, PriorityCollection, "z", true); err == nil {
+		t.Fatal("cible inconnue acceptée")
+	}
+	for _, off := range []bool{true, true, false} {
+		if err := s.SetSearchOff(ctx, PriorityCollection, "a", off); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.ExcludedKeys(ctx)
+		if err != nil || got[core.MovieKey(1)] != off {
+			t.Fatalf("off=%v : %v %v", off, got, err)
+		}
+	}
+}

@@ -231,9 +231,11 @@ func (a *App) psePriorityHooks(rt *pseRuntime) themes.PriorityHooks {
 		return rt.indexer
 	}
 	return themes.PriorityHooks{
-		Max:       releasedb.PriorityMax,
-		EtherKeys: a.pseEtherPriorityKeys,
+		Max:          releasedb.PriorityMax,
+		EtherKeys:    a.pseEtherPriorityKeys,
+		EtherAllKeys: a.pseEtherAllKeys,
 		Changed: func() {
+			a.pseNoIndexReset()
 			if ix := current(); ix != nil {
 				ix.InvalidatePriority()
 			}

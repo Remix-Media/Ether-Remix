@@ -44,8 +44,8 @@ export const REMIX_UPDATES = [
         "Indexing tab: all-languages libraries and the paginated list of titles the option adds.",
       ],
       [
-        "Sur ces bibliothèques : niveau de priorité, « chercher maintenant », actualiser, et désactivation de la recherche.",
-        "On those libraries: priority level, search now, refresh, and turning search off.",
+        "Sur ces bibliothèques : niveau de priorité, « chercher maintenant », actualiser. La recherche se désactive aussi par collection ou bibliothèque dans l’onglet Indexation.",
+        "On those libraries: priority level, search now, refresh. Search can also be turned off per collection or library in the Indexing tab.",
       ],
     ],
   },
