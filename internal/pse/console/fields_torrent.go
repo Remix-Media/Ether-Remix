@@ -28,7 +28,7 @@ func torrentMainFields() []Field {
 			Help: tx("En option : prévenu à la fin de chaque téléchargement de Remix (3 au plus toutes les 5 minutes).", "Optional: notified when each Remix download completes (at most 3 every 5 minutes).")},
 		Field{Key: "PSE_TORRENT_XSEED_KEY", Kind: KindKey, Default: "", Label: tx("Clé d'API cross-seed", "cross-seed API key")},
 		Field{Key: "PSE_TORRENT_CATEGORY", Advanced: true, Kind: KindFilter, Default: "remix", Placeholder: "remix", Label: tx("Catégorie", "Category"),
-			Help: tx("Catégorie qBittorrent ou libellé ruTorrent des torrents de Remix, sur tous les clients.", "qBittorrent category or ruTorrent label of Remix torrents, on every client.")},
+			Help: tx("Catégorie qBittorrent / Hydranos ou libellé ruTorrent des torrents de Remix, sur tous les clients.", "qBittorrent / Hydranos category or ruTorrent label of Remix torrents, on every client.")},
 	)
 }
 
@@ -40,13 +40,13 @@ func torrentClientFields(n int) []Field {
 		p = "PSE_TORRENT" + strconv.Itoa(n) + "_"
 	}
 	return []Field{
-		{Key: p + "CLIENT", Kind: KindSelect, Default: "qbittorrent", Options: []Option{{"qbittorrent", tx("qBittorrent", "qBittorrent")}, {"rtorrent", tx("rTorrent / ruTorrent", "rTorrent / ruTorrent")}},
+		{Key: p + "CLIENT", Kind: KindSelect, Default: "qbittorrent", Options: []Option{{"qbittorrent", tx("qBittorrent", "qBittorrent")}, {"hydranos", tx("Hydranos", "Hydranos")}, {"rtorrent", tx("rTorrent / ruTorrent", "rTorrent / ruTorrent")}},
 			Label: tx("Client", "Client")},
 		{Key: p + "URL", Kind: KindURL, Default: "", Placeholder: "http://utilisateur:motdepasse@qbittorrent:8080", Label: tx("Adresse du client", "Client address"),
-			Help: tx("qBittorrent : adresse de l'interface web, avec identifiants ou avec la clé d'API ci-dessous. rTorrent : adresse XML-RPC (…/RPC2, ou ruTorrent …/plugins/rpc/rpc.php), identifiants dans l'adresse. Le mot de passe n'est jamais réaffiché.",
-				"qBittorrent: web UI address, with credentials or with the API key below. rTorrent: XML-RPC address (…/RPC2, or ruTorrent …/plugins/rpc/rpc.php), credentials in the address. The password is never shown again.")},
-		{Key: p + "KEY", Kind: KindKey, Default: "", Label: tx("Clé d'API qBittorrent", "qBittorrent API key"),
-			Help: tx("qBittorrent 5.2 et suivants (Options › Interface web › Clé d'API) : remplace les identifiants. rTorrent n'en a pas.", "qBittorrent 5.2 and later (Options › Web UI › API key): replaces the credentials. rTorrent has none.")},
+			Help: tx("Hydranos : adresse de l’interface (ex. http://hydranos:8199), clé d’API ou identifiants du compte administrateur. qBittorrent : adresse de l'interface web, avec identifiants ou avec la clé d'API ci-dessous. rTorrent : adresse XML-RPC (…/RPC2, ou ruTorrent …/plugins/rpc/rpc.php), identifiants dans l'adresse. Le mot de passe n'est jamais réaffiché.",
+				"Hydranos: UI address (e.g. http://hydranos:8199), API key or admin account credentials. qBittorrent: web UI address, with credentials or with the API key below. rTorrent: XML-RPC address (…/RPC2, or ruTorrent …/plugins/rpc/rpc.php), credentials in the address. The password is never shown again.")},
+		{Key: p + "KEY", Kind: KindKey, Default: "", Label: tx("Clé d'API qBittorrent / Hydranos", "qBittorrent / Hydranos API key"),
+			Help: tx("qBittorrent 5.2 et suivants (Options › Interface web › Clé d'API) : remplace les identifiants. Hydranos : Config > Compte, envoyée via X-Api-Key. rTorrent n'en a pas.", "qBittorrent 5.2 and later (Options › Web UI › API key): replaces the credentials. Hydranos: Config > Account, sent via X-Api-Key. rTorrent has none.")},
 		{Key: p + "RATIO", Kind: KindFilter, Default: "", Placeholder: "1", Label: tx("Ratio", "Ratio"),
 			Help: tx("Vide : réglage du client. Le partage s'arrête à la première limite atteinte (ratio ou durée), sans rien supprimer.", "Empty: the client's setting. Seeding stops at the first limit reached (ratio or time), deleting nothing.")},
 		{Key: p + "SEED_TIME", Kind: KindFilter, Default: "", Placeholder: "72h", Label: tx("Durée de partage", "Seeding time"),

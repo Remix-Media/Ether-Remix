@@ -20,6 +20,7 @@ import (
 // chaque torrent ajouté ; son action à l'arrivée (pause, arrêt…) reste
 // celle réglée dans qBittorrent.
 type QBittorrent struct {
+	hydranos   bool
 	base       *url.URL // sans identifiants
 	user, pass string
 	key        string // clé d'API (qBittorrent 5.2 et suivants)
@@ -57,7 +58,43 @@ func NewQBittorrent(raw, key string, hc *http.Client) (*QBittorrent, error) {
 	return q, nil
 }
 
-func (q *QBittorrent) Kind() string { return "qbittorrent" }
+// NewHydranos utilise l'API compatible qBittorrent avec l'authentification Hydranos.
+func NewHydranos(raw, key string, hc *http.Client) (*QBittorrent, error) {
+	q, err := NewQBittorrent(raw, key, hc)
+	if err != nil {
+		return nil, fmt.Errorf("torrentclient: adresse Hydranos http(s)://… attendue")
+	}
+	q.hydranos = true
+	// X-Api-Key ne doit jamais suivre une redirection vers une autre origine.
+	previousRedirect := q.hc.CheckRedirect
+	q.hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != q.base.Scheme || req.URL.Host != q.base.Host {
+			return fmt.Errorf("torrentclient: redirection Hydranos vers une autre origine refusée")
+		}
+		if previousRedirect != nil {
+			return previousRedirect(req, via)
+		}
+		if len(via) >= 10 {
+			return fmt.Errorf("torrentclient: trop de redirections Hydranos")
+		}
+		return nil
+	}
+	return q, nil
+}
+
+func (q *QBittorrent) Kind() string {
+	if q.hydranos {
+		return "hydranos"
+	}
+	return "qbittorrent"
+}
+
+func (q *QBittorrent) name() string {
+	if q.hydranos {
+		return "Hydranos"
+	}
+	return "qBittorrent"
+}
 
 func (q *QBittorrent) endpoint(p string) string {
 	u := *q.base
@@ -75,7 +112,7 @@ func (q *QBittorrent) login(ctx context.Context) error {
 	q.origin(req)
 	resp, err := q.hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("torrentclient: qBittorrent injoignable")
+		return fmt.Errorf("torrentclient: %s injoignable", q.name())
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
@@ -83,7 +120,7 @@ func (q *QBittorrent) login(ctx context.Context) error {
 		return ErrAuth
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("torrentclient: connexion qBittorrent refusée (HTTP %d)", resp.StatusCode)
+		return fmt.Errorf("torrentclient: connexion %s refusée (HTTP %d)", q.name(), resp.StatusCode)
 	}
 	return nil
 }
@@ -126,11 +163,15 @@ func (q *QBittorrent) call(ctx context.Context, method, p string, form url.Value
 		}
 		q.origin(req)
 		if q.key != "" {
-			req.Header.Set("Authorization", "Bearer "+q.key)
+			if q.hydranos {
+				req.Header.Set("X-Api-Key", q.key)
+			} else {
+				req.Header.Set("Authorization", "Bearer "+q.key)
+			}
 		}
 		resp, err := q.hc.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("torrentclient: qBittorrent injoignable")
+			return nil, fmt.Errorf("torrentclient: %s injoignable", q.name())
 		}
 		body, rerr := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 		resp.Body.Close()
@@ -147,7 +188,7 @@ func (q *QBittorrent) call(ctx context.Context, method, p string, form url.Value
 			return body, errConflict
 		}
 		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("torrentclient: qBittorrent %s : HTTP %d", p, resp.StatusCode)
+			return nil, fmt.Errorf("torrentclient: %s %s : HTTP %d", q.name(), p, resp.StatusCode)
 		}
 		return body, rerr
 	}
@@ -188,7 +229,7 @@ func (q *QBittorrent) Add(ctx context.Context, o AddOptions) error {
 		return err
 	}
 	if strings.TrimSpace(string(b)) == "Fails." {
-		return fmt.Errorf("torrentclient: qBittorrent a refusé le torrent")
+		return fmt.Errorf("torrentclient: %s a refusé le torrent", q.name())
 	}
 	return nil
 }
@@ -241,7 +282,7 @@ func (q *QBittorrent) info(ctx context.Context, form url.Values) ([]Torrent, err
 	}
 	var raw []qbTorrent
 	if err := json.Unmarshal(b, &raw); err != nil {
-		return nil, fmt.Errorf("torrentclient: réponse qBittorrent illisible")
+		return nil, fmt.Errorf("torrentclient: réponse %s illisible", q.name())
 	}
 	out := make([]Torrent, 0, len(raw))
 	for _, t := range raw {
@@ -307,7 +348,7 @@ func (q *QBittorrent) Files(ctx context.Context, t Torrent) ([]File, error) {
 		Size int64  `json:"size"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
-		return nil, fmt.Errorf("torrentclient: réponse qBittorrent illisible")
+		return nil, fmt.Errorf("torrentclient: réponse %s illisible", q.name())
 	}
 	out := make([]File, 0, len(raw))
 	for _, f := range raw {

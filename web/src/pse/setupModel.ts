@@ -126,8 +126,8 @@ export const setupSources: SetupSource[] = [
     id: "torrent",
     label: ["Client BitTorrent direct", "Direct BitTorrent client"],
     help: [
-      "qBittorrent ou rTorrent. Dossier partagé ; lecture à 100 %. Régler stockage, ratio et durée de partage.",
-      "qBittorrent or rTorrent. Shared folder; playback at 100%. Configure storage, ratio and seeding time.",
+      "qBittorrent, Hydranos ou rTorrent. Dossier partagé ; lecture à 100 %. Régler stockage, ratio et durée de partage.",
+      "qBittorrent, Hydranos or rTorrent. Shared folder; playback at 100%. Configure storage, ratio and seeding time.",
     ],
     href: "/remix/sources?source=torrent",
     usages: ["download"],

@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-06-alkodiques-tmdb-vf",
+    id: "2026-12-06-hydranos-client",
     version: "current",
+    date: "2026-12-06",
+    title: ["Hydranos dans les clients BitTorrent", "Hydranos in BitTorrent clients"],
+    items: [
+      [
+        "Hydranos est proposé dans Sources > Clients BitTorrent, pour les trois emplacements, avec clé d’API ou identifiants administrateur. Les liens vers le projet officiel et le fork Aerya précisent les ajouts du fork : client spoofing et passerelle vers des Gluetun existants par moteur. Les fichiers doivent rester accessibles à Remix pour la lecture.",
+        "Hydranos is available under Sources > BitTorrent clients in all three slots, with an API key or admin credentials. Links to the official project and Aerya’s fork explain the fork additions: client spoofing and a gateway to existing Gluetun instances per engine. Files must remain accessible to Remix for playback.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-06-alkodiques-tmdb-vf",
+    version: "0.2.37-remix.193.1",
     date: "2026-12-06",
     title: ["Alkodiques : rapprochement et VF", "Alkodiques: association and French audio"],
     items: [
