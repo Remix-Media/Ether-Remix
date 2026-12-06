@@ -1,5 +1,8 @@
 # Ether-Remix — Documentation française
 
+**SubSense** : dans Lecture > Sous-titres, ajoutez le manifeste personnel de [l’instance publique](https://subsense.nepiraw.com/) ou de votre [serveur auto-hébergé](https://github.com/NepiRaw/Stremio-SubSense). Recherche de sous-titres existants pour films et séries, sans création ni traduction ; SubMaker reste indépendant. [Configuration](docs/pse/SUBSENSE.fr.md).
+
+
 Le [README principal en français](README.md) présente les fonctionnalités, l’installation et tous les guides.
 
 [Voir les captures réelles](README.md#en-images) · [Découvrir les fonctionnalités](README.md#ce-que-vous-pouvez-faire).

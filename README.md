@@ -1,4 +1,7 @@
 <p align="center">
+
+**SubSense** : dans Lecture > Sous-titres, ajoutez le manifeste personnel de [l’instance publique](https://subsense.nepiraw.com/) ou de votre [serveur auto-hébergé](https://github.com/NepiRaw/Stremio-SubSense). Recherche de sous-titres existants pour films et séries, sans création ni traduction ; SubMaker reste indépendant. [Configuration](docs/pse/SUBSENSE.fr.md).
+
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/ether-remix-signature-dark.svg">
     <img src=".github/assets/ether-remix-signature-light.svg" width="560" alt="Ether Remix">
@@ -67,7 +70,7 @@ Captures d’une installation réelle, avec ses sources et bibliothèques config
 - **Films, séries, animés, concerts et spectacles** : un catalogue commun dans vos applications habituelles.
 - **Langues et qualité** : VF, VFF, VFQ, MULTi, exceptions VOSTFR ; profils par bibliothèque ou collection, résolution, codecs, HDR et taille.
 - **Catalogue filtré** : mode « lisible uniquement », bibliothèques Alkodiques et règles de visibilité propres à chaque bibliothèque.
-- **Sous-titres** : sources externes et traduction française facultative avec SubMaker.
+- **Sous-titres** : recherche de fichiers existants avec SubSense (instance publique ou auto-hébergée), sources externes et traduction française facultative avec SubMaker.
 
 ### <img src="docs/assets/icons/books.svg" width="24" height="24" alt=""> Composer vos bibliothèques et votre accueil
 

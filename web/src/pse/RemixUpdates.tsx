@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-06-upstream-254",
+    id: "2026-12-06-subsense-search",
     version: "current",
+    date: "2026-12-06",
+    title: ["Recherche de sous-titres avec SubSense", "Subtitle search with SubSense"],
+    items: [
+      [
+        "Lecture > Sous-titres propose SubSense pour rechercher des sous-titres existants. Configurez l'instance publique ou votre serveur, puis ajoutez votre manifeste personnel. SubMaker conserve ses fonctions de préparation et de traduction.",
+        "Playback > Subtitles offers SubSense to search existing subtitles. Configure the public instance or your server, then add your personal manifest. SubMaker retains its preparation and translation features.",
+      ],
+      [
+        "Le lien Hydranos et son fork sont regroupés sous la description des clients BitTorrent.",
+        "Hydranos and its fork are linked below the BitTorrent clients description.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-06-upstream-254",
+    version: "0.2.37-remix.197.1",
     date: "2026-12-06",
     title: ["Mise à jour du moteur Ether", "Ether engine update"],
     items: [
