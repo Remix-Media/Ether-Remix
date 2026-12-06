@@ -485,9 +485,12 @@ type Images interface {
 	ServeHTTP(http.ResponseWriter, *http.Request)
 }
 type Host struct {
+	ClientLaunch ClientLaunch
 	// Support is an owner-initiated, bounded capture; nil disables recording.
 	Support            *diagnostics.Recorder
 	Experience         Experience
+	ReleaseCalendar    ReleaseCalendar
+	EpisodeAlerts      EpisodeAlerts
 	ViewerCapabilities ViewerCapabilitiesFunc
 	ViewerPolicy       ViewerPolicy
 	ViewerAdmin        ViewerAdmin
@@ -531,7 +534,10 @@ type Host struct {
 	// HomeInvalidation subscribes a mounted frontend to committed state changes
 	// that invalidate a viewer's home screen.
 	HomeInvalidation HomeInvalidationSubscriber
-	Tickets          Tickets
+	// ConnectionKey is the host secret for scoping saved measurements to a
+	// network path without storing the client address.
+	ConnectionKey []byte
+	Tickets       Tickets
 	// WatchParty is the shared Silo and Jellyfin room. Nil leaves both off.
 	WatchParty WatchParty
 	Images     Images
@@ -588,6 +594,9 @@ type Host struct {
 	// stream exists. Nil keeps the caller's own fallback.
 	PickAudio func(MediaInfo, []string) int
 	Log       *slog.Logger
+	// LogEnabled reports whether the configured sink accepts this level.
+	// Diagnostic buffers can accept DEBUG independently of that sink.
+	LogEnabled func(context.Context, slog.Level) bool
 	// ViewerPortalURL returns a reachable owner-selected viewer portal URL for this client.
 	ViewerPortalURL func(context.Context, *http.Request) (string, error)
 	// SecureOrigins returns trusted published HTTPS base origins, preferred first.
@@ -601,8 +610,8 @@ type Host struct {
 	PublicOrigin func() string
 	// RepoFileURL returns an immutable public URL for a committed repository file, or "".
 	RepoFileURL func(path string) string
-	// LANViewer resolves the owner-selected active DLNA viewer only after
-	// trusted-proxy-aware network classification; other surfaces receive nil.
+	// LANViewer resolves the selected viewer under the surface's LAN policy.
+	// Plex uses it for direct, credential-free requests only.
 	LANViewer func(context.Context, *http.Request) (*Viewer, error)
 	// ClientSeen reports an authenticated client's protocol-specific device ID.
 	ClientSeen func(deviceID string)
@@ -620,6 +629,7 @@ type Host struct {
 	LineupBoundary     func(context.Context, time.Time) (time.Time, error)
 	ObserveLineupBuild func(context.Context, func(context.Context) error) error
 	PageFreshness      func() PageFreshness
+	ProfileRowPages    ProfileRowPages
 	// CacheDir is a node-local directory this frontend alone may fill with
 	// files it can regenerate. It may be emptied between mounts. Empty
 	// disables on-disk caches.
@@ -629,6 +639,10 @@ type Host struct {
 	// mounts: a completed download must survive restarts. Empty disables
 	// runtime client downloads.
 	ClientsDir string
+	// ClientsDirReadOnly is true when ClientsDir comes from a read-only
+	// environment directory (ETHER_CLIENTS_DIR) and runtime downloads must be
+	// disabled.
+	ClientsDirReadOnly bool
 	// PersonalHomes keeps the last personalized library list so the first
 	// UserViews after a restart can include it. Nil keeps that list in memory.
 	PersonalHomes PersonalHomeStore

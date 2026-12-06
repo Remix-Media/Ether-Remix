@@ -77,6 +77,7 @@ var tierTouchSources = []touchSource{
 	{table: "state_playlist_items", column: "rating_key", tierA: true},
 	{table: "state_playlists", column: "smart_uri", form: touchScan},
 	{table: "collections_members", column: "key", tierA: true},
+	{table: "arr_titles", column: "key", tierA: true},
 	{table: "collections_specs", column: "spec_json", form: touchScan},
 	{table: "episodeorder_preferences", column: "show_key", tierA: true},
 	{table: "episodeorder_release_preferences", column: "show_key", tierA: true},
@@ -191,6 +192,8 @@ var tierUntouchedTables = []string{
 	"transcode_decode_caps",         // Device capabilities hold no title references.
 	"personalize_meta",              // One-time migration markers, no titles.
 	"loudness_",                     // Rebuilt loudness measurements.
+	"maintenance_task",
+	"state_watch_listing",
 	// Release identity memory (blocklist links, failed grabs) names releases, not titles.
 	"resolver_content_links",
 	"resolver_failed_grabs",
@@ -207,6 +210,9 @@ var tierUntouchedTables = []string{
 	"flows_", "events_outbox",
 	// A viewer's remembered version choice is re-made if the title returns.
 	"resolver_viewer_choices",
+	// Preferred pins upkeep results are keyed by torrent hash, not title,
+	// and its attempt record holds only a time.
+	"resolver_pin_upkeep", "resolver_pin_upkeep_attempt",
 	// The catalogue (the job's own tables, and its caches).
 	"catalog_",
 	// Startup upgrade markers (credential conversion progress).
@@ -237,6 +243,11 @@ var tierUntouchedTables = []string{
 	// title only ends the grant.
 	"safety_offline_download_grants",
 	"collections_addon_imports",
+	// Arr download jobs store release files. Connections, categories and
+	// webhook registrations store integration state.
+	"arr_download_categories", "arr_download_connections", "arr_download_jobs", "arr_webhooks",
+	// Expiring audio fallback verdicts are rebuilt on playback.
+	"playback_audio_fallback",
 	// A derived index of the title references in collections_specs, which
 	// is already a touch source (touchScan); provider speed tests hold no
 	// title at all.

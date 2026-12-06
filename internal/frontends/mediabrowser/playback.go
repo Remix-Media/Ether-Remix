@@ -144,7 +144,18 @@ func offerJellyfinStatic(source map[string]any, opts frontend.DecideOptions) {
 const msgVideoTranscodingOff = "This title needs a video transcode to play on this device, and video transcoding is turned off."
 
 func streamError(protocol frontend.Protocol, w http.ResponseWriter, err error, languages ...string) {
-	if frontend.WritePlaybackSourceProblem(w, err, languages...) {
+	if code, status, msg := frontend.PlaybackSourceProblem(err, languages...); msg != "" {
+		w.Header().Set("X-Ether-Media-Error", code)
+		w.Header().Set("Cache-Control", "no-store")
+		if protocol == "jellyfin" {
+			msg = frontend.PlaybackSourceProblemText(err, languages...)
+		}
+		http.Error(w, msg, status)
+		return
+	}
+	var serverLimit *frontend.ServerStreamLimitError
+	if errors.As(err, &serverLimit) {
+		http.Error(w, serverLimit.Error(), http.StatusServiceUnavailable)
 		return
 	}
 	var bedtime *frontend.ErrBedtime
@@ -278,7 +289,11 @@ func (i *instance) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	if itemIDError != nil {
 		if target, _, _, e := i.resolveSource(r, scope, wireID); e == nil && target != 0 {
 			key, versionFromItem = target, wireID
-		} else if staleItem, ok := i.resolveStaleSource(r, scope, wireID); ok && staleItem != 0 {
+		} else if staleItem, staleVersion := i.resolveStaleSource(r, scope, wireID); staleItem != 0 {
+			if staleVersion {
+				http.Error(w, "Version unavailable", http.StatusConflict)
+				return
+			}
 			key = staleItem
 		}
 		if key == 0 && versionFromItem == "" {
@@ -404,6 +419,11 @@ func (i *instance) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	if len(idsQuery) == 1 {
 		sourceID = idsQuery[0]
 	}
+	if sourceID != "" && key.Kind() == frontend.KindExtra {
+		if grant, ok := i.extraGrants.get(sourceID, key); ok && grant.credential == credential {
+			sourceID = wireID
+		}
+	}
 	version := versionFromItem
 	if sourceID != "" && !strings.EqualFold(sourceID, wireID) {
 		sameLiveChannel := false
@@ -427,7 +447,11 @@ func (i *instance) playbackInfo(w http.ResponseWriter, r *http.Request) {
 		target, kind, tag, e := i.resolveSourceFor(r, scope, key, version)
 		if e != nil || target != key || (versionFromItem != "" && !sameVersionHandle(version, versionFromItem)) {
 			if versionFromItem == "" {
-				if staleItem, ok := i.resolveStaleSource(r, scope, version); ok && staleItem == key {
+				if staleItem, staleVersion := i.resolveStaleSource(r, scope, version); staleItem == key {
+					if staleVersion {
+						http.Error(w, "Version unavailable", http.StatusConflict)
+						return
+					}
 					version = ""
 				} else {
 					http.NotFound(w, r)
@@ -448,7 +472,7 @@ func (i *instance) playbackInfo(w http.ResponseWriter, r *http.Request) {
 			resolvedRelease = tag
 		}
 	}
-	if i.extraPlayback(w, r, v, key, playback) {
+	if i.extraPlayback(w, r, v, key, credential, playback) {
 		return
 	}
 	versionRequested := version != "" || detailSource != ""
@@ -477,40 +501,26 @@ func (i *instance) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	if playback && channel == "" {
 		planCtx = frontend.WithPlaybackDelivery(planCtx)
 	}
-	// Auto skips a video transcode: when the automatic pick would re-encode
-	// video for this device and a ranked alternative would not, play the
-	// first alternative that avoids it (up to maxAutoTranscodeTrials). The
-	// choice is made from estimated plans first so the release about to be
-	// skipped is never opened and probed.
-	var plan frontend.PlayPlan
-	err = nil
-	planned, triedAlternatives := false, false
-	if playback && !versionRequested && len(variants) > 1 {
-		estimate := planBase
-		estimate.Intent.Estimate = true
-		if guess, e := i.host.Sessions.Plan(r.Context(), estimate); e == nil && videoTranscode(guess) {
-			triedAlternatives = true
-			if release := i.avoidVideoTranscode(r.Context(), planBase, variants); release != "" {
-				if alt, p, handle, ok := i.autoSwitchPlan(planCtx, r, scope, planBase, release); ok {
-					planBase, plan, planned = alt, p, true
-					autoSwitchedRelease, version = release, handle
-				}
-			}
-		}
-	}
-	if !planned {
+	plan, err := i.host.Sessions.Plan(planCtx, planBase)
+	if err != nil && errors.Is(err, frontend.ErrVideoTranscodingDisabled) && detailSource != "" && version == "" {
+		detailSource = ""
+		planBase.DetailSource, planBase.ExpectedSourceETag = "", ""
+		planBase.Intent.AudioSet, planBase.Intent.SubtitleSet = false, false
+		planBase.Intent.Options.AudioStream, planBase.Intent.Options.SubtitleStream = -1, -1
+		planBase.Intent.Options.BurnSubtitles = false
 		plan, err = i.host.Sessions.Plan(planCtx, planBase)
-		if err != nil && errors.Is(err, frontend.ErrVideoTranscodingDisabled) && detailSource != "" && version == "" {
-			detailSource = ""
-			planBase.DetailSource, planBase.ExpectedSourceETag = "", ""
-			planBase.Intent.AudioSet, planBase.Intent.SubtitleSet = false, false
-			planBase.Intent.Options.AudioStream, planBase.Intent.Options.SubtitleStream = -1, -1
-			planBase.Intent.Options.BurnSubtitles = false
-			plan, err = i.host.Sessions.Plan(planCtx, planBase)
+	}
+	var incompatible *frontend.NoCompatiblePathError
+	if playback && version == "" && errors.As(err, &incompatible) && len(variants) > 1 && !variants[0].Pinned {
+		planBase, plan, autoSwitchedRelease, version = i.tryCompatibleRelease(planCtx, r, scope, planBase, variants)
+		if version != "" {
+			err = nil
 		}
 	}
 	if err != nil {
-		if i.protocol == "jellyfin" {
+		if errors.Is(err, frontend.ErrVersionUnavailable) {
+			http.Error(w, "Version unavailable", http.StatusConflict)
+		} else if i.protocol == "jellyfin" {
 			i.playbackInfoFailure(w, r, v, "plan", err)
 		} else if frontend.WritePlaybackSourceProblem(w, err, r.Header.Get("Accept-Language")) {
 			return
@@ -526,16 +536,6 @@ func (i *instance) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	if playback && (plan.Estimated || (channel == "" && plan.Media.Estimated)) {
 		i.playbackInfoFailure(w, r, v, "plan", frontend.ErrNotAvailable)
 		return
-	}
-	// The estimate can miss a transcode the probed media reveals: check the
-	// real plan too.
-	if playback && !versionRequested && !triedAlternatives && videoTranscode(plan) && len(variants) > 1 {
-		if release := i.avoidVideoTranscode(r.Context(), planBase, variants); release != "" {
-			if alt, p, handle, ok := i.autoSwitchPlan(planCtx, r, scope, planBase, release); ok {
-				planBase, plan = alt, p
-				autoSwitchedRelease, version = release, handle
-			}
-		}
 	}
 	if !allowed && plan.Decision.Kind == "transcode" {
 		i.playbackInfoFailure(w, r, v, "transcoding disabled", frontend.ErrNotAvailable)
@@ -562,6 +562,9 @@ func (i *instance) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	media := plan.Media
 	media.Estimated = media.Estimated || plan.Estimated
 	source := i.mediaSourceDTO(sourceID, media)
+	if versionRequested || autoSwitchedRelease != "" {
+		source["Name"] = plannedMediaSourceName(plan)
+	}
 	if channel != "" || plan.Decision.Kind == "transcode" {
 		// These streams are produced by Ether, even when their input is remote.
 		source["IsRemote"] = false
@@ -684,8 +687,10 @@ func (i *instance) playbackInfo(w http.ResponseWriter, r *http.Request) {
 				}
 			} else {
 				scopedURL := url
-				if prefix, ok := r.Context().Value(prefixKey{}).(string); ok {
-					url = prefix + url
+				if format == frontend.StreamDirect {
+					if prefix, ok := r.Context().Value(prefixKey{}).(string); ok {
+						url = prefix + url
+					}
 				}
 				if channel != "" {
 					if session.Media != nil {
@@ -695,8 +700,10 @@ func (i *instance) playbackInfo(w http.ResponseWriter, r *http.Request) {
 					source = i.mediaSourceDTO(sourceID, media)
 					i.shapeLiveMediaSource(source, sourceID, channelName, session.ID, url, media, true)
 				} else if subtitleService := i.host.Sessions; subtitleService != nil {
-					streams := i.mediaStreams(plan.Media.Streams)
 					subAccess := frontend.SessionAccess{Viewer: v, Device: dev, Protocol: i.protocol}
+					frontend.AddStartupSubtitle(r.Context(), subtitleService, subAccess, session.ID, &plan)
+					media.Streams = plan.Media.Streams
+					streams := i.mediaStreams(media.Streams)
 					type subSlot struct {
 						dtoIndex  int
 						stream    frontend.StreamInfo
@@ -751,7 +758,6 @@ func (i *instance) playbackInfo(w http.ResponseWriter, r *http.Request) {
 							}
 						}
 					}
-					prefix, hasPrefix := r.Context().Value(prefixKey{}).(string)
 					for _, slot := range slots {
 						dto := streams[slot.dtoIndex].(map[string]any)
 						// A track the HLS stream carries as a rendition is
@@ -775,9 +781,6 @@ func (i *instance) playbackInfo(w http.ResponseWriter, r *http.Request) {
 						subtitleURL := urls[slot.vttReqIdx]
 						if !strings.HasPrefix(subtitleURL, "/sessions/media/") || strings.ContainsAny(subtitleURL, "\r\n") {
 							continue
-						}
-						if hasPrefix {
-							subtitleURL = prefix + subtitleURL
 						}
 						dto["DeliveryUrl"] = subtitleURL
 						dto["DeliveryMethod"] = "External"
@@ -950,9 +953,6 @@ func (i *instance) liveStreamsOpen(w http.ResponseWriter, r *http.Request) {
 		streamError(i.protocol, w, err, r.Header.Get("Accept-Language"))
 		return
 	}
-	if prefix, ok := r.Context().Value(prefixKey{}).(string); ok {
-		url = prefix + url
-	}
 	var media frontend.MediaInfo
 	if session.Media != nil {
 		media = *session.Media
@@ -1019,9 +1019,6 @@ func (i *instance) liveStreamsMediaInfo(w http.ResponseWriter, r *http.Request) 
 		if err != nil {
 			streamError(i.protocol, w, err, r.Header.Get("Accept-Language"))
 			return
-		}
-		if prefix, ok := r.Context().Value(prefixKey{}).(string); ok {
-			url = prefix + url
 		}
 		id, err := ids.StringGUID(ids.Channel, session.Channel)
 		if err != nil {
@@ -1245,14 +1242,21 @@ func chapterDTOs(known []frontend.Chapter) []any {
 	return chapters
 }
 func (i *instance) playbackRoutes() error {
+	if err := i.router.Handle("GET", "/Items/{id}/ThumbnailSet", http.HandlerFunc(i.thumbnailSet)); err != nil {
+		return err
+	}
 	if err := i.router.Handle("GET", "/Playback/BitrateTest", http.HandlerFunc(i.bitrateTest)); err != nil {
 		return err
 	}
 	for _, method := range []string{"GET", "HEAD"} {
-		if i.protocol == "jellyfin" {
-			if err := i.router.Handle(method, "/Videos/{id}/Trickplay/{width}/{name}", http.HandlerFunc(i.trickplayImage)); err != nil {
-				return err
-			}
+		if err := i.router.Handle(method, "/Items/{id}/Images/Thumbnail", http.HandlerFunc(i.thumbnailFrame)); err != nil {
+			return err
+		}
+		if err := i.router.Handle(method, "/Videos/{id}/index.bif", http.HandlerFunc(i.trickplayBIF)); err != nil {
+			return err
+		}
+		if err := i.router.Handle(method, "/Videos/{id}/Trickplay/{width}/{name}", http.HandlerFunc(i.trickplayImage)); err != nil {
+			return err
 		}
 		if err := i.router.Handle(method, "/Videos/{id}/CatchUp/{session}/{file}", http.HandlerFunc(i.catchUpStream)); err != nil {
 			return err
@@ -1432,7 +1436,7 @@ func (i *instance) timeline(w http.ResponseWriter, r *http.Request, stopped, sta
 	if stopped {
 		state = "stopped"
 	}
-	report := frontend.Timeline{PlaybackID: body.PlaySessionId, Position: time.Duration(ticks) * 100 * time.Nanosecond, Duration: time.Duration(runtime) * 100 * time.Nanosecond, State: state}
+	report := frontend.Timeline{Started: started, PlaybackID: body.PlaySessionId, Position: time.Duration(ticks) * 100 * time.Nanosecond, Duration: time.Duration(runtime) * 100 * time.Nanosecond, State: state}
 	if !started && !stopped {
 		report.AudioStreamIndex = body.AudioStreamIndex
 		report.SubtitleStreamIndex = body.SubtitleStreamIndex
@@ -1473,6 +1477,17 @@ func (i *instance) timeline(w http.ResponseWriter, r *http.Request, stopped, sta
 		if !ok {
 			http.Error(w, "Bad Request", 400)
 			return
+		}
+		if body.MediaSourceId != "" {
+			sourceKey, err := ids.ParseRatingKeyGUID(body.MediaSourceId)
+			report.DefaultSource = err == nil && sourceKey == item
+			if !report.DefaultSource {
+				report.MediaSourceHandle = body.MediaSourceId
+			}
+		} else if body.ItemId != "" {
+			if sourceKey, err := ids.ParseRatingKeyGUID(body.ItemId); err != nil || sourceKey != item {
+				report.MediaSourceHandle = body.ItemId
+			}
 		}
 		progress, ok := i.host.Sessions.(frontend.ItemProgress)
 		if !ok {
@@ -1576,7 +1591,9 @@ func (i *instance) playbackInfoError(w http.ResponseWriter, v *frontend.Viewer, 
 	if i.host.Log != nil {
 		i.host.Log.Warn("PlaybackInfo failed", "protocol", i.protocol, "stage", stage, "err", err)
 	}
-	if (i.protocol != "jellyfin" && !noCompatibleStream(err)) || errors.Is(err, frontend.ErrSessionBusy) || errors.Is(err, frontend.ErrTranscodeCapacity) || retryableMediaOpen(err) || errors.Is(err, frontend.ErrJobsBusy) {
+	var serverLimit *frontend.ServerStreamLimitError
+	serverFull := errors.As(err, &serverLimit)
+	if (i.protocol != "jellyfin" && !serverFull && !noCompatibleStream(err)) || errors.Is(err, frontend.ErrSessionBusy) || errors.Is(err, frontend.ErrTranscodeCapacity) || retryableMediaOpen(err) || errors.Is(err, frontend.ErrJobsBusy) {
 		if errors.Is(err, frontend.ErrVideoTranscodingDisabled) {
 			// Emby and the pass-through cases get the viewer's own wording too.
 			http.Error(w, frontend.VideoTranscodingOffMessage(i.host.ViewerPolicy, v), http.StatusUnprocessableEntity)
@@ -1586,7 +1603,7 @@ func (i *instance) playbackInfoError(w http.ResponseWriter, v *frontend.Viewer, 
 		return
 	}
 	code := "NoCompatibleStream"
-	if errors.Is(err, frontend.ErrUnauthorized) {
+	if serverFull || errors.Is(err, frontend.ErrUnauthorized) {
 		code = "NotAllowed"
 	} else if errors.Is(err, frontend.ErrStreamLimit) {
 		code = "RateLimitExceeded"
@@ -1595,7 +1612,12 @@ func (i *instance) playbackInfoError(w http.ResponseWriter, v *frontend.Viewer, 
 	var bedtime *frontend.ErrBedtime
 	var reqLang *frontend.RequiredAudioLanguageError
 	if _, _, msg := frontend.PlaybackSourceProblem(err, languages...); msg != "" {
+		if i.protocol == "jellyfin" {
+			msg = frontend.PlaybackSourceProblemText(err, languages...)
+		}
 		body["Message"] = msg
+	} else if serverFull {
+		body["Message"] = serverLimit.Error()
 	} else if errors.As(err, &bedtime) {
 		body["Message"] = bedtime.Error()
 	} else if errors.Is(err, frontend.ErrVideoTranscodingDisabled) {
@@ -1604,10 +1626,6 @@ func (i *instance) playbackInfoError(w http.ResponseWriter, v *frontend.Viewer, 
 		body["Message"] = reqLang.Error()
 	}
 	jsonReply(w, body)
-}
-
-func (i *instance) writeNoCompatibleStream(w http.ResponseWriter) {
-	jsonReply(w, map[string]any{"MediaSources": []any{}, "PlaySessionId": "", "ErrorCode": "NoCompatibleStream"})
 }
 
 func directFilePath(path string) bool {
@@ -1636,7 +1654,7 @@ func (i *instance) streamAlias(w http.ResponseWriter, r *http.Request) {
 		// A stream alias with no credential at all is answered from a
 		// session the viewer just opened from this peer (anonymousStreamKey
 		// is set by the middleware). Anything else stays 401.
-		if _, anonymous := r.Context().Value(anonymousStreamKey{}).(bool); anonymous && i.serveAnonymousStream(w, r, name) {
+		if _, anonymous := r.Context().Value(anonymousStreamKey{}).(bool); anonymous && (i.serveGrantedExtra(w, r, name) || i.serveAnonymousStream(w, r, name)) {
 			return
 		}
 		http.Error(w, "Unauthorized", 401)
@@ -1668,7 +1686,11 @@ func (i *instance) streamAlias(w http.ResponseWriter, r *http.Request) {
 				} else {
 					version = r.PathValue("id")
 				}
-			} else if staleItem, ok := i.resolveStaleSource(r, versionScope, r.PathValue("id")); ok && staleItem != 0 {
+			} else if staleItem, staleVersion := i.resolveStaleSource(r, versionScope, r.PathValue("id")); staleItem != 0 {
+				if staleVersion {
+					http.Error(w, "Version unavailable", http.StatusConflict)
+					return
+				}
 				key = staleItem
 			}
 		}
@@ -1739,7 +1761,11 @@ func (i *instance) streamAlias(w http.ResponseWriter, r *http.Request) {
 				}
 				target, kind, tag, e := i.resolveSourceFor(r, versionScope, key, sourceIDs[0])
 				if e != nil || target != key {
-					if staleItem, ok := i.resolveStaleSource(r, versionScope, sourceIDs[0]); ok && staleItem == key {
+					if staleItem, staleVersion := i.resolveStaleSource(r, versionScope, sourceIDs[0]); staleItem == key {
+						if staleVersion {
+							http.Error(w, "Version unavailable", http.StatusConflict)
+							return
+						}
 						// Stale MediaSourceId for this item and viewer: map to
 						// the current source for (key, viewer) instead of 404.
 					} else {
@@ -1770,7 +1796,9 @@ func (i *instance) streamAlias(w http.ResponseWriter, r *http.Request) {
 		if session.Item != key || session.Channel != channel || session.Protocol != i.protocol || session.Device.ID != access.Device.ID {
 			continue
 		}
-		if explicitSession && session.ID != vals[0] {
+		// Raw reads must return through their lazy binding to track ranges
+		// and renew idle expiry. Only a player session can claim an alias.
+		if session.StaticRead || (explicitSession && session.ID != vals[0]) {
 			continue
 		}
 		if sessionID != "" {
@@ -1830,8 +1858,10 @@ func (i *instance) streamAlias(w http.ResponseWriter, r *http.Request) {
 // Both MediaBrowser dialects resolve tune failures with a native playback code.
 func (i *instance) liveTuneError(w http.ResponseWriter, r *http.Request, err error) {
 	detail := frontend.DiagnoseLiveTV("tune", err, r.Header.Get("Accept-Language"))
+	var serverLimit *frontend.ServerStreamLimitError
+	serverFull := errors.As(err, &serverLimit)
 	code := "NoCompatibleStream"
-	if errors.Is(err, frontend.ErrUnauthorized) {
+	if serverFull || errors.Is(err, frontend.ErrUnauthorized) {
 		code = "NotAllowed"
 	} else if errors.Is(err, frontend.ErrStreamLimit) {
 		code = "RateLimitExceeded"

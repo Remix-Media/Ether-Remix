@@ -179,7 +179,8 @@ export const descriptors: Descriptor<SettingsSchemaMeta>[] = [
                   source: "Server-wide limit",
                 },
                 help: {
-                  source: "0 derives the limit from your Usenet connections.",
+                  source:
+                    "With 0, only Usenet playback is limited. Ether allows one stream per eight connections from enabled primary providers, rounded up.",
                 },
                 kind: "number",
                 min: 0,
@@ -689,6 +690,17 @@ export const descriptors: Descriptor<SettingsSchemaMeta>[] = [
                 kind: "bool",
               },
               {
+                key: "languageVersions",
+                label: {
+                  source: "Offer a version in each audio language",
+                },
+                help: {
+                  source:
+                    "After Auto, the version menu adds the best copy it can find in each of the viewer's other audio languages, up to three. Auto does not change.",
+                },
+                kind: "bool",
+              },
+              {
                 key: "offerHigherVersions",
                 label: {
                   source: "Offer higher versions",
@@ -921,6 +933,12 @@ export const descriptors: Descriptor<SettingsSchemaMeta>[] = [
                       source: "VA-API (Linux)",
                     },
                   },
+                  {
+                    value: "amf",
+                    label: {
+                      source: "AMF (AMD Windows)",
+                    },
+                  },
                 ],
               },
             ],
@@ -948,6 +966,23 @@ export const descriptors: Descriptor<SettingsSchemaMeta>[] = [
                 kind: "number",
                 min: 0,
                 step: 1,
+              },
+              {
+                key: "pauseReleaseMinutes",
+                label: {
+                  source: "Release paused transcodes after",
+                },
+                help: {
+                  source:
+                    "Minutes before a paused video stream frees its encoder. The player can resume from the same place when an encoder is available. 0 uses 15 minutes.",
+                },
+                kind: "number",
+                min: 0,
+                max: 1440,
+                step: 1,
+                unit: {
+                  source: "min",
+                },
               },
               {
                 key: "throttleSeconds",
@@ -1654,6 +1689,23 @@ export const descriptors: Descriptor<SettingsSchemaMeta>[] = [
                 max: 16,
                 step: 1,
               },
+              {
+                key: "realDebridAddSpacingSeconds",
+                label: {
+                  source: "Real-Debrid add spacing",
+                },
+                help: {
+                  source:
+                    "Minimum time between adds on each Real-Debrid account. Reads are unaffected. 0 = 20 seconds; at most 300 seconds.",
+                },
+                kind: "number",
+                min: 0,
+                max: 300,
+                step: 1,
+                unit: {
+                  source: "seconds",
+                },
+              },
             ],
           },
         ],
@@ -2034,7 +2086,8 @@ export const descriptors: Descriptor<SettingsSchemaMeta>[] = [
                   source: "Server-wide limit",
                 },
                 help: {
-                  source: "0 derives the limit from your Usenet connections.",
+                  source:
+                    "With 0, only Usenet playback is limited. Ether allows one stream per eight connections from enabled primary providers, rounded up.",
                 },
                 kind: "number",
                 min: 0,

@@ -1,12 +1,23 @@
 package app
 
-import "github.com/braedonsaunders/ether/internal/extend"
+import (
+	"slices"
+
+	"github.com/braedonsaunders/ether/internal/extend"
+	"github.com/braedonsaunders/ether/internal/operatorpolicy"
+)
 
 // registerConsoleDescriptors registers built-in pages, navigation, commands
 // and integration cards (WS1d). The console derives the sidebar, ⌘K "Go to"
 // and actions, the sitemap and the Integrations cards from these.
 func (a *App) registerConsoleDescriptors(r *extend.Registry) error {
-	return r.Register(consoleDescriptors()...)
+	descriptors := consoleDescriptors()
+	if !a.cfg.OperatorPolicy().Allows(operatorpolicy.LiveTV) {
+		descriptors = slices.DeleteFunc(descriptors, func(d extend.Descriptor) bool {
+			return d.ID == "livetv" || d.ID == "ask.livetv.failing"
+		})
+	}
+	return r.Register(descriptors...)
 }
 
 // consoleDescriptors is the built-in console catalogue. Order, icons and
@@ -83,7 +94,7 @@ func consolePages() []consolePage {
 		{id: "rss-catalogues", label: T("RSS catalogues"), icon: "Rss", order: 25, meta: extend.PageMeta{
 			Route: "/rss-catalogues", NavGroup: extend.NavGroupLibrary, InNav: true,
 		}},
-		{id: "recommendations", label: T("Recommendations"), icon: "LayoutTemplate", order: 30, meta: extend.PageMeta{
+		{id: "recommendations", label: T("Home screens"), icon: "LayoutTemplate", order: 30, meta: extend.PageMeta{
 			Route: "/recommendations", NavGroup: extend.NavGroupLibrary, InNav: true,
 			Keywords: T("home rows pages designer layout personalized curated library recommended plex"),
 		}},
@@ -185,6 +196,7 @@ func consolePages() []consolePage {
 				section("subdl", T("SubDL"), T("subtitles")),
 				section("subsource", T("SubSource"), T("subtitles")),
 				section("addic7ed", T("Addic7ed"), T("subtitles account session")),
+				section("remuxdb", T("RemuxDB"), T("remuxdb tracks audio subtitles versions")),
 			},
 		}},
 		{id: "plugins", label: T("Plugins"), icon: "Puzzle", order: 30, meta: extend.PageMeta{
@@ -364,6 +376,14 @@ func consoleIntegrations() []extend.Descriptor {
 				Tab: "introdb", ConfigKey: "markers", Endpoint: "markers", Test: "introdb",
 				Flag: "theIntroDb", ReadyField: "apiKey", PublicFallback: true,
 				Adds: []extend.Text{T("Skip buttons")},
+			}},
+		{id: "remuxdb", label: T("RemuxDB"), order: 30,
+			hint: T("Fills in real video, audio and subtitle tracks before Play, sending only the IMDb ID (with season and episode) and a random ID per start."),
+			meta: extend.IntegrationMeta{
+				Category: "playback-extras", Logo: "remuxdb", Connect: "fields",
+				Tab: "remuxdb", ConfigKey: "remuxdb", Endpoint: "remuxdb",
+				Flag: "enabled", PublicFallback: true,
+				Adds: []extend.Text{extend.T("Track details")},
 			}},
 		{id: "llm", label: T("Language model"), order: 10,
 			hint: T("Describe-it collections, themed Home rows, natural-language search and recaps."),

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/braedonsaunders/ether/internal/admin"
 	"path/filepath"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 )
 
 func (a *App) buildPersonalization(ctx context.Context, cfg config.Config) error {
+	cfg = admin.RuntimeSourceConfig(cfg)
 	log := a.log
 	dataDir := a.opts.DataDir
 	var err error
@@ -158,7 +160,8 @@ func (a *App) buildPersonalization(ctx context.Context, cfg config.Config) error
 	}
 	a.built = make(chan struct{})
 	personalizeOptions := personalize.Options{
-		Ready: a.built,
+		ScheduleMaintenanceExternally: true,
+		Ready:                         a.built,
 		PersonalWatchlist: func(ctx context.Context, u *core.User) ([]core.Title, error) {
 			if a.watchlist == nil {
 				return nil, nil
@@ -198,6 +201,8 @@ func (a *App) buildPersonalization(ctx context.Context, cfg config.Config) error
 		PageLibraries:   a.pageLibraries,
 		Surfaces:        a.recommendationSurfaces,
 		PageCandidates:  a.pluginPageCandidates,
+		AppPageRows:     a.recommendationAppRows,
+		TVDiscoveryRows: a.tvDiscoveryRows,
 		UserPolicy:      a.safety.UserPolicy, Allowed: a.safety.Allowed,
 		LLM: a.llm, Trakt: a.trakt, Playlists: a.playlists, Favorites: a.favoriteSignals, FavoriteShowsFor: a.favorites.HasTitles, NotInterested: a.notInterestedSignals, NotInterestedSnapshot: a.notInterestedSnapshot,
 		ExtraHomeRows:   a.extraHomeRows,
@@ -258,10 +263,17 @@ func (a *App) buildPersonalization(ctx context.Context, cfg config.Config) error
 	if a.personalize, err = personalize.New(personalizeOptions); err != nil {
 		return fmt.Errorf("personalization: %w", err)
 	}
+	if a.collections != nil {
+		a.collections.SetCollectionPageCleanup(a.personalize.WithCollectionPageCleanup)
+	}
 	// One-time: the Home layout and collection rows become Recommendations
 	// pages (rows-pages-v1).
 	if err := a.migrateRowsPages(ctx); err != nil {
 		a.log.Warn("recommendations: could not move the Home layout onto Recommendations pages; retrying next start", "err", err)
+	}
+	if err := a.personalize.InitializeEtherCollections(ctx); err != nil {
+		a.personalize.Close()
+		return fmt.Errorf("built-in row collections: %w", err)
 	}
 	if err := parityWarmPersonalization(ctx, a); err != nil {
 		a.personalize.Close()

@@ -447,7 +447,7 @@ func (s *Service) SyncKind(ctx context.Context, pluginID, kindKey string, opts S
 			_, _ = s.db.ExecContext(context.Background(),
 				`UPDATE plugin_sync_state SET last_error = ?, failure_json = ?, guard_json = '' WHERE plugin_id = ? AND kind_key = ?`,
 				syncErr.Error(), failureJSON, pluginID, kindKey)
-			if !errors.Is(syncErr, plugins.ErrBusy) && !errors.Is(syncErr, errWriteChunkBudget) {
+			if !failure.IsRetryable() && !errors.Is(syncErr, plugins.ErrBusy) && !errors.Is(syncErr, errWriteChunkBudget) {
 				s.noteAttention(context.Background(), pluginID, syncErr.Error())
 			}
 			if job != nil {
@@ -1117,13 +1117,9 @@ ORDER BY external_id LIMIT ?`, pluginID, kindKey, after, upsertChunkSize)
 	return ids, rows.Err()
 }
 
-// walkBrowseTree walks /ether/v1/kinds/{kind}/browse starting at the root level
+// walkBrowseTreeStream walks /ether/v1/kinds/{kind}/browse starting at the root level
 // (parentId="") with limit=200, then breadth-first into child levels with bounded
 // concurrency (default MaxSyncConcurrency = 4).
-func (s *Service) walkBrowseTree(ctx context.Context, caller Caller, rec KindRecord, concurrency int) ([]core.KindItem, time.Duration, error) {
-	return s.walkBrowseTreeStream(ctx, caller, rec, concurrency, true, nil)
-}
-
 func (s *Service) walkBrowseTreeStream(ctx context.Context, caller Caller, rec KindRecord, concurrency int, collectAll bool, onPage func([]core.KindItem) error) ([]core.KindItem, time.Duration, error) {
 	if concurrency <= 0 {
 		concurrency = MaxSyncConcurrency
@@ -1277,10 +1273,6 @@ func (s *Service) walkBrowseTreeStream(ctx context.Context, caller Caller, rec K
 	return allItems, maxRetry, nil
 }
 
-func (s *Service) fetchAllBrowsePages(ctx context.Context, caller Caller, pluginID, kindKey, level, parentID string) ([]core.KindItem, time.Duration, error) {
-	return s.fetchAllBrowsePagesStream(ctx, caller, pluginID, kindKey, level, parentID, true, nil)
-}
-
 func (s *Service) fetchAllBrowsePagesStream(ctx context.Context, caller Caller, pluginID, kindKey, level, parentID string, collect bool, onPage func([]core.KindItem) error) ([]core.KindItem, time.Duration, error) {
 	var (
 		all        []core.KindItem
@@ -1390,7 +1382,7 @@ func (s *Service) callSyncRoute(ctx context.Context, caller Caller, pluginID, ki
 		failure = plugins.DiagnoseRouteResponse(path, resp, s.now(), nil)
 	}
 	if failure != nil {
-		return false, time.Duration(failure.RetryAfterSeconds) * time.Second, failure
+		return false, failure.RetryAfter(), failure
 	}
 	if !checked && check(resp.Body) != nil {
 		return false, 0, &plugins.RouteFailure{Code: "malformed", Route: path, Status: resp.Status}
@@ -1399,7 +1391,7 @@ func (s *Service) callSyncRoute(ctx context.Context, caller Caller, pluginID, ki
 }
 
 // maxSyncRetryWait and maxSyncRetries bound how long one sync waits out a
-// plugin's rate limit (a 429 or 503 with Retry-After) before giving up.
+// plugin's retry hint before giving up.
 const (
 	maxSyncRetryWait = 2 * time.Minute
 	maxSyncRetries   = 8

@@ -76,17 +76,7 @@ func (s *Service) LayoutTemplatePart() layouts.Part {
 			if e != nil {
 				return e
 			}
-			var enabled bool
-			if v := sp["enabled"]; v != nil {
-				if e = json.Unmarshal(v, &enabled); e != nil {
-					return e
-				}
-			}
-			en := 0
-			if enabled {
-				en = 1
-			}
-			_, e = tx.ExecContext(ctx, `UPDATE collections_specs SET spec_json=?,enabled=?,updated_at=?,build_hash='' WHERE id=?`, string(b), en, time.Now().Unix(), x.ID)
+			_, e = tx.ExecContext(ctx, `UPDATE collections_specs SET `+specDocumentColumns+`,updated_at=?,build_hash='' WHERE id=?`, append(specDocumentArgs(string(b)), time.Now().Unix(), x.ID)...)
 			if e != nil {
 				return e
 			}

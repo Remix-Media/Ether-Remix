@@ -2,13 +2,17 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/collections"
+	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/extend"
 	"github.com/braedonsaunders/ether/internal/plugins"
@@ -18,7 +22,7 @@ import (
 const tvdbCatalogueLimit = 100
 
 func materializedCatalogueSource(id string) bool {
-	return id == "tvdb" || strings.HasPrefix(id, "stremio:")
+	return id == "tvdb" || core.IsArrCatalogueSource(id) || strings.HasPrefix(id, "stremio:") || strings.HasPrefix(id, core.ListCatalogueSourcePrefix)
 }
 
 type forceCatalogueSyncKey struct{}
@@ -41,9 +45,11 @@ func (a *App) catalogueSourceType(ctx context.Context, id string) (string, error
 // type and, for a plugin list, the list-source kind it syncs through and
 // the name the owner knows it by.
 type catalogueSourceRef struct {
-	typ   string
-	kind  string
-	label string
+	arr        config.ArrIntegration
+	parameters *core.CollectionSource
+	typ        string
+	kind       string
+	label      string
 	// limit is how many titles one sync reads: the list's grant in the
 	// plugin's limits.
 	limit int
@@ -64,6 +70,19 @@ func (a *App) resolveCatalogueSource(ctx context.Context, id string) (catalogueS
 	if id == "tvdb" {
 		return catalogueSourceRef{typ: "show", limit: tvdbCatalogueLimit}, nil
 	}
+	if strings.HasPrefix(id, core.ListCatalogueSourcePrefix) {
+		media, source, err := decodeLibrarySource(id)
+		if err != nil {
+			return catalogueSourceRef{}, err
+		}
+		return catalogueSourceRef{typ: media, parameters: &source, limit: collections.LibrarySourceLimit}, nil
+	}
+	if core.IsArrCatalogueSource(id) {
+		if connection, ok := a.arrConnection(id); ok {
+			return catalogueSourceRef{typ: connection.MediaType(), arr: connection}, nil
+		}
+		return catalogueSourceRef{}, errors.New("This connection no longer exists")
+	}
 	parts := strings.SplitN(id, ":", 3)
 	if len(parts) != 3 || (parts[0] != "plugin" && parts[0] != "stremio") {
 		return catalogueSourceRef{}, fmt.Errorf("unknown catalogue source %q", id)
@@ -82,14 +101,23 @@ func (a *App) resolveCatalogueSource(ctx context.Context, id string) (catalogueS
 		return catalogueSourceRef{}, fmt.Errorf("%s is turned off; turn it on in Plugins to use its catalogue sources", rec.Name)
 	}
 	if parts[0] == "plugin" {
+		kind, service, named := strings.Cut(parts[2], ":")
 		if e := rec.Manifest.EffectiveEther(); e != nil {
 			for _, k := range e.Contributes.MediaKinds {
-				if k.Key == parts[2] {
+				if k.Key != kind {
+					continue
+				}
+				if !named && k.Library.CatalogueField == "" {
+					return catalogueSourceRef{typ: "plugin:" + id}, nil
+				}
+				if named && k.Library.CatalogueField != "" && slices.ContainsFunc(e.Contributes.Integrations, func(d plugins.ContentIntegration) bool {
+					return d.Key == service && d.Role == "catalog" && slices.Contains(d.MediaKinds, kind)
+				}) {
 					return catalogueSourceRef{typ: "plugin:" + id}, nil
 				}
 			}
 		}
-		return catalogueSourceRef{}, fmt.Errorf("%s no longer offers the content kind %q; it may have changed in an update", rec.Name, parts[2])
+		return catalogueSourceRef{}, fmt.Errorf("%s no longer offers the catalogue source %q", rec.Name, parts[2])
 	}
 	cl, ok := rec.Manifest.CatalogueList(parts[2])
 	if !ok {
@@ -133,13 +161,17 @@ func (a *App) validateCatalogueSources(ctx context.Context, lib core.Library, id
 			return fmt.Errorf("duplicate catalogue source")
 		}
 		seen[id] = true
+		if core.IsArrCatalogueSource(id) && (len(ids) != 1 || lib.Source != core.LibraryCatalog) {
+			return errors.New("Choose one Radarr or Sonarr source for this library")
+		}
 		sourceType, err := a.catalogueSourceType(ctx, id)
 		if err != nil {
 			return err
 		}
 		if lib.Source == core.LibraryPlugin {
-			if len(ids) != 1 || id != "plugin:"+lib.PluginID+":"+lib.KindKey {
-				return fmt.Errorf("plugin libraries use their own content kind")
+			_, named := core.PluginCatalogueSourceKey(id, lib.PluginID, lib.KindKey)
+			if !named && (len(ids) != 1 || id != "plugin:"+lib.PluginID+":"+lib.KindKey) {
+				return fmt.Errorf("choose catalogue sources from this library's content kind")
 			}
 		} else if sourceType != string(typ) {
 			return fmt.Errorf("choose sources with the same media type")
@@ -169,18 +201,36 @@ func catalogueSourceSyncTimeout(limit int) time.Duration {
 // never blocks sibling lists in the same library. How many titles a list
 // reads is its grant in the plugin's limits.
 func (a *App) wireCatalogueSources() {
+	a.catalogueWake = make(chan struct{}, 1)
 	if a.catalog == nil {
 		return
 	}
 	a.catalogueSync.ctx, a.catalogueSync.cancel = context.WithCancel(context.Background())
-	a.closers = append(a.closers, a.catalogueSync.cancel)
-	appCtx := a.catalogueSync.ctx
+	appCtx, stopSyncs := a.catalogueSync.ctx, a.catalogueSync.cancel
 	slots := make(chan struct{}, catalogueSyncSlots)
 	type sourceFailure struct {
 		at  time.Time
 		err error
 	}
 	var mu sync.Mutex
+	var background backgroundGroup
+	startSync := func(run func()) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if appCtx.Err() != nil {
+			return false
+		}
+		background.start(run)
+		return true
+	}
+	a.arrEvents = make(chan queuedArrEvent, 64)
+	background.start(func() { a.drainArrEvents(appCtx) })
+	a.closers = append(a.closers, func() {
+		mu.Lock()
+		stopSyncs()
+		mu.Unlock()
+		background.Wait()
+	})
 	failures := map[string]sourceFailure{}
 	type sourceSync struct {
 		done chan struct{}
@@ -201,14 +251,15 @@ func (a *App) wireCatalogueSources() {
 	recordError := func(parent context.Context, id string, err error, firstLoad bool) {
 		errCtx, cancel := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
 		defer cancel()
+		key := core.CatalogueSourceStorageKey(id)
 		if firstLoad {
-			_, _ = a.db.ExecContext(errCtx, `INSERT INTO libraries_catalogue_state(source_id,refreshed,item_count,last_error) VALUES(?,0,0,?) ON CONFLICT(source_id) DO UPDATE SET refreshed=0,last_error=excluded.last_error`, id, err.Error())
+			_, _ = a.db.ExecContext(errCtx, `INSERT INTO libraries_catalogue_state(source_id,refreshed,item_count,last_error) VALUES(?,0,0,?) ON CONFLICT(source_id) DO UPDATE SET refreshed=0,last_error=excluded.last_error`, key, err.Error())
 			return
 		}
-		_, _ = a.db.ExecContext(errCtx, `UPDATE libraries_catalogue_state SET last_error=? WHERE source_id=?`, err.Error(), id)
+		_, _ = a.db.ExecContext(errCtx, `INSERT INTO libraries_catalogue_state(source_id,refreshed,item_count,last_error) VALUES(?,0,0,?) ON CONFLICT(source_id) DO UPDATE SET last_error=excluded.last_error`, key, err.Error())
 	}
 	readState := func(ctx context.Context, id string) (refreshed int64, limit int) {
-		_ = a.db.QueryRowContext(ctx, `SELECT refreshed,item_limit FROM libraries_catalogue_state WHERE source_id=?`, id).Scan(&refreshed, &limit)
+		_ = a.db.QueryRowContext(ctx, `SELECT refreshed,item_limit FROM libraries_catalogue_state WHERE source_id=?`, core.CatalogueSourceStorageKey(id)).Scan(&refreshed, &limit)
 		return refreshed, limit
 	}
 	fresh := func(refreshed int64, limit int, ref catalogueSourceRef) bool {
@@ -218,7 +269,7 @@ func (a *App) wireCatalogueSources() {
 		unique := make([]core.Title, 0, len(res.Titles))
 		seen := map[core.RatingKey]bool{}
 		for _, title := range res.Titles {
-			if title.Type == core.MediaType(ref.typ) && title.Key != 0 && (id == string(core.MetadataTVDB) || title.IDs.TMDB > 0) && !seen[title.Key] {
+			if title.Type == core.MediaType(ref.typ) && title.Key != 0 && (ref.parameters != nil || id == string(core.MetadataTVDB) || core.IsArrCatalogueSource(id) || title.IDs.TMDB > 0) && !seen[title.Key] {
 				seen[title.Key] = true
 				unique = append(unique, title)
 			}
@@ -233,20 +284,19 @@ func (a *App) wireCatalogueSources() {
 			return err
 		}
 		defer tx.Rollback()
-		if _, err = tx.ExecContext(writeCtx, `DELETE FROM libraries_catalogue_members WHERE source_id=?`, id); err != nil {
-			return err
+		key := core.CatalogueSourceStorageKey(id)
+		if core.IsArrCatalogueSource(id) {
+			err = diffCatalogueMembers(writeCtx, tx, key, seen)
+			if err == nil {
+				err = replaceArrTitles(writeCtx, tx, key, ref.arr.URL, unique, res.ArrItems)
+			}
+		} else {
+			err = replaceCatalogueMembers(writeCtx, tx, key, unique)
 		}
-		stmt, err := tx.PrepareContext(writeCtx, `INSERT INTO libraries_catalogue_members(source_id,key) VALUES(?,?) ON CONFLICT DO NOTHING`)
 		if err != nil {
 			return err
 		}
-		defer stmt.Close()
-		for _, title := range unique {
-			if _, err = stmt.ExecContext(writeCtx, id, int64(title.Key)); err != nil {
-				return err
-			}
-		}
-		if _, err = tx.ExecContext(writeCtx, `INSERT INTO libraries_catalogue_state(source_id,refreshed,item_count,last_error,listed,item_limit) VALUES(?,?,?,'',?,?) ON CONFLICT(source_id) DO UPDATE SET refreshed=excluded.refreshed,item_count=excluded.item_count,last_error='',listed=excluded.listed,item_limit=excluded.item_limit`, id, time.Now().Unix(), len(unique), res.Listed, ref.limit); err != nil {
+		if _, err = tx.ExecContext(writeCtx, `INSERT INTO libraries_catalogue_state(source_id,refreshed,item_count,last_error,listed,item_limit) VALUES(?,?,?,'',?,?) ON CONFLICT(source_id) DO UPDATE SET refreshed=excluded.refreshed,item_count=excluded.item_count,last_error='',listed=excluded.listed,item_limit=excluded.item_limit`, key, time.Now().Unix(), len(unique), res.Listed, ref.limit); err != nil {
 			return err
 		}
 		if err = tx.Commit(); err == nil {
@@ -271,12 +321,28 @@ func (a *App) wireCatalogueSources() {
 				return nil
 			}
 		}
-		itemCtx, cancel := context.WithTimeout(ctx, catalogueSourceSyncTimeout(ref.limit))
+		timeout := catalogueSourceSyncTimeout(ref.limit)
+		if ref.arr.Kind == "sonarr" && ref.arr.ArrPath != "" {
+			timeout = max(timeout, 5*time.Minute)
+		}
+		itemCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		var res collections.CatalogueSync
 		var err error
 		if id == string(core.MetadataTVDB) {
 			res.Titles, res.Listed, err = a.catalog.TVDBSourceTitles(itemCtx, ref.limit)
+		} else if core.IsArrCatalogueSource(id) {
+			a.arrMu.Lock()
+			revision := a.arrRevision[ref.arr.ID]
+			a.arrMu.Unlock()
+			res, err = a.collections.GatherArrCatalogueSource(itemCtx, ref.arr)
+			a.arrMu.Lock()
+			defer a.arrMu.Unlock()
+			if current, ok := a.arrConnection(id); !ok || !reflect.DeepEqual(current, ref.arr) || a.arrRevision[ref.arr.ID] != revision {
+				return nil // This result belongs to a superseded connection.
+			}
+		} else if ref.parameters != nil && a.collections != nil {
+			res, err = a.collections.GatherLibrarySource(itemCtx, *ref.parameters, ref.typ)
 		} else if a.collections != nil {
 			res, err = a.collections.GatherCatalogueSource(itemCtx, ref.kind, ref.label, ref.typ)
 		} else {
@@ -317,11 +383,17 @@ func (a *App) wireCatalogueSources() {
 					mu.Unlock()
 				}
 				if firstLoad && !force {
-					go func() {
+					if !startSync(func() {
 						syncCtx, cancel := context.WithTimeout(appCtx, 10*time.Minute)
 						defer cancel()
 						run(syncCtx)
-					}()
+					}) {
+						mu.Lock()
+						op.err = appCtx.Err()
+						delete(inflight, id)
+						close(op.done)
+						mu.Unlock()
+					}
 				} else {
 					run(ctx)
 					return op.err
@@ -355,10 +427,16 @@ func (a *App) wireCatalogueSources() {
 			}
 		}
 		for _, id := range ids {
-			if err := ctx.Err(); err != nil {
-				return err
+			if ctx.Err() != nil {
+				break
 			}
 			if !materializedCatalogueSource(id) {
+				result(nil)
+				continue
+			}
+			if !force && scheduledCatalogueSource(id) {
+				// The leader refreshes these even when nobody browses. Both
+				// initial load and refresh serve the stored snapshot here.
 				result(nil)
 				continue
 			}
@@ -370,8 +448,8 @@ func (a *App) wireCatalogueSources() {
 				refreshed, limit = readState(resolveCtx, id)
 			}
 			cancel()
-			if err := ctx.Err(); err != nil {
-				return err
+			if ctx.Err() != nil {
+				break
 			}
 			if err != nil {
 				recordError(ctx, id, err, true)
@@ -385,11 +463,11 @@ func (a *App) wireCatalogueSources() {
 			if !force && refreshed > 0 && id != string(core.MetadataTVDB) {
 				// Stale but synced before: serve what is stored and refresh
 				// in the background.
-				bg, bgCancel := context.WithTimeout(appCtx, 10*time.Minute)
-				go func() {
+				startSync(func() {
+					bg, bgCancel := context.WithTimeout(appCtx, 10*time.Minute)
 					defer bgCancel()
 					_ = syncSource(bg, id, ref, false, false)
-				}()
+				})
 				result(nil)
 				continue
 			}
@@ -403,13 +481,62 @@ func (a *App) wireCatalogueSources() {
 					result(nil)
 					return
 				}
-				result(syncSource(ctx, id, ref, force, true))
+				result(syncSource(ctx, id, ref, force, !scheduledCatalogueSource(id)))
 			}()
 		}
 		wg.Wait()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if firstErr != nil && succeeded == 0 {
 			return firstErr
 		}
 		return nil
 	})
+}
+
+func replaceCatalogueMembers(ctx context.Context, tx *sql.Tx, id string, titles []core.Title) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM libraries_catalogue_members WHERE source_id=?`, id); err != nil {
+		return err
+	}
+	for _, title := range titles {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO libraries_catalogue_members(source_id,key) VALUES(?,?) ON CONFLICT DO NOTHING`, id, int64(title.Key)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func diffCatalogueMembers(ctx context.Context, tx *sql.Tx, id string, keys map[core.RatingKey]bool) error {
+	rows, err := tx.QueryContext(ctx, `SELECT key FROM libraries_catalogue_members WHERE source_id=?`, id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var removed []int64
+	for rows.Next() {
+		var key int64
+		if err := rows.Scan(&key); err != nil {
+			return err
+		}
+		if keys[core.RatingKey(key)] {
+			delete(keys, core.RatingKey(key))
+		} else {
+			removed = append(removed, key)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, key := range removed {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM libraries_catalogue_members WHERE source_id=? AND key=?`, id, key); err != nil {
+			return err
+		}
+	}
+	for key := range keys {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO libraries_catalogue_members(source_id,key) VALUES(?,?) ON CONFLICT DO NOTHING`, id, int64(key)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

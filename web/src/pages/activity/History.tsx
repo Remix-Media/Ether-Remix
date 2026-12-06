@@ -8,7 +8,7 @@ import { LiveChannelArtwork } from "../../components/SessionArtwork";
 import { formatDateTime, fixed, formatNumber, formatPercent } from "../../lib/format";
 import { LiveProvider } from "./LiveProvider";
 import { channelLabel } from "../../lib/health";
-import { DASH, formatSeconds } from "./experience-format";
+import { DASH, formatViewingTime, formatSeconds } from "./experience-format";
 import { getLocale, t, tn } from "../../i18n";
 import { pagedTableLabels } from "../../i18n/appkit-labels";
 import type { EtherUser } from "../../lib/types";
@@ -283,7 +283,7 @@ export function PlayHistory({
                     </span>
                   </>
                 ) : (
-                  t("{minutes} min", { minutes: fixed(p.watchedMs / 60000, 0) })
+                  formatViewingTime(p.watchedMs)
                 ),
             },
             { key: "status", header: t("Status"), cell: statusCell },

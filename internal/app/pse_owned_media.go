@@ -158,7 +158,7 @@ func (a *App) publishLocalMedia(ctx context.Context, r localmedia.Root, files []
 		}
 	}
 
-	spec := core.CollectionSpec{Name: r.Name, MediaType: "mixed", Sources: []core.CollectionSource{{Kind: "localFiles", Label: r.ID}}, Match: "all", Sort: "title", Refresh: "live", Enabled: true, LocalOnly: true, TemplateID: marker}
+	spec := core.CollectionSpec{Name: r.Name, MediaType: "mixed", Sources: []core.CollectionSource{{Kind: "localFiles", Label: r.ID}}, Match: "all", Sort: "title", Refresh: "live", Disabled: false, LocalOnly: true, TemplateID: marker}
 	var saved *core.CollectionSpec
 	if existing != nil {
 		spec = *existing
@@ -222,7 +222,7 @@ func (a *App) removeLocalMedia(ctx context.Context, id string) error {
 				if hasLocalSource(sp, id) {
 					sp.Sources = slices.DeleteFunc(sp.Sources, func(src core.CollectionSource) bool { return src.Kind == "localFiles" && src.Label == id })
 					if len(sp.Sources) == 0 {
-						sp.Enabled = false
+						sp.Disabled = true
 						sp.Sources = []core.CollectionSource{{Kind: "localFiles", Label: id}}
 					}
 					if _, err = a.collections.UpdateSpec(ctx, sp.ID, sp); err != nil {

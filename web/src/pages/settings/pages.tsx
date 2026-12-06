@@ -13,12 +13,13 @@ import { useAsync } from "../../lib/hooks";
 import { ServerAddressPanel, type HubFrontendInfo } from "../apps/ConnectionHub";
 import type { UpdateStatus } from "../../lib/types";
 import Logs from "../Logs";
+import { MaintenanceSchedule } from "./MaintenanceSchedule";
 import { BackupsAndImport } from "./Backups";
 import { ClusterOverview, useClustered } from "./Cluster";
 import { ConsolePortSection } from "./ConsolePortDrawer";
 import { OutboundInternet } from "./OutboundInternet";
 import { ServerProtection } from "./ServerProtection";
-import { ConnectedServices, integrationTabs, type ServiceTab } from "./ConnectedServices";
+import { ConnectedServices, integrationTabs } from "./ConnectedServices";
 import * as S from "./schema";
 import { buildCannotCheckUpdates, UpdatesStatus } from "./sections";
 
@@ -64,8 +65,11 @@ export function GeneralPage() {
 
 /** Server address (main port, local/remote/Tailscale, remote console). */
 function GeneralServerAddress() {
+  const { boot } = useApp();
   const state = useAsync((signal) => apiFetch<HubFrontendInfo[]>("/frontends", { signal }), []);
-  return <ServerAddressPanel frontends={state.data ?? []} />;
+  return (
+    <ServerAddressPanel frontends={state.data ?? []} proxyAuthEnabled={boot.proxyAuthEnabled} />
+  );
 }
 
 function RunSetupWizard() {
@@ -112,12 +116,11 @@ function RunSetupWizard() {
 }
 
 export function ServicesPage() {
-  const [enabled, setEnabled] = useState<Partial<Record<ServiceTab, boolean>>>({});
-  const tabs = integrationTabs(enabled);
+  const [tabs, setTabs] = useState(() => integrationTabs({}));
   const tab = useRouteTab(tabs);
   return (
     <DomainPage title={t("Integrations")} base="/services" tabs={tabs} active={tab}>
-      <ConnectedServices tab={tab} onEnabled={setEnabled} />
+      <ConnectedServices tab={tab} onEnabled={setTabs} />
     </DomainPage>
   );
 }
@@ -133,6 +136,7 @@ const BACKUP_TABS = localized(
 const MAINTENANCE_TABS = localized(
   () =>
     [
+      { key: "schedule", label: t("Schedule") },
       { key: "backups", label: t("Backups & import") },
       { key: "updates", label: t("Updates") },
       { key: "health", label: t("Health") },
@@ -189,15 +193,20 @@ function UpdatesTab() {
 }
 
 export function MaintenancePage() {
-  const tab = useRouteTab(MAINTENANCE_TABS);
+  const { boot } = useApp();
+  const tabs = MAINTENANCE_TABS.filter(
+    (item) => item.key !== "updates" || boot.capabilities?.updates !== false,
+  );
+  const tab = useRouteTab(tabs);
   return (
     <DomainPage
       title={t("Maintenance")}
       actions={<RestartButton />}
       base="/maintenance"
-      tabs={MAINTENANCE_TABS}
+      tabs={tabs}
       active={tab}
     >
+      {tab === "schedule" ? <MaintenanceSchedule /> : null}
       {tab === "backups" ? <BackupsSettings /> : null}
       {tab === "updates" ? <UpdatesTab /> : null}
       {tab === "health" ? (

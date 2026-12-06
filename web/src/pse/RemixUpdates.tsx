@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-06-alldebrid-ip-domain",
+    id: "2026-12-06-upstream-254",
     version: "current",
+    date: "2026-12-06",
+    title: ["Mise à jour du moteur Ether", "Ether engine update"],
+    items: [
+      [
+        "Les évolutions du moteur Ether sont intégrées avec les sources, bibliothèques et réglages Remix. Les collections désactivées et leurs restrictions de spectateurs sont conservées lors de la migration.",
+        "Ether engine updates are integrated with Remix sources, libraries and settings. Disabled collections and viewer restrictions are preserved during migration.",
+      ],
+      [
+        "Les sources FTP et XDCC restent compatibles avec la préparation des flux. Les avertissements de configuration conduisent aux réglages concernés dans la navigation Remix.",
+        "FTP and XDCC sources retain stream preparation compatibility. Configuration warnings lead to the relevant settings in Remix navigation.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-06-alldebrid-ip-domain",
+    version: "0.2.37-remix.196.1",
     date: "2026-12-06",
     title: ["AllDebrid : IP reçue par le domaine API", "AllDebrid: IP received by the API domain"],
     items: [

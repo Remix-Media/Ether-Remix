@@ -92,13 +92,13 @@ func TestLastChanceNeverInventsExpiryForStableOrHiddenCollection(t *testing.T) {
 		}
 	}
 	sp.Rotate.Size = 3
-	sp.Enabled = false
+	sp.Rotate = nil
 	if _, err = e.svc.UpdateSpec(e.ctx, created.ID, sp); err != nil {
 		t.Fatal(err)
 	}
 	at, err := e.svc.LastChance(e.ctx, owner, page.Items[0].Key)
 	if err != nil || !at.IsZero() {
-		t.Fatal("disabled collection advertised deadline")
+		t.Fatal("collection without rotation advertised deadline")
 	}
 }
 
@@ -134,7 +134,7 @@ func TestLastChancePageLoadsCollectionsOnce(t *testing.T) {
 			t.Fatal("viewer state leaked")
 		}
 	}
-	sp.Enabled = false
+	sp.Disabled = true
 	if _, err := e.svc.UpdateSpec(e.ctx, created.ID, sp); err != nil {
 		t.Fatal(err)
 	}

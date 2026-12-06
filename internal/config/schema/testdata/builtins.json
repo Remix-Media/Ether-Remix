@@ -161,7 +161,7 @@
             },
             {
               "help": {
-                "source": "0 derives the limit from your Usenet connections."
+                "source": "With 0, only Usenet playback is limited. Ether allows one stream per eight connections from enabled primary providers, rounded up."
               },
               "key": "maxStreams",
               "kind": "number",
@@ -651,6 +651,16 @@
             },
             {
               "help": {
+                "source": "After Auto, the version menu adds the best copy it can find in each of the viewer's other audio languages, up to three. Auto does not change."
+              },
+              "key": "languageVersions",
+              "kind": "bool",
+              "label": {
+                "source": "Offer a version in each audio language"
+              }
+            },
+            {
+              "help": {
                 "source": "Version menus can list releases taller than the profile. Off keeps the ceiling you set. HDR and file-size limits still apply."
               },
               "key": "offerHigherVersions",
@@ -875,6 +885,12 @@
                   "label": {
                     "source": "VA-API (Linux)"
                   }
+                },
+                {
+                  "value": "amf",
+                  "label": {
+                    "source": "AMF (AMD Windows)"
+                  }
                 }
               ]
             }
@@ -902,6 +918,22 @@
               },
               "min": 0,
               "step": 1
+            },
+            {
+              "help": {
+                "source": "Minutes before a paused video stream frees its encoder. The player can resume from the same place when an encoder is available. 0 uses 15 minutes."
+              },
+              "key": "pauseReleaseMinutes",
+              "kind": "number",
+              "label": {
+                "source": "Release paused transcodes after"
+              },
+              "max": 1440,
+              "min": 0,
+              "step": 1,
+              "unit": {
+                "source": "min"
+              }
             },
             {
               "help": {
@@ -1569,6 +1601,22 @@
               "max": 16,
               "min": 0,
               "step": 1
+            },
+            {
+              "help": {
+                "source": "Minimum time between adds on each Real-Debrid account. Reads are unaffected. 0 = 20 seconds; at most 300 seconds."
+              },
+              "key": "realDebridAddSpacingSeconds",
+              "kind": "number",
+              "label": {
+                "source": "Real-Debrid add spacing"
+              },
+              "max": 300,
+              "min": 0,
+              "step": 1,
+              "unit": {
+                "source": "seconds"
+              }
             }
           ],
           "title": {
@@ -1919,7 +1967,7 @@
             },
             {
               "help": {
-                "source": "0 derives the limit from your Usenet connections."
+                "source": "With 0, only Usenet playback is limited. Ether allows one stream per eight connections from enabled primary providers, rounded up."
               },
               "key": "maxStreams",
               "kind": "number",

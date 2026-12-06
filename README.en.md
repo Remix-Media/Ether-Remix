@@ -17,6 +17,8 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 > **Remix Média includes no content sources by default. Each user must add and configure their own sources.** The integrations listed here are connection options, not supplied content.
 
+- **Updated Ether engine**: upstream improvements integrated with Remix sources and libraries, preserving disabled collections, viewer restrictions and per-source network routing. [Fork compatibility](docs/pse/FORK.fr.md).
+
 - **On demand**: debrid and Usenet can stream without mandatory advance downloads, Sonarr/Radarr or a mount to scan.
 - **Alongside your setup**: Remix can coexist with an existing Plex, Jellyfin or Emby server.
 - **Depending on your sources**: some connectors write to disk. A catalogue entry does not guarantee playback.

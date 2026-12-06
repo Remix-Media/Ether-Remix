@@ -29,7 +29,7 @@ func (a *App) publishRSSLibraries(ctx context.Context, sp core.CollectionSpec) e
 	}{{core.TypeMovie, sp.RSSCatalog.MovieLibrary}, {core.TypeShow, sp.RSSCatalog.ShowLibrary}} {
 		key := fmt.Sprintf("rss-catalog-%d-%s", id, dest.typ)
 		name := strings.TrimSpace(dest.name)
-		enabled := sp.Enabled && name != "" && (sp.MediaType == "mixed" || sp.MediaType == string(dest.typ))
+		enabled := !bool(sp.Disabled) && name != "" && (sp.MediaType == "mixed" || sp.MediaType == string(dest.typ))
 		var existing *core.Library
 		for i := range libs {
 			if libs[i].Key == key && libs[i].CollectionID == id {

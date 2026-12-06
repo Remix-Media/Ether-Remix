@@ -14,6 +14,7 @@ export type Capability =
   | "stream_source"
   | "debrid_provider"
   | "debrid_cache_hints"
+  | "debrid_cache_hints_search"
   | "list_source"
   | "livetv_channels"
   | "subtitles"
@@ -208,7 +209,7 @@ export interface ScheduleEntry {
 
 export interface ViewerPermissions {
   identity?: "none" | "granted_viewers" | "all";
-  watch_history?: "none" | "granted_viewers" | "all";
+  watch_history?: "none" | "own_items" | "granted_viewers" | "all";
   write_watch_state?: "none" | "granted_viewers";
 }
 
@@ -289,6 +290,8 @@ export interface SourceMeta {
   limits?: Record<string, unknown>;
   /** Opts a hosted folder stream source in to POST /ether/source/file-coverage. */
   fileCoverage?: boolean;
+  /** The plugin answers a whole season in one lookup (season hint, no episode hint), so "Pin a release for every episode" asks it once per season. Play still asks per episode. */
+  season?: boolean;
   /** Opts a stream_source plugin in to category searches answered by the `sourceSearch` route (GET /ether/search). */
   search?: SourceSearchMeta;
 }
@@ -436,6 +439,19 @@ export interface CommandMeta {
 }
 
 export interface Contributes {
+  integrations?: {
+    key: string;
+    role: "catalog" | "enrichment";
+    label: string;
+    description: string;
+    logo?: string;
+    mediaKinds: string[];
+    requiredFields?: string[];
+    settings?: string[];
+    testRoute?: string;
+    defaultEnabled?: boolean;
+    local?: boolean;
+  }[];
   source?: SourceMeta;
   channels?: ChannelsMeta;
   subtitles?: SubtitlesMeta;
@@ -768,7 +784,15 @@ export interface Presentations {
   silo?: { type?: string; default?: boolean };
 }
 
+export interface KindLevelPresentation {
+  cardShape?: "poster" | "landscape" | "square";
+  /** Omit for client defaults, or supply an empty array to hide all viewer actions. */
+  viewerActions?: ("watched" | "favorite" | "watchlist" | "rating" | "resume" | "playlist" | "download")[];
+  detailFacts?: { field: string; label: string }[];
+}
+
 export interface KindLevel {
+  presentation?: KindLevelPresentation;
   key: string;
   label: string;
   /** Optional earlier level key; defaults to the previous level. */
@@ -777,6 +801,7 @@ export interface KindLevel {
   media?: MediaClass;
   /** Free-text semantic role (e.g. "artist", "album", "track", "concert"). */
   role?: MediaRole | (string & {});
+  launchable?: boolean;
   playable?: boolean;
   container?: boolean;
   /** A list level (a playlist): a root of its own whose items name other items as their ordered children. */
@@ -786,6 +811,7 @@ export interface KindLevel {
 export interface KindField {
   key: string;
   type: "string" | "int" | "float" | "bool" | "date" | "duration" | "enum" | "strings" | "people";
+  /** Owner-facing field and facet name. Supports literal text or a "$t:<key>" reference. */
   label: string;
   indexed?: boolean;
   enum?: string[];
@@ -889,6 +915,7 @@ export interface KindBrowseExpand {
 
 /** One declared content kind; each kind becomes its own library. */
 export interface MediaKindMeta {
+  searchCategories?: number[];
   key: string;
   label: string;
   media?: MediaClass;
@@ -1158,6 +1185,8 @@ export interface NZBIdentity {
 }
 
 export interface SourceQuery {
+  /** Caller-owned media kind whose search categories Ether should use. */
+  mediaKind?: string;
   kind:
     | "indexer_search"
     | "indexer_search_results"
@@ -1210,6 +1239,10 @@ export interface SourceQuery {
   probe?: boolean;
   /** Optional torrent file count hint for release_files or debrid_acquire when passing a magnet or infoHash without a file list. */
   fileCount?: number;
+  /** release_files for a Usenet release: skip the PAR2/yEnc content probe when every file name is readable. A file whose size is already known keeps it; any other file gets a size estimated from the NZB and marked `sizeApproximate`; if any name is obfuscated the probe still runs. The result says which happened in `probeSkipped`. Hosts without this field ignore it and probe as usual. */
+  skipProbe?: boolean;
+  /** release_files for cached debrid releases: inspect members of this exact outer file. */
+  archiveFile?: string;
 }
 
 export type IndexerSearchState = "answered" | "pending" | "timed_out" | "skipped" | "error";
@@ -1260,6 +1293,8 @@ export interface SourceResolveResult {
   searchId?: string;
   /** True once every indexer in a streaming search has answered, failed, timed out, been skipped, or been cancelled. */
   done?: boolean;
+  /** True when a skipProbe:true release_files listing ran without the content probe. Absent means the probe ran or the host does not support skipProbe. */
+  probeSkipped?: boolean;
 }
 
 /** One non-directory file inside an archive (RAR, 7z, ZIP) from a release_files query. */
@@ -1270,12 +1305,20 @@ export interface ReleaseMember {
   stored?: boolean;
 }
 
+/** Posted file with confirmed missing articles. Index follows NZB document order. */
+export interface UsenetMissingFile {
+  index: number;
+  path: string;
+  missing: number;
+}
+
 /** Sampled Usenet article availability verdict for one NZB release (usenet_check). */
 export interface UsenetCheckResult {
   available: boolean;
   checked: number;
   missing: number;
-  /** True when served from Ether's bounded per-NZB cache (including a recorded playback failure). */
+  missingFiles?: UsenetMissingFile[];
+  /** True when served from Ether's bounded Usenet cache (including a recorded playback failure). */
   cached?: boolean;
   /** True when a real playback attempt against this NZB failed with an article or release error. */
   playbackFailed?: boolean;
@@ -1323,8 +1366,10 @@ export interface SourceCandidate {
   nzbUrl?: string;
   nzbRef?: string;
   torrentRef?: string;
-  /** Zero-based index in the provider torrent file list. Omit for normal video selection. */
+  /** Zero-based torrent provider or NZB document index. */
   fileIndex?: number;
+  /** Posted Usenet file name for a check or playback. */
+  file?: string;
   title?: string;
   size?: number;
   seeders?: number;
@@ -1348,7 +1393,7 @@ export interface SourceCandidate {
   pluginRelease?: PluginReleaseRef;
 }
 
-/** A source plugin's release: the plugin id and the lazy stream id it answered the search with. */
+/** A source plugin's release: the plugin id and the lazy stream id it answered the search with. For a file inside a folder the owner granted that plugin, `id` is instead an opaque Ether reference (`ether-file:...`) that Ether maps back to the file server-side: hand it back unchanged, never parse it. The path never leaves Ether, and the plugin's grants are rechecked every time the file is listed or opened. */
 export interface PluginReleaseRef {
   plugin: string;
   id: string;
@@ -1450,6 +1495,15 @@ export interface PlayableSource {
   parts?: KindItemPart[];
 }
 
+export interface KindResolveClient extends Record<string, unknown> {
+  /** Accepted source formats, when supplied by the client. */
+  accept?: string[];
+  /** Source and release IDs to exclude from this answer. */
+  exclude?: string[];
+  /** Subset of exclude that Ether refused when opening the copy. */
+  host_refused?: string[];
+}
+
 export interface KindResolveRequest {
   kind: string;
   libraryKey: string;
@@ -1457,7 +1511,7 @@ export interface KindResolveRequest {
   partIndex?: number;
   /** Optional PlayableSource.id chosen by a frontend adapter stream ticket (#661). */
   source?: string;
-  client?: Record<string, unknown>;
+  client?: KindResolveClient;
 }
 
 /** Options for minting a scoped frontend adapter stream URL (#576, #661, #772). */
@@ -1562,6 +1616,7 @@ export interface EtherManifestBlock {
   health?: HealthDecl;
   permissions?: Permissions;
   settings?: SettingsSchema | Record<string, unknown>;
+  search?: { global: boolean; globalSetting?: never } | { globalSetting: string; global?: never };
   strings?: Record<string, string | Record<string, string>>;
   schedule?: ScheduleEntry[];
   contributes?: Contributes;
@@ -1700,7 +1755,7 @@ export interface SourceSearchRequest {
   purpose?: string;
 }
 
-/** Answers in the stream route's shape: lazy streams (`ether.lazy`, `ether.id`, `ether.releaseName`) or torrents (`infoHash`). */
+/** Answers in the stream route's shape: lazy streams (`ether.lazy`, `ether.id`, `ether.releaseName`), a file inside an owner-granted folder (`ether.file`, needs `folders: read`), or torrents (`infoHash`). */
 export type SourceSearchResponse = StreamResponse;
 
 /** GET /ether/files/{id} for a lazy release a search answered. */
@@ -2171,7 +2226,9 @@ export interface RawResponse {
 }
 
 /** Report auth, rate_limited, upstream_unavailable, not_found or invalid_settings
- * with an owner-facing message that contains no credentials. */
+ * with an owner-facing message that contains no credentials.
+ * HTTP 429 and 503, rate_limited and upstream_unavailable apply backoff
+ * without counting toward auto-disable. retryAfterSeconds is optional. */
 export class PluginHttpError extends Error {
   readonly status: number;
   readonly code: string;

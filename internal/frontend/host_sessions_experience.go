@@ -21,6 +21,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/langtag"
 	plexmeta "github.com/braedonsaunders/ether/internal/plexmeta"
+	"github.com/braedonsaunders/ether/internal/releasepolicy"
 	"github.com/braedonsaunders/ether/internal/trackprefs"
 )
 
@@ -163,7 +164,7 @@ func (v Visibility) RowTitle(ctx context.Context, viewer *core.User, title *core
 func (v Visibility) Available(ctx context.Context, viewer *core.User, titles []core.Title) []core.Title {
 	if policy, ok := v.Policy.(interface {
 		DiscoveryAllowed(*core.User, *core.Title) bool
-	}); ok && !core.ExplicitSearch(ctx) {
+	}); ok && !core.DiscoveryRulesWaived(ctx) {
 		out := make([]core.Title, 0, len(titles))
 		for _, title := range titles {
 			if policy.DiscoveryAllowed(viewer, &title) {
@@ -296,10 +297,14 @@ func ViewerRestricted(policy AccessPolicy, u *core.User) bool {
 // Watching, watched badges, ratings), playlists, watchlist, favorites and
 // "not interested" exclusions. Policy is the shared viewer-policy epoch:
 // it also moves on catalogue and guide changes, so only restricted viewers
-// treat it as a hard input.
+// treat it as a hard input. Listing is Viewer without playhead-only watch
+// writes: it moves whenever Viewer moves for any other reason, so equal
+// Listings with different Viewers mean only resume positions changed.
+// Empty means the source does not separate the two.
 type HomeRevision struct {
-	Viewer string
-	Policy int64
+	Viewer  string
+	Listing string
+	Policy  int64
 }
 
 // ApplyMetadataDisplay applies a cached Plex metadata overlay's display
@@ -355,7 +360,21 @@ func WireID(key core.RatingKey, slot string) int64 {
 	return int64(h.Sum64()%2_000_000_000) + 1
 }
 
+// WithLocalPlayback marks playback authenticated solely by the local listener.
+func WithLocalPlayback(ctx context.Context) context.Context {
+	return context.WithValue(ctx, localPlaybackKey{}, true)
+}
+
+type localPlaybackKey struct{}
+
+// LocalPlayback reports whether media reads must authenticate on the local listener.
+func LocalPlayback(ctx context.Context) bool {
+	local, _ := ctx.Value(localPlaybackKey{}).(bool)
+	return local
+}
+
 type Binding[R any] struct {
+	LocalOnly   bool   // this binding cannot issue portable media credentials
 	ID          string // client "session" param
 	StreamToken string // independent random capability; never a client-chosen ID
 	PlayID      string // core.PlaySession.ID
@@ -797,8 +816,11 @@ func (t *BindingTable[R]) Put(e *Binding[R]) {
 			return
 		}
 		e.StreamToken = old.StreamToken
+		e.LocalOnly = e.LocalOnly || old.LocalOnly
 	}
-	if e.StreamToken == "" {
+	if e.LocalOnly {
+		e.StreamToken = ""
+	} else if e.StreamToken == "" {
 		e.StreamToken = crand.Text()
 	}
 	cp := *e
@@ -1082,6 +1104,18 @@ type SegmentedEncoder interface {
 	StartSegmentedHLS(ctx context.Context, viewer *core.User, playID, id string, req core.HLSRequest) (core.HLSSession, error)
 	SegmentedHLSSession(id string) (core.HLSSession, bool)
 	StopSegmentedHLS(id string) bool
+}
+
+// EncoderRetirer begins retirement of a specific output instance. A successful
+// call seals the output for retirement without waiting for its resources.
+type EncoderRetirer interface {
+	RetireEncoder() error
+}
+
+// ContextEncoderRetirer allows hosts with remote encoders to honor the
+// caller's deadline while sealing the exact output.
+type ContextEncoderRetirer interface {
+	RetireEncoderContext(context.Context) error
 }
 
 // EncodedMediaForwarder forwards media requests to a distributed encoder owner.
@@ -1853,6 +1887,13 @@ func HomePurpose(h core.Hub) core.RowPurpose {
 	default:
 		return "recommendation"
 	}
+}
+
+// AudioPositionForLanguage selects the audio stream position in one
+// language (the shared releasepolicy picker, so a rendered badge and
+// the playback plan never disagree), or -1 when none exists.
+func AudioPositionForLanguage(info core.MediaInfo, lang string) int {
+	return releasepolicy.AudioPositionForLanguage(info, lang)
 }
 
 // PickAudio selects an audio stream position, or -1 when none exists.

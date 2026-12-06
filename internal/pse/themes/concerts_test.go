@@ -43,7 +43,7 @@ func TestUpgradeConcertCollections(t *testing.T) {
 			old.Sources[0].Params["vote_count.gte"] = v
 		}
 		old.Name = "Ma sélection renommée"
-		old.Enabled = false
+		old.Disabled = true
 		old.Limit = 17
 		if _, err := cols.CreateSpec(ctx, old); err != nil {
 			t.Fatal(err)
@@ -62,7 +62,7 @@ func TestUpgradeConcertCollections(t *testing.T) {
 	}
 	for i, expected := range PresetSpecs("concerts") {
 		got := cols.specs[i+2]
-		if !maps.Equal(got.Sources[0].Params, expected.Sources[0].Params) || got.Name != "Ma sélection renommée" || got.Enabled || got.Limit != 17 {
+		if !maps.Equal(got.Sources[0].Params, expected.Sources[0].Params) || got.Name != "Ma sélection renommée" || !bool(got.Disabled) || got.Limit != 17 {
 			t.Fatalf("réglages : %+v", got)
 		}
 	}

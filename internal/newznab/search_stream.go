@@ -59,6 +59,13 @@ func (c *Client) SearchWith(ctx context.Context, req core.SearchRequest, arrived
 }
 
 func (c *Client) getSearchStream(ctx context.Context, rawURL string, emit func([]core.Release), id config.Identity) ([]core.Release, error) {
+	forward := emit
+	emit = func(rs []core.Release) {
+		// Each parsed batch counts before it is filtered or forwarded,
+		// also when the response then fails.
+		core.NotePrivate(ctx, rs)
+		forward(rs)
+	}
 	hctx, releaseHost, err := c.acquireHost(ctx, rawURL)
 	if err != nil {
 		return nil, err
@@ -71,11 +78,13 @@ func (c *Client) getSearchStream(ctx context.Context, rawURL string, emit func([
 		return nil, redactURLError(err)
 	}
 	c.applyIdentity(req, id)
-	resp, err := c.send(c.guarded, req, id)
+	resp, route, err := c.send(c.searchClient(hctx), req, id)
+	defer c.recordIdentityRequest(hctx, id, identityRequestType(hctx), route)
 	if err != nil {
 		return nil, redactURLError(err)
 	}
 	defer resp.Body.Close()
+	recordHTTPStatus(hctx, resp.StatusCode)
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return nil, c.recordRateLimit(hctx, resp.Header.Get("Retry-After"), rateLimitResponse(resp, c.now()))
 	}
@@ -167,6 +176,7 @@ func (h *headCapture) Read(p []byte) (int, error) {
 // envelopes. Final parsing retains the existing error-document semantics.
 func parseJSONStream(r io.Reader, indexer string, emit func([]core.Release)) ([]core.Release, error) {
 	dec := json.NewDecoder(r)
+	dec.UseNumber()
 	type position uint8
 	const (
 		container position = iota

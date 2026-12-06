@@ -73,30 +73,34 @@ type Service struct {
 	// PSE-HOOK: appelé après chaque reconstruction réussie d'une collection — voir docs/pse/FORK.fr.md
 	builtHook atomic.Pointer[func()]
 	// Ephemeral vibe-search collections (vibe_ephemeral.go).
-	describeMu     sync.Mutex
-	describeJobs   map[string]*describeJob
-	describeDrafts map[string]*describeDraft
-	describeActive int
-	describeAgent  CollectionDraftAgent
-	vibe           *vibeRegistry
+	describeMu                sync.Mutex
+	describeJobs              map[string]*describeJob
+	describeDrafts            map[string]*describeDraft
+	describeActive            int
+	describeAgent             CollectionDraftAgent
+	withCollectionPageCleanup func(context.Context, func() error) error
+	vibe                      *vibeRegistry
 	// Plugin list rows placed directly on pages (plugin_list_rows.go).
-	listRowsOnce    sync.Once
-	listRows        *listRows
-	vibeTTL         time.Duration
-	vibeMax         int
-	scorer          atomic.Pointer[scorerBox]
-	onBuilt         atomic.Pointer[func()]
-	onRebuilt       atomic.Pointer[func(RebuildEvent)]
-	art             *artwork.Renderer
-	images          *artwork.Images
-	catCfg          func() config.Catalog
-	librarySections func(context.Context) map[int]core.MediaType
-	cardFilter      func(context.Context, *core.User, core.MediaType) (core.Filter, bool, error)
-	kinds           *KindRegistry
-	traktCfg        func() config.Trakt
-	sealer          config.FieldSealer
-	// PSE-HOOK: discovery filtering.
-	pseDiscovery func(context.Context, []core.RatingKey) ([]core.RatingKey, error)
+	listRowsOnce        sync.Once
+	listRows            *listRows
+	vibeTTL             time.Duration
+	vibeMax             int
+	scorer              atomic.Pointer[scorerBox]
+	onBuilt             atomic.Pointer[func()]
+	onRebuilt           atomic.Pointer[func(RebuildEvent)]
+	art                 *artwork.Renderer
+	pluginMemberPoster  func(context.Context, core.RatingKey) string
+	posterSamples       map[string]etherPosterSample
+	posterSampleFlights flight.Group[string, []core.Title]
+	images              *artwork.Images
+	catCfg              func() config.Catalog
+	librarySections     func(context.Context) map[int]core.MediaType
+	cardFilter          func(context.Context, *core.User, core.MediaType) (core.Filter, bool, error)
+	kinds               *KindRegistry
+	rowPlugins          func(context.Context) (map[string]EtherRowPlugin, error)
+	traktCfg            func() config.Trakt
+	sealer              config.FieldSealer
+	pseDiscovery        func(context.Context, []core.RatingKey) ([]core.RatingKey, error)
 
 	liveTTL                time.Duration
 	tick                   time.Duration
@@ -108,7 +112,7 @@ type Service struct {
 	remoteGate chan struct{} // bounds concurrent background remote-list builds
 	members    map[int64]*memberSet
 	failed     map[buildKey]time.Time
-	flights    flight.Group[buildKey, *memberSet]
+	flights    flight.Group[buildKey, *buildFlightResult]
 	personal   map[string]personalEntry
 
 	invalMu       sync.Mutex
@@ -363,7 +367,7 @@ func (ms *memberSet) has(key core.RatingKey) bool {
 // studio facets read the one title's index entry.
 func (s *Service) Contains(ctx context.Context, id string, key core.RatingKey) bool {
 	row, err := s.rowByID(ctx, id)
-	if err != nil || !row.enabled {
+	if err != nil {
 		return false
 	}
 	if facet, ok := localFacetSpec(row.spec); ok {
@@ -398,12 +402,13 @@ func (ms *memberSet) personalRules() personalRules {
 }
 
 // ErrBuiltIn is returned when deleting a built-in collection.
-var ErrBuiltIn = errors.New("built-in collections can be disabled but not deleted")
+var ErrBuiltIn = errors.New("built-in collections cannot be deleted")
 
 // conflictError marks errors the API reports as 409.
 type conflictError struct{ error }
 
-func (conflictError) Conflict() bool { return true }
+func (conflictError) Conflict() bool  { return true }
+func (e conflictError) Unwrap() error { return e.error }
 
 func (s *Service) cached(id int64) *memberSet {
 	s.mu.Lock()
@@ -553,27 +558,50 @@ type buildKey struct {
 
 var errBuildSuperseded = errors.New("collection changed during build")
 
+type buildFlightResult struct {
+	members *memberSet
+	fresh   bool
+}
+
 // build evaluates a row and persists the result. Concurrent builds of the
-// same row share one evaluation.
+// same row share one evaluation. A fresh rebuild waits for an older cached
+// evaluation to finish before fetching, so the two cannot race to publish.
 func (s *Service) build(ctx context.Context, row *specRow) (*memberSet, error) {
-	// The evaluation is shared, so it must not die with the first caller.
 	bk := buildKey{row.id, row.rawSpec}
-	return s.flights.DoDetached(ctx, bk, func(ctx context.Context) (*memberSet, error) {
-		ctx = pseFullBuild(ctx) // PSE-HOOK: listes légères, construction complète — voir docs/pse/FORK.fr.md
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		defer cancel()
-		ms, err := s.buildNow(ctx, row)
-		s.mu.Lock()
-		if err == nil {
-			s.members[row.id] = ms
-			delete(s.failed, bk)
-			defer s.pseBuilt() // PSE-HOOK: invalidation des caches dérivés des membres — voir docs/pse/FORK.fr.md
-		} else if !errors.Is(err, context.Canceled) {
-			s.failed[bk] = s.now()
+	fresh := freshLists(ctx)
+	for {
+		result, err := s.flights.DoDetached(ctx, bk, func(ctx context.Context) (*buildFlightResult, error) {
+			ctx = pseFullBuild(ctx)
+			ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			defer cancel()
+			ms, err := s.buildNow(ctx, row)
+			s.mu.Lock()
+			if err == nil {
+				s.members[row.id] = ms
+				delete(s.failed, bk)
+				defer s.pseBuilt()
+			} else if !errors.Is(err, context.Canceled) {
+				s.failed[bk] = s.now()
+			}
+			s.mu.Unlock()
+			return &buildFlightResult{members: ms, fresh: fresh}, err
+		})
+		if result == nil {
+			return nil, err
 		}
-		s.mu.Unlock()
-		return ms, err
-	})
+		if !fresh || result.fresh {
+			return result.members, err
+		}
+		// A completed evaluation can resolve a source and rewrite the spec.
+		current, err := s.rowByID(ctx, idString(row.id))
+		if err != nil {
+			return nil, err
+		}
+		if current.rawSpec != row.rawSpec {
+			return nil, errBuildSuperseded
+		}
+		row = current
+	}
 }
 
 func (s *Service) buildNow(ctx context.Context, row *specRow) (*memberSet, error) {
@@ -721,6 +749,17 @@ func (s *Service) pseServeMembers(ctx context.Context, row *specRow, user *core.
 
 func (s *Service) rawServeWithMembers(ctx context.Context, row *specRow, user *core.User, wait bool) ([]core.RatingKey, *memberSet, error) {
 	ctx = core.WithCatalogViewer(ctx, user)
+	if _, dynamic := etherSource(row.spec); dynamic {
+		items, err := s.etherRowTitles(ctx, row.view(), user)
+		if err != nil {
+			return nil, nil, err
+		}
+		keys := make([]core.RatingKey, len(items))
+		for i, item := range items {
+			keys[i] = item.Key
+		}
+		return keys, s.newMemberSet(row.spec, keys, nil, row.updatedAt, row.updatedAt, ""), nil
+	}
 	ms, err := s.membersFor(ctx, row, wait)
 	if err != nil {
 		return nil, nil, err
@@ -860,10 +899,10 @@ func (s *Service) personalOrder(ctx context.Context, id int64, hash string, user
 
 // visible reports whether a user may see a collection at all.
 func visible(row *specRow, user *core.User) bool {
-	if row.spec.Users != nil && !row.spec.Users.Includes(user) {
+	if row.spec.Disabled {
 		return false
 	}
-	if !row.enabled {
+	if row.spec.Users != nil && !row.spec.Users.Includes(user) {
 		return false
 	}
 	if row.owner != 0 {
@@ -906,7 +945,7 @@ func (s *Service) collectionWithArt(ctx context.Context, row *specRow, t core.Me
 		keys = sectionKeys(keys, t)
 	}
 	c := core.Collection{NavigationGroup: row.spec.NavigationGroup, NavigationOrder: row.spec.NavigationOrder, PreviewOnFocus: row.spec.PreviewOnFocus, RankedTop10: row.spec.RankedTop10, Key: row.key(), Title: row.spec.Name, Summary: row.spec.Description, Kind: "smart",
-		OwnerUserID: row.owner, ChildCount: len(keys), Upcoming: row.spec.ReleaseMode == "upcoming" || row.spec.ReleaseMode == "mixed"}
+		MemberLimit: row.spec.Limit, Folder: row.spec.Folder, OwnerUserID: row.owner, CreatedAt: row.createdAt, ChildCount: len(keys), Upcoming: row.spec.ReleaseMode == "upcoming" || row.spec.ReleaseMode == "mixed"}
 	if c.RankedTop10 {
 		c.ChildCount = min(c.ChildCount, 10)
 	}
@@ -1264,6 +1303,20 @@ func (s *Service) Items(ctx context.Context, user *core.User, key core.RatingKey
 		if !visible(row, user) || section != "" && row.spec.MediaType != MediaMixed {
 			return core.Page{}, core.ErrNotFound
 		}
+		if _, dynamic := etherSource(row.spec); dynamic {
+			items, err := s.etherRowTitles(ctx, row.view(), user)
+			if err != nil {
+				return core.Page{}, err
+			}
+			if section != "" {
+				items = slices.DeleteFunc(items, func(title core.Title) bool {
+					return title.Type != section && !(section == core.TypeShow && (title.Type == core.TypeEpisode || title.Type == core.TypeSeason))
+				})
+			}
+			total := len(items)
+			start := min(offset, total)
+			return core.Page{Items: items[start:pageEnd(start, limit, total)], Total: total}, nil
+		}
 		keys, err := s.serve(ctx, row, user, true)
 		if err != nil {
 			return core.Page{}, err
@@ -1584,7 +1637,7 @@ func (s *Service) AllowsPlaceholders(ctx context.Context, user *core.User, colle
 		return false
 	}
 	row, err := s.rowByKey(ctx, collection)
-	return err == nil && visible(row, user) && row.spec.BrowseInApps && (row.spec.ReleaseMode == "upcoming" || row.spec.ReleaseMode == "mixed")
+	return err == nil && visible(row, user) && (row.spec.ReleaseMode == "upcoming" || row.spec.ReleaseMode == "mixed")
 }
 
 func (s *Service) Placeholder(ctx context.Context, user *core.User, collection, key core.RatingKey, device string) (*core.Title, error) {
@@ -1597,7 +1650,7 @@ func (s *Service) Placeholder(ctx context.Context, user *core.User, collection, 
 		return nil, core.ErrNotFound
 	}
 	row, err := s.rowByKey(ctx, collection)
-	if err != nil || !visible(row, user) || !row.spec.BrowseInApps || (row.spec.ReleaseMode != "upcoming" && row.spec.ReleaseMode != "mixed") {
+	if err != nil || !visible(row, user) || (row.spec.ReleaseMode != "upcoming" && row.spec.ReleaseMode != "mixed") {
 		return nil, core.ErrNotFound
 	}
 	keys, err := s.serve(ctx, row, user, true)
@@ -1619,7 +1672,7 @@ func (s *Service) Placeholder(ctx context.Context, user *core.User, collection, 
 }
 
 func (s *Service) FindPlaceholder(ctx context.Context, user *core.User, key core.RatingKey, device string) (*core.Title, core.RatingKey, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT spec_id FROM collections_members WHERE key=? ORDER BY spec_id LIMIT 256`, int64(key))
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT m.spec_id FROM collections_members m JOIN collections_specs s ON s.id=m.spec_id WHERE m.key=? AND s.browse_mode<>0 ORDER BY m.spec_id LIMIT 256`, int64(key))
 	if err != nil {
 		return nil, 0, err
 	}

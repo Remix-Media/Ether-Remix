@@ -7,6 +7,7 @@ import {
 } from "./pse/navigation";
 import { RemixExpertToggle, useRemixExpertView } from "./pse/RemixNavigation";
 import { RemixUpdates } from "./pse/RemixUpdates";
+import { ConfigSaveFeedback } from "./components/ConfigProblems";
 import { McpAuthorize } from "./components/agent/McpAuthorize";
 import {
   AppShell,
@@ -116,6 +117,7 @@ import type { Bootstrap } from "./lib/types";
 import { theme } from "./theme";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
+import { SetupCode } from "./pages/SetupCode";
 import Startup, { isStarting } from "./pages/Startup";
 import { PseVersionLink, RemixRepositoryLinks, RemixBrand } from "./pse/VersionLink"; // PSE-HOOK: voir docs/pse/FORK.fr.md
 import { studioBackLink } from "./pages/collections/links";
@@ -123,6 +125,7 @@ import { studioBackLink } from "./pages/collections/links";
 const loadRecommendations = () => import("./pages/recommendations/Recommendations");
 const RSSCatalogues = lazy(() => import("./pages/collections/RSSCatalogues"));
 const CollectionsGallery = lazy(() => import("./pages/collections/Gallery"));
+const CollectionTemplates = lazy(() => import("./pages/collections/Templates"));
 const CollectionEditor = lazy(() => import("./pages/collections/Editor"));
 const Recommendations = lazy(loadRecommendations);
 const ViewersList = lazy(() => import("./pages/viewers/ViewersList"));
@@ -168,7 +171,15 @@ const linkRender: LinkRender = ({ href, children, className, title, ariaCurrent,
       {children}
     </RemixExpertToggle>
   ) : (
-    <Link to={href} className={className} title={title} aria-current={ariaCurrent} role={role}>
+    <Link
+      to={href}
+      className={className}
+      title={
+        href === "/recommendations" ? t("What viewers see first on Home and each library") : title
+      }
+      aria-current={ariaCurrent}
+      role={role}
+    >
       {children}
     </Link>
   );
@@ -399,10 +410,22 @@ function versionLabel(v: string): string {
 function CollectionsLayout() {
   const location = useLocation();
   const navigate = useNavigate();
-  const editing = location.pathname.replace(/\/$/, "") !== "/collections";
+  const path = location.pathname.replace(/\/$/, "");
+  const editing = path !== "/collections" && path !== "/collections/templates";
+  const templates =
+    path === "/collections/templates" || (editing && location.state?.fromTemplates === true);
   const browseSearch = useRef(editing ? "" : location.search);
-  if (!editing) browseSearch.current = location.search;
-  const outlet = useOutlet({ close: () => navigate(`/collections${browseSearch.current}`) });
+  if (path === "/collections") browseSearch.current = location.search;
+  const outlet = useOutlet({
+    close: () => {
+      const savedId = (location.state as { savedCollection?: string } | null)?.savedCollection;
+      const params = new URLSearchParams(browseSearch.current);
+      if (savedId) params.set("collection", savedId);
+      navigate(templates ? "/collections/templates" : `/collections?${params}`, {
+        state: templates ? location.state?.templateStart : undefined,
+      });
+    },
+  });
   return (
     <>
       <div
@@ -410,10 +433,14 @@ function CollectionsLayout() {
         inert={editing}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <CollectionsGallery
-          browseSearch={editing ? browseSearch.current : undefined}
-          active={!editing}
-        />
+        {templates ? (
+          <CollectionTemplates active={!editing} />
+        ) : (
+          <CollectionsGallery
+            browseSearch={editing ? browseSearch.current : undefined}
+            active={!editing}
+          />
+        )}
       </div>
       {outlet}
     </>
@@ -474,6 +501,7 @@ const BUILTIN_PAGES: Record<
     element: <CollectionsLayout />,
     children: (
       <>
+        <Route path="templates" element={<></>} />
         <Route path="new" element={<CollectionDrawer fresh />} />
         <Route path=":id" element={<CollectionDrawer />} />
       </>
@@ -559,7 +587,20 @@ function Shell() {
         groups={hideSetupNav ? [] : filterRemixNav(buildNavigation(navDescriptors), remixExpert)}
         pathname={location.pathname}
         navigationMode="sidebar"
-        linkRender={linkRender}
+        linkRender={(props) => {
+          if (props.href !== "/collections") return linkRender(props);
+          const context = new URLSearchParams();
+          if (location.pathname === "/recommendations") {
+            const query = new URLSearchParams(location.search);
+            for (const key of ["page", "editing"]) {
+              const value = query.get(key);
+              if (value) context.set(key, value);
+            }
+          }
+          const library = /^\/libraries\/(\d+)/.exec(location.pathname)?.[1];
+          if (library) context.set("fromLibrary", library);
+          return linkRender(context.size ? { ...props, href: `/collections?${context}` } : props);
+        }}
         brand={
           <Link
             to="/"
@@ -604,7 +645,7 @@ function Shell() {
               <RemixUpdates version={boot.version} />
               <HealthIndicator />
               <UpdateIndicator />
-              <WatchButton />
+              <WatchButton showSetupLink />
               <AskEther />
               <RemixAppearance />
               <Link
@@ -653,7 +694,7 @@ function Shell() {
                   <HealthIndicator mobile />
                   <UpdateIndicator mobile />
                 </div>
-                <WatchButton popoverSide="top" />
+                <WatchButton popoverSide="top" showSetupLink />
               </div>
               <div className="-mx-2 flex flex-wrap items-center justify-between gap-1 border-t border-border-subtle pt-2">
                 <Link
@@ -718,6 +759,7 @@ function Shell() {
       >
         <SaveBarHost>
           <SettingFocus />
+          <ConfigSaveFeedback />
           <Suspense fallback={<PageFallback />}>
             <Routes>
               <Route path="/remix/:tab?" element={<PsePage />} />
@@ -725,7 +767,16 @@ function Shell() {
               <Route path="/setup" element={<Setup />} />
               <Route path="/mcp/authorize" element={<McpAuthorize />} />
               <Route path="/plugins/reference/:topic?" element={<DeveloperReference />} />
-              <Route path="/plugins/studio" element={<Studio />} />
+              <Route
+                path="/plugins/studio"
+                element={
+                  boot.capabilities?.["plugins.code"] === false ? (
+                    <Navigate to="/plugins" replace />
+                  ) : (
+                    <Studio />
+                  )
+                }
+              />
               <Route path="/plugins/:tab?/*" element={<Plugins />} />
               <Route path="/p/:plugin/:page/*" element={<PluginPage />} />
               {registryLoading && navDescriptors.length === 0 ? (
@@ -799,10 +850,25 @@ function Gate({ onReady }: { onReady: (animation?: boolean, version?: string) =>
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [unlocked, setUnlocked] = useState(false);
+  const [setupCodeError, setSetupCodeError] = useState<unknown>(null);
+  const pendingCode = useRef<string | null>(null);
+  const initialBootStarted = useRef(false);
 
   const loadBoot = useCallback(async () => {
     try {
-      const next = await api.bootstrap();
+      let next = await api.bootstrap();
+      if (pendingCode.current !== null) {
+        const code = pendingCode.current;
+        pendingCode.current = null;
+        if (next.setupCodeRequired) {
+          try {
+            await api.redeemSetupCode(code);
+            next = await api.bootstrap();
+          } catch (err) {
+            setSetupCodeError(err);
+          }
+        }
+      }
       setBoot(next);
       onReady(next.startupAnimation !== false, next.version);
       setError(null);
@@ -811,6 +877,14 @@ function Gate({ onReady }: { onReady: (animation?: boolean, version?: string) =>
     }
   }, [onReady]);
   useEffect(() => {
+    if (initialBootStarted.current) return;
+    initialBootStarted.current = true;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("setup")) {
+      pendingCode.current = url.searchParams.get("setup");
+      url.searchParams.delete("setup");
+      window.history.replaceState(window.history.state, "", url);
+    }
     void loadBoot();
   }, [loadBoot]);
   useEffect(() => {
@@ -822,9 +896,11 @@ function Gate({ onReady }: { onReady: (animation?: boolean, version?: string) =>
       ? { matched: true, parts: [t("Starting")] }
       : !boot
         ? { matched: true, parts: [] }
-        : boot.authRequired && !boot.authenticated && !unlocked
-          ? { matched: true, parts: [t("Sign in")] }
-          : null;
+        : boot.setupCodeRequired
+          ? { matched: true, parts: [t("Enter setup code")] }
+          : boot.authRequired && !boot.authenticated && !unlocked
+            ? { matched: true, parts: [t("Sign in")] }
+            : null;
   useDocumentBrand(boot?.serverName);
   useRouteDocumentTitle(gateTitle);
 
@@ -844,6 +920,9 @@ function Gate({ onReady }: { onReady: (animation?: boolean, version?: string) =>
         )}
       </main>
     );
+  }
+  if (boot.setupCodeRequired) {
+    return <SetupCode error={setupCodeError} onReady={loadBoot} />;
   }
   if (boot.authRequired && !boot.authenticated && !unlocked) {
     return (

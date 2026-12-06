@@ -48,15 +48,17 @@ func (e *Engine) prepareLegacyTemplate(ctx context.Context, tx *sql.Tx, raw json
 			return nil, err
 		}
 		if b, ok := item.Fields["enabled"]; ok {
-			if err := json.Unmarshal(b, &sp.Enabled); err != nil {
+			var enabled bool
+			if err := json.Unmarshal(b, &enabled); err != nil {
 				return nil, err
 			}
+			sp.Disabled = core.CollectionDisabled(!enabled)
 		}
 		id := slug
 		if id == "" {
 			id = fmt.Sprint(item.ID)
 		}
-		p := LegacyCollectionPlacement{ID: id, MediaType: sp.MediaType, Enabled: sp.Enabled, HomeRow: item.Targets.HomeRow, SectionRow: item.Targets.SectionRow}
+		p := LegacyCollectionPlacement{ID: id, MediaType: sp.MediaType, Enabled: !bool(sp.Disabled), HomeRow: item.Targets.HomeRow, SectionRow: item.Targets.SectionRow}
 		if sp.Users != nil && !sp.Users.All {
 			p.Viewers = append([]int64{}, sp.Users.IDs...)
 		}

@@ -1,6 +1,10 @@
 package playback
 
-import "github.com/braedonsaunders/ether/internal/core"
+import (
+	"slices"
+
+	"github.com/braedonsaunders/ether/internal/core"
+)
 
 // sessionFitsSelection also checks whether a tighter delivery request merits
 // a fresh source selection.
@@ -8,9 +12,32 @@ func (m *Manager) sessionFitsSelection(s *session, caps core.ClientCaps, prefer 
 	if s == nil || s.closed || s.exact != exact {
 		return false
 	}
+	if caps.Protocol == "vela" && !exact && isAutoVersionSelector(prefer) {
+		if caps.HDR10 != s.caps.HDR10 || caps.DolbyVision != s.caps.DolbyVision ||
+			caps.DVProfilesExplicit != s.caps.DVProfilesExplicit || caps.DolbyVisionBaseOnly != s.caps.DolbyVisionBaseOnly ||
+			!slices.Equal(caps.HDRFormats, s.caps.HDRFormats) ||
+			!slices.Equal(caps.DVProfiles, s.caps.DVProfiles) ||
+			!slices.Equal(caps.DVProfileVariants, s.caps.DVProfileVariants) {
+			return false
+		}
+		if caps.HDR10 || caps.DolbyVision {
+			s.mu.Lock()
+			stopped := s.viewerState == "stopped" || s.stoppedBySurface
+			s.mu.Unlock()
+			if stopped {
+				return false
+			}
+		}
+	}
 	g := s.current()
 	if g == nil || m.releaseBlockedLocally(g.releaseID()) {
 		return false
+	}
+	if !exact && isAutoVersionSelector(prefer) {
+		req := core.ResolveRequest{Title: s.title, Client: caps, User: &s.user, Prefer: prefer}
+		if !m.ownerPinAllowsRequest(req, g.releaseID()) || !m.preferenceAllows(s, g.releaseID(), nil) {
+			return false
+		}
 	}
 	if caps.QualityRuleMaxHeight > 0 && g.res != nil {
 		g.mu.Lock()
@@ -23,14 +50,14 @@ func (m *Manager) sessionFitsSelection(s *session, caps core.ClientCaps, prefer 
 	if m.sessionNeedsVideoTranscode(s, g, caps) {
 		return false
 	}
-	if prefer != "" && g.releaseID() != prefer {
+	if (exact || !isAutoVersionSelector(prefer)) && g.releaseID() != prefer {
 		// Reuse a session opened for the same configured slot, including a
 		// lower tier when that slot's preferred height was unavailable.
 		if exact || (!g.res.MatchesVersion(prefer) && !(core.IsExplicitVersionSlotSelector(prefer) && s.prefer == prefer)) {
 			return false
 		}
 	}
-	if !exact && prefer == "" && !caps.DefaultRemoteBitrate && caps.MaxBitrateKbps > 0 &&
+	if !exact && isAutoVersionSelector(prefer) && !caps.DefaultRemoteBitrate && caps.MaxBitrateKbps > 0 &&
 		(s.caps.DefaultRemoteBitrate || s.caps.MaxBitrateKbps <= 0 || caps.MaxBitrateKbps < s.caps.MaxBitrateKbps) &&
 		g.res != nil && !fitsRequestedBitrate(g.res.Release, g.infoSnapshot(), s.title, caps.MaxBitrateKbps) {
 		return false

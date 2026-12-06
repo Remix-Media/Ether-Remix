@@ -306,6 +306,9 @@ type Catalog struct {
 	listCache    map[string]listEntry
 
 	syncing      atomic.Bool
+	backgroundMu sync.Mutex
+	background   sync.WaitGroup
+	closed       bool // backgroundMu
 	retier       retierWorker
 	syncBatch    atomic.Int64 // adaptive sync write batch (sync.go nextSyncBatch)
 	syncContend  atomic.Int32 // consecutive sync attempts ended by write contention (sync.go)
@@ -318,6 +321,7 @@ type Catalog struct {
 
 	yearMu         sync.RWMutex
 	yearRunning    atomic.Bool
+	demandFn       atomic.Pointer[tmdbDemandSource]
 	yearState      MovieYearProgress
 	yearGap        time.Duration
 	yearAhead      chan core.RatingKey

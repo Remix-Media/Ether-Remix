@@ -259,7 +259,7 @@ func TestHomeRowOrderStableAcrossSessionAndCount(t *testing.T) {
 	}
 }
 
-func TestIOSHomeOmitsColdAndArtlessHero(t *testing.T) {
+func TestIOSHomeKeepsArtlessRowsInDesignerOrder(t *testing.T) {
 	f := newFixture()
 	defer f.srv.Close()
 	f.srv.setRecommender(&fakeRecommender{home: []core.Hub{
@@ -270,19 +270,13 @@ func TestIOSHomeOmitsColdAndArtlessHero(t *testing.T) {
 
 	for _, path := range []string{"/hubs", "/hubs/promoted"} {
 		rows := paintedHomeHubs(t, f.get(t, path, iosHomeHeaders()...).Body.Bytes())
-		if len(rows) == 0 || rows[0].ID != "home.because" || rows[0].Style != "hero" || rows[0].Size == 0 {
-			t.Fatalf("%s: cold/artless lead = %+v", path, rows)
+		if len(rows) != 3 || rows[0].ID != "home.trending" || rows[1].ID != "home.because" || rows[2].ID != "home.shortontime" {
+			t.Fatalf("%s: rows moved or omitted: %+v", path, rows)
 		}
 		for _, row := range rows {
-			if row.ID == "home.continue" || row.ID == "home.trending" || row.Style == "hero" && row.ID != "home.because" {
-				t.Fatalf("%s: reserved empty hero: %+v", path, rows)
+			if row.Size != 1 || row.Style != "shelf" {
+				t.Fatalf("%s: shelf lost a card or was made a hero: %+v", path, rows)
 			}
-			if row.Size == 0 {
-				t.Fatalf("%s: empty hub %s", path, row.ID)
-			}
-		}
-		if rows[0].Art[0] == "" {
-			t.Fatalf("%s: promoted hero has no art: %+v", path, rows[0])
 		}
 	}
 }
@@ -423,6 +417,55 @@ func TestPlexPartitionedHomeDoesNotAppendLibraryRecommendations(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("library %s lost its own recommendations", pair[0])
+		}
+	}
+}
+
+// Supply deterministic producer hubs while exercising the saved Designer layout.
+type designerHomeRecommender struct {
+	*fakeRecommender
+	engine *personalize.Engine
+}
+
+func (r designerHomeRecommender) ViewerHomeLayoutStamp() string {
+	return r.engine.ViewerHomeLayoutStamp()
+}
+
+func (r designerHomeRecommender) FinalizeNeutralHome(ctx context.Context, user *core.User, sit core.HomeSituation, section string, rows []core.NeutralHomeRow) ([]core.NeutralHomeRow, error) {
+	return r.engine.FinalizeNeutralHome(ctx, user, sit, section, rows)
+}
+
+func TestHomeExcludeContinueKeepsDesignerSlots(t *testing.T) {
+	f := newFixture()
+	defer f.srv.Close()
+	f.state.set(ownerUser.ID, core.WatchStatus{Key: fightClub.Key, ViewOffset: 60_000, LastViewedAt: fixedNow})
+	engine, err := personalize.New(personalize.Options{DB: discoveryDB(t), Catalog: f.catalog, State: f.srv.state(), RefreshEvery: -1, FlushEvery: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	audience := core.Audience{Mode: core.AudienceEveryone}
+	if _, err = engine.SavePage(t.Context(), core.RowPage{Key: core.PageHome, Length: core.PageLength{Rows: 2}, Rows: []core.Row{
+		{Source: core.RowSource{Kind: personalize.KindContinue}, Placement: core.RowPlacement{Mode: core.PlacementPinned, Position: 1, Audience: audience}},
+		{Source: core.RowSource{Kind: personalize.KindTrending}, Placement: core.RowPlacement{Mode: core.PlacementPinned, Position: 2, Audience: audience}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	f.srv.setRecommender(designerHomeRecommender{engine: engine, fakeRecommender: &fakeRecommender{home: []core.Hub{
+		{ID: "home.trending", Title: "Trending Today", Promoted: true, Type: core.TypeMovie, Items: []core.Title{alien}},
+		{ID: "home.popular", Title: "Popular", Promoted: true, Type: core.TypeMovie, Items: []core.Title{alien}},
+	}}})
+	for _, test := range []struct {
+		path string
+		want []string
+	}{
+		{"/hubs", []string{"home.continue", "home.trending"}},
+		{"/hubs?excludeContinueWatching=1", []string{"home.trending"}},
+		{"/hubs/promoted?excludeContinueWatching=1", []string{"home.trending"}},
+	} {
+		res := f.get(t, test.path, iosHomeHeaders()...)
+		if got := hubIDs(t, res.Body.Bytes()); !slices.Equal(got, test.want) {
+			t.Errorf("%s = %v, want %v", test.path, got, test.want)
 		}
 	}
 }

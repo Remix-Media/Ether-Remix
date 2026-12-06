@@ -77,16 +77,30 @@ func (s *Server) preferredSelection(ctx context.Context, u *frontend.Viewer, key
 	return sel
 }
 
+// languageVersionSelection points a per-language version's selected
+// audio at its own language's track (the shared releasepolicy picker,
+// so the badge and the playback plan never disagree). Any other
+// selector leaves the selection unchanged.
+func languageVersionSelection(sel selection, info frontend.MediaInfo, selector string) selection {
+	if lang := frontend.VersionSlotLanguage(selector); lang != "" {
+		if pos := frontend.AudioPositionForLanguage(info, lang); pos >= 0 {
+			sel.audio, sel.audioSet, sel.audioStream = pos, true, &info.Streams[pos]
+		}
+	}
+	return sel
+}
+
 // mediaTrackSelection keeps startup metadata and the play queue on the
 // selection already admitted for the opened add-on file.
 func (s *Server) mediaTrackSelection(ctx context.Context, pr *Request, t *frontend.Title, ps *frontend.PlaySession, info frontend.MediaInfo, stored selection) selection {
 	sel := resolveSelection(stored, info)
-	if ps != nil && ps.Resolution != nil && ps.Resolution.Release.IsAddonHTTPStream() {
-		if entry, ok := s.sessionEntryForStart(pr, "", t.Key); ok && entry.playID == ps.ID {
+	if ps != nil && ps.Resolution != nil {
+		if entry, ok := s.sessionEntryForStart(pr, "", t.Key); ok && entry.playID == ps.ID &&
+			entry.matchesSource(ps) {
 			if pos := entryAudioPosition(entry); !sel.audioSet && pos >= 0 {
 				sel.audio, sel.audioSet, sel.audioStream = pos, true, &entry.info.Streams[pos]
 			}
-			if !sel.subtitleSet {
+			if !sel.subtitleSet && ps.Resolution.Release.IsAddonHTTPStream() {
 				sel.subtitle, sel.subtitleSet, sel.subtitleStream = -1, true, nil
 				if pos := entry.subtitle; pos >= 0 && pos < len(entry.info.Streams) {
 					sel.subtitle, sel.subtitleStream = pos, &entry.info.Streams[pos]
@@ -96,6 +110,11 @@ func (s *Server) mediaTrackSelection(ctx context.Context, pr *Request, t *fronte
 		}
 	}
 	sel = s.audioFallbackSelection(ctx, pr, ps, info, sel)
+	// A session opened for a per-language version shows that
+	// language's track selected unless a track was already chosen.
+	if ps != nil && ps.Resolution != nil && !sel.audioSet {
+		sel = languageVersionSelection(sel, info, ps.Resolution.VersionSelector)
+	}
 	return s.preferredSelection(ctx, pr.User, t.Key, info, t.Language, sel)
 }
 
@@ -219,10 +238,6 @@ func (s *Server) rememberStreamRequest(r *http.Request, user *frontend.Viewer, k
 			s.log.Warn("save stream preference", "error", err)
 		}
 	}
-}
-func (s *Server) addStreamFeatures(ctx context.Context, pr *Request, t *frontend.Title, m *model.Metadata) {
-	info, _ := s.mediaInfoFor(ctx, pr, t)
-	s.addProbedStreamFeatures(ctx, t.Key, info, m)
 }
 func (s *Server) addProbedStreamFeatures(ctx context.Context, key frontend.RatingKey, info frontend.MediaInfo, m *model.Metadata) {
 	if info.Estimated {

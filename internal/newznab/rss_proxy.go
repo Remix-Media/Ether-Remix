@@ -61,31 +61,31 @@ func rssProxyClient(p core.RSSProxy) *http.Client {
 	return &http.Client{Transport: tr, Timeout: 30 * time.Second}
 }
 
-func (c *Client) send(client *http.Client, req *http.Request, id config.Identity) (*http.Response, error) {
+func (c *Client) send(client *http.Client, req *http.Request, id config.Identity) (*http.Response, string, error) {
 	if c.rssProxyErr != nil {
-		return nil, errRSSProxy
+		return nil, "", errRSSProxy
 	}
 	if c.rssProxy.Mode == "mediaflow" {
 		// The explicitly configured relay is trusted; feed destinations must be public.
 		// Relay redirects never escape onto the caller's direct connection.
 		if (&safefetch.Guard{}).ValidatePublicURL(req.Context(), req.URL.String()) != nil {
-			return nil, errRSSProxy
+			return nil, "", errRSSProxy
 		}
 		routed, err := egress.MediaFlowRequest(req, c.rssProxy.URL, c.rssProxy.Auth)
 		if err != nil {
-			return nil, errRSSProxy
+			return nil, "", errRSSProxy
 		}
 		relay := egress.MediaFlowRelayClient(client.Timeout)
 		defer relay.CloseIdleConnections()
 		resp, err := relay.Do(routed)
 		if err != nil {
-			return nil, errRSSProxy
+			return nil, "", errRSSProxy
 		}
-		return resp, nil
+		return resp, "mediaflow", nil
 	}
-	resp, err := c.sendWithIdentity(client, req, id)
+	resp, route, err := c.sendWithIdentity(client, req, id)
 	if err != nil && c.rssProxy.Mode != "" {
-		return nil, errRSSProxy
+		return nil, "", errRSSProxy
 	}
-	return resp, err
+	return resp, route, err
 }

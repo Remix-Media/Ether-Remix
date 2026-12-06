@@ -124,7 +124,8 @@ var capabilityKinds = map[Capability]map[Kind]bool{
 	CapEvents:          nil, CapFlowActions: nil, CapTools: nil, CapUI: nil, CapLiveEvents: nil, CapScreens: nil,
 
 	// Says which torrents a debrid service holds (docs/plugin-debrid.md).
-	CapDebridCacheHints: {KindSource: true, KindIntegration: true},
+	CapDebridCacheHints:       {KindSource: true, KindIntegration: true},
+	CapDebridCacheHintsSearch: {KindSource: true, KindIntegration: true},
 }
 
 var knownKinds = map[Kind]bool{
@@ -134,6 +135,11 @@ var knownKinds = map[Kind]bool{
 
 // IsStremioOnly reports whether m is a plain Stremio add-on (no ether block).
 func (m Manifest) IsStremioOnly() bool { return m.Ether == nil }
+
+// RunsCode identifies plugins with an Ether execution runtime.
+func (m Manifest) RunsCode() bool {
+	return m.Ether != nil && m.RuntimeKind() != "data"
+}
 
 // SpeaksStremio reports whether Ether reads this plugin's catalogues,
 // metadata, subtitles, channels and directories over Stremio routes: a
@@ -321,6 +327,15 @@ func (m Manifest) Validate() error {
 		add("ether.permissions.sources", "needs the kind_resolver capability")
 	}
 	validateSettings(e.Settings, add)
+	if search := e.Search; search != nil {
+		if (search.Global == nil) == (search.GlobalSetting == "") || strings.TrimSpace(search.GlobalSetting) != search.GlobalSetting {
+			add("ether.search", "declare either global or a globalSetting key")
+		} else if settingsRef(e.Settings) == "" {
+			if err := validateGlobalSearchSetting(m, e.Settings); err != nil {
+				add("ether.search.globalSetting", err.Error())
+			}
+		}
+	}
 	usesT := strings.HasPrefix(e.Summary, "$t:") || contributesUseT(e.Contributes)
 	if usesT {
 		if _, ok := e.Strings["en"]; !ok {
@@ -412,7 +427,7 @@ func validatePermissions(p Permissions, add func(string, string)) {
 	level("ether.permissions.storage", normLevel(string(p.Storage)), "none", "durable")
 	level("ether.permissions.media", normLevel(p.Media), "none", "probe")
 	level("ether.permissions.viewers.identity", normLevel(p.Viewers.Identity), "none", "granted_viewers", "all")
-	level("ether.permissions.viewers.watch_history", normLevel(p.Viewers.WatchHistory), "none", "granted_viewers", "all")
+	level("ether.permissions.viewers.watch_history", normLevel(p.Viewers.WatchHistory), "none", "own_items", "granted_viewers", "all")
 	level("ether.permissions.viewers.write_watch_state", normLevel(p.Viewers.WriteWatchState), "none", "granted_viewers")
 	for i, s := range p.Secrets {
 		if !keyRe.MatchString(s) {
@@ -638,6 +653,9 @@ func validateContributes(m Manifest, add func(string, string)) {
 	if c.Source != nil && c.Source.FileCoverage &&
 		(!m.HasCapability(CapStreamSource) || !declaresFolderRead(m)) {
 		add("ether.contributes.source.fileCoverage", "needs a hosted stream_source with folders: read")
+	}
+	if c.Source != nil && c.Source.Season && !m.HasCapability(CapStreamSource) {
+		add("ether.contributes.source.season", "needs a stream_source")
 	}
 	if m.HasCapability(CapDebridProvider) && (c.Source == nil || c.Source.Class != "debrid") {
 		add("ether.contributes.source.class", "must be debrid for debrid_provider")
@@ -977,6 +995,7 @@ func validateContributes(m Manifest, add func(string, string)) {
 		}
 	}
 	validateMediaKinds(m, add, label)
+	validateContentIntegrations(c, add, label)
 	validateFrontendAdapters(m, add, label)
 	validateLiveFeeds(m, add, label)
 	validateSetup(e, add, label)

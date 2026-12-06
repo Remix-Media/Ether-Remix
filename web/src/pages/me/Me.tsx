@@ -5,6 +5,7 @@ import { Alert, AlertDescription, Button, Card, Input, Label } from "@braedonsau
 import { PasswordInput, Segmented } from "../../components/fields";
 import { EtherLogo } from "../../components/brand";
 import type { Bootstrap } from "../../lib/types";
+import { useVelaSkinTheme } from "../../lib/vela-skin-theme";
 import { ConnectApps } from "./ConnectApps";
 import { PortalTrakt } from "./PortalTrakt";
 import SignInMethods, { MIN_LOCAL_PASSWORD } from "./SignInMethods";
@@ -133,6 +134,8 @@ export default function Me() {
   const cancelled = useRef(false);
   const codeRef = useRef<HTMLInputElement>(null);
   const submitted = useRef("");
+  // The portal wears the viewer's Vela skin, so the two look the same.
+  useVelaSkinTheme(viewer?.id);
 
   useEffect(() => {
     cancelled.current = false;

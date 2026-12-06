@@ -31,7 +31,7 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 	defer func() {
 		trace.TotalDuration = time.Since(started)
 		if !core.IsSpeculative(ctx) && !channelAvailabilityCheck(ctx) {
-			s.logPlayDecision(trace)
+			s.logPlayDecision(ctx, &trace)
 		}
 		s.addTrace(trace)
 		s.queueHistory(trace, nil)

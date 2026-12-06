@@ -2,6 +2,7 @@ package newznab
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -681,5 +682,75 @@ func TestFoldDuplicateUnionsAnySourceMarker(t *testing.T) {
 	}
 	if len(winner.Fallbacks) != 1 || winner.Fallbacks[0].ID != "s" {
 		t.Fatalf("fallbacks = %+v", winner.Fallbacks)
+	}
+}
+
+type categoryTestBackend struct {
+	fakeBackend
+	capabilityErr error
+}
+
+func (b *categoryTestBackend) AnswersCategories(context.Context, []int) (bool, error) {
+	return false, b.capabilityErr
+}
+
+func TestSearchCategoryCapabilityStatuses(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		backendErr, capabilityErr error
+		want                      string
+	}{
+		{name: "unsupported", want: "category_unsupported"},
+		{name: "backend lookup", backendErr: errors.New("backend unavailable"), want: "search_failed"},
+		{name: "capability lookup", capabilityErr: errors.New("could not verify whether the source does not support category searches"), want: "search_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.Indexer{ID: "addon", Name: "Addon", Kind: config.IndexerKindAddon, Enabled: true}
+			m := NewManager(nil, []config.Indexer{cfg}, Options{Backend: func(config.Indexer) (Backend, error) {
+				return &categoryTestBackend{capabilityErr: tc.capabilityErr}, tc.backendErr
+			}})
+			defer m.Close()
+			req := core.SearchRequest{Title: "Album", Category: "3000"}
+			res, err := m.SearchWithOptions(t.Context(), req, SearchOptions{})
+			wantErr := ErrCategoryUnsupported
+			if tc.backendErr != nil {
+				wantErr = tc.backendErr
+			}
+			if tc.capabilityErr != nil {
+				wantErr = tc.capabilityErr
+			}
+			if tc.want == "category_unsupported" {
+				// Skipped, not failed: the search itself reports no error.
+				if err != nil {
+					t.Fatalf("search error = %v, want nil", err)
+				}
+			} else if !errors.Is(err, wantErr) {
+				t.Fatalf("search error = %v, want %v", err, wantErr)
+			}
+			st := statusByID(res.Indexers)[cfg.ID]
+			wantStatus := core.IndexerStatusError
+			if tc.want == "category_unsupported" {
+				wantStatus = core.IndexerStatusSkipped
+			}
+			if st.Status != wantStatus || st.Error != tc.want {
+				t.Fatalf("indexer status = %+v, want %s/%s", st, wantStatus, tc.want)
+			}
+			if wantStatus == core.IndexerStatusSkipped {
+				if len(res.Releases) != 0 || m.EnabledIndexers()[0].LastError != "" {
+					t.Fatalf("category skip returned releases or recorded a last error: %+v", res)
+				}
+				var observed core.IndexerSearchStatus
+				ctx := core.WithIndexerStatusObserver(t.Context(), func(status core.IndexerSearchStatus) {
+					observed = status
+				})
+				rels, err := m.Search(ctx, req)
+				if err != nil || len(rels) != 0 || observed.Status != wantStatus || observed.Error != tc.want {
+					t.Fatalf("streaming search: releases=%v error=%v status=%+v", rels, err, observed)
+				}
+				if status := m.EnabledIndexers()[0]; status.LastError != "" {
+					t.Fatalf("streaming category skip recorded a last error: %+v", status)
+				}
+			}
+		})
 	}
 }

@@ -78,12 +78,14 @@ func (c *Catalog) personCredits(ctx context.Context, persons []int64, types []co
 				continue
 			}
 			q, a := personCreditKeysSQL(p, types, limit)
-			join := ""
+			join, where := "", ""
 			if withTitles {
-				join = ` JOIN catalog_titles t ON t.key=k.key`
+				join = ` CROSS JOIN catalog_titles t`
+				where = ` AND t.key=k.key`
 			}
 			parts = append(parts, `SELECT `+cols+`CAST(? AS BIGINT) AS person, k.key AS credit_key, k.popularity AS credit_popularity, cr.kind AS kind, cr.name AS name, cr.role AS role, cr.thumb AS thumb, cr.provider_id AS provider_id, COALESCE(pp.imdb,'') AS imdb, cr.ord AS ord
-		FROM (`+q+`) AS k JOIN catalog_credits cr ON cr.person_tmdb=? AND cr.key=k.key LEFT JOIN catalog_people pp ON pp.person_tmdb=cr.person_tmdb`+join)
+		FROM (`+q+`) AS k CROSS JOIN catalog_credits cr LEFT JOIN catalog_people pp ON pp.person_tmdb=cr.person_tmdb`+join+`
+		WHERE cr.person_tmdb=? AND cr.key=k.key`+where)
 			args = append(append(append(args, p), a...), p)
 		}
 		if len(parts) == 0 {
@@ -292,12 +294,14 @@ func (c *Catalog) CachedPolicyRows(ctx context.Context, keys []core.RatingKey) (
 		}
 		missing = append(missing, key)
 	}
-	for part := range store.Chunks(missing, 200) {
+	if len(missing) > 0 {
+		part := missing
 		args := make([]any, len(part))
 		for i, k := range part {
 			args[i] = int64(k)
 		}
-		rows, err := c.db.QueryContext(ctx, `SELECT `+titleCols+` FROM catalog_titles WHERE key IN (`+placeholders(len(part))+`)`, args...)
+		ph, bound := c.hydrationKeys(args)
+		rows, err := c.db.QueryContext(ctx, `SELECT `+titleCols+` FROM catalog_titles WHERE key IN (`+ph+`)`, bound...)
 		if err != nil {
 			return nil, err
 		}
@@ -320,14 +324,14 @@ func (c *Catalog) CachedPolicyRows(ctx context.Context, keys []core.RatingKey) (
 			return nil, err
 		}
 		if len(items) == 0 {
-			continue
+			return out, nil
 		}
 		if hasSeasons {
 			if err := c.airedCounts(ctx, items); err != nil {
 				return nil, err
 			}
 		}
-		if err := c.hydrateFacts(ctx, items, core.VisibilityFacts); err != nil {
+		if err := c.hydrateFactsSet(ctx, items, core.VisibilityFacts, len(items)); err != nil {
 			return nil, err
 		}
 		if err := c.hydrateShowPolicy(ctx, items); err != nil {
@@ -346,11 +350,6 @@ func (c *Catalog) CachedPolicyRows(ctx context.Context, keys []core.RatingKey) (
 // content-rating policy checks (title, ratings, certifications, keywords) for
 // seasons and episodes, without reading alternative titles or sibling seasons.
 func (c *Catalog) hydrateShowPolicy(ctx context.Context, items []core.Title) error {
-	type showPolicy struct {
-		title, contentRating, enforcementRating string
-		certifications                          map[string]string
-		keywords                                []string
-	}
 	shows := map[core.RatingKey]*showPolicy{}
 	var showArgs []any
 	for i := range items {
@@ -365,11 +364,12 @@ func (c *Catalog) hydrateShowPolicy(ctx context.Context, items []core.Title) err
 	if len(shows) == 0 {
 		return nil
 	}
-	for chunk := range store.Chunks(showArgs, 200) {
+	{
+		ph, bound := c.hydrationKeys(showArgs)
 		query := `SELECT t.key,t.title,t.content_rating,t.enforcement_rating,t.certifications,` +
 			textFactList(c.db, "catalog_keywords", "keyword", "t.key") +
-			` FROM catalog_titles t WHERE t.key IN (` + placeholders(len(chunk)) + `)`
-		rows, err := c.db.QueryContext(ctx, query, chunk...)
+			` FROM catalog_titles t WHERE t.key IN (` + ph + `)`
+		rows, err := c.db.QueryContext(ctx, query, bound...)
 		if err != nil {
 			return err
 		}
@@ -405,23 +405,33 @@ func (c *Catalog) hydrateShowPolicy(ctx context.Context, items []core.Title) err
 		if show == nil {
 			continue
 		}
-		if len(items[i].Keywords) == 0 && len(show.keywords) > 0 {
-			items[i].Keywords = uniqueStrings(append([]string(nil), show.keywords...))
-		}
-		if items[i].ShowTitle == "" && show.title != "" {
-			items[i].ShowTitle = show.title
-		}
-		if items[i].ContentRating == "" && show.contentRating != "" {
-			items[i].ContentRating = show.contentRating
-		}
-		if len(items[i].ContentRatings) == 0 && len(show.certifications) > 0 {
-			items[i].ContentRatings = maps.Clone(show.certifications)
-		}
-		if items[i].EnforcementRating == "" {
-			if enf := contentrating.EffectiveEnforcement(show.enforcementRating, items[i].ContentRating, items[i].Adult, show.keywords); enf != "" {
-				items[i].EnforcementRating = enf
-			}
-		}
+		show.apply(&items[i])
 	}
 	return nil
+}
+
+type showPolicy struct {
+	title, contentRating, enforcementRating string
+	certifications                          map[string]string
+	keywords                                []string
+}
+
+func (show *showPolicy) apply(item *core.Title) {
+	if len(item.Keywords) == 0 && len(show.keywords) > 0 {
+		item.Keywords = uniqueStrings(append([]string(nil), show.keywords...))
+	}
+	if item.ShowTitle == "" && show.title != "" {
+		item.ShowTitle = show.title
+	}
+	if item.ContentRating == "" && show.contentRating != "" {
+		item.ContentRating = show.contentRating
+	}
+	if len(item.ContentRatings) == 0 && len(show.certifications) > 0 {
+		item.ContentRatings = maps.Clone(show.certifications)
+	}
+	if item.EnforcementRating == "" {
+		if enf := contentrating.EffectiveEnforcement(show.enforcementRating, item.ContentRating, item.Adult, show.keywords); enf != "" {
+			item.EnforcementRating = enf
+		}
+	}
 }

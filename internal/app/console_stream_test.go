@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/admin"
@@ -110,14 +111,54 @@ func TestConsoleStreamDashboardThrottle(t *testing.T) {
 	}
 }
 
-func TestConsoleStreamLargeDashboardRebuildsPerNode(t *testing.T) {
+func TestCloseDrainsDashboardSnapshots(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rt := testStreamRuntime(nil)
+		started := make(chan struct{})
+		release := make(chan struct{})
+		var builds int
+		rt.SetDashboard(func(context.Context) map[string]any {
+			builds++
+			if builds == 2 {
+				close(started)
+				<-release
+			}
+			return nil
+		})
+		a := &App{streamRT: rt}
+		a.publishDashboard()
+		a.publishDashboard()
+		<-started
+		a.publishDashboard() // Queue another trailing snapshot before closing.
+		closed := make(chan struct{})
+		go func() {
+			a.Close()
+			close(closed)
+		}()
+		synctest.Wait()
+		select {
+		case <-closed:
+			t.Error("App.Close returned while the trailing snapshot was active")
+		default:
+		}
+		a.publishDashboard()
+		synctest.Wait()
+		if builds != 2 || rt.dashTimer != nil {
+			t.Error("dashboard publication admitted work during shutdown")
+		}
+		close(release)
+		<-closed
+	})
+}
+
+func TestConsoleStreamDashboardRebuildsPerNode(t *testing.T) {
 	hub := clusterbus.NewHub()
 	nodeA, nodeB := hub.Node("a"), hub.Node("b")
 	rtA, rtB := testStreamRuntime(nodeA), testStreamRuntime(nodeB)
 	nodeA.Subscribe(consoleStreamTopic, rtA.onClusterEvent)
 	nodeB.Subscribe(consoleStreamTopic, rtB.onClusterEvent)
-	big := strings.Repeat("x", 16*1024)
-	rtA.SetDashboard(func(context.Context) map[string]any { return map[string]any{"pad": big} })
+	local := "node a"
+	rtA.SetDashboard(func(context.Context) map[string]any { return map[string]any{"pad": local} })
 	rtB.SetDashboard(func(context.Context) map[string]any { return map[string]any{"pad": "rebuilt"} })
 
 	chA := subscribeConsoleTest(t, rtA)
@@ -125,7 +166,7 @@ func TestConsoleStreamLargeDashboardRebuildsPerNode(t *testing.T) {
 	rtA.PublishDashboard(context.Background())
 	evA := receiveOne(t, chA)
 	var bodyA map[string]any
-	if err := json.Unmarshal(evA.Data, &bodyA); err != nil || bodyA["pad"] != big {
+	if err := json.Unmarshal(evA.Data, &bodyA); err != nil || bodyA["pad"] != local {
 		t.Fatalf("node A dashboard not built locally: %v", evA.Data)
 	}
 	evB := receiveOne(t, chB)

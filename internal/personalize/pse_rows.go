@@ -27,6 +27,7 @@ func (e *Engine) PublishRemixRows(ctx context.Context, sp core.CollectionSpec) e
 		if !ok {
 			continue
 		}
+		row.Placement.Mode = core.PlacementAuto
 		found := false
 		for _, existing := range page.Rows {
 			if rowSourceKey(existing) == rowSourceKey(row) {

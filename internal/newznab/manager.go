@@ -14,6 +14,8 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/debuggate"
+	"github.com/braedonsaunders/ether/internal/logredact"
 	"github.com/braedonsaunders/ether/internal/vault"
 )
 
@@ -124,11 +126,21 @@ func NewManager(db *sql.DB, cfgs []config.Indexer, opts Options) *Manager {
 	return m
 }
 
+func (m *Manager) prowlarrURL() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.opts.ProwlarrURL
+}
+
 // Reload replaces the indexer set (call on config change). Existing
 // clients with an unchanged ID keep their in-memory caches.
 func (m *Manager) Reload(cfgs []config.Indexer) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.reloadLocked(cfgs)
+}
+
+func (m *Manager) reloadLocked(cfgs []config.Indexer) {
 	old := map[string]*Client{}
 	for _, cl := range m.clients {
 		old[cl.indexerID()] = cl
@@ -143,7 +155,7 @@ func (m *Manager) Reload(cfgs []config.Indexer) {
 			id = cfg.Name
 		}
 		if cl, ok := old[id]; ok {
-			cl.hosts = m.hosts
+			cl.setProwlarrURL(m.opts.ProwlarrURL)
 			cl.UpdateConfig(cfg)
 			cl.SetClientIdentity(m.opts.ClientIdentity)
 			cl.setOnEvent(m.emitEvent)
@@ -172,13 +184,6 @@ func (m *Manager) Reload(cfgs []config.Indexer) {
 // ApplyConfig reloads indexers and the search-cache TTL from a full
 // config snapshot; subscribe it to config.Store changes.
 func (m *Manager) ApplyConfig(cfg config.Config) {
-	m.opts.ClientIdentity = cfg.ClientIdentity
-	if d := cfg.Resolver.SearchCacheTTL.D(); d > 0 {
-		m.opts.SearchCacheTTL = d
-		for _, cl := range m.Clients() {
-			cl.SetCacheTTL(d)
-		}
-	}
 	indexers := append([]config.Indexer(nil), cfg.Indexers...)
 	if cfg.Prowlarr.Disabled {
 		for i := range indexers {
@@ -187,7 +192,17 @@ func (m *Manager) ApplyConfig(cfg config.Config) {
 			}
 		}
 	}
-	m.Reload(indexers)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.opts.ClientIdentity = cfg.ClientIdentity
+	m.opts.ProwlarrURL = cfg.Prowlarr.URL
+	if d := cfg.Resolver.SearchCacheTTL.D(); d > 0 {
+		m.opts.SearchCacheTTL = d
+		for _, cl := range m.clients {
+			cl.SetCacheTTL(d)
+		}
+	}
+	m.reloadLocked(indexers)
 }
 
 // Clients returns the enabled and disabled clients in priority order.
@@ -376,6 +391,11 @@ type fleetSearchFailures struct {
 }
 
 func (f *fleetSearchFailures) add(err error) {
+	// Category capability skips are ineligible for the fleet's budget and
+	// error totals. The raw outcome still feeds coverage tracking.
+	if errors.Is(err, ErrCategoryUnsupported) {
+		return
+	}
 	f.eligible++
 	if errors.Is(err, core.ErrBudgetExhausted) {
 		f.budgetErrors++
@@ -551,7 +571,7 @@ func (m *Manager) SearchWith(ctx context.Context, req core.SearchRequest, arrive
 		outcomes[i] = searchOutcome{results: s.results, err: s.err, skipped: s.skipped}
 		if s.err != nil {
 			if !errors.Is(s.err, errSpeculativeShare) || m.shouldLogSpeculativeShare(shareKey, day) {
-				m.logSearchFailure(ctx, clients[i], clients[i].Name(), req, s.err)
+				m.logSearchFailure(ctx, clients[i], req, s.err)
 			}
 		} else if !s.skipped {
 			m.clearSpeculativeShareLog(shareKey)
@@ -570,6 +590,11 @@ func (m *Manager) SearchWith(ctx context.Context, req core.SearchRequest, arrive
 	}
 	if len(merged) == 0 && (hasPaused || errors.Is(err, core.ErrBudgetExhausted)) {
 		err = psePauseOrBudget(ctx, clients, func(i int) (error, bool) { return slots[i].err, !slots[i].skipped })
+	}
+	if m.log != nil {
+		if debuggate.Enabled(ctx, m.log) {
+			m.log.Debug("newznab manager search", append([]any{"indexers", len(clients), "results", len(merged), "duration_ms", time.Since(searchStart).Milliseconds(), "outcome", logredact.ErrorKind(err)}, safeRequestLogAttrs(req)...)...)
+		}
 	}
 	return merged, err
 }

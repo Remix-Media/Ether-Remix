@@ -65,6 +65,18 @@ func sharedCacheService(t *testing.T, kinds ...string) (*Service, map[string]*fa
 		}
 		return nil, fmt.Errorf("unknown %s", c.ID)
 	}})
+	// Plugin providers join the runtime registry, not persisted account config.
+	for _, pc := range cfg.Providers {
+		if pc.Kind != "plugin:x" && pc.Kind != "remix-torrent" {
+			continue
+		}
+		e := newEntry(pc, s.slotsFor(providerParallel))
+		e.p = provs[pc.ID]
+		if p := locals[pc.ID]; p != nil {
+			e.p = p
+		}
+		s.entries = append(s.entries, e)
+	}
 	return s, provs
 }
 

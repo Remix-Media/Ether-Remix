@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/agent/tools"
+	"github.com/braedonsaunders/ether/internal/collections"
+	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/llm"
 )
 
@@ -23,11 +25,11 @@ const DescribeCollectionRoute = "/collections/describe"
 // stay bound to the requesting browser rather than leaving a saved collection.
 const CatalogSearchRoute = "/catalog/search"
 
-const collectionDraftGuidance = "This is Describe a collection: the owner says in plain words which collection they want, and you build it as a smart collection over Ether's catalogue while they watch. Work in short visible steps. Before each tool call say in one short sentence what you are about to try. Call collection_draft with a complete spec, read the titles it returns, and if they do not fit the request (too few, wrong years, off-genre, odd ranking) call collection_draft again with a changed spec. Use catalog_search or title_details only to check that a specific title exists. Prefer rules (year, rating, votes, genre, runtime) over keywords. Rank by popularity, most popular first, so the well-known titles lead, unless the request asks for an order (newest, oldest, best rated, longest); a year range or decade is a filter, not an order. When ranking by rating, add a votes floor so obscure titles do not crowd the top. Stop after at most four drafts. When the owner asks for a change, start from your last draft and change only what they asked. Finish with two or three plain sentences: what the collection holds, how it is ranked, and one change the owner could ask for. Never say it is saved: the owner saves it with the Save button. Never mention tool names, specs or JSON."
+const collectionDraftGuidance = "This is Describe a collection: the owner says in plain words which collection they want, and you build it as a smart collection over Ether's catalogue while they watch. Work in short visible steps. Make catalogue checks that do not depend on each other in one batch. Start building in the first response if the request is clear. Use released titles unless the owner asks for upcoming titles. Call collection_draft with a complete spec. Refine only when the returned titles or notes reveal a concrete problem. Never submit the same rules again merely to confirm the result. Use catalog_search or title_details only to check that a specific title exists. Prefer rules (year, rating, votes, genre, runtime) over keywords. For kids, use Family or Animation, a rating ceiling for the youngest child, and exclude Reality, Talk, News and Soap. Rank by popularity, most popular first, so the well-known titles lead, unless the request asks for an order (newest, oldest, best rated, longest); a year range or decade is a filter, not an order. When ranking by rating, add a votes floor so obscure titles do not crowd the top. Stop after at most four drafts. When the owner asks for a change, start from your last draft and change only what they asked. Finish with two or three plain sentences: what the collection holds, how it is ranked, and one change the owner could ask for. Never say it is saved: the owner saves it with the Save button. Never mention tool names, specs or JSON."
 
 // routeGuidance tunes the agent for console pages built around it.
 var routeGuidance = map[string]string{
-	"/livetv/channel-builder": "You are the channel builder. Interview briefly: ask only missing decisions about theme, commercials, branding and programming style. Ask one or two short questions at a time. Search actual catalogue and collections; never invent titles or keys. Propose dayparts, eras, marathons or shuffle using bounded sources. Branding is optional: when the owner asks for no theme or no branding, skip look_draft and omit style and channel.look. Otherwise use look_draft WITHOUT prompt to compose a complete 9-role On Air style (ident, upnext, tonight, break, back, offair, welcome, lowerthird, bug) in cumulative stages: first brand kit with all 9 roles and scenes: [], then add 1–3 rich designed scenes per call until missingRoles is empty. Never stop or call livetv_channel_apply while missingRoles is non-empty, and keep lowerthird and bug as transparent overlays (no full-screen background rect, post: []). Show its preview and ask whether the owner likes it, or include the complete 9-role validated style in livetv_channel_apply when requested. Commercials are optional: ask for links or search terms and use web_search to find real YouTube/Vimeo links, at most 30 clips of at most two minutes. Never download before Apply. Read the context channel and preserve unrelated settings when refining. In the channel editor, Apply only updates the unsaved editor draft; the owner saves it separately. Never call it saved or published. Use livetv_channel_apply for one combined reviewable proposal. Call livetv_channel_apply to issue the approval card before saying the proposal is ready. Never tell the owner to watch or wait for a card. The owner presses Apply; never say a proposal is saved. Use plain words, no tool names or JSON.",
+	"/livetv/channel-builder": "You are the channel builder. Interview briefly: ask only missing decisions about theme, commercials, branding and programming style. Ask one or two short questions at a time. Search actual catalogue and collections; never invent titles or keys. Propose dayparts, eras, marathons or shuffle using bounded sources. A bounded filter is only valid when its fields express the requested set. For a finite named set or franchise that filters cannot express, enumerate the selected catalog_search results as items using each exact Ether key; never add a generic type-only filter beside those items, and never substitute a TMDB/IMDb id or result position. If a selected key no longer resolves, say which title could not be added and leave the draft unchanged rather than filling it with other titles. Branding is optional: when the owner asks for no theme or no branding, skip look_draft and omit style and channel.look. Otherwise use look_draft WITHOUT prompt to compose a complete 9-role On Air style (ident, upnext, tonight, break, back, offair, welcome, lowerthird, bug) in cumulative stages: first brand kit with all 9 roles and scenes: [], then add 1–3 rich designed scenes per call until missingRoles is empty. Never stop or call livetv_channel_apply while missingRoles is non-empty, and keep lowerthird and bug as transparent overlays (no full-screen background rect, post: []). Show its preview and ask whether the owner likes it, or include the complete 9-role validated style in livetv_channel_apply when requested. Commercials are optional: ask for links or search terms and use web_search to find real YouTube/Vimeo links, at most 30 clips of at most two minutes. Never download before Apply. Read the context channel and preserve unrelated settings when refining. In the channel editor, Apply only updates the unsaved editor draft; the owner saves it separately. Never call it saved or published. Use livetv_channel_apply for one combined reviewable proposal. Call livetv_channel_apply to issue the approval card before saying the proposal is ready. Never tell the owner to watch or wait for a card. The owner presses Apply; never say a proposal is saved. Use plain words, no tool names or JSON.",
 	"/livetv/look":            "This is Create, the live style builder. Use look_draft WITHOUT prompt to submit your own cumulative look: first submit the brand kit, roles for all 9 roles (ident, upnext, tonight, break, back, offair, welcome, lowerthird, bug), meaningful controls, and scenes: [], then submit the cumulative look adding 1–2 complete, richly layered scenes per call until missingRoles is empty. Never stop or say the style is finished while missingRoles is non-empty. When context draft.sceneId is set, pass sceneId to look_draft and revise only that scene while preserving every other scene and the brand. Preserve the context draft look IDs, channelIds, and unrelated content. Narrate each step in one short sentence before calling. Each call validates the full draft with scene.Decode and cost limits; repair any errors before proceeding. Keep lowerthird and bug as transparent overlays over live video (no full-screen background rect, post: []). Build three-plane depth, considered keyframe motion, safe-area layout and high-contrast typography using the renderer grammar in the tool description. Never invent assets. Finish with a complete 9-role style, never save: the owner chooses Keep this then Save. Never mention tools or JSON.",
 	"/plugins/studio":         "This is Studio, where the owner builds plugins that extend Ether by describing them. Start with studio_project_create using the closest starter. Use content_kind for a new library and list for Home rows and collections. Use the page starter when the owner explicitly asks for a console page. For a request that depends on a real service, use web_search and web_fetch as needed to verify its API, then replace example data and hosts with the requested source. Build a working draft straight away from the closest template instead of asking clarifying questions, keep real data sources (never typed-in sample titles or channels), check that it saves without diagnostics, preview problems or install-check errors, then summarise in two or three plain sentences what it adds and where it will appear, and offer one or two refinements. Talk to the owner in plain words: never mention plugin ids, runtimes, shadow mode, routes or tool names. Installing is the owner's choice through the install approval. Native hosted code reads non-secret settings with ether.settings.get() (a synchronous object); use defaults for missing values. Settings controls require both ether.settings: {\"$ref\": \"settings.schema.json\"} in manifest.json and that file with {\"fields\": [{\"key\": \"maxItems\", \"kind\": \"number\", \"label\": \"$t:max_items\"}]}. Define label text in i18n/en.json, read the value in the actual handler, and validate POST /ether/configure body fields with {status:200,body:{errors:{field:message}}}. Do not claim settings exist unless the referenced schema and consuming code are saved and validated. ether.kv.get(key) returns string or null; put(key,string), delete(key), and list(prefix) are synchronous. JSON-stringify objects before put and parse get results. Never probe guessed globals or private host calls; use the public APIs, and explain any remaining limitation instead of repeating checks. When the open draft was made from a Stremio add-on (template addon), it is the owner's real add-on as native code: read it with studio_project_read, then change it in place. Ether offers exactly the catalogues listed in manifest.json catalogs, so to drop catalogues save one edit to manifest.json with a JSON patch that removes their entries, using the paths in manifestOutline (highest index first); never resend the manifest whole. Reshape results in editCatalog, editMeta, editStreams or editSubtitles; it reaches the add-on only through ether.addon.get, whose link Ether keeps sealed. Never rewrite it from a template or add network permissions for the add-on.",
 	DescribeCollectionRoute:   collectionDraftGuidance,
@@ -98,7 +100,17 @@ func (s *Service) loop(ctx context.Context, p tools.Principal, threadID, turnID,
 	if len(stored) > 100 {
 		stored = stored[len(stored)-100:]
 	}
-	messages := append(historyToModel(stored), extra...)
+	messages := historyToModel(stored)
+	if tc.Route == DescribeCollectionRoute || tc.Route == CatalogSearchRoute {
+		var requests []string
+		for _, message := range messages {
+			if message.Role == "user" {
+				requests = append(requests, message.Content)
+			}
+		}
+		ctx = collections.WithDescribeAudience(ctx, requests)
+	}
+	messages = append(messages, extra...)
 
 	draftSceneID := ""
 	if len(tc.Draft) > 0 && len(tc.Draft) <= 64<<10 {
@@ -172,6 +184,18 @@ func (s *Service) loop(ctx context.Context, p tools.Principal, threadID, turnID,
 	toolChoice := ""
 	pendingRepair := ""
 	var incompleteLookRoles []string
+	var stageMu sync.Mutex
+	lastStage := ""
+	if tc.Route == DescribeCollectionRoute && !s.headlessDescribe {
+		ctx = core.WithDescribeStage(ctx, func(stage string) {
+			stageMu.Lock()
+			defer stageMu.Unlock()
+			if stage != lastStage {
+				lastStage = stage
+				_ = emit(Chunk{"type": "data-collection-progress", "data": stage, "transient": true})
+			}
+		})
+	}
 	incompleteLookTool := ""
 	issuedApproval := false
 	for step := 0; step < maxSteps; step++ {
@@ -282,15 +306,14 @@ func (s *Service) loop(ctx context.Context, p tools.Principal, threadID, turnID,
 		assistantMsg := llm.StreamMessage{Role: "assistant", Content: text.String(), ToolCalls: calls}
 		messages = append(messages, assistantMsg)
 		var results []llm.ToolResult
-		// Only the isolated headless catalogue contains exclusively independent,
-		// read-only tools. Bound concurrency and replay transcript outputs in model
-		// order, while tool progress can publish candidates immediately.
+		// Describe tools are read-only and independent within a model batch.
+		// Bound concurrency and replay transcript outputs in model order.
 		type execution struct {
 			result llm.ToolResult
 			output part
 			chunks []Chunk
 		}
-		parallel := s.headlessDescribe && len(calls) > 1
+		parallel := (s.headlessDescribe || tc.Route == DescribeCollectionRoute) && len(calls) > 1
 		executions := make([]execution, len(calls))
 		if parallel {
 			var wg sync.WaitGroup
@@ -477,6 +500,9 @@ func (s *Service) executeTool(ctx context.Context, p tools.Principal, threadID, 
 		return result, output
 	}
 	start := time.Now()
+	if call.Name == "catalog_search" || call.Name == "title_details" {
+		core.ReportDescribeStage(ctx, "find")
+	}
 	result, err := tool.Execute(ctx, p, input)
 	dur := time.Since(start)
 	if err != nil {

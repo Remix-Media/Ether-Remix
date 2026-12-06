@@ -1,14 +1,16 @@
 package transcode
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"github.com/braedonsaunders/ether/internal/core"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/braedonsaunders/ether/internal/core"
 )
 
 const (
@@ -38,7 +40,7 @@ func (s *Session) dashBacklogLimits() (pauseBytes, stopBytes int64) {
 }
 
 func (s *Session) progressSegLocked(r *run) (int, bool) {
-	if r == nil || s.segDur <= 0 {
+	if r == nil || s.segDur <= 0 || s.measuredMKV {
 		return 0, false
 	}
 	r.progressMu.Lock()
@@ -101,7 +103,7 @@ func (s *Session) encoderSegLocked(r *run) (int, bool) {
 // suspended (Windows) it stops ffmpeg instead and restarts it at the next
 // missing segment in time.
 func (s *Session) throttleLocked() {
-	if s.archiveInput || (s.m.opts.maxAhead <= 0 && !s.speculative) || s.info.Duration <= 0 {
+	if s.archiveInput || s.measuredMatroskaAwaitOpeningLocked() || (s.m.opts.maxAhead <= 0 && !s.speculative) || s.info.Duration <= 0 {
 		return
 	}
 	limit := s.aheadLimit()
@@ -345,6 +347,9 @@ func (s *Session) pruneLocked() {
 			s.listedLocked(t) // keep pruned segments in the EVENT playlist
 		}
 		for n := range done {
+			if t == 0 && n < replayOpeningCount && s.replayKey != ([32]byte{}) {
+				continue
+			}
 			if t == leadTrack && n >= leadFrom && n <= leadTo {
 				continue
 			}
@@ -365,6 +370,32 @@ func (s *Session) traceOn() bool {
 	return s != nil && s.log != nil && s.m != nil && s.m.opts.tracePlayback
 }
 
+// PrimeOpening starts the admitted segment if the player has yet to demand
+// any rendition. A real seek or encoder retirement keeps its normal priority.
+func (s *Session) PrimeOpening() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.liveInput || s.cur != nil || s.runSeq != 0 || s.sdrFallback != "" {
+		return
+	}
+	if s.adaptiveHLS {
+		rungs, _ := s.adaptiveRungsLocked()
+		if len(rungs) == 0 || (len(rungs) > 1 && !s.decision.EncodesVideo(s.info)) {
+			return
+		}
+		// Vela's HLS startup master advertises the lowest encode first.
+		for track, rung := range s.rungs {
+			if rung.id == rungs[len(rungs)-1].ID {
+				s.wantTrack = track
+				break
+			}
+		}
+	}
+	if err := s.startRunForLocked(s.startupSegment, false, "prime opening"); err != nil {
+		s.log.Debug("opening segment prime deferred to player", "segment", s.startupSegment, "err", err)
+	}
+}
+
 // startRunForLocked starts a run and, when playback tracing is on, records why.
 func (s *Session) startRunForLocked(seg int, bigProbe bool, reason string) error {
 	err := s.tryStartRunForLocked(seg, bigProbe, reason)
@@ -379,6 +410,11 @@ func (s *Session) tryStartRunForLocked(seg int, bigProbe bool, reason string) er
 	return s.startRunLocked(seg, bigProbe)
 }
 
+func (s *Session) tryStartRunWithDemandLocked(ctx context.Context, seg int, bigProbe bool, reason string) error {
+	s.traceCause = reason
+	return s.startRunWithDemandLocked(ctx, seg, bigProbe, true)
+}
+
 // stopRunForLocked stops the current run and, when playback tracing is on, records why.
 func (s *Session) stopRunForLocked(reason string) {
 	s.traceStop = reason
@@ -386,6 +422,10 @@ func (s *Session) stopRunForLocked(reason string) {
 }
 
 func (s *Session) startRunLocked(seg int, bigProbe bool) error {
+	return s.startRunWithDemandLocked(context.Background(), seg, bigProbe, false)
+}
+
+func (s *Session) startRunWithDemandLocked(ctx context.Context, seg int, bigProbe, demand bool) error {
 	s.liveRecovering = false
 	cause := s.traceCause
 	s.traceCause = ""
@@ -414,7 +454,10 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		return errSegmentExhausted
 	}
 
-	if !s.adaptiveHLS {
+	if s.pauseReleased && !demand {
+		return errPauseDraining
+	}
+	if !s.adaptiveHLS && !s.pauseReleased {
 		s.encoder.decisionEncoding(s.decision.EncodesVideo(s.info))
 	}
 	// Keep a delivered rendition alive while a replacement starts at the exact
@@ -522,9 +565,11 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		ArchiveInput:         s.archiveInput,
 		ArchiveTrim:          s.archiveTrim,
 		ArchiveRetuned:       s.openArchiveRange != nil,
+		MeasuredArchive:      s.measuredArchive,
 		SoftwareDecode:       s.softwareDecode,
 		HealTimestamps:       s.healTimestamps,
 		CopyOrigin:           s.copyOrigin,
+		CopyOriginLead:       s.copyOriginLead,
 		AuthoredTimeline:     len(s.rungs) > 1 || (s.plan != nil && s.plan.rampSegs > 0),
 		RampClock:            rampClock,
 		SilenceAudio:         s.silenceAudio,
@@ -532,6 +577,7 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		KeepSourceRecord:     s.keepSourceRecord,
 		RTXTimeline:          s.rtxTimeline,
 		AudioGainDB:          s.audioMatch.gain,
+		LiveKeyframeOpening:  s.liveKeyframeOpening && s.runSeq == 1,
 		LiveInput:            s.liveInput,
 		LiveFromBacklog:      s.liveFromBacklog,
 		LoopInput:            s.loopInput,
@@ -563,7 +609,10 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 	if spec.Decision.VideoCodec == s.qsvCodec && spec.Rate.Quality == s.qsvQuality {
 		spec.QSVMode = s.qsvMode
 	}
-	s.normalizeNegativeDTS = false
+	// Live reconnects continue under the init produced by the first run.
+	if !s.liveInput {
+		s.normalizeNegativeDTS = false
+	}
 	s.silenceAudio = false
 	if s.softSubtitleStream != nil && s.softSubtitleInputIndex >= 0 {
 		spec.SoftSubtitleIndex = s.softSubtitleInputIndex
@@ -588,6 +637,7 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		// Its new transport clock is signalled by an HLS discontinuity.
 		spec.Start = 0
 	}
+	s.m.guardDecode(&spec, s.releaseID)
 	if s.container == ContainerFMP4 && !s.isDASH() {
 		_, retained := s.clockLocked(&run{startSeg: seg}, s.wantTrack)
 		if video, ok := retained["vide"]; ok && s.input == s.clockInput {
@@ -655,7 +705,21 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 	if s.chunkedLocked(spec.Decision) {
 		spec.ChunkDir = filepath.Join(spec.Dir, fmt.Sprintf("c-%d", s.runSeq))
 		spec.ChunkCut = chunkCutFor(s.segDur)
-		if spec.Decision.EncodesVideo(s.info) {
+		if spec.Decision.EncodesVideo(s.info) && s.measuredMKV {
+			// Reuse every advertised boundary when a replacement needs
+			// encoding. After the measured prefix, start a new cadence.
+			end := min(len(s.measuredMKVCuts), seg+maxForcedKeySegments)
+			origin := spec.Start
+			if len(inputTimestampArgs(spec)) != 0 {
+				origin = 0
+			}
+			for k := seg + 1; k <= end; k++ {
+				spec.KeyTimes = append(spec.KeyTimes, s.segStart(k)-origin)
+			}
+			for at := s.segStart(end) + s.segDur; len(spec.KeyTimes) < maxForcedKeySegments && at < s.info.Duration; at += s.segDur {
+				spec.KeyTimes = append(spec.KeyTimes, at-origin)
+			}
+		} else if spec.Decision.EncodesVideo(s.info) {
 			// Force keyframes at the plan's boundaries (through the one
 			// the run stops at), in the run's output clock.
 			end := rp.planEnd
@@ -680,7 +744,9 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		// 10s origin, and mkvChunkStart removes only the origin, so the
 		// playlist index matches -ss and -segment_start_number. A run-relative
 		// clock would pile every chunk onto the run's first segment.
-		sl.index = func(t time.Duration) int { return plan.IndexAt(t - base) }
+		if plan != nil {
+			sl.index = func(t time.Duration) int { return plan.IndexAt(t - base) }
+		}
 		cr = &chunkRun{dir: spec.ChunkDir, container: s.container,
 			initPath: filepath.Join(spec.Dir, spec.InitName), startAt: spec.Start, sl: sl}
 		if s.container == ContainerMPEGTS && spec.Start > 0 {
@@ -688,6 +754,7 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		}
 	}
 	r := &run{
+		releaseID:   s.releaseID,
 		reason:      cause,
 		chunks:      cr,
 		seq:         s.runSeq,
@@ -704,7 +771,12 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		planEnd:     rp.planEnd,
 		track:       s.wantTrack,
 	}
-	if err := graphFailure(spec); err != nil {
+	// Upstream builds can have scale_vt as their only tone-map route. Give
+	// the existing decode capability cache the same bounded wait as argv
+	// construction before rejecting a cold VideoToolbox graph.
+	preflight := spec
+	preflight.waitDecode = spec.Accel.Name == AccelVideoToolbox && spec.Decision.ToneMap
+	if err := graphFailure(preflight); err != nil {
 		return s.reportGraphLocked(err)
 	}
 	if spec.AdaptiveHLS && spec.Decision.EncodesVideo(s.info) && spec.Decision.VideoCodec == "hevc" {
@@ -745,6 +817,7 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 			runLog.Debug("ffmpeg progress", "outTime", p.OutTime, "speed", p.Speed, "fps", p.FPS)
 		}
 	}}
+	corruption := newDecodeCorruption()
 	stderr := &lineWriter{fn: func(l string) {
 		if manifest, _, ok := pceSeekInput(spec); ok {
 			l = strings.ReplaceAll(l, manifest, "[source]")
@@ -753,6 +826,7 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		if strings.Contains(strings.ToLower(l), "resize: ngx-vsr ") {
 			r.rtxConfirmed.Store(true)
 		}
+		corruption.observe(l)
 		r.stderr.add(l)
 		runLog.Debug("ffmpeg", "line", l)
 	}}
@@ -760,16 +834,33 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 	if s.adaptiveHLS {
 		encoding = rp.decision.EncodesVideo(s.info)
 	}
+	resuming := s.pauseReleased
+	if resuming {
+		if err := s.reservePausedRunLocked(ctx, sequence, seg, encoding); err != nil {
+			return err
+		}
+		defer func() {
+			if sequence == s.runSeq {
+				if !started {
+					s.pauseRunLocked()
+				} else {
+					// Clients can request data before their next playing report.
+					// Give that new demand a full pause interval.
+					if s.pausedAt.Load() != 0 {
+						s.pausedAt.Store(s.m.now().UnixNano())
+					}
+				}
+			}
+		}()
+	}
 	if s.adaptiveHLS && encoding {
 		// Reserve under the same manager lock that admits other viewers.
 		// runWork takes over the charge until the process and stop fence drain.
-		s.m.mu.Lock()
-		if s.m.transcodeFullLocked(s.encoder.multiviewGroup, s.id) || s.m.slotViewers.Len() > 0 {
-			s.m.mu.Unlock()
-			return core.ErrStreamLimit
+		if !resuming {
+			if err := s.reserveMediaRunLocked(ctx, sequence, seg, demand); err != nil {
+				return err
+			}
 		}
-		s.encoder.encoding.Store(true)
-		s.m.mu.Unlock()
 		defer func() {
 			s.encoder.encoding.Store(false)
 			if s.encoder.runs.Load() == 0 {
@@ -826,11 +917,17 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 			if !validArchiveInput(spec.Input) {
 				err = core.ErrEncoderInputUnverified
 			}
-		} else if errors.Is(openErr, core.ErrStreamLimit) {
-			err = core.ErrStreamLimit
 		} else {
-			// Preserve status without forwarding upstream error details.
-			err = errInputExhausted
+			var provider *core.ProviderConnectionCapError
+			switch {
+			case errors.As(openErr, &provider):
+				err = fmt.Errorf("archive input admission: %w", provider)
+			case errors.Is(openErr, core.ErrStreamLimit):
+				err = fmt.Errorf("archive input admission: %w", core.ErrStreamLimit)
+			default:
+				// Keep upstream URLs and credentials out of startup diagnostics.
+				err = errInputExhausted
+			}
 		}
 	}
 	if err == nil {
@@ -843,11 +940,11 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 	}
 	var finishTone func(Process)
 	if err == nil {
-		finishTone = s.m.admitVAAPITone(&spec)
+		finishTone = s.m.admitVAAPITone(&spec, s.id)
 		if spec.vaapiToneDecision != nil && spec.vaapiToneDecision.Route == "unavailable" {
 			s.m.recordVAAPITone(spec.vaapiToneDecision, s.log, &s.vaapiToneLogged)
 			if spec.vaapiToneDecision.contended {
-				err = core.ErrStreamLimit
+				err = ErrVAAPIToneCapacity
 			} else {
 				err = graphFailure(spec)
 			}
@@ -890,9 +987,18 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 			r.rtx, r.hw = true, true
 		}
 	}
-	if err == nil && proc == nil {
+	if err == nil && proc == nil && spec.MeasuredArchive {
+		ctx, cancel := stopContext(stopping)
+		proc, args, err = s.m.startArchiveRun(ctx, spec, runDir, stdout, stderr)
+		cancel()
+	} else if err == nil && proc == nil {
+		args, r.previewTap = s.m.appendPreviewTap(spec, args, sequence)
 		proc, err = s.m.runner.Start(Command{Path: s.m.ffmpeg, Args: args, Dir: runDir, Stdout: stdout,
 			Stderr: spec.Features.vaapiVulkan.watch(args, stderr), Background: !s.liveInput && !spec.Decision.EncodesVideo(s.info)})
+	}
+	if hasHardwareDecode(args) {
+		r.decodeCorruption = corruption
+		r.decodeInput = trackDecodeInput(spec.Input, inputLease)
 	}
 	if finishTone != nil {
 		finishTone(proc)
@@ -912,19 +1018,15 @@ func (s *Session) startRunLocked(seg int, bigProbe bool) error {
 		s.encoder.markStarted()
 	}
 	if err != nil || ownershipErr != nil || proc == nil {
+		if r.previewTap != nil {
+			r.previewTap.finish(nil)
+		}
 		if proc != nil {
 			s.reapUnpublishedLocked(r, proc)
 		} else {
+			r.removeMuxOutput()
 			r.watchWork.finish()
 			r.stopWork.finish()
-		}
-		if err != nil || proc == nil {
-			if dr != nil {
-				_ = os.RemoveAll(dr.dir)
-			}
-			if cr != nil {
-				_ = os.RemoveAll(cr.dir)
-			}
 		}
 		if ownershipErr != nil {
 			return ownershipErr
@@ -1004,6 +1106,9 @@ func (s *Session) startOwnershipLocked(sequence, segment int) error {
 // The collector removes that already-held media before publishing.
 // Other encodes on nominal plans cut at uniform boundaries directly.
 func (s *Session) chunkedLocked(d core.Decision) bool {
+	if s.measuredMKV {
+		return true
+	}
 	if s.liveInput || s.isDASH() || s.plan == nil || s.info.Video() == nil {
 		return false
 	}
@@ -1081,6 +1186,7 @@ func (s *Session) reapUnpublishedLocked(r *run, proc Process) {
 		defer r.watchWork.finish()
 		defer s.watchers.Done()
 		<-proc.Done()
+		r.removeMuxOutput()
 	}()
 	go func() {
 		defer r.stopWork.finish()

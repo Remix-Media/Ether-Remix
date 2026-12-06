@@ -8,6 +8,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/pse/continuewatch"
+	watchstate "github.com/braedonsaunders/ether/internal/state"
 )
 
 // Continue coordinates resume and next-episode selection using viewer-scoped dependencies.
@@ -57,10 +58,7 @@ func seriesOfTitle(t core.Title) core.RatingKey {
 	if t.Type == core.TypeSeason {
 		return t.Key.Parent()
 	}
-	if t.Type == core.TypeEpisode {
-		return t.Key.Parent().Parent()
-	}
-	return 0
+	return t.EpisodeShowKey()
 }
 
 func (c Continue) appendNext(ctx context.Context, viewer *core.User, titles []core.Title, state map[core.RatingKey]core.WatchStatus, limit int) []core.Title {
@@ -138,6 +136,9 @@ func (c Continue) appendNext(ctx context.Context, viewer *core.User, titles []co
 				continue
 			}
 			st := states[ep.Key]
+			if watchstate.ContinueFinished(st) {
+				continue
+			}
 			for _, parentState := range states {
 				if parentState.UpdatedAt.After(st.UpdatedAt) {
 					st.UpdatedAt = parentState.UpdatedAt
@@ -258,7 +259,7 @@ func (c Continue) appendNext(ctx context.Context, viewer *core.User, titles []co
 					break
 				}
 			}
-			if st.ViewCount > 0 && st.ViewOffset <= 0 {
+			if watchstate.ContinueFinished(st) {
 				continue
 			}
 			st.Key = next.Key
@@ -326,6 +327,9 @@ func (c Continue) inProgressBatchMode(ctx context.Context, viewer *core.User, t 
 	keys := make([]core.RatingKey, 0, len(sts))
 	state := make(map[core.RatingKey]core.WatchStatus, len(sts))
 	for _, st := range sts {
+		if watchstate.ContinueFinished(st) {
+			continue
+		}
 		keys = append(keys, st.Key)
 		state[st.Key] = st
 	}
@@ -347,6 +351,9 @@ func (c Continue) inProgressBatchMode(ctx context.Context, viewer *core.User, t 
 	}
 	titles := make([]core.Title, 0, len(candidates))
 	for i := range candidates {
+		if _, ok := state[candidates[i].Key]; !ok {
+			continue
+		}
 		allowed := unrestricted || c.Visible(ctx, viewer, &candidates[i])
 		if allowed {
 			titles = append(titles, candidates[i])
@@ -366,6 +373,9 @@ func (c Continue) inProgressBatchMode(ctx context.Context, viewer *core.User, t 
 		}
 		if !a.Equal(b) {
 			return a.After(b)
+		}
+		if ua, ub := state[titles[i].Key].UpdatedAt, state[titles[j].Key].UpdatedAt; !ua.Equal(ub) {
+			return ua.After(ub)
 		}
 		return titles[i].Key < titles[j].Key
 	})

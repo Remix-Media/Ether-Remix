@@ -7,7 +7,7 @@ import (
 
 func TestRemixImportedRowsRespectLaterOwnerRemoval(t *testing.T) {
 	h := newHarness(t, nil)
-	sp := core.CollectionSpec{ID: "42", Name: "Selection", MediaType: "movie", Enabled: true}
+	sp := core.CollectionSpec{ID: "42", Name: "Selection", MediaType: "movie", Disabled: false}
 	if err := h.e.PublishRemixRows(t.Context(), sp); err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestRemixImportedRowsRespectLaterOwnerRemoval(t *testing.T) {
 
 func TestRSSHomePlacementRespectsRemovalAndToggle(t *testing.T) {
 	h := newHarness(t, nil)
-	sp := core.CollectionSpec{ID: "42", Name: "New on sites", MediaType: "mixed", Enabled: true, RSSHome: true}
+	sp := core.CollectionSpec{ID: "42", Name: "New on sites", MediaType: "mixed", Disabled: false, RSSHome: true}
 	if err := h.e.SetRSSHome(t.Context(), sp); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestRSSHomePlacementRespectsRemovalAndToggle(t *testing.T) {
 
 func TestRSSLibraryRecommendations(t *testing.T) {
 	h := newHarness(t, nil)
-	sp := core.CollectionSpec{ID: "42", Name: "RSS news", MediaType: "mixed", Enabled: true, RSSCatalog: &core.RSSDestinations{Movies: true, Shows: true}}
+	sp := core.CollectionSpec{ID: "42", Name: "RSS news", MediaType: "mixed", Disabled: false, RSSCatalog: &core.RSSDestinations{Movies: true, Shows: true}}
 	if err := h.e.SetRSSHome(t.Context(), sp); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestRSSLibraryRecommendations(t *testing.T) {
 			t.Fatal("movie feed remains in shows")
 		}
 	}
-	sp.Enabled = false
+	sp.Disabled = true
 	if err := h.e.SetRSSHome(t.Context(), sp); err != nil {
 		t.Fatal(err)
 	}

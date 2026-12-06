@@ -26,6 +26,7 @@ type surfaceLiveTV struct {
 	channelArtwork   func(*core.Viewer, livetv.Channel) frontend.Image
 	programmeArtwork func(*core.Viewer, livetv.Programme) []frontend.Image
 	artwork          frontend.Artwork
+	guideArtwork     frontend.ItemArtworkPage
 }
 
 func (s surfaceLiveTV) withApp(ctx context.Context) context.Context {
@@ -209,6 +210,7 @@ func (s surfaceLiveTV) guidePage(ctx context.Context, v *core.Viewer, pageQuery 
 		return frontend.LiveGuidePage{}, core.ErrNotAvailable
 	}
 	s.app.livetv.NoteClientActivity()
+	finishEPG := frontend.MeasureSearch(ctx, "epg")
 	var permitted []livetv.Channel
 	if len(q.Channels) > 0 {
 		permitted, err = s.app.livetv.AllowedChannelsForIDs(ctx, viewer, q.Channels)
@@ -236,6 +238,7 @@ func (s surfaceLiveTV) guidePage(ctx context.Context, v *core.Viewer, pageQuery 
 	} else {
 		programmes, err = s.app.livetv.Guide(ctx, viewer, q.From, q.Until)
 	}
+	finishEPG()
 	if err != nil {
 		return frontend.LiveGuidePage{}, err
 	}
@@ -348,7 +351,9 @@ func (s surfaceLiveTV) GuideWindowBatch(ctx context.Context, v *core.Viewer, q f
 		return frontend.LiveGuideWindow{}, core.ErrNotAvailable
 	}
 	s.app.livetv.NoteClientActivity()
+	finishEPG := frontend.MeasureSearch(ctx, "epg")
 	window, err := s.app.livetv.GuideWindowForChannels(ctx, viewer, q.From, q.Until, q.Channels)
+	finishEPG()
 	if err != nil {
 		return frontend.LiveGuideWindow{}, err
 	}
@@ -387,6 +392,7 @@ func (s surfaceLiveTV) GuideWindowBatch(ctx context.Context, v *core.Viewer, q f
 	}
 
 	imageCache := make(map[core.RatingKey][]frontend.Image)
+	var imageKeys []core.RatingKey
 	rows := make([]frontend.LiveGuideWindowChannel, len(window.Channels))
 	for i, ch := range window.Channels {
 		if err := encoder.Encode([]any{ch.ChannelID, ch.State}); err != nil {
@@ -431,7 +437,12 @@ func (s surfaceLiveTV) GuideWindowBatch(ctx context.Context, v *core.Viewer, q f
 						item.Genres = title.Genres
 					}
 				}
-				if s.artwork != nil && len(item.Images) == 0 {
+				if s.guideArtwork != nil && len(item.Images) == 0 {
+					if _, seen := imageCache[item.Item]; !seen {
+						imageCache[item.Item] = nil
+						imageKeys = append(imageKeys, item.Item)
+					}
+				} else if s.artwork != nil && len(item.Images) == 0 {
 					images, found := imageCache[p.Item.Key]
 					if !found {
 						artCtx := ctx
@@ -460,6 +471,28 @@ func (s surfaceLiveTV) GuideWindowBatch(ctx context.Context, v *core.Viewer, q f
 		}
 	}
 
+	if len(imageKeys) > 0 {
+		artCtx := frontend.WithArtworkRows(ctx)
+		memo := frontend.ArtworkRowsFrom(artCtx)
+		for _, key := range imageKeys {
+			if title, ok := cachedTitles[key]; ok {
+				memo.Put(title)
+			}
+		}
+		// Artwork is optional. An unavailable artwork page must not delay or
+		// fail the guide, and does not trigger individual title lookups.
+		finishArtwork := frontend.MeasureSearch(ctx, "artwork")
+		images, _ := s.guideArtwork.ItemArtworkPage(artCtx, viewer, q.Device, imageKeys)
+		finishArtwork()
+		for _, ch := range rows {
+			for j := range ch.Programmes {
+				item := &ch.Programmes[j]
+				if len(item.Images) == 0 {
+					item.Images = images[item.Item]
+				}
+			}
+		}
+	}
 	return frontend.LiveGuideWindow{
 		From:       window.From,
 		Until:      window.Until,
@@ -682,6 +715,13 @@ func (s surfaceLiveTV) GuideChannelLogo(ctx context.Context, c frontend.LiveTVCh
 		return h.GuideChannelLogo(ctx, c)
 	}
 	return ""
+}
+
+func (s surfaceLiveTV) ChannelLogoContext(ctx context.Context, c frontend.LiveTVChannel, rawURL string, guide bool) context.Context {
+	if h, ok := s.host().(frontend.LiveTVLogoContext); ok {
+		return h.ChannelLogoContext(ctx, c, rawURL, guide)
+	}
+	return ctx
 }
 func (s surfaceLiveTV) TuneWithSession(ctx context.Context, u *frontend.User, id string, caps frontend.ClientCaps, sessionID string) (frontend.LiveTVSessionInfo, error) {
 	h := s.host()

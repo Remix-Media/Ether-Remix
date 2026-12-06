@@ -2,7 +2,6 @@ package resolver
 
 import (
 	"cmp"
-	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -17,7 +16,7 @@ import (
 // (docs/quality-ranking.md):
 //
 //	gates       Only-play fallback tier, accepted audio language, fits the connection
-//	standard    quality position, revision, custom format score, preferred
+//	standard    quality position, viewer subtitle priority, revision, custom format score, preferred
 //	            protocol, soft source-delivery hint, indexer priority, seeders
 //	            and peers (torrents) or age (Usenet), size
 //	tie-breaks  played fine recently, indexer reliability, a single episode
@@ -123,11 +122,17 @@ func compareCandidates(a, b candidate) bool {
 	if a.vfTie != b.vfTie {
 		return a.vfTie
 	}
+	if a.subtitlePriority != b.subtitlePriority {
+		return a.subtitlePriority
+	}
 	if x.revision != y.revision {
 		return x.revision > y.revision
 	}
 	if a.cf != b.cf {
 		return a.cf > b.cf
+	}
+	if a.rangeFit != b.rangeFit {
+		return a.rangeFit > b.rangeFit
 	}
 	if x.protocol != y.protocol {
 		return x.protocol
@@ -191,7 +196,7 @@ type rankContext struct {
 	priority          map[string]int  // indexer id → priority
 	addonOrder        map[string]bool // indexer id → keep add-on result order
 	sourceBand        map[string]int  // indexer id → priority band (nil when no source uses add-on order)
-	defaultSourceBand int             // band for sources outside cfg.Indexers (e.g. plugin add-ons)
+	defaultSourceBand int             // band for sources outside cfg.Indexers
 	reliability       func(indexer string) float64
 }
 
@@ -254,9 +259,11 @@ func computeSourceBands(indexers []config.Indexer) (addonOrder map[string]bool, 
 			bands[e.id] = band
 		}
 	}
-	// Sources not in cfg.Indexers (such as plugin-contributed add-on rows
-	// appended at priority 1<<20) join the trailing profile band, or sit in a
-	// band after the last add-on-ordered source.
+	// Sources not in cfg.Indexers (plugin source rows arrive in it, in the
+	// one search order, but a release can still name a source the list
+	// does not: a plugin installed since the last config push) join the
+	// trailing profile band, or sit in a band after the last add-on-ordered
+	// source.
 	if lastWasProfile {
 		defaultBand = band
 	} else {
@@ -310,7 +317,7 @@ func keysFor(rel core.Release, starved bool, rc rankContext) rankKeys {
 	if rc.addonOrder[rel.IndexerID] {
 		k.addonOrder = rel.SourceOrder
 	}
-	k.position = qualityPosition(rc.profile.QualityOrder, info, k.height)
+	k.position = core.QualityPosition(rc.profile.QualityOrder, info, k.height)
 	if rc.preferRevision {
 		k.revision = revisionRank(info)
 	}
@@ -367,39 +374,6 @@ func gradedHeight(h int, starved bool) int {
 	return h
 }
 
-// releaseQualityName is a release's quality in a quality order's terms
-// ("webdl-1080", "unknown-2160") at height h; "" when it names no height.
-// A DVD rip that names none is a 480p DVD, as Radarr and Sonarr grade it.
-func releaseQualityName(info core.ReleaseInfo, h int) string {
-	source := string(info.Source)
-	if info.Source == core.SourceUnknown {
-		source = "unknown"
-	}
-	if h == 0 {
-		if info.Source != core.SourceDVD {
-			return ""
-		}
-		h = 480
-	}
-	return fmt.Sprintf("%s-%d", source, h)
-}
-
-// qualityPosition is the release's place in the quality order (Radarr and
-// Sonarr's QualityProfile.GetIndex): higher is better, qualities in one item
-// tie, and a quality no item lists ranks 0.
-func qualityPosition(order []core.QualityItem, info core.ReleaseInfo, height int) int {
-	q := releaseQualityName(info, height)
-	if q == "" {
-		return 0
-	}
-	for i, item := range order {
-		if slices.Contains(item.Qualities, q) {
-			return len(order) - i
-		}
-	}
-	return 0
-}
-
 // revisionRank is Quality.Revision for ordering: a Proper or Repack outranks
 // the original release of the same quality.
 func revisionRank(info core.ReleaseInfo) int {
@@ -442,7 +416,7 @@ func preferredSource(mode string) string {
 	return ""
 }
 
-// prioritizeOwnerTracks restores track preference after soft quality and
+// prioritizeOwnerTracks restores audio preference after soft quality and
 // delivery promotions, keeping identity and required-audio checks first.
 func prioritizeOwnerTracks(cands []candidate) {
 	if len(cands) < 2 || !slices.ContainsFunc(cands[1:], func(c candidate) bool {
@@ -468,7 +442,21 @@ func prioritizeOwnerTracks(cands []candidate) {
 }
 
 func samePreferenceTier(a, b candidate) bool {
-	return a.trackPreference == b.trackPreference && a.audioUnverified == b.audioUnverified && a.localFirst == b.localFirst && a.belowScore == b.belowScore && a.fallback == b.fallback &&
+	return sameProfilePreferenceTier(a, b) && a.subtitlePriority == b.subtitlePriority
+}
+
+// weakerTrackPreference reports when playback history would undo a current
+// track preference. Subtitle priority applies within the same quality group.
+func weakerTrackPreference(played, lead candidate) bool {
+	if played.trackPreference != lead.trackPreference {
+		return played.trackPreference < lead.trackPreference
+	}
+	return played.keys.position == lead.keys.position && sameProfilePreferenceTier(played, lead) &&
+		lead.subtitlePriority && !played.subtitlePriority
+}
+
+func sameProfilePreferenceTier(a, b candidate) bool {
+	return a.rangeFit == b.rangeFit && a.videoPenalty == b.videoPenalty && a.audioPenalty == b.audioPenalty && a.trackPreference == b.trackPreference && a.audioUnverified == b.audioUnverified && a.localFirst == b.localFirst && a.belowScore == b.belowScore && a.fallback == b.fallback &&
 		(!a.belowScore || a.counted == b.counted) && (!a.fallback || a.keys.height == b.keys.height)
 }
 
@@ -515,6 +503,9 @@ func markVerifiedFile(c *candidate, mode string) {
 // owner granted it (the plugin:<id>:file:<path> GUID), as opposed to a
 // stream or download it found elsewhere.
 func grantedLocalFile(rel core.Release) bool {
+	if rel.Protocol == "direct" && strings.HasPrefix(rel.GUID, "arr-file:") {
+		return true
+	}
 	rest, ok := strings.CutPrefix(rel.GUID, "plugin:")
 	return ok && rel.Protocol == "direct" && strings.Contains(rest, ":file:")
 }

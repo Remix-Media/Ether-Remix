@@ -81,7 +81,7 @@ func TestPSEMembersIgnoresPresentation(t *testing.T) {
 		t.Fatalf("membres : %v", all)
 	}
 	sp = *got
-	sp.Limit, sp.Enabled = 1, false
+	sp.Limit, sp.Disabled = 1, true
 	if _, err := e.svc.UpdateSpec(ctx, got.ID, sp); err != nil {
 		t.Fatal(err)
 	}

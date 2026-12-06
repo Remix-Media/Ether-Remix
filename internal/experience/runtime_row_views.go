@@ -21,6 +21,8 @@ type RuntimeRowViews struct {
 	DB                  *sql.DB
 	PendingWatch        func(int64) uint64
 	CurrentAvailable    func(context.Context, []core.Title) []core.Title
+	ListingRevision     func(context.Context, *core.User, time.Time) (string, error)
+	HomeRowsRevision    func(context.Context, *core.User) string
 	Protocol            core.Protocol
 	Receipts            *Receipts
 	Visibility          Visibility
@@ -37,8 +39,17 @@ type RuntimeRowViews struct {
 	Snapshot            func(context.Context, frontend.RowRequest, core.HomeSituation) ([]frontend.Row, error)
 }
 
+func (d RuntimeRowViews) placementRevision(ctx context.Context, placement frontend.Placement, viewer *core.User, viewerRevision string) string {
+	if placement == frontend.PlacementHome && d.HomeRowsRevision != nil {
+		return viewerRevision + "." + d.HomeRowsRevision(ctx, viewer)
+	}
+	return viewerRevision
+}
+
 // rowViewRevision reads watch, preference and layout versions, so snapshots
-// created by another node fail closed after a relevant change.
+// created by another node fail closed after a relevant change. Snapshots hold
+// entry references, not playheads, so the watch part is the listing clock:
+// a viewer's own playback progress does not expire their row cursors.
 func (d RuntimeRowViews) rowViewRevision(ctx context.Context, user *core.User) (string, error) {
 	if proof := bootstrapProofFor(ctx, user.ID); proof != nil {
 		proof.mu.Lock()
@@ -61,7 +72,7 @@ func (d RuntimeRowViews) readRowViewRevision(ctx context.Context, user *core.Use
 	if d.PendingWatch != nil {
 		watch.Pending = d.PendingWatch(user.ID)
 	}
-	err := d.DB.QueryRowContext(ctx, `SELECT `+watchRevisionSQL+`, COALESCE((SELECT updated_at FROM favorites_mirror WHERE viewer_id=?),0), COALESCE((SELECT revision FROM notinterested_revisions WHERE viewer_id=?),0), COALESCE((SELECT revision FROM catalog_viewer_rules WHERE viewer_id=?),0), `+watchlistRevisionSQL, user.ID, user.ID, user.ID, user.ID, user.ID, user.ID, user.ID).Scan(&watch.Persisted, &favorites, &exclusions, &rules, &listCount, &listAdded, &listChecked)
+	err := d.DB.QueryRowContext(ctx, `SELECT `+watchListingSQL+`, COALESCE((SELECT updated_at FROM favorites_mirror WHERE viewer_id=?),0), COALESCE((SELECT revision FROM notinterested_revisions WHERE viewer_id=?),0), COALESCE((SELECT revision FROM catalog_viewer_rules WHERE viewer_id=?),0), `+watchlistRevisionSQL, user.ID, user.ID, user.ID, user.ID, user.ID, user.ID, user.ID, user.ID).Scan(&watch.Persisted, &favorites, &exclusions, &rules, &listCount, &listAdded, &listChecked)
 	if err != nil {
 		return "", err
 	}
@@ -93,7 +104,13 @@ func (d RuntimeRowViews) readRowViewRevision(ctx context.Context, user *core.Use
 	return hex.EncodeToString(sum[:]), nil
 }
 
+type rowListingSituationKey struct{}
 type rowRevisionKey struct{}
+
+func snapshotRequest(req frontend.RowViewRequest) frontend.RowRequest {
+	return frontend.RowRequest{Viewer: req.Viewer, Device: req.Device, Placement: req.Placement, ViewID: req.ViewID, Item: req.Item, Limit: 50}
+}
+
 type rowRevisionProof struct {
 	viewer   *core.User
 	revision string
@@ -198,13 +215,17 @@ func NewRuntimeRowViews(d RuntimeRowViews) (*RowViewService, error) {
 			if err != nil {
 				return nil, err
 			}
+			before = d.placementRevision(ctx, request.Placement, request.Viewer, before)
 			fresh, err := bootstrapActive(ctx, d.Active, request.Viewer.ID)
 			if err != nil || fresh == nil {
 				return nil, ErrRowViewStale
 			}
 			request.Viewer = fresh
-			r := frontend.RowRequest{Viewer: request.Viewer, Device: request.Device, Placement: request.Placement, ViewID: request.ViewID, Item: request.Item, Limit: 50}
-			situation := d.Situation(r)
+			r := snapshotRequest(request)
+			situation, ok := ctx.Value(rowListingSituationKey{}).(core.HomeSituation)
+			if !ok {
+				situation = d.Situation(r)
+			}
 			result, err := d.Snapshot(ctx, r, situation)
 			if err != nil {
 				return nil, err
@@ -213,6 +234,7 @@ func NewRuntimeRowViews(d RuntimeRowViews) (*RowViewService, error) {
 			if err != nil {
 				return nil, err
 			}
+			after = d.placementRevision(ctx, request.Placement, request.Viewer, after)
 			if before != after {
 				return nil, ErrRowViewStale
 			}
@@ -238,7 +260,7 @@ func NewRuntimeRowViews(d RuntimeRowViews) (*RowViewService, error) {
 			} else {
 				revision, err = d.rowViewRevision(ctx, u)
 			}
-			if err != nil || revision != s.Revision {
+			if err != nil || d.placementRevision(ctx, s.Placement, u, revision) != s.Revision {
 				return false
 			}
 			switch s.Placement {
@@ -470,6 +492,13 @@ func NewRuntimeRowViews(d RuntimeRowViews) (*RowViewService, error) {
 			}
 		}
 		return entries, nil
+	}
+	if d.ListingRevision != nil {
+		options.PrepareListing = func(ctx context.Context, req frontend.RowViewRequest) (context.Context, string, error) {
+			situation := d.Situation(snapshotRequest(req))
+			revision, err := d.ListingRevision(ctx, req.Viewer, situation.Now)
+			return context.WithValue(ctx, rowListingSituationKey{}, situation), revision, err
+		}
 	}
 	return NewRowViewService(options)
 }

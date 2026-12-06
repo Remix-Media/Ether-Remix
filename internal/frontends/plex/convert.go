@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/frontend"
+	"github.com/braedonsaunders/ether/internal/frontend/kit/language"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/reqmemo"
 	"github.com/braedonsaunders/ether/internal/frontends/plex/model"
 )
@@ -21,6 +22,7 @@ import (
 type renderOpts struct {
 	membershipChecked bool // the page was filtered before slicing
 	detail            bool // full tags, Guid children, streams
+	playbackResponse  bool // serve cached description translations only
 	batchDetail       bool // multi-key metadata batch: keep list season counts for ungrouped shows
 	slotPage          *slotMediaPage
 	listRender        bool // multi-item render: never trigger plugin /resolve per row
@@ -675,7 +677,7 @@ func (s *Server) metadataInto(ctx context.Context, pr *Request, t *frontend.Titl
 			finish(media)
 		}
 	}
-	s.decorateDiscoveryMetadata(ctx, pr, t, show, m, o.detail)
+	s.decorateDiscoveryMetadata(ctx, pr, t, show, m, o.detail && !o.playbackResponse)
 }
 
 // imageTags are an item's <Image> children, composed like PMS's:
@@ -821,6 +823,9 @@ func (s *Server) mediaInfoWithResumed(ctx context.Context, pr *Request, t *front
 		return frontend.MediaInfo{Estimated: true, Duration: dur}, nil, resumedVersionResult{}, false
 	}
 	if pr.User != nil {
+		if ps := s.playingTranslatedSubtitle(pr, t.Key); ps != nil {
+			return ps.Info, ps, resumedVersionResult{}, !ps.Info.Estimated
+		}
 		if ps, ok := s.playback().SessionFor(pr.User.ID, pr.ClientID, t.Key); ok && ps != nil {
 			return ps.Info, ps, resumedVersionResult{}, !ps.Info.Estimated && len(ps.Info.Streams) > 0
 		}
@@ -907,15 +912,12 @@ func (s *Server) mediaFor(ctx context.Context, pr *Request, t *frontend.Title, w
 func (s *Server) mediaForWithInfo(ctx context.Context, pr *Request, t *frontend.Title, withStreams, withVariants, sessionMedia, batchDetail bool, deferSlots func([]frontend.VariantRef, slotMediaRender), selectedChapterMedia *frontend.MediaInfo) ([]model.Media, string, frontend.MediaInfo) {
 	info, ps, resumed, probedSource := s.mediaInfoWithResumed(ctx, pr, t)
 	singleDetail := !batchDetail && withStreams && pr != nil && pr.versionItemKey == t.Key
-	if ps == nil && singleDetail && pr.User != nil {
-		// Explicit decisions are variant-scoped. Match the release admitted
-		// for this client instead of taking an arbitrary session for the title.
-		pin := s.playIDs.pinned(s.playIdentityFor(pr, t.Key), false, s.now())
-		if scoped, ok := s.playback().(frontend.SurfaceScopedPlayback); ok && pin.admittedRelease != "" {
-			if active, ok := scoped.SessionForSurface("plex", pr.User.ID, pr.ClientID, t.Key, pin.admittedRelease, false); ok && active != nil {
-				info, ps, resumed = active.Info, active, resumedVersionResult{}
-				probedSource = !info.Estimated && len(info.Streams) > 0
-			}
+	identityKey := s.playIdentityFor(pr, t.Key)
+	if singleDetail && pr.User != nil {
+		// A slot can change release within the same playback session.
+		if active, ok := s.admittedSession(identityKey); ok && active != nil {
+			info, ps, resumed = active.Info, active, resumedVersionResult{}
+			probedSource = !info.Estimated && len(info.Streams) > 0
 		}
 	}
 	if singleDetail && probedSource {
@@ -930,9 +932,6 @@ func (s *Server) mediaForWithInfo(ctx context.Context, pr *Request, t *frontend.
 	}
 	if source, ok := s.svc().variants.(frontend.VersionSlots); ok && !sessionMedia {
 		caps := s.clientCapsForKey(pr, t.Key)
-		// Menu ranking describes the source, just like admission. Remote and
-		// requested bitrate ceilings belong to the output decision.
-		caps.MaxBitrateKbps, caps.DefaultRemoteBitrate = 0, false
 		req := frontend.ResolveRequest{Title: t, Client: caps, User: pr.User}
 		if ps != nil && ps.Resolution != nil {
 			req.PlayedRelease = ps.Resolution.Release.ID
@@ -945,11 +944,21 @@ func (s *Server) mediaForWithInfo(ctx context.Context, pr *Request, t *frontend.
 			relCopy := resumed.rel
 			req.PlayedReleaseRecord = &relCopy
 		}
+		if !frontend.IsExplicitVersionSlotSelector(req.PlayedSelector) {
+			req.PresentedAudioLanguages = language.ProbedAudioLanguages(info)
+		}
 		vctx := ctx
 		if pr != nil && pr.playIntentVersionKey == t.Key {
 			vctx = frontend.WithoutLocalResponse(vctx)
 		}
-		versions, err := source.VersionSlots(vctx, req, frontend.MaxVariants, withVariants && withStreams)
+		pin := s.playIDs.pinned(identityKey, ps != nil || s.trackRestarts.pending(identityKey, s.now()), s.now())
+		var versions []frontend.ReleaseVariant
+		var err error
+		if withStreams && pin.frozen && pin.configured && len(pin.variants) > 0 {
+			versions = pin.variants
+		} else {
+			versions, err = source.VersionSlots(vctx, req, frontend.MaxVariants, withVariants && withStreams)
+		}
 		if err != nil {
 			pr.versionErr = err
 			return nil, "", info
@@ -1037,7 +1046,8 @@ func (s *Server) mediaForWithInfo(ctx context.Context, pr *Request, t *frontend.
 			m.Part[0].Key = s.playIDs.partKey(ik, m.ID, m.Part[0].Key, s.now())
 		}
 	}
-	if ps != nil && ps.Resolution != nil && s.trickplayAvailable(frontend.TrickplayCacheKey(ps)) {
+	if ps != nil && ps.Resolution != nil && s.trickplayAvailable(frontend.TrickplayCacheKey(ps)) ||
+		s.canAdvertisePreview(ctx, pr, info, ps) {
 		m.Part[0].Indexes = "sd"
 	}
 	if withStreams || probedSource {
@@ -1311,6 +1321,11 @@ func (s *Server) buildStreams(key frontend.RatingKey, info frontend.MediaInfo, s
 // issuedStreams renders a Media's streams with the ids this client was
 // already issued for that Media (see play_identity.go).
 func (s *Server) issuedStreams(key frontend.RatingKey, ik playIdentityKey, mediaID int64, info frontend.MediaInfo, sel selection, u *frontend.User, requests ...*Request) []model.Stream {
+	out, _ := s.issuedStreamsWithSources(key, ik, mediaID, info, sel, u, requests...)
+	return out
+}
+
+func (s *Server) issuedStreamsWithSources(key frontend.RatingKey, ik playIdentityKey, mediaID int64, info frontend.MediaInfo, sel selection, u *frontend.User, requests ...*Request) ([]model.Stream, []int) {
 	out, src := s.renderStreams(key, mediaID, info, sel, u)
 	if ik.valid() && ik.key == key && s.playIDs != nil {
 		s.playIDs.issueStreams(ik, mediaID, out, src, info, s.now())
@@ -1318,7 +1333,7 @@ func (s *Server) issuedStreams(key frontend.RatingKey, ik playIdentityKey, media
 	if len(requests) > 0 && requests[0] != nil {
 		projectStreamTitles(out, src, info, requests[0])
 	}
-	return out
+	return out, src
 }
 
 // renderStreams also returns, per rendered stream, its index in info.Streams.
@@ -1940,8 +1955,10 @@ func (s *Server) renderTitles(ctx context.Context, pr *Request, ts []frontend.Ti
 			o.state = s.stateFor(ctx, pr, ts)
 		}
 	}
-	s.preloadUltraBlur(ctx, ts)
-	ctx = s.preloadPageStreams(ctx, pr, ts, o)
+	if !batched {
+		s.preloadUltraBlur(ctx, ts)
+		ctx = s.preloadPageStreams(ctx, pr, ts, o)
+	}
 	var guids map[frontend.RatingKey]string
 	var missingGUIDs []frontend.RatingKey
 	var missingSearchGUIDs []frontend.RatingKey
@@ -1952,9 +1969,6 @@ func (s *Server) renderTitles(ctx context.Context, pr *Request, ts []frontend.Ti
 			guids = batch.guids
 		} else {
 			guids = guidSrc.CachedMany(ctx, lookup)
-		}
-		if o.searchIdentity {
-			guids = resolveSearchGUIDs(ctx, guidSrc, ts, guids)
 		}
 	}
 	ctx = s.withPlexMeta(ctx, lookup, guids, !o.storedOnly, o.searchIdentity)
@@ -2015,9 +2029,8 @@ func (s *Server) renderTitles(ctx context.Context, pr *Request, ts []frontend.Ti
 	if !o.detail && !o.skipLeafCounts {
 		s.applyListLeafCountsOpts(ctx, pr, out, ts, o.storedOnly)
 	}
-	// Verification can finish after the search wait expires while Media and
-	// other result fields are rendered. Pick up those proofs without waiting
-	// on the provider again.
+	// Pick up any proofs the background identity worker has already
+	// published. A cold identity keeps its local GUID until then.
 	if len(missingSearchGUIDs) > 0 && ctx.Err() == nil {
 		if verified := guidSrc.CachedMany(ctx, missingSearchGUIDs); len(verified) > 0 {
 			for i := range out {

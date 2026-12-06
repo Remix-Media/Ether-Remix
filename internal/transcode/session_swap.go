@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/braedonsaunders/ether/internal/core"
 	"os"
+	"sort"
 	"strings"
 	"time"
 )
@@ -38,6 +39,10 @@ func (s *Session) swapInput(ctx context.Context, inputURL string, info core.Medi
 		s.mu.Unlock()
 		return errors.New("transcode: session closed")
 	}
+	if s.pauseReleased {
+		s.mu.Unlock()
+		return errPauseDraining
+	}
 	if s.clientGoneLocked(time.Now()) {
 		s.sessionExhausted = true
 		s.inputFailed = true
@@ -69,7 +74,7 @@ func (s *Session) swapInput(ctx context.Context, inputURL string, info core.Medi
 	}
 	retryAt := time.Time{}
 	if !s.headerLastFailure.IsZero() {
-		retryAt = s.headerLastFailure.Add(headerRecoveryDelay(len(s.headerRestarts)))
+		retryAt = s.headerLastFailure.Add(s.headerRecoveryDelayLocked())
 	}
 	if !s.liveInput && !s.lastFailureAt.IsZero() && s.totalFailures > 0 {
 		if cand := s.lastFailureAt.Add(s.retryBackoffLocked(s.totalFailures)); cand.After(retryAt) {
@@ -119,6 +124,9 @@ func (s *Session) swapInput(ctx context.Context, inputURL string, info core.Medi
 	if s.closed {
 		return errors.New("transcode: session closed")
 	}
+	if s.pauseReleased {
+		return errPauseDraining
+	}
 	if s.clientGoneLocked(time.Now()) {
 		s.sessionExhausted = true
 		s.inputFailed = true
@@ -148,6 +156,12 @@ func (s *Session) swapInput(ctx context.Context, inputURL string, info core.Medi
 		}
 	}
 	seg := s.segForOffsetLocked(at)
+	if s.measuredMKV && seg < len(s.measuredMKVCuts) && at > s.segStart(seg) &&
+		s.completedDeliveries[0][seg] && s.measuredMKVCuts[seg].end < info.Duration {
+		// The client already holds the whole GOP containing this position.
+		// Continue from its end under the retained Matroska header.
+		seg++
+	}
 	if !s.liveInput && s.segFailures[seg] >= maxSegmentFailures {
 		s.inputFailed = true
 		return errSegmentExhausted
@@ -198,6 +212,7 @@ func (s *Session) swapInput(ctx context.Context, inputURL string, info core.Medi
 		s.sourceLimitKbps, s.sourceLimitPicture = 0, nil
 		s.textSubtitleStreams = nil // The durable source identity belongs to the original input.
 		s.textSubtitleSource = ""
+		s.releaseID = core.ReplacementRelease(ctx)
 		s.healTimestamps = false // clock evidence belongs to the sampled input
 		s.adaptiveCopyAligned = false
 		s.adaptiveCopyDecodeLead = 0
@@ -218,6 +233,7 @@ func (s *Session) swapInput(ctx context.Context, inputURL string, info core.Medi
 		s.resumeWarm.encoder.seal()
 		s.resumeWarm = nil
 	}
+	s.replayKey, s.replaySegments = [32]byte{}, nil
 	s.input = inputURL
 	s.info = info
 	s.decision = next
@@ -283,7 +299,7 @@ func (s *Session) ReduceOutputBitrate(ctx context.Context, input string, limitKb
 	if err := ctx.Err(); err != nil {
 		return core.Decision{}, err
 	}
-	if s.closed || s.inputFailed || s.sessionExhausted || s.input != input || s.liveInput ||
+	if s.closed || s.pauseReleased || s.inputFailed || s.sessionExhausted || s.input != input || s.liveInput ||
 		s.videoTranscodingOff() || s.headerRecovering || s.retryRecovering ||
 		(s.container != ContainerFMP4 && s.container != ContainerMPEGTS && s.container != ContainerMatroska) ||
 		(s.sourceLimitKbps > 0 && limitKbps >= s.sourceLimitKbps) {
@@ -368,6 +384,11 @@ func sourceLimitedDecision(d core.Decision, info core.MediaInfo, picture *videoC
 }
 
 func (s *Session) segForOffsetLocked(at time.Duration) int {
+	if s.measuredMKV {
+		return sort.Search(len(s.measuredMKVCuts), func(i int) bool {
+			return s.measuredMKVCuts[i].end > at
+		})
+	}
 	seg := 0
 	if at > s.base {
 		if s.plan != nil {
@@ -406,9 +427,9 @@ func (s *Session) SkipDamagedSegment(ctx context.Context, inputURL string, info 
 		s.mu.Unlock()
 		return errSessionStopped
 	}
-	if s.liveInput || s.isDASH() {
+	if s.measuredMKV || s.liveInput || s.isDASH() {
 		s.mu.Unlock()
-		return errors.New("transcode: damaged segment skip unsupported for live/DASH")
+		return errors.New("transcode: damaged segment skip requires a fixed VOD timeline")
 	}
 	if !looksLikeCorruptInput(s.lastFailStderr, s.failErr) {
 		s.mu.Unlock()
@@ -535,6 +556,8 @@ func (s *Session) SkipDamagedSegment(ctx context.Context, inputURL string, info 
 					s.rungs[i].decision = nd
 				}
 			}
+			s.replayKey, s.replaySegments = [32]byte{}, nil
+			s.releaseID = core.ReplacementRelease(ctx)
 			s.input = inputURL
 			s.info = info
 			s.decision = nextDecision

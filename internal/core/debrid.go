@@ -37,6 +37,9 @@ type ReleaseTarget struct {
 	// Aliases lists verified alternate season/episode numbers for the same
 	// canonical episode so open-time file checks accept alias-numbered files.
 	Aliases []EpisodeNumber `json:"aliases,omitempty"`
+	// SeasonSplit marks Season/Episode as proven to be the canonical episode
+	// under the number of a season TMDB does not divide off (additive).
+	SeasonSplit bool `json:"seasonSplit,omitempty"`
 	// MovieTitles and MovieYear constrain file selection inside movie collections.
 	MovieTitles []string `json:"movieTitles,omitempty"`
 	MovieYear   int      `json:"movieYear,omitempty"`
@@ -49,6 +52,8 @@ type ReleaseTarget struct {
 	FileIndex *int `json:"fileIndex,omitempty"`
 	// ExactFile selects a plugin-requested path or unambiguous basename.
 	ExactFile string `json:"exactFile,omitempty"`
+	// FileSelector resolves an exact file after a provider reveals the list.
+	FileSelector *ReleaseFileSelector `json:"fileSelector,omitempty"`
 	// AllowNonVideo permits an explicit FileIndex/ExactFile, archive member
 	// selector (Member/MemberIndex), or non-video MIME target to choose a
 	// non-video file instead of requiring video.
@@ -119,6 +124,14 @@ func (privateUncachedError) Unwrap() error { return ErrNotCached }
 // cached on any debrid provider and therefore was never added or queued.
 var ErrPrivateUncached error = privateUncachedError{}
 
+// ErrDebridAddPaced reports that Ether deferred an add before calling the provider.
+// It carries no information about whether the release is cached or accepted.
+var ErrDebridAddPaced = fmt.Errorf("debrid add deferred by Ether's account spacing: %w", ErrSourceUnavailable)
+
+// ErrDownloadWaiting reports that a known uncached release is waiting to be
+// submitted. A later Play retry can submit it when an add slot opens.
+var ErrDownloadWaiting = fmt.Errorf("waiting to submit an uncached download: %w", ErrPreparing)
+
 // ErrDownloadQueued reports that an uncached torrent was handed to a debrid
 // account to download (cached-only off): not playable yet, but it will be.
 var ErrDownloadQueued = fmt.Errorf("sent to the debrid service to download: %w", ErrNotCached)
@@ -185,6 +198,9 @@ var ErrDownloadRefused = fmt.Errorf("the debrid service did not take it to downl
 // ErrDownloadPaused means Ether temporarily stopped adding torrents after
 // repeated provider refusals; no download was submitted during the pause.
 var ErrDownloadPaused = fmt.Errorf("torrent adds are temporarily paused after provider refusals: %w", ErrDownloadRefused)
+
+// ErrScopedQueueBusy reserves provider capacity for unrelated downloads.
+var ErrScopedQueueBusy = errors.New("another client launch acquisition is pending")
 
 // ErrDownloadLimit is ErrDownloadRefused because the debrid account is at
 // its active-download limit (Real-Debrid too_many_active_downloads, TorBox
@@ -254,7 +270,7 @@ func (t ReleaseTarget) fileSelectionKey() string {
 	if t.Track != nil && (t.Track.Disc > 0 || t.Track.Number > 0 || strings.TrimSpace(t.Track.Title) != "") {
 		trackKey = fmt.Sprintf("d=%d|n=%d|t=%s", t.Track.Disc, t.Track.Number, strings.ToLower(strings.TrimSpace(t.Track.Title)))
 	}
-	if t.FileIndex == nil && exact == "" && member == "" && t.MemberIndex == nil && trackKey == "" {
+	if t.FileIndex == nil && exact == "" && member == "" && t.MemberIndex == nil && trackKey == "" && t.FileSelector == nil {
 		return ""
 	}
 	var b strings.Builder
@@ -272,6 +288,12 @@ func (t ReleaseTarget) fileSelectionKey() string {
 	}
 	if trackKey != "" {
 		fmt.Fprintf(&b, "tr=%s|", trackKey)
+	}
+	if s := t.FileSelector; s != nil {
+		fmt.Fprintf(&b, "selector=%q:%q:%q:%q|", s.Title, s.Extensions, s.PreferredTags, s.ExcludedTags)
+		if len(s.AlternateTitles) > 0 {
+			fmt.Fprintf(&b, "alternates=%q|", s.AlternateTitles)
+		}
 	}
 	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:8])

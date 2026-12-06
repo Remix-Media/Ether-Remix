@@ -185,7 +185,7 @@ func specFor(e Entry, typ string) core.CollectionSpec {
 		Refresh:      "daily",
 		Artwork:      core.CollectionArtwork{Mode: "auto"},
 		BrowseInApps: true,
-		Enabled:      true,
+		Disabled:     false,
 	}
 }
 

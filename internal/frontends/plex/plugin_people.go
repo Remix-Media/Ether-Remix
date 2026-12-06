@@ -42,6 +42,17 @@ func (s *Server) pluginKindSections(u *frontend.User, sectionID int) []Section {
 	return out
 }
 
+func (s *Server) pluginSearchSections(ctx context.Context, user *frontend.User, sectionID int) []Section {
+	sections := s.pluginKindSections(user, sectionID)
+	policy, ok := s.exp().(frontend.GlobalSearchPolicy)
+	if sectionID > 0 || !ok {
+		return sections
+	}
+	return slices.DeleteFunc(sections, func(section Section) bool {
+		return !policy.PluginInGlobalSearch(ctx, section.PluginID)
+	})
+}
+
 // searchPluginTitles queries visible plugin libraries through Experience,
 // returning both direct title/field hits and all titles of matched cast
 // with title-first SearchScore values.
@@ -50,7 +61,7 @@ func (s *Server) searchPluginTitles(ctx context.Context, pr *Request, query stri
 	if query == "" || s.exp() == nil || pr == nil {
 		return nil
 	}
-	secs := s.pluginKindSections(pr.User, sectionID)
+	secs := s.pluginSearchSections(ctx, pr.User, sectionID)
 	if len(secs) == 0 {
 		return nil
 	}
@@ -177,7 +188,7 @@ func (s *Server) searchPluginPeople(ctx context.Context, pr *Request, query stri
 	if s.exp() == nil || pr == nil || strings.TrimSpace(query) == "" {
 		return out
 	}
-	secs := s.pluginKindSections(pr.User, sectionID)
+	secs := s.pluginSearchSections(ctx, pr.User, sectionID)
 	if len(secs) == 0 {
 		return out
 	}
@@ -188,11 +199,15 @@ func (s *Server) searchPluginPeople(ctx context.Context, pr *Request, query stri
 	if limit <= 0 {
 		limit = 10
 	}
-	people, err := reader.People(ctx, pr.User, plexDevice(pr), frontend.PeopleQuery{
+	peopleQuery := frontend.PeopleQuery{
 		Query:             query,
 		Limit:             max(limit*2, 20),
 		PluginResultsOnly: true,
-	})
+	}
+	if sectionID > 0 {
+		peopleQuery.ViewID = strconv.FormatInt(int64(secs[0].LibraryID), 10)
+	}
+	people, err := reader.People(ctx, pr.User, plexDevice(pr), peopleQuery)
 	if err != nil || len(people) == 0 {
 		return out
 	}
@@ -512,16 +527,9 @@ func (s *Server) pluginPersonTitles(ctx context.Context, pr *Request, id int64, 
 // servePluginItemImage serves item artwork (/library/metadata/{key}/{element})
 // for a plugin item, routing absolute URLs through Artwork or channelLogos and
 // resizing when dimensions are requested.
-func (s *Server) servePluginItemImage(w http.ResponseWriter, r *http.Request, key frontend.RatingKey, element string, width int) bool {
-	if !key.IsPluginKey() {
-		return false
-	}
+func (s *Server) servePluginItemImage(w http.ResponseWriter, r *http.Request, t *frontend.Title, element string, width int) {
 	pr := FromContext(r.Context())
-	t, err := s.kindItem(r.Context(), pr, key)
-	if err != nil || t == nil || !s.canSeePluginTitle(pr.User, t) {
-		writeHTTPError(w, http.StatusNotFound)
-		return true
-	}
+	key := t.Key
 	if art := s.getHost().Artwork; art != nil {
 		req := frontend.ArtworkRequest{
 			Viewer: pr.User,
@@ -533,34 +541,34 @@ func (s *Server) servePluginItemImage(w http.ResponseWriter, r *http.Request, ke
 				tr := frontend.ArtworkTransform{Width: width}
 				if data, ct, err := art.Read(r.Context(), req, chosen, tr); err == nil && len(data) > 0 {
 					s.writePluginImageBytes(w, r, data, ct)
-					return true
+					return
 				}
 			}
 		}
 	}
 	rawURL := pluginTitleElementPath(t, element)
 	if rawURL == "" {
-		if s.serveGeneratedPoster(w, r, key, element, width) {
-			return true
+		catalog := &refreshingArtworkCatalog{Catalog: s.catalog(), key: key, element: element}
+		if s.serveGeneratedPoster(w, r, key, element, width, catalog) {
+			return
 		}
 		writeHTTPError(w, http.StatusNotFound)
-		return true
+		return
 	}
 	if strings.HasPrefix(rawURL, "https://") || strings.HasPrefix(rawURL, "http://") {
 		if s.channelLogos == nil {
 			writeHTTPError(w, http.StatusBadGateway)
-			return true
+			return
 		}
 		data, ct, err := s.channelLogos.GetUntrustedURL(r.Context(), rawURL)
 		if err != nil || len(data) == 0 {
 			writeHTTPError(w, http.StatusBadGateway)
-			return true
+			return
 		}
 		s.writePluginImageBytes(w, r, data, ct)
-		return true
+		return
 	}
 	s.serveRemoteImage(w, r, s.svc().imageURL(rawURL, tmdbSize(width)))
-	return true
 }
 
 func pickPluginArtwork(images []frontend.Image, typ frontend.MediaType, element string) (frontend.Image, bool) {

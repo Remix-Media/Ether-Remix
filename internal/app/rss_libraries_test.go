@@ -17,7 +17,7 @@ func TestRSSLibraryDestinations(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &App{db: db, libraries: libs}
-	sp := core.CollectionSpec{ID: "42", Name: "News", MediaType: "mixed", Enabled: true, RSSCatalog: &core.RSSDestinations{MovieLibrary: "Latest films", ShowLibrary: "Latest series"}}
+	sp := core.CollectionSpec{ID: "42", Name: "News", MediaType: "mixed", Disabled: false, RSSCatalog: &core.RSSDestinations{MovieLibrary: "Latest films", ShowLibrary: "Latest series"}}
 	if err := a.publishRSSLibraries(t.Context(), sp); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestRSSLibraryDestinations(t *testing.T) {
 			t.Fatal("deselected library still visible")
 		}
 	}
-	sp.Enabled = false
+	sp.Disabled = true
 	if err := a.publishRSSLibraries(t.Context(), sp); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestRSSDeleteHidesManagedLibraries(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Publish explicitly without fetching a feed in this lifecycle test.
-	sp.Enabled = true
+	sp.Disabled = false
 	if err := a.publishRSSLibraries(t.Context(), *sp); err != nil {
 		t.Fatal(err)
 	}

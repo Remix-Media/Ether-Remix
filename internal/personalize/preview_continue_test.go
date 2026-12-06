@@ -3,6 +3,7 @@ package personalize
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -39,7 +40,7 @@ func TestPreviewContinueUsesSharedNextEpisodes(t *testing.T) {
 		t.Fatal("Continue Watching missing")
 	}
 	page := DefaultPage(core.PageHome)
-	page.Rows = []core.Row{{Source: core.RowSource{Kind: KindContinue}, Placement: core.RowPlacement{Mode: core.PlacementHide}}}
+	page.Rows = slices.DeleteFunc(page.Rows, func(row core.Row) bool { return row.Source.Kind == KindContinue })
 	if _, err := h.e.SavePage(context.Background(), page); err != nil {
 		t.Fatal(err)
 	}

@@ -70,7 +70,7 @@ func TestQuickSetupConcurrentAndPreservesEdits(t *testing.T) {
 		t.Fatalf("libraries: %+v %v", all, err)
 	}
 	for i, sp := range cols.specs {
-		if sp.Sort != "released" || !sp.SortDesc || sp.Refresh != "daily" || sp.ReleaseMode != "released" || !sp.BrowseInApps || !sp.Enabled {
+		if sp.Sort != "released" || !sp.SortDesc || sp.Refresh != "daily" || sp.ReleaseMode != "released" || !sp.BrowseInApps || bool(sp.Disabled) {
 			t.Fatalf("bad defaults: %+v", sp)
 		}
 		lib := all[i+2]
@@ -87,7 +87,7 @@ func TestQuickSetupConcurrentAndPreservesEdits(t *testing.T) {
 	}
 	cols.specs[0].Name = "Mon nom"
 	cols.specs[0].Sort = "rating"
-	cols.specs[0].Enabled = false
+	cols.specs[0].Disabled = true
 	if err := libs.Rename(ctx, all[2].ID, "Ma bibliothèque"); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestQuickSetupConcurrentAndPreservesEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := libs.Get(ctx, all[2].ID)
-	if got.Name != "Ma bibliothèque" || cols.specs[0].Name != "Mon nom" || cols.specs[0].Sort != "rating" || cols.specs[0].Enabled {
+	if got.Name != "Ma bibliothèque" || cols.specs[0].Name != "Mon nom" || cols.specs[0].Sort != "rating" || !bool(cols.specs[0].Disabled) {
 		t.Fatal("user edits overwritten")
 	}
 }

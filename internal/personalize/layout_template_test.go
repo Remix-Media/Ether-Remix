@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/layouts"
+	"slices"
 	"testing"
 )
 
@@ -12,7 +13,7 @@ func TestTemplateRefreshesLiveHome(t *testing.T) {
 	ctx := t.Context()
 	s := layouts.New(h.db, h.e.LayoutTemplatePart())
 	a := DefaultPage(core.PageHome)
-	a.Rows = []core.Row{{Source: core.RowSource{Kind: KindTrending}, Placement: core.RowPlacement{Mode: core.PlacementShow}}}
+	a.Rows = []core.Row{{Source: core.RowSource{Kind: KindTrending}, Placement: core.RowPlacement{Mode: core.PlacementAuto}}}
 	if saved, e := h.e.SavePage(ctx, a); e != nil {
 		t.Fatal(e)
 	} else {
@@ -22,7 +23,8 @@ func TestTemplateRefreshesLiveHome(t *testing.T) {
 		t.Fatal(e)
 	}
 	entries, _ := s.List(ctx)
-	a.Rows[0].Placement.Mode = core.PlacementHide
+	a.Rows[0].Placement.Mode = core.PlacementPinned
+	a.Rows[0].Placement.Position = 1
 	if _, e := h.e.SavePage(ctx, a); e != nil {
 		t.Fatal(e)
 	}
@@ -30,14 +32,14 @@ func TestTemplateRefreshesLiveHome(t *testing.T) {
 		t.Fatal(e)
 	}
 	got, _ := h.e.Page(ctx, core.PageHome)
-	if got.Rows[0].Placement.Mode != core.PlacementShow {
+	if got.Rows[0].Placement.Mode != core.PlacementAuto {
 		t.Fatal("live home retained stale layout")
 	}
 	if e := s.Apply(ctx, "_previous"); e != nil {
 		t.Fatal(e)
 	}
 	got, _ = h.e.Page(ctx, core.PageHome)
-	if got.Rows[0].Placement.Mode != core.PlacementHide {
+	if got.Rows[0].Placement.Mode != core.PlacementPinned {
 		t.Fatal("undo failed")
 	}
 }
@@ -58,7 +60,7 @@ func TestLegacyTemplateConvertsToPages(t *testing.T) {
 	}
 	h.e.LayoutTemplatePart().Changed(t.Context())
 	p, ok := h.e.Page(t.Context(), core.PageHome)
-	if !ok || len(p.Rows) != 1 || p.Rows[0].Placement.Mode != core.PlacementHide {
+	if !ok || slices.ContainsFunc(p.Rows, func(row core.Row) bool { return row.Source.Kind == KindContinue }) {
 		t.Fatalf("legacy template lost: %+v", p)
 	}
 }

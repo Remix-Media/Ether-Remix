@@ -137,7 +137,7 @@ func (h *host) Settings(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NonSecretSettings(row.Settings, row.Schema, settingsSecrets(r)), nil
+	return runtimeContentSettings(r, row), nil
 }
 
 const (
@@ -168,8 +168,12 @@ func (h *host) checkSecretAccess(ctx context.Context, name string) (Record, erro
 }
 
 func (h *host) SecretGet(ctx context.Context, name string) (string, error) {
-	if _, err := h.checkSecretAccess(ctx, name); err != nil {
+	r, err := h.checkSecretAccess(ctx, name)
+	if err != nil {
 		return "", err
+	}
+	if _, value := contentEnvironment(r.Manifest, name); value != "" {
+		return value, nil
 	}
 	row, err := h.m.store.requestSettings(ctx, h.plugin)
 	if err != nil {
@@ -302,8 +306,14 @@ func (e *liveStreamNetworkError) BlockedHost() string { return e.Host }
 func (e *liveStreamNetworkError) Error() string       { return ErrPermissionDenied.Error() }
 func (e *liveStreamNetworkError) Unwrap() error       { return ErrPermissionDenied }
 
-// AuthorizeLiveStreamURL checks current grants for each plugin playback request.
+// AuthorizeLiveStreamURL checks the plugin grants without source-specific playback grants.
 func (m *Manager) AuthorizeLiveStreamURL(ctx context.Context, pluginID string, u *url.URL) (context.Context, bool, error) {
+	return m.AuthorizeLivePlaybackURL(ctx, pluginID, u, nil)
+}
+
+// AuthorizeLivePlaybackURL can also use a current source grant for an HTTPS
+// playback destination. Source grants never mark a destination as trusted.
+func (m *Manager) AuthorizeLivePlaybackURL(ctx context.Context, pluginID string, u *url.URL, allowCDN func() bool) (context.Context, bool, error) {
 	h := &host{m: m, plugin: pluginID}
 	r, g, err := h.record(ctx)
 	if err != nil {
@@ -333,6 +343,9 @@ func (m *Manager) AuthorizeLiveStreamURL(ctx context.Context, pluginID string, u
 	if networkAllowedURL(r.Manifest.Ether.Permissions.Network, u) || g.allowsLocalURL(u) ||
 		(operator && g.allowsOperatorURL(u)) {
 		return safefetch.WithTrustedHosts(ctx, trustedFetchHosts(r.Manifest, g)), true, nil
+	}
+	if u.Scheme == "https" && allowCDN != nil && allowCDN() {
+		return safefetch.WithTrustedHosts(ctx, nil), true, nil
 	}
 	switch {
 	case operator:
@@ -410,7 +423,8 @@ type fetchOptions struct {
 	stripCrossOriginHeaders []string
 	stripAllCallerHeaders   bool
 	applyHostLimit          bool
-	dedicatedConnection     bool
+	client                  *http.Client
+	redirectHeaderOrigin    *url.URL
 }
 
 func validateKeepHeadersOnRedirect(man Manifest, g Grants, raw []string) ([]safefetch.RedirectHeaderPattern, error) {
@@ -517,7 +531,6 @@ func (h *host) openFetchWithOptions(ctx context.Context, req FetchRequest, opts 
 	if err != nil {
 		return nil, err
 	}
-	hr.Close = opts.dedicatedConnection
 	for k, v := range req.Headers {
 		hr.Header.Set(k, v)
 	}
@@ -531,17 +544,30 @@ func (h *host) openFetchWithOptions(ctx context.Context, req FetchRequest, opts 
 	// When ctx already has a deadline, let Request.Context govern both headers
 	// and body reads so timeouts always surface context.DeadlineExceeded rather
 	// than net/http's non-unwrapping Client.Timeout error.
-	client := *h.m.client
+	base := opts.client
+	if base == nil {
+		base = h.m.client
+	}
+	client := *base
 	if _, ok := ctx.Deadline(); ok {
 		client.Timeout = 0
 	}
 	lastURL := u
-	redirectHeaders := safefetch.NewRedirectHeaderState(u, safefetch.RedirectHeaderOptions{
+	headerOrigin := opts.redirectHeaderOrigin
+	if headerOrigin == nil {
+		headerOrigin = u
+	}
+	redirectHeaders := safefetch.NewRedirectHeaderState(headerOrigin, safefetch.RedirectHeaderOptions{
 		Patterns:              redirectPatterns,
 		InitialHeaders:        hr.Header,
 		StripAllCallerHeaders: opts.stripAllCallerHeaders,
 		StripHeaders:          opts.stripCrossOriginHeaders,
 	})
+	if opts.redirectHeaderOrigin != nil {
+		// A range starting at a previously validated location still confines
+		// headers using the original origin. Keep the wire headers intact.
+		redirectHeaders.Apply(hr.Clone(ctx))
+	}
 	previousRedirect := client.CheckRedirect
 	release := func() {}
 	acquire := func(ctx context.Context, target *url.URL) error {
@@ -562,7 +588,6 @@ func (h *host) openFetchWithOptions(ctx context.Context, req FetchRequest, opts 
 			return err
 		}
 		redirectHeaders.Apply(next)
-		next.Close = opts.dedicatedConnection
 		current, grants, err := h.record(next.Context())
 		if err != nil {
 			return err
@@ -670,7 +695,8 @@ func (h *host) ViewerGranted(ctx context.Context) (json.RawMessage, error) {
 		return nil, err
 	}
 	p := r.Manifest.Ether.Permissions.Viewers
-	allowed := (!g.revoked("viewers.watch_history") && normLevel(p.WatchHistory) != "none") || (!g.revoked("viewers.identity") && normLevel(p.Identity) != "none")
+	history := normLevel(p.WatchHistory)
+	allowed := (!g.revoked("viewers.watch_history") && (history == "all" || history == "granted_viewers")) || (!g.revoked("viewers.identity") && normLevel(p.Identity) != "none")
 	if !allowed || len(g.Viewers) == 0 {
 		return json.RawMessage(`[]`), nil
 	}
@@ -685,15 +711,19 @@ func (h *host) ViewerHistory(ctx context.Context, viewerID int64, limit, offset 
 	if err != nil {
 		return nil, err
 	}
-	if err := h.deny(r, g, "viewers.watch_history", normLevel(r.Manifest.Ether.Permissions.Viewers.WatchHistory),
+	level := normLevel(r.Manifest.Ether.Permissions.Viewers.WatchHistory)
+	if limit <= 0 || limit > 200 {
+		limit = 200
+	}
+	if level == "own_items" {
+		return h.ownItemHistory(ctx, r, g, viewerID, limit, offset)
+	}
+	if err := h.deny(r, g, "viewers.watch_history", level,
 		func(l string) bool { return viewerOK(g, l, viewerID) }); err != nil {
 		return nil, err
 	}
 	if h.m.deps.Backends.ViewerHistory == nil {
 		return nil, ErrUnavailable
-	}
-	if limit <= 0 || limit > 200 {
-		limit = 200
 	}
 	return h.m.deps.Backends.ViewerHistory(ctx, viewerID, limit, offset)
 }

@@ -548,10 +548,15 @@ func (i *instance) genreItems(r *http.Request, viewer *frontend.Viewer, title fr
 		if id == "" {
 			continue
 		}
-		wireID, ok := i.namedFacetWireID(r.Context(), "genre", id)
-		if ok {
-			out = append(out, map[string]any{"Id": wireID, "Name": name})
+		var wireID any = id
+		if i.protocol == "emby" {
+			compact, err := i.embyFacetNumber(r.Context(), "genre", name)
+			if err != nil || compact <= 0 {
+				continue
+			}
+			wireID = compact
 		}
+		out = append(out, map[string]any{"Id": wireID, "Name": name})
 	}
 	return out
 }
@@ -561,12 +566,14 @@ func (i *instance) writeBoxSets(w http.ResponseWriter, r *http.Request, viewer *
 		http.Error(w, "Unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if slices.Contains(q.ExcludedTypes, frontend.MediaType("boxset")) {
+	// MediaBrowser favorites use title keys. BoxSets have no favorite
+	// membership on this surface.
+	if slices.Contains(q.ExcludedTypes, frontend.MediaType("boxset")) || (q.Favorite != nil && *q.Favorite) {
 		jsonReply(w, i.queryResult([]any{}, 0, q.Offset))
 		return
 	}
-	page, err := i.host.Experience.Collections(r.Context(), viewer, device(r), frontend.CollectionQuery{Query: q.Filter.Query, Offset: q.Offset, Limit: q.Limit})
-	if errors.Is(err, frontend.ErrNotAvailable) {
+	page, err := i.host.Experience.Collections(r.Context(), viewer, device(r), frontend.CollectionQuery{ViewID: collectionView(r), IndexedOnly: collectionView(r) != "", Query: q.Filter.Query, Offset: q.Offset, Limit: q.Limit})
+	if errors.Is(err, frontend.ErrNotAvailable) || errors.Is(err, frontend.ErrNotFound) {
 		jsonReply(w, i.queryResult([]any{}, 0, q.Offset))
 		return
 	}
@@ -1340,6 +1347,7 @@ func (i *instance) jellyfinEditions(r *http.Request, viewer *frontend.Viewer, ti
 		if i.protocol == "emby" {
 			i.versionSourceFacts(source, version)
 			i.embyMediaSourceDTO(source, ids.RatingKeyGUID(title.Key), version.Media)
+			applyLanguageVersionAudioDefault(source, version.Media, version.ID)
 			// Emby list rows omit chapter arrays too. Detail keeps them.
 			delete(source, "Chapters")
 			out = append(out, jellyfinEdition{handle: id, source: source, media: version.Media})
@@ -1347,6 +1355,7 @@ func (i *instance) jellyfinEditions(r *http.Request, viewer *frontend.Viewer, ti
 		}
 		jellyfinMediaSourceShape(source, title.Title)
 		i.jellyfinMediaSourceDTO(source, version.Media, false)
+		applyLanguageVersionAudioDefault(source, version.Media, version.ID)
 		// Jellyfin list rows omit chapter arrays. Detail keeps them.
 		delete(source, "Chapters")
 		out = append(out, jellyfinEdition{handle: id, source: source, media: version.Media})

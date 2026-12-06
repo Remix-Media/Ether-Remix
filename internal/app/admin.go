@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/admin"
+	"github.com/braedonsaunders/ether/internal/artwork"
 	"github.com/braedonsaunders/ether/internal/auth"
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
@@ -83,7 +84,8 @@ func (a *App) buildAdmin() http.Handler {
 		Extensions:       a.extensionHandlers(),
 		OwnedMedia:       a.ownedMediaAPI(),
 		PublicExtensions: a.publicExtensionHandlers(),
-		ValidateExtra:    a.validateExtra,
+		ValidateExtra:    a.validateExtraScoped,
+		ValidateSaved:    playbackConfigProblems,
 		Logger:           a.log.With("component", "admin"),
 		Logs:             a.logs,
 		Support:          a.support,
@@ -91,6 +93,8 @@ func (a *App) buildAdmin() http.Handler {
 		Version:          a.opts.Version,
 		PlexAuth:         &plexAuth{app: a, pins: map[string]*plextv.PIN{}},
 		SignIn:           &plexSignIn{app: a, pins: map[string]*plextv.PIN{}},
+
+		PlexWebhookStatus: a.plexWebhookStatus,
 		PlexOwnerConfigured: func() bool {
 			viewer := a.users.ActivePlexUserByPlexID(a.users.OwnerPlexID())
 			return viewer != nil && viewer.IsOwner
@@ -120,15 +124,50 @@ func (a *App) buildAdmin() http.Handler {
 				return nil
 			}
 			if a.indexers != nil {
-				return a.indexers.TestIndexer(ctx, ix, a.cfg.Get().ClientIdentity)
+				cfg := a.cfg.Read()
+				return a.indexers.TestIndexer(ctx, cfg.IndexerWithProwlarrKey(ix), cfg.ClientIdentity)
 			}
 			return newznab.Test(ctx, ix, a.cfg.Get().ClientIdentity)
 		},
 		TestIndexerIdentity: func(ctx context.Context, ix config.Indexer, policy config.ClientIdentity) (config.Identity, error) {
 			if a.indexers != nil {
-				return a.indexers.TestIndexerCaps(ctx, ix, policy)
+				return a.indexers.TestIndexerCaps(ctx, a.cfg.Read().IndexerWithProwlarrKey(ix), policy)
 			}
 			return newznab.TestCaps(ctx, ix, policy)
+		},
+		TestIndexerDetailed: func(ctx context.Context, ix config.Indexer) (admin.IndexerTestReport, error) {
+			if ix.IsStremio() {
+				return admin.IndexerTestReport{}, a.addons.Test(ctx, ix)
+			}
+			if ix.IsBuiltin() {
+				if res := a.sites.Test(ctx, ix, false); !res.OK {
+					return admin.IndexerTestReport{}, errors.New(res.Error)
+				}
+				return admin.IndexerTestReport{}, nil
+			}
+			if a.indexers != nil {
+				cfg := a.cfg.Read()
+				rep, err := a.indexers.TestIndexerDetailed(ctx, cfg.IndexerWithProwlarrKey(ix), cfg.ClientIdentity)
+				return toAdminTestReport(rep), err
+			}
+			cfg := a.cfg.Get()
+			rep, err := newznab.TestDetailedWithOptions(ctx, ix, newznab.Options{
+				ClientIdentity: cfg.ClientIdentity,
+				ProwlarrURL:    cfg.Prowlarr.URL,
+			})
+			return toAdminTestReport(rep), err
+		},
+		TestIndexerIdentityDetailed: func(ctx context.Context, ix config.Indexer, policy config.ClientIdentity) (admin.IndexerTestReport, error) {
+			if a.indexers != nil {
+				rep, err := a.indexers.TestIndexerCapsDetailed(ctx, a.cfg.Read().IndexerWithProwlarrKey(ix), policy)
+				return toAdminTestReport(rep), err
+			}
+			cfg := a.cfg.Get()
+			rep, err := newznab.TestCapsDetailedWithOptions(ctx, ix, newznab.Options{
+				ClientIdentity: policy,
+				ProwlarrURL:    cfg.Prowlarr.URL,
+			})
+			return toAdminTestReport(rep), err
 		},
 		IndexerPreview: func(req admin.IndexerPreviewRequest) (any, error) {
 			cfg := a.cfg.Get()
@@ -145,7 +184,7 @@ func (a *App) buildAdmin() http.Handler {
 			return a.debrid.Test(ctx, p)
 		},
 		TestTMDB: func(ctx context.Context, key string) error {
-			c := tmdb.New(key, a.log)
+			c := tmdb.New(key, a.log.With("component", "tmdb"))
 			defer c.Close()
 			_, err := c.Configuration(ctx)
 			return err
@@ -163,12 +202,12 @@ func (a *App) buildAdmin() http.Handler {
 		},
 		TestLLM: func(ctx context.Context, c config.LLM) error {
 			c.Enabled = true // test the settings before the owner switches them on
-			_, err := llm.NewClient(llm.ClientOptions{Config: c, Logger: a.log}).Chat(ctx,
+			_, err := llm.NewClient(llm.ClientOptions{Config: c, Logger: a.log.With("component", "llm")}).Chat(ctx,
 				[]llm.Message{{Role: "user", Content: "Reply with the word ok."}}, false)
 			return err
 		},
 		LLMModels: func(ctx context.Context, c config.LLM) ([]admin.LLMModel, error) {
-			models, err := llm.NewClient(llm.ClientOptions{Config: c, Logger: a.log}).Models(ctx)
+			models, err := llm.NewClient(llm.ClientOptions{Config: c, Logger: a.log.With("component", "llm")}).Models(ctx)
 			out := make([]admin.LLMModel, len(models))
 			for i, m := range models {
 				out[i] = admin.LLMModel{ID: m.ID, Label: m.Label}
@@ -201,6 +240,9 @@ func (a *App) buildAdmin() http.Handler {
 		},
 		RemoteStatus: func(context.Context) any { return a.registrar.Status() },
 		SystemLoad:   func(context.Context) any { return a.load.Snapshot() },
+		RetestHardware: func() {
+			a.transcoder.RetestHardware()
+		},
 		HWAccelStatus: func(context.Context) any {
 			if a.transcoder == nil {
 				return map[string]string{"error": "ffmpeg not found"}
@@ -213,6 +255,7 @@ func (a *App) buildAdmin() http.Handler {
 			cap := a.transcoder.Capability()
 			if cap.Notice != "" {
 				hw["notice"] = cap.Notice
+				hw["noticeInformational"] = cap.NoticeInformational
 			}
 			if cap.PlaybackError != "" {
 				hw["playbackError"] = cap.PlaybackError
@@ -230,10 +273,13 @@ func (a *App) buildAdmin() http.Handler {
 				hw["colour"] = cap.Colour
 			}
 			hw["filtersProbed"] = cap.FiltersProbed
+			hw["hardwareVerdicts"] = a.transcoder.HardwareVerdicts()
 			return hw
 		},
 		DatabaseCheck:         a.checkDatabase,
 		DatabaseCompactStatus: a.compactionStatus,
+		MaintenanceStatus:     a.maintenanceStatus,
+		RunMaintenance:        a.requestMaintenance,
 		DatabaseCompact:       a.startCompaction,
 		ExtraStatus: map[string]admin.StatusFunc{
 			"catalog-jobs":  a.catalog.JobsStatus,
@@ -246,6 +292,8 @@ func (a *App) buildAdmin() http.Handler {
 			"upload-budget": a.uploadBudgetStatus,
 			"updates":       a.updateStatus,
 			"storage":       a.storageStatus,
+			"clients":       a.clientsStatus,
+			"artwork":       a.artworkStatus,
 		},
 		ResolverTraces:  func(context.Context) (any, error) { return a.resolver.Traces(), nil },
 		Users:           a.users,
@@ -253,6 +301,12 @@ func (a *App) buildAdmin() http.Handler {
 		ViewerDirectory: a.viewerDirectory,
 		Personalization: a.personalize,
 		Collections:     a.collections,
+		CollectionViewerCount: func(ctx context.Context, viewer *core.User, library core.LibraryID, sp core.CollectionSpec) (int, error) {
+			if a.frontends == nil || a.frontends.velaExperience == nil {
+				return 0, core.ErrNotAvailable
+			}
+			return a.frontends.velaExperience.Service.CollectionViewerCount(ctx, viewer, library, sp)
+		},
 		AddonCatalogImports: func() admin.AddonCatalogImporter {
 			if a.pluginsRT == nil || a.pluginsRT.catalogImports == nil {
 				return nil
@@ -281,7 +335,7 @@ func (a *App) buildAdmin() http.Handler {
 					if a.pluginsRT == nil || a.pluginsRT.pluginitems == nil {
 						return nil, core.ErrNotFound
 					}
-					return a.pluginsRT.pluginitems.PreviewVisibility(ctx, lib.ID, specs, fallback)
+					return a.pluginsRT.pluginitems.PreviewVisibility(ctx, lib, specs, fallback)
 				}
 				sf := libraryScopeFilter(lib, core.Filter{RuleVisibility: "all"})
 				return a.catalog.PreviewVisibilityScoped(ctx, specs, fallback, &sf)
@@ -325,6 +379,7 @@ func (a *App) buildAdmin() http.Handler {
 	}
 	if a.indexers == nil {
 		deps.TestIndexer = nil
+		deps.TestIndexerDetailed = nil
 		deps.IndexersStatus = nil
 	}
 	if a.debrid == nil {
@@ -353,6 +408,18 @@ func (a *App) buildAdmin() http.Handler {
 		deps.SystemLoad = nil
 	}
 	a.remoteSourceAdminDeps(&deps)
+	deps.ProxyAuth = a.proxyAuth
+	if local != nil && grants != nil {
+		reset := &ownerConsoleReset{
+			codes: newRecovery(a.opts.DataDir, nil, a.baseLog),
+			app:   a, local: local, grants: grants,
+		}
+		deps.OwnerResetAvailable = reset.available
+		deps.OwnerReset = reset.serve
+	}
+	cfg := a.cfg.Read()
+	deps.SetupCode = admin.NewSetupCode(a.opts.DataDir, a.log,
+		a.proxyAuth == nil && !cfg.SetupComplete && !cfg.Plex.Claimed && !deps.OwnerConfigured(context.Background()))
 	h := admin.NewHandler(deps)
 	a.adminRoutes = h
 	if a.streamRT != nil {
@@ -364,7 +431,11 @@ func (a *App) buildAdmin() http.Handler {
 		}
 	}
 	a.startCatalogStatus()
-	return catalogueDeadline("console", sourceOwnerContext(h))
+	console := catalogueDeadline("console", sourceOwnerContext(h))
+	if a.proxyAuth != nil {
+		return console
+	}
+	return lanOnly(console, a.cfg.TrustedProxyCIDRs, a.cfg.AllowRemoteConsole, h.RemoteSetupAccess)
 }
 
 func (a *App) plexWatchAPI() admin.PlexWatch {
@@ -558,6 +629,22 @@ func (a *App) sharePlexViewer(ctx context.Context, usernameOrEmail string, userI
 
 // debridStatus is provider health, counters and latency EWMAs plus the
 // streaming engine's counters.
+// artworkStatus describes only the node serving this dashboard snapshot.
+func (a *App) artworkStatus(context.Context) any {
+	status := struct {
+		Failing []artwork.HostHealth `json:"failing"`
+		Node    string               `json:"node,omitempty"`
+	}{Failing: a.images.FailingHosts()}
+	if a.clustered() {
+		self := a.cluster.Self()
+		status.Node = self.Name
+		if status.Node == "" {
+			status.Node = self.ID
+		}
+	}
+	return status
+}
+
 func (a *App) debridStatus(context.Context) any {
 	st := a.debrid.Status()
 	es := a.media.Stats()
@@ -660,6 +747,10 @@ func (p *plexAuth) Claim(ctx context.Context) error {
 	}
 	p.mu.Unlock()
 	return p.app.users.BootstrapOwner(ctx, p.app.cfg.Get().Plex)
+}
+
+func (p *plexAuth) ClaimWithCode(ctx context.Context, code string) error {
+	return p.app.registrar.ClaimWithCode(ctx, strings.TrimSpace(code), false)
 }
 
 func (p *plexAuth) Status() any { return p.app.registrar.Status() }
@@ -880,4 +971,14 @@ func pluginItemArtwork(piv experience.PluginItemView) (poster, backdrop string) 
 		}
 	}
 	return poster, backdrop
+}
+
+func toAdminTestReport(rep newznab.TestReport) admin.IndexerTestReport {
+	return admin.IndexerTestReport{
+		Profile:     rep.Profile,
+		RuleID:      rep.RuleID,
+		UserAgent:   rep.UserAgent,
+		RequestType: rep.RequestType,
+		Route:       rep.Route,
+	}
 }

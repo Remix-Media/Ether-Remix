@@ -29,6 +29,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/logredact"
 	"github.com/braedonsaunders/ether/internal/notify"
 	"github.com/braedonsaunders/ether/internal/onair"
+	"github.com/braedonsaunders/ether/internal/operatorpolicy"
 	"github.com/braedonsaunders/ether/internal/plugins/wasm"
 	"github.com/braedonsaunders/ether/internal/reqmemo"
 	"github.com/braedonsaunders/ether/internal/safefetch"
@@ -37,10 +38,11 @@ import (
 // Backends are the Ether services host calls end in. Any may be nil; the
 // matching host call then returns ErrUnavailable. App wiring fills them.
 type Backends struct {
-	CatalogSearch func(ctx context.Context, query string, limit, offset int) (json.RawMessage, error)
-	CatalogGet    func(ctx context.Context, id string) (json.RawMessage, error)
-	ViewerHistory func(ctx context.Context, viewerID int64, limit, offset int) (json.RawMessage, error)
-	ViewerNames   func(ctx context.Context, ids []int64) (json.RawMessage, error)
+	CatalogSearch  func(ctx context.Context, query string, limit, offset int) (json.RawMessage, error)
+	CatalogGet     func(ctx context.Context, id string) (json.RawMessage, error)
+	ViewerHistory  func(ctx context.Context, viewerID int64, limit, offset int) (json.RawMessage, error)
+	OwnItemHistory func(ctx context.Context, pluginID string, viewerID int64, limit, offset int) (json.RawMessage, error)
+	ViewerNames    func(ctx context.Context, ids []int64) (json.RawMessage, error)
 	// SetWatchState applies a watch-state write and returns its inverse
 	// (the previous state) for the journal.
 	SetWatchState func(ctx context.Context, pluginID string, viewerID int64, titleID string, watched bool) (previous bool, err error)
@@ -99,18 +101,20 @@ type Backends struct {
 
 // Deps are the plugin host's explicit dependencies.
 type Deps struct {
-	FFmpeg, FFprobe   string
-	DurableStorage    *blobcache.DurableStore
-	Busy              func() bool
-	ReadRuntimeConfig func() config.Plugins
-	SaveRuntimeConfig func(string, config.PluginRuntimeLimits) error
-	ImportStylePack   func(context.Context, string, map[string][]byte) error
-	OnAirContent      *onair.PluginContentCache
-	DB                *sql.DB
-	Sealer            config.FieldSealer
-	Registry          *extend.Registry
-	Tools             *tools.Catalogue
-	Notifications     *notify.Service
+	ScheduleManifestRefreshExternally bool
+	OperatorPolicy                    operatorpolicy.Policy
+	FFmpeg, FFprobe                   string
+	DurableStorage                    *blobcache.DurableStore
+	Busy                              func() bool
+	ReadRuntimeConfig                 func() config.Plugins
+	SaveRuntimeConfig                 func(string, config.PluginRuntimeLimits) error
+	ImportStylePack                   func(context.Context, string, map[string][]byte) error
+	OnAirContent                      *onair.PluginContentCache
+	DB                                *sql.DB
+	Sealer                            config.FieldSealer
+	Registry                          *extend.Registry
+	Tools                             *tools.Catalogue
+	Notifications                     *notify.Service
 	// EventBus, EventRegistry, and FlowActions wire structured plugin lifecycle
 	// events and Flows integration (F6): plugins publish schema-validated events
 	// to EventBus, register event schemas in EventRegistry, and contribute Flow
@@ -135,6 +139,7 @@ type Deps struct {
 
 // Manager is the plugin host. It is safe for concurrent use.
 type Manager struct {
+	globalSearch        sync.Map     // plugin ID to globalSearchDecision
 	storageMu           sync.RWMutex // coordinates durable writes with uninstall
 	remoteClientMu      sync.Mutex
 	activeRemoteClients map[string]int
@@ -171,6 +176,8 @@ type Manager struct {
 	eventSubs    map[string]map[string]Record
 	feedLogs     sync.Map // feed key -> *faillog.Tracker
 	notifyLocks  sync.Map // plugin id -> *sync.Mutex
+
+	connectionEndpoint func(Record) string
 
 	settingsPrepareOnce sync.Once
 	settingsPrepareErr  error
@@ -233,6 +240,9 @@ type Manager struct {
 	jobs         sync.Map
 	jobsMu       sync.Mutex
 	runtimeEpoch map[string]uint64 // guarded by mu; rejects stale in-flight loads
+	// runtimeManifests holds the manifest each cached runtime was opened
+	// from (guarded by mu).
+	runtimeManifests map[string]Manifest
 	// shadow mirrors each plugin's shadow flag (guarded by mu) so the play
 	// path can skip shadow plugins without a database read.
 	shadow map[string]bool
@@ -344,6 +354,14 @@ func (m *Manager) OnSync(fn func(ctx context.Context, r Record)) {
 // malformed payload) into the plugin's health record and failure policy.
 func (m *Manager) RecordFailure(ctx context.Context, pluginID, reason string) {
 	m.recordFailure(ctx, pluginID, reason, false)
+}
+
+// RecordResponseFailure reports a response rejected by an adapter. Call
+// already recorded its health impact if the response was retryable.
+func (m *Manager) RecordResponseFailure(ctx context.Context, pluginID string, resp Response, reason string) {
+	if !resp.Failure.IsRetryable() {
+		m.RecordFailure(ctx, pluginID, reason)
+	}
 }
 
 // RegisterRuntime adds a runtime factory for a runtime kind ("hosted" or
@@ -566,6 +584,9 @@ func (m *Manager) runtimeFor(ctx context.Context, r Record) (Runtime, error) {
 }
 
 func (m *Manager) runtimeForWithEpoch(ctx context.Context, r Record) (Runtime, uint64, error) {
+	if err := m.requireRuntimeAllowed(r.Manifest); err != nil {
+		return nil, 0, err
+	}
 	if m.settingsQuarantined(r.ID) {
 		return nil, 0, ErrDisabled
 	}
@@ -605,6 +626,10 @@ func (m *Manager) runtimeForWithEpoch(ctx context.Context, r Record) (Runtime, u
 		return existing, epoch, nil
 	}
 	m.runtimes[r.ID] = rt
+	if m.runtimeManifests == nil {
+		m.runtimeManifests = map[string]Manifest{}
+	}
+	m.runtimeManifests[r.ID] = r.Manifest
 	m.mu.Unlock()
 	m.deliverSettings(ctx, r.ID, rt)
 	return rt, epoch, nil
@@ -717,6 +742,7 @@ func (m *Manager) closeRuntime(id string) {
 	addon := m.runtimes[id+addonRuntimeSuffix]
 	delete(m.runtimes, id)
 	delete(m.runtimes, id+addonRuntimeSuffix)
+	delete(m.runtimeManifests, id)
 	m.mu.Unlock()
 	m.cancelActionJobs(id)
 	m.cancelRemoteHashes(id)
@@ -725,6 +751,33 @@ func (m *Manager) closeRuntime(id string) {
 			_ = r.Close()
 		}
 	}
+}
+
+// runtimeCacheHintEligible reports whether the runtime cached for id at
+// epoch was opened from a manifest eligible for the hint ask
+// (cacheHintEligible).
+func (m *Manager) runtimeCacheHintEligible(id string, epoch uint64, search bool) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	man, ok := m.runtimeManifests[id]
+	return ok && m.runtimeEpoch[id] == epoch && cacheHintEligible(man, search)
+}
+
+// cacheHintAsk reports whether req is a cache-hint ask the hints adapter
+// marked: a search-time one or a Play one.
+func cacheHintAsk(req Request) bool {
+	return req.CacheHintSearch || req.CacheHintPlay
+}
+
+// cacheHintEligible reports whether man may receive a cache-hint ask: a
+// search-time one needs debrid_cache_hints_search; a Play one needs
+// debrid_cache_hints and no debrid_cache_hints_search, so a plugin asked at
+// search time is never handed a Play ask's hashes.
+func cacheHintEligible(man Manifest, search bool) bool {
+	if search {
+		return man.HasCapability(CapDebridCacheHintsSearch)
+	}
+	return man.HasCapability(CapDebridCacheHints) && !man.HasCapability(CapDebridCacheHintsSearch)
 }
 
 func (m *Manager) closeRuntimeAtEpoch(id string, epoch uint64) bool {
@@ -741,6 +794,7 @@ func (m *Manager) closeRuntimeAtEpoch(id string, epoch uint64) bool {
 	addon := m.runtimes[id+addonRuntimeSuffix]
 	delete(m.runtimes, id)
 	delete(m.runtimes, id+addonRuntimeSuffix)
+	delete(m.runtimeManifests, id)
 	m.mu.Unlock()
 	m.cancelActionJobs(id)
 	m.cancelRemoteHashes(id)
@@ -795,6 +849,9 @@ func (m *Manager) callOnce(ctx context.Context, pluginID string, req Request) (R
 	if !m.effectiveRecord(r).Enabled {
 		return Response{}, ErrDisabled
 	}
+	if cacheHintAsk(req) && !cacheHintEligible(r.Manifest, req.CacheHintSearch) {
+		return Response{}, ErrPermissionDenied
+	}
 	req.PluginID = pluginID
 	if req.Locale == "" {
 		for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
@@ -823,11 +880,35 @@ func (m *Manager) callOnce(ctx context.Context, pluginID string, req Request) (R
 			req.AISearch = true
 		}
 	}
+	if req.CacheHintSearch && wasm.OptionalCallPath(req.Path) {
+		// A search-time cache-hint ask gets the caller's remaining time,
+		// up to CacheHintSearchDeadline and the granted deadline, and is
+		// told so in X-Ether-Deadline.
+		deadline = wasm.CacheHintSearchDeadline
+		if grantedDeadline > 0 && grantedDeadline < deadline {
+			deadline = grantedDeadline
+		}
+		if dl, ok := ctx.Deadline(); ok && time.Until(dl) < deadline {
+			deadline = max(time.Until(dl), time.Millisecond)
+		}
+	}
+	// Kind resolvers and Play cache hints may have a smaller caller budget
+	// than their route's normal slice. Keep scheduled route grants intact.
+	boundToCaller := isPendingResolverRoute(req.Path) || wasm.OptionalCallPath(req.Path)
+	if cd, ok := ctx.Deadline(); ok && boundToCaller && !req.CacheHintSearch {
+		if left := cd.Sub(start); left > 0 {
+			deadline = min(deadline, left)
+		}
+	}
 	req.Deadline = deadline
 	req.Headers = cloneHeaders(req.Headers)
 	vctx, releaseViewer := m.bindAdapterViewer(ctx, pluginID, &req, deadline)
 	defer releaseViewer()
-	req.Headers["X-Ether-Deadline"] = start.Add(deadline).UTC().Format(time.RFC3339)
+	advertised := start.Add(deadline)
+	if dl, ok := ctx.Deadline(); ok && boundToCaller && dl.Before(advertised) {
+		advertised = dl
+	}
+	req.Headers["X-Ether-Deadline"] = advertised.UTC().Format(DeadlineLayout(req))
 	if req.Locale != "" {
 		req.Headers["X-Ether-Locale"] = req.Locale
 	}
@@ -848,6 +929,12 @@ func (m *Manager) callOnce(ctx context.Context, pluginID string, req Request) (R
 		}
 		return Response{Failure: failure}, err
 	}
+	if cacheHintAsk(req) && !m.runtimeCacheHintEligible(pluginID, epoch, req.CacheHintSearch) {
+		// The runtime may have been opened from another version (a cached
+		// runtime is found by plugin id): it gets the hashes only if its own
+		// manifest is eligible for the ask too.
+		return Response{}, ErrPermissionDenied
+	}
 	// Hosted playback resolves bound waiting and execution separately inside
 	// wasm.Plugin.CallDetailed (up to deadline to acquire an instance, then a
 	// full deadline to execute once acquired), so give the outer call context
@@ -862,6 +949,14 @@ func (m *Manager) callOnce(ctx context.Context, pluginID string, req Request) (R
 	releaseClient := m.trackRemoteClientCall(r.Manifest, req.Path)
 	defer releaseClient()
 	resp, err := rt.Call(cctx, req)
+	if err == nil && wasm.OptionalCallPath(req.Path) {
+		// The runtime and the deadline can become ready together. Discard a
+		// late success even if the caller's context has not been cancelled.
+		err = cctx.Err()
+		if dl, ok := cctx.Deadline(); err == nil && ok && !time.Now().Before(dl) {
+			err = context.DeadlineExceeded
+		}
+	}
 	ms := m.now().Sub(start).Milliseconds()
 	rec := CallRecord{Plugin: pluginID, Route: req.Path, Method: req.Method, Status: resp.Status, MS: ms}
 	private := req.Path == "/ether/source/file-coverage" || req.Path == "/ether/notify" || req.Path == "/ether/configure" || strings.HasPrefix(req.Path, "/subtitles/")
@@ -962,11 +1057,11 @@ func (m *Manager) callOnce(ctx context.Context, pluginID string, req Request) (R
 		resp.Status = http.StatusOK
 		rec.Status = resp.Status
 	}
-	diagnostic := resp
-	if private {
-		diagnostic.Body = nil
+	rec.Failure = DiagnoseRouteResponse(req.Path, resp, m.now(), redact)
+	if private && rec.Failure != nil {
+		rec.Failure.Body = ""
+		rec.Failure.Message = ""
 	}
-	rec.Failure = DiagnoseRouteResponse(req.Path, diagnostic, m.now(), redact)
 	if rec.Failure == nil && req.CheckResponse != nil {
 		if err := req.CheckResponse(resp.Body); err != nil {
 			rec.Failure = &RouteFailure{Code: "malformed", Route: cleanRoutePath(req.Path, redact), Status: resp.Status}
@@ -983,12 +1078,15 @@ func (m *Manager) callOnce(ctx context.Context, pluginID string, req Request) (R
 	}
 	resp.Failure = rec.Failure
 	m.recordCall(ctx, rec)
+	if rec.Failure.IsRetryable() {
+		m.recordUnhealthy(ctx, pluginID, rec.Failure.Error(), false, max(time.Second, rec.Failure.RetryAfter()))
+	}
 	var pending PendingReply
 	_ = json.Unmarshal(resp.Body, &pending)
 	if !pending.Pending && ms > deadline.Milliseconds()/2 && ms > 1000 {
 		m.RecordSlow(ctx, pluginID, 1)
 	}
-	if resp.Status < 400 {
+	if resp.Status < 400 && !rec.Failure.IsRetryable() {
 		m.recoverHealth(ctx, pluginID)
 	}
 	return resp, nil
@@ -1067,10 +1165,15 @@ func redactValue(v any) any {
 // from 1s to 5 minutes, and five failures in ten minutes disables the
 // plugin with a console notice.
 func (m *Manager) recordFailure(ctx context.Context, pluginID, reason string, restart bool) {
+	m.recordUnhealthy(ctx, pluginID, reason, restart, 0)
+}
+
+// A positive upstream delay records degradation without spending the fault budget.
+func (m *Manager) recordUnhealthy(ctx context.Context, pluginID, reason string, restart bool, upstreamDelay time.Duration) {
 	// A cancelled call (Ether shutting down or restarting the plugin, or a
 	// caller that stopped waiting) says nothing about the plugin; counting it
 	// switched plugins off on every restart that interrupted a sync.
-	if errors.Is(ctx.Err(), context.Canceled) || strings.Contains(reason, context.Canceled.Error()) {
+	if errors.Is(ctx.Err(), context.Canceled) || upstreamDelay == 0 && strings.Contains(reason, context.Canceled.Error()) {
 		return
 	}
 	// A timed-out call still needs its health failure persisted.
@@ -1090,16 +1193,23 @@ func (m *Manager) recordFailure(ctx context.Context, pluginID, reason string, re
 			kept = append(kept, t)
 		}
 	}
-	kept = append(kept, now.Unix())
+	if upstreamDelay == 0 {
+		kept = append(kept, now.Unix())
+	} else if h.Status == "disabled" {
+		return
+	}
 	h.Failures = kept
 	if restart {
 		h.Restarts++
 	}
-	backoff := time.Second << min(len(kept)-1, 8)
-	if backoff > 5*time.Minute {
-		backoff = 5 * time.Minute
+	if upstreamDelay > 0 {
+		if next := now.Add(upstreamDelay); next.After(h.NextRetry) {
+			h.NextRetry = next
+		}
+	} else {
+		backoff := min(time.Second<<min(len(kept)-1, 8), maxPluginBackoff)
+		h.NextRetry = now.Add(backoff)
 	}
-	h.NextRetry = now.Add(backoff)
 	h.LastError = reason
 	h.Status = "error"
 	h.Reason = reason
@@ -1111,7 +1221,7 @@ func (m *Manager) recordFailure(ctx context.Context, pluginID, reason string, re
 	_ = m.store.putHealth(ctx, pluginID, h)
 	pluginName := m.pluginDisplayName(ctx, pluginID)
 	autoDisabled := false
-	if len(kept) >= 5 {
+	if upstreamDelay == 0 && len(kept) >= 5 {
 		// A Stremio add-on is one of the owner's sources, edited in Studio
 		// or not: an outage backs it off and shows on its health, but never
 		// switches it off.
@@ -1246,6 +1356,13 @@ func (m *Manager) SetSidecarState(f SidecarState) {
 	m.mu.Unlock()
 }
 
+// SetConnectionEndpoint installs the remote runtime's display origin lookup.
+func (m *Manager) SetConnectionEndpoint(f func(Record) string) {
+	m.mu.Lock()
+	m.connectionEndpoint = f
+	m.mu.Unlock()
+}
+
 // liveHealth overlays the live sidecar state on a stored health record: an
 // enabled plugin whose sidecar is not connected needs attention however its
 // last check went, so the console never calls it healthy.
@@ -1275,6 +1392,10 @@ func (m *Manager) PoolStats(pluginID string) (wasm.PoolStats, bool) {
 }
 
 func (m *Manager) liveHealth(r Record, h Health) Health {
+	if err := m.requireRuntimeAllowed(r.Manifest); err != nil {
+		h.Status, h.Reason, h.LastError = "disabled", "operator_policy", ""
+		return h
+	}
 	if m.settingsQuarantined(r.ID) {
 		h.Status, h.Reason, h.LastError = "error", settingsQuarantineReason, ""
 		return h
@@ -1440,6 +1561,9 @@ func (m *Manager) SetEnabled(ctx context.Context, id string, enabled bool) error
 		return err
 	}
 	if enabled {
+		if err := m.requireRuntimeAllowed(r.Manifest); err != nil {
+			return err
+		}
 		if cat := m.getCatalogue(); cat != nil {
 			if _, cerr := cat.Resolve(ctx, id, ""); errors.Is(cerr, ErrRevoked) {
 				return cerr
@@ -1597,6 +1721,7 @@ func (m *Manager) Remove(ctx context.Context, id string, undoFirst bool) error {
 		return err
 	}
 	m.settingsQuarantine.Delete(id)
+	m.globalSearch.Delete(id)
 	m.clearBlockedLocalHosts(id)
 	m.clearBlockedOperatorHosts(id)
 	m.clearAISearchCache(id)

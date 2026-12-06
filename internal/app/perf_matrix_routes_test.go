@@ -34,7 +34,7 @@ func matrixRouteExceptions() map[perfharness.MatrixRouteKey]string {
 		"/ether/api/discovery", "/ether/api/discovery/", "/ether/api/discovery/overlays", "/ether/api/discovery/overlays/",
 		"/ether/api/discovery/ratings", "/ether/api/discovery/ratings/", "/ether/api/experience",
 		"/ether/api/extend/registry", "/ether/api/extend/registry/", "/ether/api/flows", "/ether/api/flows/",
-		"/ether/api/indexer-sites", "/ether/api/indexer-sites/", "/ether/api/indexer-usage", "/ether/api/indexer-usage/",
+		"/ether/api/indexer-order", "/ether/api/indexer-order/", "/ether/api/indexer-sites", "/ether/api/indexer-sites/", "/ether/api/indexer-usage", "/ether/api/indexer-usage/",
 		"/ether/api/livetv", "/ether/api/livetv/", "/ether/api/markers", "/ether/api/markers/",
 		"/ether/api/mdblist", "/ether/api/mdblist/", "/ether/api/metadata", "/ether/api/metadata/",
 		"/ether/api/notifications", "/ether/api/notifications/", "/ether/api/onair", "/ether/api/onair/",
@@ -178,7 +178,7 @@ func matrixRouteExceptions() map[perfharness.MatrixRouteKey]string {
 	add("vela", http.MethodPost, "requires a screen or surface declaring an invokable plugin action",
 		"/vela/v0/screens/{id}/actions/{action}", "/vela/v0/surfaces/{id}/actions/{action}")
 	add("vela", http.MethodPost, "requires a configured Plex account and working Plex Home upstream",
-		"/vela/v0/auth/plex", "/vela/v0/auth/plex/profile", "/vela/v0/auth/plex/profiles/challenge")
+		"/vela/v0/auth/plex", "/vela/v0/auth/plex/profile", "/vela/v0/auth/plex/profile/enroll", "/vela/v0/auth/plex/profiles/challenge")
 	add("vela", http.MethodPost, "requires a configured playlist import provider and an import job",
 		"/vela/v0/playlists/import", "/vela/v0/playlists/import/{id}/save")
 	add("vela", http.MethodPost, "requires a configured AI search provider and a running job",

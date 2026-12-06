@@ -140,7 +140,7 @@ func (s *Service) rssOrigin(ctx context.Context, id string) (config.Indexer, cor
 		return config.Indexer{}, core.RSSProxy{}, false
 	}
 	for _, row := range rows {
-		if !row.enabled || row.owner != 0 {
+		if bool(row.spec.Disabled) || row.owner != 0 {
 			continue
 		}
 		for _, src := range row.spec.Sources {

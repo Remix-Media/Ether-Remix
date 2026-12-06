@@ -12,6 +12,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	kitimages "github.com/braedonsaunders/ether/internal/frontend/kit/images"
+	"github.com/braedonsaunders/ether/internal/livetv"
 )
 
 // Read re-enumerates under current policy and descriptors before touching bytes.
@@ -28,23 +29,22 @@ func (a Source) Read(ctx context.Context, req frontend.ArtworkRequest, img front
 		return nil, "", rankErr
 	}
 	if rank > 0 {
-		var renderer interface {
-			Ranked(context.Context, []byte, int, bool) ([]byte, string, error)
-		}
-		ok := false
-		if a.Discovery != nil {
-			renderer, ok = a.Discovery.Overlays.(interface {
-				Ranked(context.Context, []byte, int, bool) ([]byte, string, error)
-			})
-		}
-		if !ok {
+		if a.Discovery == nil || a.Discovery.Overlays == nil {
 			return nil, "", core.ErrNotAvailable
 		}
-		data, _, err := a.Read(ctx, req, base, frontend.ArtworkTransform{})
+		sourceWidth := transform.Width
+		if !wide && transform.Height > 0 {
+			sourceWidth = max(sourceWidth, (transform.Height*2+2)/3)
+		}
+		source := frontend.ArtworkTransform{}
+		if sourceWidth > 500 {
+			source.Width = kitimages.PosterWidthBucket(sourceWidth)
+		}
+		data, _, err := a.Read(ctx, req, base, source)
 		if err != nil {
 			return nil, "", err
 		}
-		data, ct, err := renderer.Ranked(ctx, data, rank, wide)
+		data, ct, err := a.Discovery.Overlays.Ranked(ctx, data, rank, wide, sourceWidth)
 		if err != nil {
 			return nil, "", err
 		}
@@ -131,7 +131,13 @@ func (a Source) Read(ctx context.Context, req frontend.ArtworkRequest, img front
 			if a.URLImages == nil {
 				return nil, "", core.ErrNotAvailable
 			}
-			data, ct, err := a.URLImages.GetUntrustedURL(ctx, entry.channelLogo)
+			fetchCtx := ctx
+			if trust, ok := a.LiveTV.(interface {
+				ChannelLogoContext(context.Context, livetv.Channel, string, bool) context.Context
+			}); ok {
+				fetchCtx = trust.ChannelLogoContext(ctx, livetv.Channel{SourceID: entry.channelSourceID}, entry.channelLogo, false)
+			}
+			data, ct, err := a.URLImages.GetUntrustedURL(fetchCtx, entry.channelLogo)
 			if err != nil {
 				return nil, "", err
 			}
@@ -228,7 +234,26 @@ func (a Source) remote(ctx context.Context, path string, width int) ([]byte, str
 }
 func (a Source) readEntry(ctx context.Context, req frontend.ArtworkRequest, entry frontendArtworkEntry, width int) ([]byte, string, error) {
 	switch {
+	case entry.programmeTitle != "":
+		if a.Raster == nil {
+			return nil, "", core.ErrNotAvailable
+		}
+		return a.Raster.ChannelLogo(ctx, entry.image.Path, "", entry.programmeTitle, artwork.RasterOptions{Format: "png", Width: width})
 	case entry.programmePath != "":
+		if key, element, ok := livetv.ParseArtworkRef(entry.programmePath); ok {
+			titleReq := frontend.ArtworkRequest{Viewer: req.Viewer, Device: req.Device, Item: key}
+			images, _, err := a.List(frontend.WithoutArtworkMetadata(ctx), titleReq)
+			if err != nil {
+				return nil, "", err
+			}
+			for _, img := range images {
+				if element == "poster" && img.Kind == frontend.ImagePoster ||
+					element == "art" && (img.Kind == frontend.ImageBackdrop || img.Kind == frontend.ImageStill) {
+					return a.Read(ctx, titleReq, img, frontend.ArtworkTransform{Width: width})
+				}
+			}
+			return nil, "", core.ErrNotFound
+		}
 		if strings.HasPrefix(entry.programmePath, "https://") || strings.HasPrefix(entry.programmePath, "http://") {
 			if a.URLImages == nil {
 				return nil, "", core.ErrNotAvailable
@@ -274,7 +299,7 @@ func (a Source) readEntry(ctx context.Context, req frontend.ArtworkRequest, entr
 		if entry.discoveryKind == "logo" {
 			return a.remote(ctx, t.LogoPath, width)
 		}
-		return a.Discovery.RenderArtwork(ctx, req.Viewer, t, entry.discoveryKind, req.Device.Language)
+		return a.Discovery.RenderArtworkSized(ctx, req.Viewer, t, entry.discoveryKind, req.Device.Language, kitimages.PosterWidthBucket(width))
 	case entry.personKind != "":
 		if ctx.Err() != nil {
 			return nil, "", ctx.Err()

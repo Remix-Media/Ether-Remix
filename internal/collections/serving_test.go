@@ -126,7 +126,7 @@ func TestPublishingToPlexRespectsTargetsAndRatings(t *testing.T) {
 		t.Fatalf("items not hydrated: %+v", p1.Items[0])
 	}
 	// Disabled collections disappear from Plex.
-	created.Enabled = false
+	created.BrowseInApps = false
 	if _, err := e.svc.UpdateSpec(e.ctx, created.ID, *created); err != nil {
 		t.Fatal(err)
 	}
@@ -372,12 +372,13 @@ func TestLayoutRowAddsUnpromotedCollectionAndPreservesRestrictions(t *testing.T)
 		t.Fatalf("owner lost row: %v", err)
 	}
 	disabled := *saved
-	disabled.Enabled = false
+	disabled.BrowseInApps = false
+	disabled.Users = &core.UserTargets{All: true}
 	if _, err := e.svc.UpdateSpec(e.ctx, saved.ID, disabled); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.LayoutRow(e.ctx, guest, hc, saved.ID); !errors.Is(err, core.ErrNotFound) {
-		t.Fatalf("disabled collection selection = %v", err)
+	if _, err := e.svc.LayoutRow(e.ctx, guest, hc, saved.ID); err != nil {
+		t.Fatalf("row for a collection hidden from browse = %v", err)
 	}
 }
 
@@ -413,5 +414,36 @@ func TestPersonalSortRefreshesWhenWatchMembershipChanges(t *testing.T) {
 	}
 	if len(before.Items) != len(after.Items) || !contains(after.Items, core.MovieKey(101)) || contains(after.Items, core.MovieKey(102)) {
 		t.Fatalf("watch-state transition returned stale membership: before=%v after=%v", before.Items, after.Items)
+	}
+}
+
+func TestRemixDisabledCollectionIsNotScheduled(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	e := newEnv(t, withOpts(collections.WithNow(func() time.Time { return now })))
+	sp := spec("Disabled Remix", "movie", catalogSource())
+	sp.Refresh = "hourly"
+	created, err := e.svc.CreateSpec(e.ctx, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created.Disabled = true
+	if _, err = e.svc.UpdateSpec(e.ctx, created.ID, *created); err != nil {
+		t.Fatal(err)
+	}
+	if listed(t, e, owner, core.TypeMovie, sp.Name) != nil {
+		t.Fatal("disabled collection remains visible")
+	}
+	before, err := e.svc.GetSpec(e.ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Hour)
+	e.svc.RunDue(e.ctx)
+	after, err := e.svc.GetSpec(e.ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.LastBuiltAt.Equal(*before.LastBuiltAt) {
+		t.Fatal("scheduler rebuilt disabled collection")
 	}
 }

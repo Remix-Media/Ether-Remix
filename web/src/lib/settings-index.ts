@@ -240,6 +240,9 @@ export function settingsIndex(): SettingHit[] {
       ],
       "daily-budgets",
     ),
+    ...rows("/sources/indexers", t("Indexers"), [
+      ["check-preferred-pins", t("Check preferred pins")],
+    ]),
     ...rows(
       "/sources/indexers",
       t("Site definitions"),
@@ -297,6 +300,7 @@ export function settingsIndex(): SettingHit[] {
     ),
     ...groupHits(S.STREAM_LIMITS, "/playback/transcoding", playback),
     ...groupHits(S.TRANSCODE, "/playback/transcoding", playback),
+    ...groupHits(S.DEVICE_PLAYBACK, "/playback/transcoding", playback),
     ...groupHits(S.EXTRAS, "/playback/prerolls", playback),
     ...rows("/playback/extras", `${playback} › ${t("Skip buttons")}`, [
       ["skip-intro", t("Skip intro")],
@@ -304,7 +308,7 @@ export function settingsIndex(): SettingHit[] {
     ]),
     ...groupHits(S.UP_NEXT, "/playback/extras", playback),
     // Home
-    ...groupHits(S.PERSONAL_TOUCHES, "/recommendations", t("Recommendations")),
+    ...groupHits(S.PERSONAL_TOUCHES, "/viewers/watchlists", `${viewers} › ${t("Watchlists")}`),
     // Notifications
     ...rows("/notifications/report", t("Weekly report"), [
       ["email-the-weekly-report", t("Email the weekly report")],
@@ -313,6 +317,7 @@ export function settingsIndex(): SettingHit[] {
       ["report-viewer", t("Report viewer")],
     ]),
     // Maintenance
+    ...groupHits(S.MAINTENANCE_WINDOW, "/maintenance/schedule", t("Schedule")),
     ...groupHits(S.UPDATES, "/maintenance/updates", t("Updates")),
     ...rows("/maintenance/health", t("Health"), [
       ["send-uptime-heartbeat", t("Send uptime heartbeat")],

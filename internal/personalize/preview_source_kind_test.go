@@ -44,6 +44,9 @@ func TestPreviewNamesEtherRowsBySource(t *testing.T) {
 	})
 	page := func() core.RowPage {
 		p := rpage(core.PageHome, watchlist)
+		for _, shelf := range shelves[:len(shelves)-1] {
+			p.Rows = append(p.Rows, prow(shelf.kind, core.PlacementAuto, 0))
+		}
 		p.Length.Rows = 20
 		return p
 	}
@@ -62,16 +65,29 @@ func TestPreviewNamesEtherRowsBySource(t *testing.T) {
 		}
 		return core.HomeRow{}
 	}
+	findShelf := func(rows []core.HomeRow, hubID, kind string, as *core.User) core.HomeRow {
+		if as == nil {
+			for _, row := range rows {
+				if row.Kind == kind && row.EmptyReason == "personal" {
+					if !row.Ghost || len(row.Items) != 0 {
+						t.Fatalf("Everyone preview leaked personal content: %+v", row)
+					}
+					return row
+				}
+			}
+		}
+		return find(rows, hubID)
+	}
 	for _, as := range []*core.User{nil, viewer} {
 		start := preview(page(), as)
 		for _, shelf := range shelves {
-			original := find(start, shelf.hub.ID)
+			original := findShelf(start, shelf.hub.ID, shelf.kind, as)
 			if original.Kind != shelf.kind {
 				t.Fatalf("%s preview kind = %q, want %q", shelf.hub.ID, original.Kind, shelf.kind)
 			}
 			p := page()
-			row := prow(original.Kind, core.PlacementAuto, 0)
-			index := len(p.Rows)
+			index := slices.IndexFunc(p.Rows, func(r core.Row) bool { return r.Source.Kind == original.Kind })
+			row := p.Rows[index]
 			if original.RowID == watchlist.ID {
 				row, index = watchlist, 0
 			}
@@ -82,6 +98,9 @@ func TestPreviewNamesEtherRowsBySource(t *testing.T) {
 				}
 				effective := row
 				if as == nil {
+					if mode == core.PlacementHide {
+						continue
+					}
 					effective.Placement = placement
 				} else {
 					p.Variants = nil
@@ -93,14 +112,14 @@ func TestPreviewNamesEtherRowsBySource(t *testing.T) {
 					p.Rows[index] = effective
 				}
 				out := preview(p, as)
-				got := find(out, shelf.hub.ID)
+				got := findShelf(out, shelf.hub.ID, shelf.kind, as)
 				if mode == core.PlacementHide {
 					if got.HubID != "" {
 						t.Fatalf("%s still visible after Hide", shelf.hub.ID)
 					}
 				} else if got.RowID != row.ID || got.Mode != mode {
 					t.Fatalf("%s after %s: row id %q, mode %q", shelf.hub.ID, mode, got.RowID, got.Mode)
-				} else if mode == core.PlacementPinned {
+				} else if mode == core.PlacementPinned && !got.Ghost {
 					want := 1
 					if shelf.kind == KindWatchlist {
 						want = 2
@@ -115,12 +134,12 @@ func TestPreviewNamesEtherRowsBySource(t *testing.T) {
 					}
 				}
 				for _, sibling := range shelves {
-					if sibling.hub.ID != shelf.hub.ID && find(out, sibling.hub.ID).HubID == "" {
+					if sibling.hub.ID != shelf.hub.ID && findShelf(out, sibling.hub.ID, sibling.kind, as).HubID == "" {
 						t.Fatalf("%s disappeared while changing %s", sibling.hub.ID, shelf.hub.ID)
 					}
 				}
 				if as != nil && mode != core.PlacementAuto {
-					if other := find(preview(p, nil), shelf.hub.ID); other.Mode != core.PlacementAuto {
+					if other := findShelf(preview(p, nil), shelf.hub.ID, shelf.kind, nil); other.Mode != core.PlacementAuto {
 						t.Fatalf("Everyone's %s changed to %q", shelf.hub.ID, other.Mode)
 					}
 				}
@@ -138,6 +157,58 @@ func TestPreviewSourceKindKeepsParamSources(t *testing.T) {
 	} {
 		if got := h.e.previewSourceKind(tc.hub, tc.kind); got != tc.want {
 			t.Errorf("previewSourceKind(%q, %q) = %q, want %q", tc.hub, tc.kind, got, tc.want)
+		}
+	}
+}
+
+func TestContinuePreviewArtwork(t *testing.T) {
+	show := core.Title{Key: core.ShowKey(101), PosterPath: "/show.jpg"}
+	episode := core.Title{
+		Key: core.EpisodeKey(101, 1, 1), Type: core.TypeEpisode,
+		PosterPath: "/still.jpg", StillPath: "/still.jpg", BackdropPath: "/backdrop.jpg",
+	}
+	movie := core.Title{Key: core.MovieKey(101), Type: core.TypeMovie, PosterPath: "/movie.jpg", BackdropPath: "/movie-wide.jpg"}
+	items := []core.Title{episode, movie}
+	e := Engine{catalog: &fakeCatalog{
+		titles: map[core.RatingKey]core.Title{show.Key: show}, calls: map[string]int{},
+	}}
+	rows := []core.HomeRow{{Kind: KindContinue, Items: items}, {Kind: KindUpNext, Items: items}}
+	e.applyContinuePreviewArtwork(context.Background(), rows)
+
+	if got := rows[0].Items[0]; got.PosterPath != show.PosterPath || got.BackdropPath != episode.StillPath || got.Key != episode.Key {
+		t.Fatalf("Continue Watching episode = %+v", got)
+	}
+	if got := rows[0].Items[1]; got.PosterPath != movie.PosterPath || got.BackdropPath != movie.BackdropPath {
+		t.Fatalf("Continue Watching movie = %+v", got)
+	}
+	if got := rows[1].Items[0]; got.PosterPath != episode.PosterPath || got.BackdropPath != episode.BackdropPath {
+		t.Fatalf("artwork changed elsewhere = %+v", got)
+	}
+}
+
+func TestTVPageOffersWatchlistAndNewlyAvailableEpisodes(t *testing.T) {
+	h := newHarness(t, func(o *Options) {
+		o.PageLibraries = func(context.Context) []core.PageLibrary {
+			return []core.PageLibrary{{ID: 1, MediaType: core.TypeMovie}, {ID: 2, MediaType: core.TypeShow}}
+		}
+	})
+	for _, id := range []core.LibraryID{1, 2} {
+		key := core.LibraryPage(id, "recommended")
+		sources, err := h.e.PageSources(t.Context(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range []string{KindWatchlist, KindNewlyAvailEpisodes} {
+			offered := slices.ContainsFunc(sources.Sources, func(source core.PageSource) bool {
+				return source.Kind == kind && source.Available
+			})
+			if offered != (id == 2) {
+				t.Errorf("%s offered on %s = %t", kind, key, offered)
+			}
+			_, err := h.e.NormalizePage(t.Context(), rpage(key, prow(kind, core.PlacementPinned, 1)))
+			if (err == nil) != (id == 2) {
+				t.Errorf("%s validation on %s = %v", kind, key, err)
+			}
 		}
 	}
 }

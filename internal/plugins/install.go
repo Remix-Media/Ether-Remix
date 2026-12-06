@@ -19,6 +19,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/artwork"
 	"github.com/braedonsaunders/ether/internal/blobcache"
 	"github.com/braedonsaunders/ether/internal/events"
+	"github.com/braedonsaunders/ether/internal/operatorpolicy"
 	"github.com/braedonsaunders/ether/internal/safefetch"
 )
 
@@ -135,6 +136,9 @@ func verifyArtifactDigest(data []byte, wantHex string) error {
 func (m *Manager) resolveCatalogueSource(ctx context.Context, src Source) (Source, error) {
 	if src.Kind != "catalogue" {
 		return src, nil
+	}
+	if err := m.deps.OperatorPolicy.Require(operatorpolicy.Marketplace); err != nil {
+		return src, err
 	}
 	if cat := m.getCatalogue(); cat != nil {
 		key := src.ID
@@ -417,6 +421,12 @@ func (p *Preview) resolve() error {
 	if err := LintSettingsSchema(p.resolvedSettings); err != nil {
 		return err
 	}
+	if err := validateGlobalSearchSetting(man, p.resolvedSettings); err != nil {
+		return &ValidationError{[]FieldError{{"ether.search.globalSetting", err.Error()}}}
+	}
+	if err := validateIntegrationFiles(man, p.resolvedSettings, p.files); err != nil {
+		return err
+	}
 	p.resolvedStrings = map[string]map[string]string{}
 	for loc, raw := range man.Ether.Strings {
 		var path string
@@ -593,6 +603,9 @@ func (m *Manager) PreviewInstall(ctx context.Context, src Source) (*Preview, err
 	if err := man.Validate(); err != nil {
 		return nil, err
 	}
+	if err := m.requireRuntimeAllowed(man); err != nil {
+		return nil, err
+	}
 	if src.reviewed != nil {
 		reviewed := src.reviewed
 		if man.Ether == nil || man.Ether.Kind != reviewed.Kind {
@@ -727,12 +740,20 @@ func mediaKindsOf(m Manifest) []MediaKindMeta {
 
 // Install installs (or updates to) a previewed source.
 func (m *Manager) Install(ctx context.Context, p *Preview, opts InstallOptions) (Record, error) {
+	if p.source.Kind == "catalogue" {
+		if err := m.deps.OperatorPolicy.Require(operatorpolicy.Marketplace); err != nil {
+			return Record{}, err
+		}
+	}
 	if key := previewSourceCacheKey(p.source); key != "" {
 		m.previewMu.Lock()
 		delete(m.sourceCache, key)
 		m.previewMu.Unlock()
 	}
 	man := p.Manifest
+	if err := m.requireRuntimeAllowed(man); err != nil {
+		return Record{}, err
+	}
 	if cat := m.getCatalogue(); cat != nil {
 		if p.source.Kind == "catalogue" {
 			current, err := cat.Resolve(ctx, man.ID, man.Version)
@@ -943,11 +964,21 @@ func (m *Manager) CheckUpdate(ctx context.Context, id string) (*Preview, bool, e
 	if err != nil {
 		return nil, false, err
 	}
+	return m.checkUpdate(ctx, r)
+}
+
+func (m *Manager) checkUpdate(ctx context.Context, r Record) (*Preview, bool, error) {
+	id := r.ID
 	if r.SourceKind == "studio" {
 		// A Studio build's link (an edited add-on's) is not an update source.
 		return nil, false, fmt.Errorf("plugins: %s: %w", id, ErrNoUpdateSource)
 	}
 	sourceKind := r.SourceKind
+	if sourceKind == "catalogue" || r.SourceURL == "" {
+		if err := m.deps.OperatorPolicy.Require(operatorpolicy.Marketplace); err != nil {
+			return nil, false, err
+		}
+	}
 	if r.SourceURL == "" && sourceKind != "catalogue" {
 		// Installed from a package file: the signed marketplace is the update
 		// source when it lists this plugin. The catalogue review still gates
@@ -1200,13 +1231,18 @@ func (m *Manager) mergedSettings(ctx context.Context, id string) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	out := NonSecretSettings(row.Settings, row.Schema, settingsSecrets(rec))
+	out := runtimeContentSettings(rec, row)
 	for name, stored := range row.Secrets {
 		plain, err := m.store.openSecret(id, name, stored)
 		if err != nil {
 			return nil, err
 		}
 		out[name] = plain
+	}
+	for field := range secretFieldNames(row.Schema, settingsSecrets(rec)) {
+		if _, env := contentEnvironment(rec.Manifest, field); env != "" {
+			out[field] = env
+		}
 	}
 	return out, nil
 }
@@ -1241,6 +1277,10 @@ func (s *storage) applySettings(rec Record, row *settingsRow, incoming map[strin
 // (secrets sealed per plugin; a "Saved" value keeps the stored secret),
 // then calls the plugin's /ether/configure and surfaces its field errors.
 func (m *Manager) Configure(ctx context.Context, id string, incoming map[string]any) (map[string]string, error) {
+	return m.configure(ctx, id, incoming, false)
+}
+
+func (m *Manager) configure(ctx context.Context, id string, incoming map[string]any, integrationPatch bool) (map[string]string, error) {
 	lock := m.notificationLock(id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -1252,8 +1292,27 @@ func (m *Manager) Configure(ctx context.Context, id string, incoming map[string]
 	if err != nil {
 		return nil, err
 	}
+	owned := integrationFields(r.Manifest)
+	if integrationPatch {
+		for key, value := range row.Settings {
+			if _, supplied := incoming[key]; !supplied {
+				incoming[key] = value
+			}
+		}
+	} else {
+		for key := range owned {
+			delete(incoming, key)
+			if value, exists := row.Settings[key]; exists {
+				incoming[key] = value
+			}
+		}
+	}
 	withDefaults := NonSecretSettings(nil, row.Schema, settingsSecrets(r))
+	secrets := secretFieldNames(row.Schema, settingsSecrets(r))
 	for key, value := range incoming {
+		if integrationPatch && value == nil && !secrets[key] {
+			continue
+		}
 		withDefaults[key] = value
 	}
 	incoming = withDefaults
@@ -1424,6 +1483,9 @@ func (m *Manager) Options(ctx context.Context, id, field string, query ...map[st
 // A failing call feeds the failure policy through Call already; a plugin
 // reporting attention or error is recorded without counting as a crash.
 func (m *Manager) CheckHealth(ctx context.Context, id string) (Health, error) {
+	if rec, err := m.store.record(ctx, id); err == nil && m.requireRuntimeAllowed(rec.Manifest) != nil {
+		return m.HealthOf(ctx, id)
+	}
 	if m.settingsQuarantined(id) {
 		return m.HealthOf(ctx, id)
 	}
@@ -1441,7 +1503,7 @@ func (m *Manager) CheckHealth(ctx context.Context, id string) (Health, error) {
 		return m.liveHealth(rec, h), nil
 	}
 	resp, err := m.Call(ctx, id, Request{Method: "GET", Path: "/ether/health"})
-	if err != nil {
+	if err != nil || resp.Failure.IsRetryable() {
 		h, herr := m.store.health(ctx, id)
 		if herr != nil {
 			return Health{}, herr

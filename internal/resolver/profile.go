@@ -412,6 +412,21 @@ func ApplyClientRulesForTitle(q config.Quality, caps core.ClientCaps, user *core
 	return caps
 }
 
+// mobileAuto reports a phone or tablet streaming playback request.
+func mobileAuto(caps core.ClientCaps) bool {
+	return !caps.Download && caps.BroadcastBitrateKbps <= 0 && clientreg.Mobile(caps)
+}
+
+// mobileSourceCeiling separates source eligibility from the app's output
+// resolution: a phone's requested streaming quality shapes delivery, while
+// sources are held to the device's own ceiling (after owner rules).
+func mobileSourceCeiling(caps core.ClientCaps) int {
+	if !mobileAuto(caps) {
+		return 0
+	}
+	return caps.SourceCompatibilityCaps().MaxHeight
+}
+
 // applyRuleLimits lowers caps to the accumulated rule limits.
 func applyRuleLimits(caps core.ClientCaps, eff *ruleEffect) core.ClientCaps {
 	l := eff.limits
@@ -433,6 +448,14 @@ func applyRuleLimits(caps core.ClientCaps, eff *ruleEffect) core.ClientCaps {
 }
 
 func applyClientRules(q config.Quality, caps core.ClientCaps, user *core.User, target playTarget) (core.ClientCaps, ruleEffect) {
+	// Compatibility ranking needs the decoder's real resolution ceiling, not
+	// the effective ceiling after an owner quality rule is applied. Rules can
+	// be applied once before the title is known and again with title context,
+	// so retain the first, unmodified value.
+	if !caps.DeviceMaxHeightCaptured {
+		caps.DeviceMaxHeight = caps.MaxHeight
+		caps.DeviceMaxHeightCaptured = true
+	}
 	if len(caps.VideoCodecs) == 0 && !caps.PreserveEmptyVideoCodecs {
 		if defaults := clientreg.Playback(clientreg.Identity{Product: caps.Product, Platform: caps.Platform, Device: clientDevice(caps), Version: caps.Version}, nil); defaults.ID != "" && defaults.ID != "generic" && len(defaults.Video) > 0 {
 			caps.VideoCodecs = append([]string(nil), defaults.Video...)
@@ -464,9 +487,10 @@ func applyClientRules(q config.Quality, caps core.ClientCaps, user *core.User, t
 			} else {
 				caps.MaxHeightSource = fmt.Sprintf("quality rule (%s profile)", prof.Name)
 			}
+			caps.DeviceMaxHeight = targetHeight
 			eff.lifted = targetHeight
 		}
-		if caps.MaxHeight >= 2160 && prof.AllowHDR && !caps.ExplicitNoHDR {
+		if caps.MaxHeight >= 2160 && prof.AllowHDR && !caps.ExplicitNoHDR && caps.Protocol != "vela" {
 			eff.hdrLifted = !caps.HDR10
 			caps.HDR10 = true
 		}
@@ -597,6 +621,9 @@ func decideProfile(q config.Quality, caps core.ClientCaps, user *core.User, targ
 		ceiling, ceilingSource = caps.MaxHeight, caps.MaxHeightSource
 		prof.AllowHDR = prof.AllowHDR && caps.HDR10
 		prof.AllowDolbyVision = prof.AllowDolbyVision && caps.DolbyVision
+	}
+	if mobile := mobileSourceCeiling(caps); mobile > 0 && (ceiling == 0 || mobile < ceiling) {
+		ceiling, ceilingSource = mobile, "mobile device ceiling"
 	}
 	if ceiling > 0 && (prof.MaxHeight == 0 || prof.MaxHeight > ceiling) {
 		prof.MaxHeight = ceiling

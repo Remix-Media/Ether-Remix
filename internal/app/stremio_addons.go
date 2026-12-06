@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/braedonsaunders/ether/internal/admin"
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/plugins"
@@ -35,8 +36,8 @@ func (a *App) installAddon(ctx context.Context, in plugins.AddonInstall) (plugin
 
 // addonIndexers expands the indexer list for the running search manager
 // (adapters.ExpandAddonIndexers).
-func (a *App) addonIndexers(ctx context.Context, rows []config.Indexer) []config.Indexer {
-	return peerIndexers(ftpIndexers(alkoIndexers(xdccIndexers(sfrIndexers(adapters.ExpandAddonIndexers(ctx, a.pluginManager(), rows)))))) // PSE-HOOK: sources XDCC, FTP / SFTP et Alkodiques (API) — voir docs/pse/FORK.fr.md
+func (a *App) addonIndexers(ctx context.Context, c config.Config) []config.Indexer {
+	return peerIndexers(ftpIndexers(alkoIndexers(xdccIndexers(sfrIndexers(adapters.ExpandAddonIndexers(ctx, a.pluginManager(), c.Indexers, c.PluginIndexers)))))) // PSE-HOOK: sources XDCC, FTP / SFTP et Alkodiques (API) — voir docs/pse/FORK.fr.md
 }
 
 // migrateLegacyStremio moves the add-on roles entered by link outside the
@@ -62,19 +63,21 @@ func (a *App) migrateLegacyStremio(ctx context.Context) {
 // withAddonIndexers is c with its add-on indexer rows expanded for the
 // running search manager (addonIndexers).
 func (a *App) withAddonIndexers(c config.Config) config.Config {
-	c.Indexers = a.addonIndexers(context.Background(), c.Indexers)
+	c.Indexers = a.addonIndexers(context.Background(), c)
 	return c
 }
 
 // reapplyAddonIndexers pushes add-on changes (installed, removed, enabled,
-// a role switched, a new link) into the running search manager.
+// a role switched, a new link) into the running search manager and the
+// resolver's source order.
 func (a *App) reapplyAddonIndexers() {
 	if a.indexers == nil || a.cfg == nil {
 		return
 	}
-	a.indexers.ApplyConfig(a.withAddonIndexers(a.cfg.Get()))
-	// Runtime sources are absent from the persisted config fingerprint. Drop
-	// resolver results too, so disabled sources and old credentials cannot
-	// survive in the resolver-level cache after a source settings change.
+	c := a.withAddonIndexers(admin.RuntimeSourceConfig(a.cfg.Read()))
+	a.indexers.ApplyConfig(c)
+	if a.resolver != nil {
+		a.resolver.UpdateConfig(c)
+	}
 	a.invalidatePluginSourceCaches()
 }

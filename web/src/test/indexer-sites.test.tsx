@@ -81,7 +81,7 @@ describe("Sources › Indexers sites", () => {
     expect(body.slice(0, 3).map((ix) => ix.apiKey)).toEqual(["••••", "••••", "••••"]);
     const list = screen.getByRole("region", { name: "Indexers" });
     expect(await within(list).findByText("Torrent site", {}, WAIT)).toBeVisible();
-    expect(within(list).getByText(/Priority 5 · example-private.invalid/)).toBeVisible();
+    expect(within(list).getByText(/Priority 4 · example-private.invalid/)).toBeVisible();
     // The definition now backs an indexer, so it leaves the unused list.
     const unused = screen.getByRole("list", { name: "Unused definitions" });
     await waitFor(() => expect(within(unused).queryByText("Example Private")).toBeNull());
