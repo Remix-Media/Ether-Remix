@@ -126,3 +126,22 @@ func TestReferenceSelectionUsesScopedProfiles(t *testing.T) {
 		t.Fatal("unknown language accepted", ok, err)
 	}
 }
+
+func TestAlkoGuaranteedFrenchPassesLanguageButKeepsQuality(t *testing.T) {
+	a := &App{db: store.OpenTest(t)}
+	t.Cleanup(frenchcat.Override(frenchcat.Settings{Enabled: true, Releases: []string{"french"}, Types: map[core.MediaType]bool{core.TypeMovie: true}}))
+	t.Cleanup(releasedb.OverridePlayable(releasedb.NewPlayable(1, "min=720", false)))
+	for _, tc := range []struct {
+		name string
+		want string
+	}{{"English.Title.1080p.mkv", ""}, {"English.Title.480p.mkv", "playable_filter"}} {
+		r, ok := releasedb.AlkoRelease(releasedb.AlkoFile{ID: "test", Name: tc.name, TMDB: 42, Size: 1000, URL: "https://alldebrid.com/f/test"}, true)
+		if !ok {
+			t.Fatal("release")
+		}
+		reason, err := a.referenceSelectionReason(t.Context(), core.MovieKey(42), r)
+		if err != nil || reason != tc.want {
+			t.Fatalf("%s: %s %v", tc.name, reason, err)
+		}
+	}
+}

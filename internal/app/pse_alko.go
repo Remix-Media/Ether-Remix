@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -17,6 +18,8 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/alko"
 	"github.com/braedonsaunders/ether/internal/pse/alkoimport"
 	"github.com/braedonsaunders/ether/internal/pse/alkoonly"
+	"github.com/braedonsaunders/ether/internal/pse/frenchcat"
+	"github.com/braedonsaunders/ether/internal/pse/quality"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 	"github.com/braedonsaunders/ether/internal/tmdb"
 )
@@ -67,8 +70,17 @@ func (rt *pseRuntime) reloadAlko(a *App) {
 		Settings: s, DB: a.db, Log: log,
 		Seal: func(v string) (string, error) { return a.cfg.Seal(alkoSealPurpose, []byte(v)) },
 		Open: func(v string) (string, error) { b, err := a.cfg.Unseal(alkoSealPurpose, v); return string(b), err },
-		Publisher: &releasedb.AlkoPublisher{DB: a.db, Changed: a.pseAlkoOnlyRefresh, Remember: func(ctx context.Context, key core.RatingKey, rs []core.Release) {
-			a.rememberReleases(ctx, &core.Title{Key: key}, rs)
+		SelectionSignature: func() string {
+			raw, _ := json.Marshal([]any{quality.Signature(a.db), frenchcat.Current(), releasedb.Playable(), a.releaseLibrary().Signature})
+			return fmt.Sprintf("%x", sha256.Sum256(raw))
+		},
+		Publisher: &releasedb.AlkoPublisher{DB: a.db, Changed: a.pseAlkoOnlyRefresh, Select: a.referenceSelectionReason, Retain: func(ctx context.Context, key core.RatingKey, rs []core.Release) error {
+			if pseRuntimeOf(a).associationPending.Load() {
+				return errors.New("audit des associations en cours")
+			}
+			lib := a.releaseLibrary()
+			lib.Accept = nil // Already selected by the publisher; errors must propagate.
+			return lib.Save(ctx, key, rs)
 		}},
 		Idle: a.pseAlkoIdle,
 	}

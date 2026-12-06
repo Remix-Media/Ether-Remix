@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-05-addic7ed-account",
+    id: "2026-12-06-alkodiques-tmdb-vf",
     version: "current",
+    date: "2026-12-06",
+    title: ["Alkodiques : rapprochement et VF", "Alkodiques: association and French audio"],
+    items: [
+      [
+        "La source Alkodiques garantit la VF, même sans mention dans le nom. Le TMDB fourni permet le rapprochement des titres traduits ou sans année ; les contradictions et contrôles de lecture restent actifs. La console distingue les fichiers retenus, en attente et rejetés avec leur motif. Les anciens rejets sont réévalués à la prochaine synchronisation.",
+        "Alkodiques guarantees French audio even without filename tags. The supplied TMDB ID allows translated or yearless titles; contradiction and playback checks remain active. The console distinguishes retained, pending and rejected files with reasons. Previous rejections are reconsidered on the next sync.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-05-addic7ed-account",
+    version: "0.2.37-remix.192.1",
     date: "2026-12-05",
     title: ["Sous-titres de séries avec Addic7ed", "TV subtitles with Addic7ed"],
     items: [

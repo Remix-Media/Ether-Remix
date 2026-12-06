@@ -15,12 +15,17 @@ import (
 // language cannot satisfy a required language. Keep raw search diagnostics in
 // pse_releases, but never retain a reusable locator outside the owner's rules.
 func (a *App) acceptReference(ctx context.Context, key core.RatingKey, r core.Release) (bool, error) {
+	reason, err := a.referenceSelectionReason(ctx, key, r)
+	return err == nil && reason == "", err
+}
+
+func (a *App) referenceSelectionReason(ctx context.Context, key core.RatingKey, r core.Release) (string, error) {
 	if strings.HasPrefix(r.IndexerID, "rss:") {
 		if a.collections == nil {
-			return false, nil
+			return "inactive_source", nil
 		}
 		if _, ok := a.collections.RSSIndexer(ctx, r.IndexerID); !ok {
-			return false, nil
+			return "inactive_source", nil
 		}
 	}
 	typ := core.TypeMovie
@@ -48,16 +53,19 @@ func (a *App) acceptReference(ctx context.Context, key core.RatingKey, r core.Re
 		if a.catalog != nil {
 			labels, err := a.catalog.ReleaseLabels(ctx, []core.RatingKey{key})
 			if err != nil {
-				return false, err
+				return "", err
 			}
 			original = labels[key].Language
 		}
-		return quality.Allow(a.db, key, typ, r, original), nil
+		if !quality.Allow(a.db, key, typ, r, original) {
+			return "quality_policy", nil
+		}
+		return "", nil
 	}
 	var exempt bool
 	err := a.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pse_lang_exempt WHERE title_key=?)`, int64(key)).Scan(&exempt)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	p := releasedb.Playable()
 	if p.Enabled {
@@ -66,14 +74,14 @@ func (a *App) acceptReference(ctx context.Context, key core.RatingKey, r core.Re
 			filter.Languages = nil
 		}
 		if !filter.Match(normalized) {
-			return false, nil
+			return "playable_filter", nil
 		}
 	}
 	f := frenchcat.Current()
 	if f.Enabled && f.Types[typ] && !exempt && len(f.Releases) > 0 {
 		if !(releasedb.Filter{Languages: f.Releases}).Match(normalized) {
-			return false, nil
+			return "french_catalogue_filter", nil
 		}
 	}
-	return true, nil
+	return "", nil
 }

@@ -3081,6 +3081,11 @@ func rejectIdentityMetadata(rel core.Release, t *core.Title, sreq core.SearchReq
 			}
 		}
 	}
+	// PSE-HOOK: same Alkodiques identity policy as import/reference retention.
+	// Probed runtime, audio and viewer policy checks remain downstream.
+	if releaseparse.TrustedAlkoAssociation(sreq, rel) {
+		return releaseparse.AssociationReason(sreq, rel)
+	}
 	// Title / obfuscation.
 	wantTitle := sreq.Title
 	miniseriesPart := 0

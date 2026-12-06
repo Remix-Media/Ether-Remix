@@ -32,7 +32,7 @@ Réglage manuel, hors assistant :
 | `PSE_ALKO` | désactivé | Active la source. Exige une clé. |
 | `PSE_ALKO_URL` | `http://stream-fusion:8080` | Adresse de l'API (http ou https, sans identifiants, paramètres ni fragment). |
 | `PSE_ALKO_KEY` | — | Clé de lecture (en-tête `alko-key`). Masquée ; jamais journalisée. |
-| `PSE_ALKO_LANG_FR` | oui | Ne garde que les fichiers FR, MULTi, VOSTFR ou aux sous-titres français, d'après le nom. |
+| `PSE_ALKO_LANG_FR` | oui | Compatibilité : les liens Alkodiques garantissent la VF ; aucun fichier n'est écarté pour une mention FR absente. |
 | `PSE_ALKO_INTERVAL` | 10 min | Délai entre deux synchronisations (minimum 2 min). |
 
 ## Fonctionnement
@@ -42,7 +42,7 @@ Réglage manuel, hors assistant :
 - **Relecture complète** si SFR l'impose (HTTP 410, `purge_seq` au-delà du repère, `last_seq` inférieur au repère, époque différente) ou si le journal reste invalide plus de deux cycles (au plus une fois toutes les 6 heures). Changer l'adresse de l'API repart de zéro.
 - **Publication** : seuls les titres **présents dans le catalogue** de Remix sont publiés, **tous les épisodes** compris (saison 0 comprise). Un titre qui entre au catalogue après la synchronisation est rattrapé : à chaque passage, Remix vérifie par lots de 500 les titres jamais vérifiés (au plus deux minutes par passage, puis chaque titre une fois tous les 30 jours).
 - **Même fichier, même identifiant** : les releases gardent l'identifiant et le GUID `sfr-alko:<playback_id>` des Alkodiques PostgreSQL, donc la lecture, les priorités (`resolver.verifiedFiles`) et la [bibliothèque de références](RELEASE_LIBRARY.fr.md) fonctionnent comme avant. La lecture PostgreSQL des Alkodiques n'est **ignorée** qu'une fois la source active (activée, adresse valide, clé présente) **et** une première lecture complète réussie : tant que SFR répond 404 (trop ancien), que la clé est refusée ou que la première synchronisation n'est pas terminée, l'ancien chemin continue. À la fin de cette première lecture, Remix retire les anciennes lignes PostgreSQL des Alkodiques (et leurs références) pour éviter les doublons ; les torrents SFR par PostgreSQL ne changent pas.
-- **Pistes audio** : le `media_info` de chaque fichier est décodé à la synchronisation (compact, dans la copie locale) et les langues des pistes audio sont retenues. Elles ne servent pas encore au filtre de langue, qui ne regarde que le nom du fichier. Un `media_info` absent ou illisible est ignoré sans erreur.
+- **Pistes audio** : le `media_info` de chaque fichier est décodé à la synchronisation (compact, dans la copie locale) et les langues des pistes audio sont retenues. La VF est garantie par la source et ajoutée aux langues de la release, indépendamment du nom. Les autres sources conservent leurs règles de langue. Un `media_info` absent ou illisible est ignoré sans erreur.
 
 ## Sécurité
 
@@ -50,7 +50,7 @@ La recherche de cette source n'est jamais mise en cache (le cache de recherche d
 
 ## Diagnostic
 
-La carte affiche le nombre de fichiers (films et épisodes), le nombre de fichiers publiés pour votre catalogue, l'état du journal, la dernière synchronisation et la dernière erreur. **Synchroniser maintenant** déclenche un passage.
+La carte affiche le nombre de fichiers (films et épisodes), les fichiers retenus pour votre catalogue, ceux en attente de rapprochement et les rejets par motif, l'état du journal, la dernière synchronisation et la dernière erreur. **Synchroniser maintenant** déclenche un passage.
 
 | Message | Cause |
 | --- | --- |
@@ -74,7 +74,7 @@ Dans la carte Alkodiques, deux réglages indépendants, **désactivés par défa
 - **Source désactivée ou sans titre publié** : le filtre reste sans effet et la carte le signale.
 - **Import des fiches** : les titres du miroir absents du catalogue sont demandés à TMDB, six à la fois, en tâche de fond : le débit est celui du limiteur TMDB d'Ether et la navigation garde la priorité. L'import se met en pause pendant les lectures et publie les nouveaux titres toutes les deux minutes. L'import reprend après un redémarrage ; un titre introuvable est redemandé après 30 jours. La carte indique les fiches à importer, importées, introuvables, en erreur et importées sans fichier retenu.
 - **Après désactivation** : les fiches importées restent au catalogue. Celles qui passent les seuils d'Ether y apparaissent comme les autres.
-- **Limites** : les fichiers écartés par les règles de rapprochement ou de langue ne font pas apparaître leur titre. Un titre affiché n'est pas forcément lisible avec les Alkodiques : un fichier rattaché au mauvais titre (écarté à la lecture, par exemple sur sa durée) ou au-dessus de la résolution maximale du profil compte pour l'affichage. Les collections dont les règles se calculent sur le catalogue n'incluent pas les titres sous les seuils, et les collections de sorties à venir ou mixtes ne sont pas filtrées. La filmographie d'un acteur dans Plex et les décomptes de franchises ne sont pas filtrés, et la recherche descriptive (IA) suit le réglage de la bibliothèque.
+- **Limites** : les fichiers écartés par les règles de rapprochement ou de sélection ne font pas apparaître leur titre. Un titre affiché n'est pas forcément lisible avec les Alkodiques : un fichier rattaché au mauvais titre (écarté à la lecture, par exemple sur sa durée) ou au-dessus de la résolution maximale du profil compte pour l'affichage. Les collections dont les règles se calculent sur le catalogue n'incluent pas les titres sous les seuils, et les collections de sorties à venir ou mixtes ne sont pas filtrées. La filmographie d'un acteur dans Plex et les décomptes de franchises ne sont pas filtrés, et la recherche descriptive (IA) suit le réglage de la bibliothèque.
 
 ## Choix par bibliothèque Ether
 
@@ -117,3 +117,11 @@ Avec l’import SFR ou Alkodiques, laissez la recherche automatique de fond dés
 Choisissez Films, Séries ou Films & séries, puis ajoutez éventuellement des collections pour les recommandations. Modifier ou retirer ces collections ne réduit pas le catalogue de la bibliothèque. Plex conserve ses rangées dans Recommandé ; Jellyfin conserve ses collections ; Stremio propose un catalogue intégral par type en plus des rangées sélectionnées. Les bibliothèques existantes restent en mode **Titres des collections**, avec leur comportement habituel. Le plafond des collections elles-mêmes reste inchangé.
 
 « Intégral » désigne tous les titres Alkodiques reconnus localement, pas tous les fichiers bruts du serveur SFR : les titres sans correspondance ou métadonnées locales ne peuvent pas encore être affichés. Les règles de visibilité, de langue, de disponibilité et de contrôle parental continuent de s’appliquer. Une série peut apparaître avec un seul épisode disponible. Si la source Alkodiques est désactivée, cette bibliothèque reste vide. L’aperçu **Contenus visibles** compte le catalogue intégral avant et après les règles de visibilité ; les filtres propres au spectateur sont ensuite appliqués dans son client.
+
+## Rapprochement et réévaluation
+
+Pour la source API Alkodiques uniquement, le TMDB fourni par StreamFusion fait foi lorsque le titre du fichier diffère de la fiche ou que l'année est absente. Les contradictions explicites d'identifiant, d'année, de type ou de numéro d'épisode restent bloquantes, ainsi que les collections ambiguës. Les contrôles de durée et de pistes lors de la lecture restent actifs : un fichier retenu ne garantit pas une lecture réussie.
+
+La sélection selon les réglages du propriétaire précède la publication. Un fichier n'est marqué retenu qu'après l'enregistrement de sa référence chiffrée ; une erreur d'écriture interrompt le passage et permet sa reprise. Le miroir garde les fichiers rejetés avec leur motif, sans exposer leurs liens. Les fichiers sans fiche locale restent en attente.
+
+La prochaine synchronisation réévalue automatiquement les fichiers jugés avec les anciennes règles, par lots et avec reprise après redémarrage, sans relire tout le catalogue distant. Les changements de règles de qualité, de filtre du catalogue et de disponibilité déclenchent aussi cette réévaluation. Le bouton **Synchroniser maintenant** permet de lancer le passage.

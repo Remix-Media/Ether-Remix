@@ -49,14 +49,17 @@ func AssociationReason(req core.SearchRequest, r core.Release) string {
 			titleOK = titleOK || associationTitleMatches(info.Title, req.Title+" "+req.OriginalTitle) || associationTitleMatches(info.Title, req.OriginalTitle+" "+req.Title)
 		}
 	}
-	if !titleOK {
+	// PSE-HOOK: the Alkodiques API supplies verified TMDB associations.
+	// Only this built-in file source may omit filename title/year evidence.
+	trustedAlko := TrustedAlkoAssociation(req, r)
+	if !titleOK && !trustedAlko {
 		return "unconfirmed_title"
 	}
 	if req.Type == core.TypeMovie {
 		if info.Year != 0 && req.Year != 0 && info.Year != req.Year {
 			return "year_conflict"
 		}
-		if info.Year == 0 || req.Year == 0 {
+		if !trustedAlko && (info.Year == 0 || req.Year == 0) {
 			return "unconfirmed_year"
 		}
 	} else {
@@ -81,4 +84,11 @@ func associationTitleMatches(a, b string) bool {
 	a = strings.ReplaceAll(NormalizeTitle(a), " ", "")
 	b = strings.ReplaceAll(NormalizeTitle(b), " ", "")
 	return a != "" && a == b
+}
+
+// TrustedAlkoAssociation is restricted to the built-in verified API source.
+// Echoed search identifiers and other HTTP providers are not evidence.
+func TrustedAlkoAssociation(req core.SearchRequest, r core.Release) bool {
+	return r.IndexerID == "remix-alko" && core.IsVerifiedFile(r) && r.InfoHash == "" && r.MagnetURL == "" &&
+		r.ReportedTitleIDs().TMDB > 0 && r.ReportedTitleIDs().TMDB == req.IDs.TMDB
 }

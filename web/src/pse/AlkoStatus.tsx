@@ -5,6 +5,31 @@ import { getLocale } from "../i18n";
 
 const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
 
+export function alkoRejectionText(reason: string): string {
+  const labels: Record<string, [string, string]> = {
+    invalid_file: ["Fichier ou lien invalide", "Invalid file or link"],
+    episode_out_of_bounds: ["Numéro d'épisode hors limites", "Episode number out of bounds"],
+    missing_catalogue_identity: [
+      "Identité du catalogue indisponible",
+      "Catalogue identity unavailable",
+    ],
+    identifier_conflict: ["Identifiants contradictoires", "Conflicting identifiers"],
+    year_conflict: ["Année contradictoire", "Conflicting year"],
+    episode_conflict: ["Épisode contradictoire", "Conflicting episode"],
+    media_type_conflict: ["Type de média contradictoire", "Conflicting media type"],
+    ambiguous_collection: ["Collection ambiguë", "Ambiguous collection"],
+    placeholder: ["Résultat factice", "Placeholder result"],
+    quality_policy: ["Règles de qualité", "Quality rules"],
+    playable_filter: ["Filtre de disponibilité", "Availability filter"],
+    french_catalogue_filter: ["Filtre français du catalogue", "French catalogue filter"],
+    unconfirmed_title: ["Titre non confirmé", "Unconfirmed title"],
+    unconfirmed_year: ["Année non confirmée", "Unconfirmed year"],
+    unconfirmed_series_year: ["Année de série non confirmée", "Unconfirmed series year"],
+  };
+  const label = labels[reason];
+  return label ? L(...label) : L("Autre rejet", "Other rejection");
+}
+
 export interface AlkoState {
   state: "idle" | "syncing" | "error";
   phase?: "full" | "incremental" | "publish";
@@ -13,6 +38,9 @@ export interface AlkoState {
   movies: number;
   episodes: number;
   published: number;
+  pending?: number;
+  rejected?: number;
+  reasons?: Record<string, number>;
   last?: number;
   lastFull?: number;
   journal?: "ok" | "waiting" | "inactive";
@@ -255,11 +283,22 @@ export function AlkoStatus({ status }: { status?: Record<string, unknown> }) {
             <Badge variant={state.files ? "success" : "warning"}>{L("Miroir", "Mirror")}</Badge>
             <span className="text-fg-muted">
               {L(
-                `${state.files} fichiers (${state.movies} films, ${state.episodes} épisodes) · ${state.published} publiés pour votre catalogue`,
-                `${state.files} files (${state.movies} movies, ${state.episodes} episodes) · ${state.published} published for your catalogue`,
+                `${state.files} fichiers (${state.movies} films, ${state.episodes} épisodes) · ${state.published} retenus pour votre catalogue`,
+                `${state.files} files (${state.movies} movies, ${state.episodes} episodes) · ${state.published} retained for your catalogue`,
               )}
             </span>
           </li>
+          <li className="text-fg-muted">
+            {L(
+              `${state.pending ?? 0} en attente de rapprochement · ${state.rejected ?? 0} rejetés`,
+              `${state.pending ?? 0} awaiting association · ${state.rejected ?? 0} rejected`,
+            )}
+          </li>
+          {Object.entries(state.reasons ?? {}).map(([reason, count]) => (
+            <li key={reason} className="text-fg-muted">
+              {alkoRejectionText(reason)} : {count}
+            </li>
+          ))}
           <li className="flex flex-wrap items-center gap-2">
             <Badge variant={journalVariant}>{L("Journal", "Journal")}</Badge>
             <span className="text-fg-muted">{journalLabel}</span>
@@ -267,9 +306,7 @@ export function AlkoStatus({ status }: { status?: Record<string, unknown> }) {
           <li className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary">{L("Langue", "Language")}</Badge>
             <span className="text-fg-muted">
-              {state.langFR
-                ? L("FR, MULTi et VOSTFR seulement", "French, MULTi and VOSTFR only")
-                : L("Toutes les langues", "All languages")}
+              {L("VF garantie par la source Alkodiques", "French audio guaranteed by Alkodiques")}
               {" · "}
               {L(
                 `intervalle : ${Math.round(state.every / 60)} min · dernière relecture complète : ${when(state.lastFull)}`,

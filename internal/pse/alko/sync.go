@@ -58,13 +58,14 @@ var errRestart = errors.New("relecture à recommencer")
 
 // Service est la source Alkodiques active : miroir, synchronisation, recherche.
 type Service struct {
-	Settings  Settings
-	DB        *sql.DB
-	Log       *slog.Logger
-	Now       func() time.Time
-	Seal      func(string) (string, error)
-	Open      func(string) (string, error)
-	Publisher Publisher
+	Settings           Settings
+	DB                 *sql.DB
+	Log                *slog.Logger
+	Now                func() time.Time
+	Seal               func(string) (string, error)
+	Open               func(string) (string, error)
+	Publisher          Publisher
+	SelectionSignature func() string
 	// Idle attend la fin des lectures en cours ; nil : jamais d'attente.
 	Idle func(context.Context) error
 	// HTTP remplace le client réseau (tests).
@@ -339,11 +340,11 @@ func (s *Service) checkSource(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if pub != s.Settings.publishSignature() {
+	if pub != s.publishSignature() {
 		if _, err := s.DB.ExecContext(ctx, `DELETE FROM pse_alko_checked`); err != nil {
 			return err
 		}
-		return s.st().set(ctx, "pub_sig", s.Settings.publishSignature())
+		return s.st().set(ctx, "pub_sig", s.publishSignature())
 	}
 	return nil
 }
@@ -699,7 +700,7 @@ func (s *Service) apply(ctx context.Context, elems []Element, gen int64) error {
 	}
 	var same []string
 	var changed, retry []row
-	sig := s.Settings.publishSignature()
+	sig := s.publishSignature()
 	for _, r := range rows {
 		if p, ok := prior[r.ID]; ok && p.Hash == r.Hash {
 			same = append(same, r.ID)
@@ -759,13 +760,13 @@ func (s *Service) publish(ctx context.Context, files []releasedb.AlkoFile, prior
 		case state.State == releasedb.AlkoPublished:
 			upd = append(upd, published{ID: f.ID, Pub: pubPublished, RelID: state.ReleaseID, TitleKey: int64(state.TitleKey)})
 		default:
-			upd = append(upd, published{ID: f.ID, Pub: pubSkipped})
+			upd = append(upd, published{ID: f.ID, Pub: pubSkipped, Reason: state.Reason})
 		}
 	}
 	if err := s.Publisher.Forget(ctx, gone); err != nil {
 		return err
 	}
-	if err := s.st().setPublished(ctx, s.Settings.publishSignature(), upd); err != nil {
+	if err := s.st().setPublished(ctx, s.publishSignature(), upd); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -858,7 +859,7 @@ func (s *Service) catchUp(ctx context.Context) error {
 		return nil
 	}
 	s.setPhase("publish", 0)
-	sig := s.Settings.publishSignature()
+	sig := s.publishSignature()
 	var spent time.Duration
 	checked, saved := 0, 0
 	for range catchBatches {
@@ -975,4 +976,13 @@ func parseMediaInfo(raw *string) (sql.NullString, string) {
 		return sql.NullString{}, ""
 	}
 	return sql.NullString{String: string(b), Valid: true}, strings.Join(langs, ",")
+}
+
+// Include owner selection rules so previously rejected files are reconsidered.
+func (s *Service) publishSignature() string {
+	sig := s.Settings.publishSignature()
+	if s.SelectionSignature != nil {
+		sig += "|selection=" + s.SelectionSignature()
+	}
+	return sig
 }

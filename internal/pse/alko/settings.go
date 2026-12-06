@@ -25,7 +25,7 @@ type Settings struct {
 	Enabled bool
 	URL     string        // PSE_ALKO_URL : jamais d'identifiants, de paramètres ni de fragment
 	Key     string        // PSE_ALKO_KEY : jamais affichée, jamais journalisée
-	LangFR  bool          // PSE_ALKO_LANG_FR : FR / MULTi / VOSTFR seulement
+	LangFR  bool          // PSE_ALKO_LANG_FR : compatibilité, VF garantie par la source
 	Every   time.Duration // PSE_ALKO_INTERVAL
 }
 
@@ -93,5 +93,5 @@ func (s Settings) sourceSignature() string {
 // publishSignature résume ce qui décide de la publication d'un fichier : un
 // changement fait réévaluer les fichiers déjà jugés.
 func (s Settings) publishSignature() string {
-	return "v1|lang=" + strconv.FormatBool(s.LangFR)
+	return "v2-tmdb-vf|lang=" + strconv.FormatBool(s.LangFR)
 }

@@ -248,7 +248,7 @@ func TestLanguageSettingChangeReevaluates(t *testing.T) {
 	e.f.put(movie(1, 42, "Film.2020.GERMAN.1080p.mkv"), "I")
 	e.f.put(movie(2, 42, movieName), "I")
 	e.mustSync()
-	if e.releases(film) != 1 {
+	if e.releases(film) != 2 {
 		t.Fatalf("filtre FR : %d", e.releases(film))
 	}
 	e.svc.Settings.LangFR = false
@@ -258,7 +258,7 @@ func TestLanguageSettingChangeReevaluates(t *testing.T) {
 	}
 	e.svc.Settings.LangFR = true
 	e.mustSync()
-	if e.releases(film) != 1 {
+	if e.releases(film) != 2 {
 		t.Fatalf("filtre réactivé : %d", e.releases(film))
 	}
 }
@@ -323,7 +323,7 @@ func TestSearchLocalOnlyAndVerifiedFiles(t *testing.T) {
 	ctx := context.Background()
 
 	rs, err := e.svc.Search(ctx, core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{TMDB: 42}})
-	if err != nil || len(rs) != 1 {
+	if err != nil || len(rs) != 2 {
 		t.Fatalf("film : %v %v", rs, err)
 	}
 	r := rs[0]
@@ -643,5 +643,44 @@ func TestFirstFullReadDropsPostgresDuplicates(t *testing.T) {
 	}
 	if e.releases(film) != 1 {
 		t.Fatal("la source API n'a pas publié")
+	}
+}
+
+func TestOldRulesAndSelectionChangesReevaluateWithoutFullRead(t *testing.T) {
+	e := newEnv(t)
+	e.catalog("movie", 42, "Film")
+	e.f.put(movie(1, 42, "English.Title.1080p.mkv"), "I")
+	e.f.put(movie(2, 42, "Film.1999.1080p.mkv"), "I")
+	e.f.put(movie(3, 777, "Absent.1080p.mkv"), "I")
+	e.mustSync()
+	ctx := t.Context()
+	if _, err := e.db.Exec(`UPDATE pse_alko_files SET pub=2,pub_sig='v1|lang=true',pub_reason='' WHERE tmdb=42`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.st().set(ctx, "pub_sig", "v1|lang=true"); err != nil {
+		t.Fatal(err)
+	}
+	before := e.f.calls["/api/alko/v1/catalogue"]
+	e.mustSync()
+	st := e.svc.Status(ctx)
+	if st.Published != 1 || st.Rejected != 1 || st.Pending != 1 || st.Reasons["year_conflict"] != 1 {
+		t.Fatalf("states: %+v", st)
+	}
+	if e.f.calls["/api/alko/v1/catalogue"] != before {
+		t.Fatal("full remote reread")
+	}
+	pub := e.svc.Publisher.(*releasedb.AlkoPublisher)
+	pub.Select = func(context.Context, core.RatingKey, core.Release) (string, error) { return "quality_policy", nil }
+	e.svc.SelectionSignature = func() string { return "changed" }
+	e.mustSync()
+	st = e.svc.Status(ctx)
+	if st.Published != 0 || st.Rejected != 2 || st.Reasons["quality_policy"] != 1 {
+		t.Fatalf("selection: %+v", st)
+	}
+	pub.Select = nil
+	e.svc.SelectionSignature = func() string { return "restored" }
+	e.mustSync()
+	if st = e.svc.Status(ctx); st.Published != 1 || st.Rejected != 1 {
+		t.Fatalf("restored: %+v", st)
 	}
 }

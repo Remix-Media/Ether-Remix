@@ -9,20 +9,23 @@ import (
 // Status est l'état de la source pour la console. Ni adresse, ni clé, ni lien
 // n'y figurent ; l'erreur est un code générique.
 type Status struct {
-	State     string `json:"state"`           // idle, syncing, error
-	Phase     string `json:"phase,omitempty"` // full, incremental, publish
-	Read      int    `json:"read,omitempty"`  // fichiers lus pendant la lecture complète
-	Files     int    `json:"files"`
-	Movies    int    `json:"movies"`
-	Episodes  int    `json:"episodes"`
-	Published int    `json:"published"`
-	Last      int64  `json:"last,omitempty"`
-	LastFull  int64  `json:"lastFull,omitempty"`
-	Journal   string `json:"journal,omitempty"` // ok, waiting, inactive
-	Seq       int64  `json:"seq,omitempty"`
-	LangFR    bool   `json:"langFR"`
-	Every     int64  `json:"every"` // secondes
-	Error     string `json:"error,omitempty"`
+	Pending   int            `json:"pending"`
+	Rejected  int            `json:"rejected"`
+	Reasons   map[string]int `json:"reasons,omitempty"`
+	State     string         `json:"state"`           // idle, syncing, error
+	Phase     string         `json:"phase,omitempty"` // full, incremental, publish
+	Read      int            `json:"read,omitempty"`  // fichiers lus pendant la lecture complète
+	Files     int            `json:"files"`
+	Movies    int            `json:"movies"`
+	Episodes  int            `json:"episodes"`
+	Published int            `json:"published"`
+	Last      int64          `json:"last,omitempty"`
+	LastFull  int64          `json:"lastFull,omitempty"`
+	Journal   string         `json:"journal,omitempty"` // ok, waiting, inactive
+	Seq       int64          `json:"seq,omitempty"`
+	LangFR    bool           `json:"langFR"`
+	Every     int64          `json:"every"` // secondes
+	Error     string         `json:"error,omitempty"`
 }
 
 // Status lit l'état courant (sans contacter SFR).
@@ -33,6 +36,7 @@ func (s *Service) Status(ctx context.Context) Status {
 		var c Counts
 		if json.Unmarshal([]byte(v), &c) == nil {
 			out.Files, out.Movies, out.Episodes, out.Published = c.Files, c.Movies, c.Episodes, c.Published
+			out.Pending, out.Rejected, out.Reasons = c.Pending, c.Rejected, c.Reasons
 		}
 	}
 	out.Last, _ = st.int(ctx, "last")
