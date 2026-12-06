@@ -1,8 +1,12 @@
-# Torrent client (qBittorrent, rTorrent / ruTorrent)
+# Torrent client (qBittorrent, Hydranos, rTorrent / ruTorrent)
 
 Option under **Sources → Torrent client**, off by default. Remix sends torrent releases found on your indexers (Prowlarr, Jackett) to your BitTorrent client, then plays them once downloaded: movies, shows, anime and music. Up to three clients.
 
 Unlike debrid accounts, **files are stored on the client's disk** and seeded within your limits. Remix never deletes a torrent or a file.
+
+**Hydranos** is available under Sources > BitTorrent clients, with an API key or admin credentials. [Official project](https://github.com/Kheopsian/Hydranos) · [Aerya fork](https://github.com/Aerya/Hydranos): per-engine client spoofing and a gateway to existing Gluetun instances per engine (multiple VPNs or direct engines). The official project already has per-engine VPN features. [Setup](TORRENT.en.md).
+
+Select **Hydranos** (`PSE_TORRENT_CLIENT=hydranos`), enter its UI address, e.g. `http://hydranos:8199` (without `/api/v2`), then its key under **qBittorrent / Hydranos API key** (`PSE_TORRENT_KEY`). The key from **Config > Account** is sent in the `X-Api-Key` header, never in the URL. Admin credentials in the address are also supported through a session. The same setup applies to clients 2 and 3. Remix uses the qBittorrent-compatible API for categories, share limits, status, files and cross-seed tags. Configure engine placement in Hydranos categories; Remix does not configure VPNs.
 
 ## Shared folder: required for playback
 
@@ -24,7 +28,7 @@ When Remix does not see the folder at the client's path, fill in **Folder mappin
 
 - **qBittorrent**: web UI address.
   - With credentials: `http://user:password@qbittorrent:8080`.
-  - With an **API key** (qBittorrent 5.2 and later, *Options › Web UI › API key*): address without credentials, key in **qBittorrent API key**.
+  - With an **API key** (qBittorrent 5.2 and later, *Options › Web UI › API key*): address without credentials, key in **qBittorrent / Hydranos API key**.
   - With nothing, when qBittorrent bypasses authentication on the local network.
 - **rTorrent / ruTorrent**: XML-RPC address, `http://user:password@rutorrent/RPC2` or ruTorrent's `…/plugins/rpc/rpc.php`. rTorrent has no API key.
 
@@ -37,9 +41,9 @@ Main client (`PSE_TORRENT_…`); clients 2 and 3 in their own blocks (`PSE_TORRE
 | Setting | Variable | Purpose |
 |---|---|---|
 | Enable | `PSE_TORRENT=on` | Off by default. Clients 2 and 3: `PSE_TORRENT2=on`, `PSE_TORRENT3=on`. |
-| Client | `PSE_TORRENT_CLIENT` | `qbittorrent` (default) or `rtorrent`. |
+| Client | `PSE_TORRENT_CLIENT` | `qbittorrent` (default), `hydranos` or `rtorrent`. |
 | Client address | `PSE_TORRENT_URL` | See “Connecting to the client”. |
-| qBittorrent API key | `PSE_TORRENT_KEY` | Replaces the credentials (qBittorrent 5.2 and later). |
+| qBittorrent / Hydranos API key | `PSE_TORRENT_KEY` | Replaces the credentials (qBittorrent 5.2 and later, or Hydranos). |
 | Ratio | `PSE_TORRENT_RATIO` | E.g. `1`. Empty: the client's setting. |
 | Seeding time | `PSE_TORRENT_SEED_TIME` | E.g. `72h`. Empty: the client's setting. |
 | Download folder | `PSE_TORRENT_SAVE_PATH` | Path as seen by the client. Empty: the client's own. Also used to measure free space. |

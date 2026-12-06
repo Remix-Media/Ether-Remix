@@ -347,7 +347,44 @@ export function RemixSources({
             <IPTVProviders sourceParam="iptvSource" />
           </CollapsibleBlock>
         ) : null}
-        {category === "torrent" ? torrent : null}
+        {category === "torrent" ? (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-border p-4 text-sm space-y-2">
+              <p>
+                <strong>Hydranos</strong> ·{" "}
+                {L(
+                  "Client BitTorrent compatible avec Remix via son API qBittorrent. Sélectionnez Hydranos ci-dessous, puis renseignez son adresse et sa clé d’API ou les identifiants administrateur.",
+                  "BitTorrent client compatible with Remix through its qBittorrent API. Select Hydranos below, then enter its address and API key or admin credentials.",
+                )}
+              </p>
+              <p className="flex flex-wrap gap-4">
+                <a
+                  className="underline"
+                  href="https://github.com/Kheopsian/Hydranos"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {L("Hydranos officiel (Kheopsian)", "Official Hydranos (Kheopsian)")}
+                </a>
+                <a
+                  className="underline"
+                  href="https://github.com/Aerya/Hydranos"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {L("Fork Hydranos d’Aerya", "Aerya’s Hydranos fork")}
+                </a>
+              </p>
+              <p className="text-fg-muted">
+                {L(
+                  "Le fork Aerya ajoute le client spoofing par moteur et une passerelle vers des Gluetun existants par moteur, pour utiliser plusieurs VPN ou garder certains moteurs en direct. Le projet officiel propose déjà des fonctions VPN par moteur.",
+                  "Aerya’s fork adds per-engine client spoofing and a gateway to existing Gluetun instances per engine, to use multiple VPNs or keep some engines on a direct connection. The official project already provides per-engine VPN features.",
+                )}
+              </p>
+            </div>
+            {torrent}
+          </div>
+        ) : null}
         {category === "amule" ? amule : null}
         {category === "slskd" ? slskd : null}
         {category === "xdcc" ? xdcc : null}

@@ -37,7 +37,7 @@ type Settings struct {
 // client supplémentaire n (PSE_TORRENT2_…, PSE_TORRENT3_…).
 type ClientConf struct {
 	N        int    // 1, 2 ou 3
-	Kind     string // qbittorrent ou rtorrent
+	Kind     string // qbittorrent, hydranos ou rtorrent
 	URL      string // adresse, identifiants compris
 	Key      string // clé d'API (qBittorrent 5.2 et suivants)
 	SavePath string // dossier côté client
@@ -119,7 +119,7 @@ func loadClient(n int) (ClientConf, bool) {
 		Key:      strings.TrimSpace(pseenv.Get(p + "KEY")),
 		SavePath: strings.TrimSpace(pseenv.Get(p + "SAVE_PATH")),
 	}
-	if c.Kind != "rtorrent" {
+	if c.Kind != "rtorrent" && c.Kind != "hydranos" {
 		c.Kind = "qbittorrent"
 	}
 	c.PathMap, _ = ParsePathMap(pseenv.Get(p + "PATH_MAP"))
@@ -294,12 +294,18 @@ func (c ClientConf) NewClient(hc *http.Client) (Client, error) {
 	if c.Kind == "rtorrent" {
 		return NewRTorrent(c.URL, hc)
 	}
+	if c.Kind == "hydranos" {
+		return NewHydranos(c.URL, c.Key, hc)
+	}
 	return NewQBittorrent(c.URL, c.Key, hc)
 }
 
 // Label est le nom affiché du client : « qBittorrent », « Client 2 (rTorrent) ».
 func (c ClientConf) Label() string {
 	name := "qBittorrent"
+	if c.Kind == "hydranos" {
+		name = "Hydranos"
+	}
 	if c.Kind == "rtorrent" {
 		name = "rTorrent"
 	}

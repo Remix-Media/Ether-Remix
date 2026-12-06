@@ -33,6 +33,8 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 
 - **Shelfmark au choix** : utilisez-le à la place de ReadMeABook pour envoyer des demandes de livres audio français ; le choix de la release reste dans Shelfmark.
 
+- **Hydranos** est proposé dans Sources > Clients BitTorrent, avec clé d’API ou identifiants administrateur. [Projet officiel](https://github.com/Kheopsian/Hydranos) · [Fork Aerya](https://github.com/Aerya/Hydranos) : client spoofing par moteur et passerelle vers des Gluetun existants par moteur (plusieurs VPN ou moteurs en direct). Le projet officiel possède déjà des fonctions VPN par moteur. [Configuration](docs/pse/TORRENT.fr.md).
+
 ## En images
 
 Captures d’une installation réelle, avec ses sources et bibliothèques configurées.
