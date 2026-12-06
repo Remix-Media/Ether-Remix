@@ -144,7 +144,7 @@ func ProxyFunc(cap Capability) func(*http.Request) (*url.URL, error) {
 		if proxy, selected, err := selectedSourceProxy(req); selected {
 			return proxy, err
 		}
-		return Current().selectProxy(req, cap)
+		return requestPolicy(req).selectProxy(routingRequest(req), cap)
 	}
 }
 

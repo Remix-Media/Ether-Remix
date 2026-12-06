@@ -776,7 +776,7 @@ describe("Play timeline drawer", () => {
     Object.assign(navigator, { clipboard: { writeText } });
 
     const cause =
-      "every release failed (3 tried): open Blade.Runner.2049.2160p: news.primary: 430 no such article";
+      "AllDebrid NO_SERVER : IP de sortie mesurée 203.0.113.42 (route MediaFlow, sonde 2026-12-06T14:00:00Z): Servers are not allowed";
     const startedSec = 1_763_400_000;
     const calls: string[] = [];
 

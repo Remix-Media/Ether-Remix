@@ -43,6 +43,12 @@ Le conteneur Remix doit pouvoir joindre le proxy, notamment via un réseau Docke
 
 Le test de connexion dans Général est disponible après enregistrement et utilise la configuration enregistrée côté serveur. Son IP est celle d’une sonde générale : un résultat réussi ne prouve pas qu’AllDebrid emprunte cette route ou accepte cette IP. Les routes AllDebrid enregistrées affichent, pour chaque compte actif, la priorité réelle : proxy du compte, sinon MediaFlow, sinon proxy global avec **Services et flux de débridage** activé. Les exclusions de destinations restent applicables au proxy global. Modifier le formulaire efface le résultat précédent, y compris si le test était encore en cours.
 
+## IP de sortie dans l’historique
+
+Lors d’un refus `NO_SERVER`, Remix ajoute au message visible dans **Activité > Historique** l’IP mesurée sur la route API, la route (proxy du compte, MediaFlow, proxy global ou directe) et l’heure UTC de la sonde. La mesure utilise `https://api64.ipify.org` avec la politique de routage de l’appel refusé, y compris ses exclusions ; elle ne transmet ni clé AllDebrid, ni cookie, ni lien de média. Le diagnostic dure au plus deux secondes et ne lance au plus qu’une sonde par minute et par instance de fournisseur. Un échec ou une limitation affiche "IP de sortie non mesurée", sans réutiliser une ancienne IP.
+
+AllDebrid ne renvoie pas l’IP dans cette erreur : l’adresse affichée est une mesure de la route, pas une confirmation de l’adresse vue par AllDebrid. Un VPN à sorties variables ou un routage différent selon la destination peut donner une autre adresse. Les anciens refus ne peuvent pas être complétés rétroactivement. L’IP du lecteur n’est pas utilisée pour ce diagnostic. Une lecture déjà en pause peut conserver le diagnostic horodaté du refus initial.
+
 ## Vérifications
 
 1. Vérifiez l’IP de sortie de Gluetun puis celle de MediaFlow (`/proxy/ip`, authentification `api_password` dans l’en-tête). Elles doivent correspondre à la sortie choisie.

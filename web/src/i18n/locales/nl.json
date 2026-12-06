@@ -2196,7 +2196,6 @@
   "m_0643a12e17aa72": "Niet gerapporteerd door deze hardware",
   "m_0643a740c5f9c9": "De volgende aflevering start snel in een gewoon huishouden.",
   "m_064453b3cc3482": "Instantie",
-  "m_0645266cccce67": "Gesplitste tunnel werkt",
   "m_06475ac8d34b84": "Ether {version}",
   "m_064a1ab5bd5313": "Neem de identiteit, kijkers en instellingen van het cluster over. De bestaande geschiedenis van deze server wordt niet samengevoegd.",
   "m_064a89e6bb3e31": "Lokale poort, cachepaden en transcoderingsinstellingen blijven op deze machine. De oorspronkelijke SQLite-database blijft in je gegevensmap staan.",
@@ -2396,7 +2395,6 @@
   "m_06dd435866d846": "Streamingdiensten",
   "m_06dea04cfc1d12": "Usenet (Newznab)",
   "m_06deba0b5ab978": "Geblokkeerd",
-  "m_06decc4acd7c82": "Bronnen gebruiken {ip}",
   "m_06df4abeb859c2": {
     "one": "{count} kanaal · nog niet in gebruik",
     "other": "{count} kanalen · nog geen in gebruik"
@@ -3369,7 +3367,6 @@
   "m_09bc1acd36ca4a": "Geen waarde nodig",
   "m_09bc4612d6a113": "Apparaten of apps kiezen",
   "m_09bcb524cf9150": "Heeft compileerfouten",
-  "m_09bcf86e4a05a4": "Verbinding geslaagd",
   "m_09bfaed1f837c2": "Definitie",
   "m_09bfc7da7429b3": "SubDL beheren",
   "m_09bfd82959f8d2": "Ingebouwd",
@@ -3920,7 +3917,6 @@
   },
   "m_0b46dbaeba1f0b": "{date}: maand",
   "m_0b47933c7ed907": "Gebruikt door",
-  "m_0b47cf3dcec330": "Bronnen en Plex gebruiken hetzelfde adres. Een gesplitste tunnel hoort twee verschillende adressen te tonen.",
   "m_0b4bb06005a237": "Accounts waarmee je kunt aanmelden.",
   "m_0b4c26c4337897": "Maximaal bewaren",
   "m_0b4c807f3ccdc0": "Stel hier je account in: {link}",
