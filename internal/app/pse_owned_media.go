@@ -31,10 +31,8 @@ func (a *App) ownedMedia() {
 func (a *App) startOwnedMedia() {
 	a.ownedMedia()
 	rt := pseRuntimeOf(a)
-	ctx, cancel := context.WithCancel(context.Background())
-	a.closers = append(a.closers, cancel)
 	run := func(kick <-chan struct{}, fn func(context.Context) error) {
-		go func() {
+		a.background.start(func(ctx context.Context) {
 			timer := time.NewTicker(time.Hour)
 			defer timer.Stop()
 			for {
@@ -44,6 +42,9 @@ func (a *App) startOwnedMedia() {
 				if err != nil && ctx.Err() == nil {
 					a.log.Warn("synchronisation des médias personnels", "err", err)
 				}
+				if ctx.Err() != nil {
+					return
+				}
 				a.reloadOwnedMusic()
 				select {
 				case <-ctx.Done():
@@ -52,7 +53,7 @@ func (a *App) startOwnedMedia() {
 				case <-kick:
 				}
 			}
-		}()
+		})
 	}
 	run(rt.localKick, rt.local.Scan)
 	run(rt.ibKick, func(ctx context.Context) error {

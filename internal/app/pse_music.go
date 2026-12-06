@@ -26,11 +26,9 @@ func (a *App) mountPSEMusic(mux *http.ServeMux) {
 	// Account and priority changes must invalidate music links as well.
 	a.cfg.Subscribe(func(config.Config) { rt.reloadMusic(a) })
 	a.startPSEPlaylists(rt)
-	ctx, cancel := context.WithCancel(context.Background()) // envoi des écoutes à Last.fm
-	a.closers = append(a.closers, cancel)
-	go rt.scrobbler(a).Run(ctx)
-	go rt.statistics.Run(ctx)
-	go rt.addons.Run(ctx, func() bool { return rt.music.Load() != nil })
+	a.background.start(rt.scrobbler(a).Run)
+	a.background.start(rt.statistics.Run)
+	a.background.start(func(ctx context.Context) { rt.addons.Run(ctx, func() bool { return rt.music.Load() != nil }) })
 	mux.Handle("/rest/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		srv := rt.music.Load()
 		if srv == nil {
@@ -82,11 +80,9 @@ func (a *App) newPSEMusic(cfg music.Settings) *music.Server {
 // Last.fm des spectateurs, à la cadence PSE_MUSIC_PLAYLISTS_HOURS, tant que
 // la musique est active.
 func (a *App) startPSEPlaylists(rt *pseRuntime) {
-	ctx, cancel := context.WithCancel(context.Background())
-	a.closers = append(a.closers, cancel)
 	sync := rt.playlistSync(a)
 	flows := &music.PlaylistAPI{Sync: sync, Viewers: a.pseViewers, Spotify: &music.SpotifyPlaylists{Store: sync.Store, Sealer: a.cfg}}
-	go func() {
+	a.background.start(func(ctx context.Context) {
 		wait := time.Minute // laisse le démarrage se terminer
 		for {
 			select {
@@ -101,6 +97,6 @@ func (a *App) startPSEPlaylists(rt *pseRuntime) {
 				flows.SyncFlows(ctx)
 			}
 		}
-	}()
+	})
 
 }

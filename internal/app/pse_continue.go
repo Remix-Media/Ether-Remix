@@ -47,9 +47,10 @@ func (a *App) startPSEContinue() {
 	}
 	s.Busy = func() bool { return a.playback != nil && len(a.playback.Sessions()) > 0 }
 	continuewatch.SetDefault(s)
-	ctx, cancel := context.WithCancel(context.Background())
-	a.closers = append(a.closers, func() { cancel(); continuewatch.SetDefault(nil) })
-	go s.Run(ctx, func(what string, err error) {
-		a.log.Warn("continuer à regarder : "+what, "err", err)
+	a.closers = append(a.closers, func() { continuewatch.SetDefault(nil) })
+	a.background.start(func(ctx context.Context) {
+		s.Run(ctx, func(what string, err error) {
+			a.log.Warn("continuer à regarder : "+what, "err", err)
+		})
 	})
 }

@@ -296,3 +296,5 @@ La préparation des sources FTP et XDCC précède l'analyse de l'URL utilisée p
 Les liens d'avertissement de configuration suivent les redirections vers les pages Remix. Le classement partagé des indexeurs conserve la position des sources masquées dans la catégorie courante. Les versions affichées restent injectées par le build Docker, avec les liens vers Ether et Ether-Remix.
 
 Les tables de quarantaine et le journal des associations sont déclarés dans les migrations de schéma avant toute restauration logique. Une sauvegarde qui les contient peut ainsi être restaurée avant le démarrage des tâches d’audit. Les jetons du propriétaire restent révoqués par la restauration.
+
+Les tâches de musique personnelle, playlists, statistiques, reprise, Scrob, Nuvio et thèmes sont rattachées à `appWork`. `App.Close` annule et attend ces tâches avant de fermer leurs composants et la base, y compris si `Run` n’a jamais été lancé.

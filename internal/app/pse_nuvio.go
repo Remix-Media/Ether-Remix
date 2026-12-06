@@ -91,12 +91,11 @@ func (a *App) startPSENuvio() {
 	if svc == nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	go svc.Run(ctx)
+	a.background.start(svc.Run)
 	unsub := a.state.Subscribe(svc.Handle)
 	frontend.SetPSENuvioBackend(nuvioBackend{a})
 	frontend.SetPSENuvioIncoming(func(user int64, key core.RatingKey) { svc.MarkIncoming(user, key) })
-	a.closers = append(a.closers, func() { unsub(); cancel(); frontend.SetPSENuvioIncoming(nil); frontend.SetPSENuvioBackend(nil) })
+	a.closers = append(a.closers, func() { unsub(); frontend.SetPSENuvioIncoming(nil); frontend.SetPSENuvioBackend(nil) })
 }
 
 // pseNuvioAPI sert /ether/api/pse/viewers/{id}/nuvio….

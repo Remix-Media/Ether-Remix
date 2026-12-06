@@ -39,6 +39,10 @@ export const REMIX_UPDATES = [
         "Les sources FTP et XDCC restent compatibles avec la préparation des flux. Les avertissements de configuration conduisent aux réglages concernés dans la navigation Remix.",
         "FTP and XDCC sources retain stream preparation compatibility. Configuration warnings lead to the relevant settings in Remix navigation.",
       ],
+      [
+        "La restauration des sauvegardes prend en charge les tables d’audit Remix. Les tâches d’arrière-plan s’arrêtent avant la fermeture de la base.",
+        "Backup restoration supports Remix audit tables. Background workers stop before the database closes.",
+      ],
     ],
   },
   {
