@@ -51,6 +51,7 @@ CREATE TABLE pse_alko_checked(
   checked_at INTEGER NOT NULL DEFAULT 0
 );
 `)
+	store.Register("pse_alko", 2, `ALTER TABLE pse_alko_files ADD COLUMN pub_reason TEXT NOT NULL DEFAULT '';`)
 }
 
 // Valeurs de pub.
@@ -177,7 +178,7 @@ func (s Store) upsert(ctx context.Context, rows []row, gen int64) error {
 	defer tx.Rollback()
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO pse_alko_files(playback_id,kind,tmdb,season,episode,filename,filesize,fingerprint,synced_at,langs,info_json,url_sealed,content_hash,gen,pub)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)
-ON CONFLICT(playback_id) DO UPDATE SET kind=excluded.kind,tmdb=excluded.tmdb,season=excluded.season,episode=excluded.episode,filename=excluded.filename,filesize=excluded.filesize,fingerprint=excluded.fingerprint,synced_at=excluded.synced_at,langs=excluded.langs,info_json=excluded.info_json,url_sealed=excluded.url_sealed,content_hash=excluded.content_hash,gen=excluded.gen,pub=0`)
+ON CONFLICT(playback_id) DO UPDATE SET kind=excluded.kind,tmdb=excluded.tmdb,season=excluded.season,episode=excluded.episode,filename=excluded.filename,filesize=excluded.filesize,fingerprint=excluded.fingerprint,synced_at=excluded.synced_at,langs=excluded.langs,info_json=excluded.info_json,url_sealed=excluded.url_sealed,content_hash=excluded.content_hash,gen=excluded.gen,pub=0,pub_reason=''`)
 	if err != nil {
 		return err
 	}
@@ -215,6 +216,7 @@ func (s Store) seen(ctx context.Context, ids []string, gen int64) error {
 
 // published enregistre l'état de publication de ces fichiers.
 type published struct {
+	Reason   string
 	ID       string
 	Pub      int
 	RelID    string
@@ -230,13 +232,13 @@ func (s Store) setPublished(ctx context.Context, sig string, list []published) e
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.PrepareContext(ctx, `UPDATE pse_alko_files SET pub=?,pub_sig=?,rel_id=?,title_key=? WHERE playback_id=?`)
+	stmt, err := tx.PrepareContext(ctx, `UPDATE pse_alko_files SET pub=?,pub_sig=?,rel_id=?,title_key=?,pub_reason=? WHERE playback_id=?`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 	for _, p := range list {
-		if _, err := stmt.ExecContext(ctx, p.Pub, sig, p.RelID, p.TitleKey, p.ID); err != nil {
+		if _, err := stmt.ExecContext(ctx, p.Pub, sig, p.RelID, p.TitleKey, p.Reason, p.ID); err != nil {
 			return err
 		}
 	}
@@ -328,17 +330,45 @@ func (s Store) forSearch(ctx context.Context, kind string, tmdb int64, season, e
 
 // Counts résume le miroir.
 type Counts struct {
-	Files     int `json:"files"`
-	Movies    int `json:"movies"`
-	Episodes  int `json:"episodes"`
-	Published int `json:"published"`
+	Pending   int            `json:"pending"`
+	Rejected  int            `json:"rejected"`
+	Reasons   map[string]int `json:"reasons,omitempty"`
+	Files     int            `json:"files"`
+	Movies    int            `json:"movies"`
+	Episodes  int            `json:"episodes"`
+	Published int            `json:"published"`
 }
 
 func (s Store) counts(ctx context.Context) (Counts, error) {
 	var c Counts
 	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(CASE WHEN kind='movie' THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN kind='episode' THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN pub=1 THEN 1 ELSE 0 END),0) FROM pse_alko_files`).
 		Scan(&c.Files, &c.Movies, &c.Episodes, &c.Published)
-	return c, err
+	if err != nil {
+		return c, err
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT pub,pub_reason,COUNT(*) FROM pse_alko_files WHERE pub<>1 GROUP BY pub,pub_reason`)
+	if err != nil {
+		return c, err
+	}
+	defer rows.Close()
+	c.Reasons = map[string]int{}
+	for rows.Next() {
+		var state, n int
+		var reason string
+		if err := rows.Scan(&state, &reason, &n); err != nil {
+			return c, err
+		}
+		if state == pubPending {
+			c.Pending += n
+		} else {
+			c.Rejected += n
+			if reason == "" {
+				reason = "legacy_rejection"
+			}
+			c.Reasons[reason] += n
+		}
+	}
+	return c, rows.Err()
 }
 
 // reset vide le miroir et l'état de synchronisation (autre serveur).

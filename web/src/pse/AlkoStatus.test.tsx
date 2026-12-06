@@ -29,10 +29,10 @@ it("tests a disabled source with the saved settings", async () => {
 it("shows the mirror, the journal and the language filter", () => {
   render(<AlkoStatus status={{ active: true, state }} />);
   expect(screen.getByText(/382058 (fichiers|files)/)).toBeTruthy();
-  expect(screen.getByText(/120 (publiés|published)/)).toBeTruthy();
+  expect(screen.getByText(/120 (retenus|retained)/)).toBeTruthy();
   expect(screen.getByText(/Journal à jour|Journal up to date/)).toBeTruthy();
   expect(
-    screen.getByText(/FR, MULTi et VOSTFR seulement|French, MULTi and VOSTFR only/),
+    screen.getByText(/VF garantie par la source Alkodiques|French audio guaranteed by Alkodiques/),
   ).toBeTruthy();
 });
 it("shows the progress of a full read and disables the sync button", () => {
@@ -94,4 +94,22 @@ it("refreshes the import counters, not only the sync state", async () => {
   render(<AlkoStatus status={status} />);
   fireEvent.click(screen.getByRole("button", { name: /^(Refresh|Actualiser)$/ }));
   expect(await screen.findByText(/12 (à importer|to import)/)).toBeTruthy();
+});
+it("distinguishes pending, retained and rejected files with safe reasons", () => {
+  render(
+    <AlkoStatus
+      status={{
+        active: true,
+        state: {
+          ...state,
+          pending: 12,
+          rejected: 3,
+          reasons: { year_conflict: 2, quality_policy: 1 },
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText(/12 en attente de rapprochement|12 awaiting association/)).toBeTruthy();
+  expect(screen.getByText(/Année contradictoire : 2|Conflicting year : 2/)).toBeTruthy();
+  expect(screen.getByText(/Règles de qualité : 1|Quality rules : 1/)).toBeTruthy();
 });

@@ -85,6 +85,7 @@ type AlkoState struct {
 	State     int
 	ReleaseID string
 	TitleKey  core.RatingKey
+	Reason    string
 }
 
 // AlkoResult : l'état des fichiers jugés (absents : titre pas encore au
@@ -105,15 +106,16 @@ func AlkoLanguage(name string) bool { return sfrAlkoLanguage(name) }
 
 // AlkoRelease construit la release d'un fichier vérifié : ID et GUID
 // « sfr-alko:<playback_id> » (core.IsVerifiedFile), lien source, aucune empreinte
-// de torrent ni lien magnet. false : lien invalide, taille inconnue ou, si
-// langFR, ni français ni MULTi ni VOSTFR.
+// de torrent ni lien magnet. false : lien invalide ou taille inconnue.
+// langFR reste accepté pour compatibilité ; la VF est garantie par la source.
 func AlkoRelease(f AlkoFile, langFR bool) (core.Release, bool) {
 	if f.ID == "" || f.Size <= 0 || !core.ValidAllDebridFileURL(f.URL) {
 		return core.Release{}, false
 	}
 	info := releaseparse.Parse(f.Name)
-	if langFR && !alkoLanguageInfo(f.Name, info) {
-		return core.Release{}, false
+	// Alkodiques guarantees a French audio track, even without a filename tag.
+	if !slices.Contains(info.Languages, "french") {
+		info.Languages = append(info.Languages, "french")
 	}
 	id := core.VerifiedFileIDPrefix + f.ID
 	return core.Release{ID: id, GUID: id, Name: f.Name, Size: f.Size, Protocol: core.ProtocolHTTP, Indexer: AlkoIndexerName, IndexerID: AlkoSourceID,
@@ -127,7 +129,11 @@ type AlkoPublisher struct {
 	Changed  func()
 	DB       *sql.DB
 	Remember func(context.Context, core.RatingKey, []core.Release)
-	Now      func() time.Time
+	// Select returns the owner's rejection reason before publication.
+	Select func(context.Context, core.RatingKey, core.Release) (string, error)
+	// Retain persists the already selected references and propagates errors.
+	Retain func(context.Context, core.RatingKey, []core.Release) error
+	Now    func() time.Time
 }
 
 func (p *AlkoPublisher) now() time.Time {
@@ -138,7 +144,7 @@ func (p *AlkoPublisher) now() time.Time {
 }
 
 // Publish publie ceux des fichiers dont le titre est au catalogue. Un fichier
-// écarté (langue, association, numéro hors limites) est rendu à l'état
+// écarté (sélection, association, numéro hors limites) est rendu à l'état
 // AlkoSkipped. Le recalcul des titres touchés est laissé à l'appelant (Refresh).
 func (p *AlkoPublisher) Publish(ctx context.Context, files []AlkoFile, langFR bool) (AlkoResult, error) {
 	res := AlkoResult{States: map[string]AlkoState{}}
@@ -189,27 +195,57 @@ func (p *AlkoPublisher) Publish(ctx context.Context, files []AlkoFile, langFR bo
 		if typ == core.TypeShow {
 			season, episode = f.Season, f.Episode
 		}
-		skip := AlkoState{State: AlkoSkipped}
+		skip := AlkoState{State: AlkoSkipped, Reason: "invalid_file"}
 		rel, ok := AlkoRelease(f, langFR)
 		// EpisodeKey tient la saison sur 3 chiffres et l'épisode sur 4.
-		if !ok || season < 0 || season > 999 || episode < 0 || episode > 9999 || (typ == core.TypeShow && episode == 0) {
+		if !ok {
+			res.States[f.ID] = skip
+			continue
+		}
+		if season < 0 || season > 999 || episode < 0 || episode > 9999 || (typ == core.TypeShow && episode == 0) {
+			skip.Reason = "episode_out_of_bounds"
 			res.States[f.ID] = skip
 			continue
 		}
 		request, known := AssociationRequest(requests, key, season, episode)
-		if !known || releaseparse.AssociationReason(request, rel) != "" || releaseparse.ReferenceReason(rel) != "" {
+		skip.Reason = "missing_catalogue_identity"
+		if known {
+			skip.Reason = releaseparse.AssociationReason(request, rel)
+			if skip.Reason == "" {
+				skip.Reason = releaseparse.ReferenceReason(rel)
+			}
+		}
+		if skip.Reason != "" {
 			res.States[f.ID] = skip
 			continue
 		}
-		saved := FromCore(core.Title{Key: key, Type: typ}, season, episode, AlkoSourceID, rel, []string{"alldebrid"})
-		batch = append(batch, saved)
-		res.States[f.ID] = AlkoState{State: AlkoPublished, ReleaseID: saved.ID, TitleKey: key}
 		referenceKey := key
 		if typ == core.TypeShow {
 			referenceKey = core.EpisodeKey(key.TMDB(), season, episode)
 		}
+		if p.Select != nil {
+			reason, err := p.Select(ctx, referenceKey, rel)
+			if err != nil {
+				return res, err
+			}
+			if reason != "" {
+				skip.Reason = reason
+				res.States[f.ID] = skip
+				continue
+			}
+		}
+		saved := FromCore(core.Title{Key: key, Type: typ}, season, episode, AlkoSourceID, rel, []string{"alldebrid"})
+		batch = append(batch, saved)
+		res.States[f.ID] = AlkoState{State: AlkoPublished, ReleaseID: saved.ID, TitleKey: key}
 		references[referenceKey] = append(references[referenceKey], rel)
 		touched[key] = true
+	}
+	for key, rs := range references {
+		if p.Retain != nil {
+			if err := p.Retain(ctx, key, rs); err != nil {
+				return res, err
+			}
+		}
 	}
 	if err := publishBatch(ctx, st, p.Remember, p.now(), batch, references, nil); err != nil {
 		return res, err

@@ -34,11 +34,13 @@ func TestAlkoReleaseIsAVerifiedFile(t *testing.T) {
 			t.Fatalf("fichier invalide accepté : %+v", bad)
 		}
 	}
-	if _, ok := AlkoRelease(AlkoFile{ID: f.ID, Name: "Film.2020.GERMAN.1080p.mkv", URL: f.URL, Size: 1}, true); ok {
-		t.Fatal("langue étrangère acceptée avec le filtre")
-	}
-	if _, ok := AlkoRelease(AlkoFile{ID: f.ID, Name: "Film.2020.GERMAN.1080p.mkv", URL: f.URL, Size: 1}, false); !ok {
-		t.Fatal("filtre désactivé : tout doit passer")
+	for _, name := range []string{"Film.1080p.mkv", "Film.2020.GERMAN.1080p.mkv", "Film.2020.MULTi.1080p.mkv"} {
+		for _, filter := range []bool{false, true} {
+			r, ok := AlkoRelease(AlkoFile{ID: f.ID, Name: name, URL: f.URL, Size: 1}, filter)
+			if !ok || !slices.Contains(r.Info.Languages, "french") {
+				t.Fatalf("VF garantie absente: %s %v", name, r.Info.Languages)
+			}
+		}
 	}
 }
 
@@ -58,7 +60,7 @@ func TestAlkoPublishCatalogTitlesAllEpisodes(t *testing.T) {
 		{ID: "c", Kind: "episode", TMDB: 9, Season: 1, Episode: 1, Name: "Serie.S01E01.MULTi.1080p.WEB.x264-GRP.mkv", URL: "https://alldebrid.com/f/c", Size: 10},
 		{ID: "s", Kind: "episode", TMDB: 9, Season: 0, Episode: 2, Name: "Serie.S00E02.MULTi.1080p.WEB.x264-GRP.mkv", URL: "https://alldebrid.com/f/s", Size: 10},
 		{ID: "d", Kind: "movie", TMDB: 7, Name: "Inconnu.2020.FRENCH.1080p.mkv", URL: "https://alldebrid.com/f/d", Size: 10},
-		{ID: "e", Kind: "movie", TMDB: 42, Name: "Film.2020.GERMAN.1080p.mkv", URL: "https://alldebrid.com/f/e", Size: 10},
+		{ID: "e", Kind: "movie", TMDB: 42, Name: "Film.1999.1080p.mkv", URL: "https://alldebrid.com/f/e", Size: 10},
 	}
 	res, err := p.Publish(e.ctx, files, true)
 	if err != nil {
@@ -72,7 +74,7 @@ func TestAlkoPublishCatalogTitlesAllEpisodes(t *testing.T) {
 	if _, judged := res.States["d"]; judged {
 		t.Fatal("titre hors catalogue jugé : il doit rester à publier")
 	}
-	if res.States["e"].State != AlkoSkipped {
+	if res.States["e"].State != AlkoSkipped || res.States["e"].Reason != "year_conflict" {
 		t.Fatalf("langue : %+v", res.States["e"])
 	}
 	got, err := e.s.st.Releases(e.ctx, show, Filter{})
@@ -244,5 +246,32 @@ func TestAlkoDropPostgresDuplicatesInChunks(t *testing.T) {
 	}
 	if n, err := alkoPub(e, nil).DropPostgresDuplicates(e.ctx); err != nil || n != 0 {
 		t.Fatalf("second passage : %d %v", n, err)
+	}
+}
+
+func TestAlkoPublicationSelectsBeforeRetainingAndPropagatesErrors(t *testing.T) {
+	e := newFreshEnv(t)
+	sfrCatalog(t, e, "movie", core.MovieKey(42))
+	p := alkoPub(e, nil)
+	files := []AlkoFile{{ID: "a", Kind: "movie", TMDB: 42, Name: "English.Title.1080p.mkv", URL: "https://alldebrid.com/f/test", Size: 1000}}
+	retained := 0
+	p.Select = func(context.Context, core.RatingKey, core.Release) (string, error) { return "quality_policy", nil }
+	p.Retain = func(context.Context, core.RatingKey, []core.Release) error { retained++; return nil }
+	res, err := p.Publish(e.ctx, files, true)
+	if err != nil || retained != 0 || res.States["a"].Reason != "quality_policy" || res.States["a"].State != AlkoSkipped {
+		t.Fatalf("selection: %+v %v %d", res, err, retained)
+	}
+	p.Select = nil
+	p.Retain = func(context.Context, core.RatingKey, []core.Release) error { return context.Canceled }
+	if _, err = p.Publish(e.ctx, files, true); err != context.Canceled {
+		t.Fatalf("write error swallowed: %v", err)
+	}
+	if n := alkoCount(t, e, `SELECT COUNT(*) FROM pse_releases WHERE source_id=?`, AlkoSourceID); n != 0 {
+		t.Fatal("failed retention published")
+	}
+	p.Retain = func(context.Context, core.RatingKey, []core.Release) error { retained++; return nil }
+	res, err = p.Publish(e.ctx, files, true)
+	if err != nil || res.States["a"].State != AlkoPublished || retained != 1 {
+		t.Fatalf("retry: %+v %v", res, err)
 	}
 }

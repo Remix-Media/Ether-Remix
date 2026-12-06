@@ -283,3 +283,5 @@ L'historique rapide passe par `queueHistory`, comme le parcours avancé, et cons
 ## Paroles musicales à la demande
 
 LRCLIB fournit les paroles à la demande aux routes musicales `getLyrics`, `getLyricsBySongId` (extension `songLyrics` v1) et Jellyfin `/Audio/{id}/Lyrics`. Le cache mémoire est borné, les échecs sont temporisés et les identifiants sont résolus dans le contexte du spectateur avant son accès. Aucun scan ni téléchargement audio supplémentaire. [Utilisation, confidentialité et limites](GUIDE.fr.md).
+
+- Issue #257 : `internal/releaseparse/association.go` et `internal/resolver/resolver.go` partagent la confiance TMDB limitée à la source API Alkodiques vérifiée. Le nom traduit et l'année absente sont tolérés ; les contradictions et contrôles de lecture sont conservés. Les autres sources gardent les règles Ether.
