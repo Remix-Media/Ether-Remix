@@ -72,3 +72,9 @@ func DiagnosticRouteName(c *http.Client, ctx context.Context, target string) str
 	}
 	return "proxy d’environnement"
 }
+
+// DiagnosticPolicy returns the immutable routing snapshot used by an API call.
+func DiagnosticPolicy(ctx context.Context) Policy {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.alldebrid.com", nil)
+	return requestPolicy(req)
+}

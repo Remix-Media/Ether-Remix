@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-06-proxy-diagnostic-alldebrid",
+    id: "2026-12-06-alldebrid-ip-domain",
     version: "current",
+    date: "2026-12-06",
+    title: ["AllDebrid : IP reçue par le domaine API", "AllDebrid: IP received by the API domain"],
+    items: [
+      [
+        "L’historique conserve l’IP renvoyée par le diagnostic du domaine API AllDebrid via la route utilisée, avec son heure. Les refus rapprochés conservent la mesure horodatée au lieu de la remplacer par une IP non mesurée. Les échecs précisent leur cause ; une sonde externe de secours reste explicitement distinguée.",
+        "History retains the IP returned by the AllDebrid API domain diagnostic through the selected route, with its timestamp. Closely spaced refusals retain that observation instead of replacing it with an unavailable result. Failures report their cause; external fallback remains explicitly distinguished.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-06-proxy-diagnostic-alldebrid",
+    version: "0.2.37-remix.195.1",
     date: "2026-12-06",
     title: [
       "AllDebrid : IP de sortie et diagnostic proxy",

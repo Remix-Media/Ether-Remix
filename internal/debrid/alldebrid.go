@@ -42,12 +42,14 @@ const (
 )
 
 type allDebrid struct {
-	diagnosticMu    sync.Mutex
-	diagnosticAfter time.Time
-	pace            *accountPacer
-	key             string
-	opts            ProviderOptions
-	list            listCache
+	diagnosticMu     sync.Mutex
+	diagnosticAfter  time.Time
+	diagnosticResult string
+	diagnosticPolicy egress.Policy
+	pace             *accountPacer
+	key              string
+	opts             ProviderOptions
+	list             listCache
 }
 
 func newAllDebrid(key string, opts ProviderOptions) *allDebrid {
