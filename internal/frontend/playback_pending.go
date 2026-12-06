@@ -43,12 +43,14 @@ func PlaybackPending(err error, languages ...string) (code, message string, seco
 		code, seconds = "preparing", core.PreparingRetrySeconds(err, 5)
 	case errors.Is(err, core.ErrPrepareSlow):
 		code, seconds = "preparation_pending", 2
+	case errors.Is(err, core.ErrEncoderPending):
+		return "encoder_pending", "Waiting for the previous stream to stop…", 1
 	default:
 		return "", "", 0
 	}
 	_, locale := language.MatchStrings(playbackErrorLocaleMatcher, languages...)
 	msg := playbackPendingText[locale]
-	if queued {
+	if queued || errors.Is(err, core.ErrDownloadWaiting) {
 		// Keep the provider's queue position ("queued at TorBox behind 3
 		// active downloads") so the viewer knows why it is waiting.
 		if detail := core.DownloadQueuedDetail(err); detail != "" {

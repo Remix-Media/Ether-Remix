@@ -41,6 +41,7 @@ func IsPluginRankingStep(step string) bool {
 
 // ReleaseInfo is what can be parsed from a release name.
 type ReleaseInfo struct {
+	Stereo3D    string   `json:"stereo3d,omitempty"`
 	HardSubbed  bool     `json:"hardSubbed,omitempty"`
 	Title       string   `json:"title"`
 	Edition     string   `json:"edition,omitempty"`
@@ -82,29 +83,38 @@ type ReleaseInfo struct {
 
 // Release is an indexer search result for a title.
 type Release struct {
-	SourceHash string      `json:"sourceHash,omitempty"` // SHA-256 of the fetched source descriptor, when known
-	ContentID  string      `json:"contentId,omitempty"`  // cross-indexer content identity ("nzb:<sha256>" once NZB is known)
-	Poster     string      `json:"poster,omitempty"`     // Usenet poster reported by indexer or NZB
-	UsenetDate time.Time   `json:"usenetDate,omitempty"` // Usenet upload timestamp when reported separately from PubDate
-	Fallbacks  []Release   `json:"-"`                    // alternate indexer copies merged during multi-indexer search
-	ID         string      `json:"id"`                   // stable: sha1(indexer + guid)
-	GUID       string      `json:"guid"`                 // indexer guid
-	Indexer    string      `json:"indexer"`              // indexer name
-	Name       string      `json:"name"`                 // release name
-	NZBURL     string      `json:"nzbUrl"`
-	NZBRef     string      `json:"-"` // opaque plugin NZB reference
-	TorrentRef string      `json:"-"` // opaque plugin torrent descriptor reference
-	Size       int64       `json:"size"`
-	PubDate    time.Time   `json:"pubDate"`
-	Grabs      int         `json:"grabs,omitempty"`
-	Password   bool        `json:"password,omitempty"` // indexer flagged passworded
-	Category   int         `json:"category,omitempty"`
-	Info       ReleaseInfo `json:"info"`
-	Score      float64     `json:"score"`
+	// ScopedQueueKey and ScopedQueueLimit are assigned by the ticket host.
+	ScopedQueueKey   string      `json:"-"`
+	ScopedQueueLimit int64       `json:"-"`
+	SourceHash       string      `json:"sourceHash,omitempty"` // SHA-256 of the fetched source descriptor, when known
+	ContentID        string      `json:"contentId,omitempty"`  // cross-indexer content identity ("nzb:<sha256>" once NZB is known)
+	Poster           string      `json:"poster,omitempty"`     // Usenet poster reported by indexer or NZB
+	UsenetDate       time.Time   `json:"usenetDate,omitempty"` // Usenet upload timestamp when reported separately from PubDate
+	Fallbacks        []Release   `json:"-"`                    // alternate indexer copies merged during multi-indexer search
+	ID               string      `json:"id"`                   // stable: sha1(indexer + guid)
+	GUID             string      `json:"guid"`                 // indexer guid
+	Indexer          string      `json:"indexer"`              // indexer name
+	Name             string      `json:"name"`                 // release name
+	NZBURL           string      `json:"nzbUrl"`
+	NZBRef           string      `json:"-"` // opaque plugin NZB reference
+	TorrentRef       string      `json:"-"` // opaque plugin torrent descriptor reference
+	Size             int64       `json:"size"`
+	PubDate          time.Time   `json:"pubDate"`
+	Grabs            int         `json:"grabs,omitempty"`
+	Password         bool        `json:"password,omitempty"` // indexer flagged passworded
+	Category         int         `json:"category,omitempty"`
+	Info             ReleaseInfo `json:"info"`
+	Score            float64     `json:"score"`
+
+	EnclosureLength int64 `json:"enclosureLength,omitempty"` // Newznab enclosure length, when positive
 
 	// DisplayName overrides a synthetic Name with source-supplied display text.
 	// A pointer to an empty string marks a source with no display name.
 	DisplayName *string `json:"-"`
+
+	// OwnerMatch marks a vault release explicitly attached to the target
+	// title or episode by the owner.
+	OwnerMatch bool `json:"-"`
 
 	// IndexerID binds a result to its configured origin; Indexer is a display label.
 	IndexerID string `json:"indexerId,omitempty"`
@@ -117,6 +127,12 @@ type Release struct {
 	TitleIDs IDs `json:"titleIds,omitempty"`
 	// TitleIDsEchoed marks request IDs echoed by a source, not reported evidence.
 	TitleIDsEchoed bool `json:"titleIdsEchoed,omitempty"`
+	// StremioMovieLookup records the IMDb or TMDB ID used on the add-on's
+	// movie stream route. It is lookup provenance, not a reported title ID.
+	StremioMovieLookup IDs `json:"stremioMovieLookup,omitzero"`
+	// StremioEpisodeIMDb is the show's IMDb ID from the episode stream request.
+	// It scopes the lookup and carries no independently reported title evidence.
+	StremioEpisodeIMDb string `json:"stremioEpisodeImdb,omitempty"`
 	// FileName retains the add-on's matched filename for torrent file selection.
 	FileName string `json:"fileName,omitempty"`
 
@@ -173,6 +189,7 @@ type Release struct {
 	// importing it on request), so every open costs the source real work
 	// (additive). See OpensOnDemand.
 	StreamOnDemand bool `json:"streamOnDemand,omitempty"`
+	StreamUncached bool `json:"streamUncached,omitempty"`
 	// AddonSubtitles contains sealed references for sidecars offered with this file.
 	AddonSubtitles []AddonSubtitle `json:"addonSubtitles,omitempty"`
 	// IndexerSubtitles are the subtitle languages the indexer lists for the
@@ -456,6 +473,7 @@ func (r Release) ProbeContentKeys() []string {
 // release, already health-checked, plus fallbacks for mid-stream failover.
 type Resolution struct {
 	AutoSelectionReason AutoSelectionReason `json:"autoSelectionReason,omitempty"`
+	SelectionDetail     string              `json:"-"`
 	// VersionSelector is the configured slot that this concrete release fulfilled.
 	VersionSelector string `json:"versionSelector,omitempty"`
 	// HealthVerified means the complete volume sample passed, rather than an
@@ -468,6 +486,12 @@ type Resolution struct {
 	Alternates      []Release `json:"alternates"` // next candidates, best first
 	FailedReleases  []string  `json:"-"`          // concrete release IDs rejected during this resolve
 	ResolvedAt      time.Time `json:"resolvedAt"`
+	// PreferenceFailed is the owner's preferred release (a pin with fallback)
+	// that this resolve tried and could not use before ranking took over.
+	PreferenceFailed string `json:"-"`
+	// PreferenceUsed is the owner's preferred release when this resolve
+	// selected it; playback reports on the pin when it fails to open.
+	PreferenceUsed string `json:"-"`
 	// ValidationFallback is the last unverified candidate after bounded validation.
 	ValidationFallback bool `json:"-"`
 }

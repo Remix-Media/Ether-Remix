@@ -830,9 +830,15 @@ func (m *Manager) prewarm(requestCtx context.Context, user *core.User, key core.
 			e.originalAudio = true
 			e.originalLanguage = strings.TrimSpace(title.Language)
 		}
+		u = m.effectiveResolveUser(ctx, u)
+		session := newSession(randomID(16), id, &u, caps, title, e.profileKey, m.now())
+		defer session.stopCancel()
+		defer session.sources.seal()
 		fromResume := false
 		detailOnly := false
-		if res != nil && m.rememberedReleaseMatchesTitle(ctx, res.Release, title) && payloadMatchesTitle(res.NZB, title) {
+		// Warm an eligible preference before reusing a different resume release.
+		if res != nil && m.rememberedReleaseMatchesTitle(ctx, res.Release, title) && payloadMatchesTitle(res.NZB, title) &&
+			m.ownerPinAllows(session, res.Release.ID) && m.preferenceAllows(session, res.Release.ID, nil) {
 			fromResume = true
 			if reason == core.PrewarmDetail && !cachedMetadata {
 				// Reusing the remembered source skips Resolve/search. Recover only
@@ -847,10 +853,6 @@ func (m *Manager) prewarm(requestCtx context.Context, user *core.User, key core.
 				return
 			}
 		}
-		u = m.effectiveResolveUser(ctx, u)
-		session := newSession(randomID(16), id, &u, caps, title, e.profileKey, m.now())
-		defer session.stopCancel()
-		defer session.sources.seal()
 		maxAttempts := m.opts.MaxAttempts
 		if maxAttempts <= 0 {
 			maxAttempts = 4
@@ -916,7 +918,7 @@ func (m *Manager) prewarm(requestCtx context.Context, user *core.User, key core.
 						}
 					}
 				} else if playProbe {
-					res, err = m.nextResolutionTracking(ctx, session, &tried, audioRejected, alternates)
+					res, err = m.nextResolutionTracking(ctx, session, &tried, audioRejected, alternates, searchAllAlternates)
 				} else {
 					res, err = m.nextWarmResolution(ctx, session, &tried, audioRejected, alternates)
 				}
@@ -926,6 +928,9 @@ func (m *Manager) prewarm(requestCtx context.Context, user *core.User, key core.
 						m.pseNoteNoRelease(id, err) // PSE-HOOK: verdict « aucune release » — voir docs/pse/FORK.fr.md
 					}
 					break
+				}
+				if id := res.PreferenceFailed; id != "" && !slices.Contains(tried, id) {
+					tried = append(tried, id) // the warm-up does not return to a failed preference
 				}
 			}
 			m.mu.Lock()
@@ -955,7 +960,7 @@ func (m *Manager) prewarm(requestCtx context.Context, user *core.User, key core.
 				}
 			}
 			needsAudioProbe := false
-			if !cachedMetadata && !detailOnly && m.ownerPinAllows(session, "") {
+			if !cachedMetadata && !detailOnly && !m.ownerChoiceCovers(session, res.Release.ID) {
 				if langs, unverified := candidateNeedsAudioVerification(profile, title, res.Release); unverified {
 					if unknownAudioProbes >= maxUnknownAudioProbes {
 						lastRel, lastErr = res.Release, fmt.Errorf("audio is not in the profile's language (%s)", langs[0])
@@ -1015,6 +1020,7 @@ func (m *Manager) prewarm(requestCtx context.Context, user *core.User, key core.
 				res = nil
 				continue
 			}
+			res = generation.res
 			m.RecordReleaseProbe(ctx, res.Release, res.NZB, generation.infoSnapshot())
 			burned := !cachedMetadata && !detailOnly && m.knownHardSubbed(ctx, generation)
 			if burned && m.hardSubtitleBlocked(ctx, res.Release) {
@@ -1238,8 +1244,9 @@ func (m *Manager) nextWarmResolution(ctx context.Context, s *session, tried *[]s
 		}
 	}
 	m.mu.Unlock()
+	gate := m.preferenceGate(s, exclude)
 	for i, alt := range alternates {
-		if alt.ID == "" || !m.ownerPinAllows(s, alt.ID) || !m.channelSourceAllowed(s, alt) || m.titleReleaseRejected(ctx, s.ident.key, alt) || m.releaseNamesakeRejected(ctx, s, alt) || slices.Contains(exclude, alt.ID) || audioExcluded(audioRejected, alt) || !releaseMatchesTitle(alt, s.title) {
+		if alt.ID == "" || !m.ownerPinAllows(s, alt.ID) || gate.blocks(alt.ID) || !m.channelSourceAllowed(s, alt) || m.titleReleaseRejected(ctx, s.ident.key, alt) || m.releaseNamesakeRejected(ctx, s, alt) || slices.Contains(exclude, alt.ID) || audioExcluded(audioRejected, alt) || !releaseMatchesTitle(alt, s.title) {
 			continue
 		}
 		vk := vault.KeyOf(alt)
@@ -1292,7 +1299,7 @@ func (m *Manager) lastPlayedResolution(ctx context.Context, userID int64, title 
 	if pol, err := releasepolicy.Compile(profile.ReleaseRules); err != nil || pol.Evaluate(rp.Release, releasepolicy.Context{OriginalLanguage: lang}).Rejected {
 		return nil
 	}
-	res := &core.Resolution{Title: title.Key, Release: rp.Release, NZB: rp.NZB, ResolvedAt: rp.UpdatedAt}
+	res := &core.Resolution{Title: title.Key, Release: rp.Release, NZB: rp.NZB, HealthVerified: rp.HealthVerified, ResolvedAt: rp.UpdatedAt}
 	if !warmAcceptable(&warmEntry{res: res, profileObj: profile, runtime: title.Runtime}, profile, caps, lang) {
 		return nil
 	}
@@ -1628,17 +1635,22 @@ func (m *Manager) takeWarmResolution(ctx context.Context, id identity, profile c
 		m.mu.Unlock()
 		return nil
 	}
+	// Only promote a flight with the same decoder and bandwidth inputs.
+	// A different device's finished facts may still be re-ranked below.
+	sameSelection := e.profileKey == profileKey(profile) && slices.Equal(e.caps.VideoCodecs, caps.VideoCodecs) &&
+		e.caps.MaxHeight == caps.MaxHeight && e.caps.MaxBitrateKbps == caps.MaxBitrateKbps &&
+		e.caps.HDR10 == caps.HDR10 && e.caps.DolbyVision == caps.DolbyVision
 	m.mu.Unlock()
 	// Once Play is waiting, this is foreground preparation. Keep its
 	// existing resolve/open/probe work instead of cancelling it at the
 	// speculative deadline and repeating it on Play's critical path.
-	if e.foreground != nil {
+	if sameSelection && e.foreground != nil {
 		select {
 		case e.foreground <- ctx:
 		default:
 		}
 	}
-	if !e.nextEpisode && (e.playProbe || e.isPromoted()) && prefer == "" {
+	if sameSelection && !e.nextEpisode && (e.playProbe || e.isPromoted()) && isAutoVersionSelector(prefer) {
 		select {
 		case <-e.done:
 		case <-ctx.Done():

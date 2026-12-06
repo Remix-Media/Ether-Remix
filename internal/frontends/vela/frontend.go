@@ -29,16 +29,22 @@ import (
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/authhdr"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/reqmemo"
+	"github.com/braedonsaunders/ether/internal/frontend/kit/requestlog"
 	"github.com/braedonsaunders/ether/internal/webclient"
 )
 
 type object = map[string]any
 
 type Frontend struct {
-	AssetsDir string
-	DB        *sql.DB
-	ReplayKey []byte
-	Skins     *SkinStore
+	NewDiscSessions func(context.Context) frontend.DiscMenuSessions
+	// DiscMenusEnabled is checked dynamically so a settings change does not
+	// require remounting the frontend.
+	DiscMenusEnabled func() bool
+	DiscSources      DiscSourceBackend
+	AssetsDir        string
+	DB               *sql.DB
+	ReplayKey        []byte
+	Skins            *SkinStore
 }
 
 const DefaultPort = 8098
@@ -169,7 +175,7 @@ func (f Frontend) ValidateSettings(s frontend.Settings) error {
 			if f.Skins != nil && !IsBuiltinSkinID(id) && !f.Skins.HasInstalled(context.Background(), id) {
 				return errors.New("unknown Vela skin")
 			}
-		case "force", "passwordSignIn", "plexSignIn", "quickConnect", "serveOnMainPort":
+		case "force", "passwordSignIn", "plexSignIn", "quickConnect", "serveOnMainPort", "offerPlaylists", "offerFavorites", "offerCalendar":
 			if _, ok := value.(bool); !ok {
 				return errors.New("invalid Vela setting")
 			}
@@ -246,6 +252,11 @@ func (f Frontend) Mount(ctx context.Context, host frontend.Host) (frontend.Insta
 	if len(f.ReplayKey) > 0 {
 		i.nonceKey = append([]byte(nil), f.ReplayKey...)
 	}
+	i.discSources = f.DiscSources
+	i.discMenusEnabled = f.DiscMenusEnabled
+	if f.NewDiscSessions != nil {
+		i.discs = f.NewDiscSessions(ctx)
+	}
 	i.routes()
 	return i, nil
 }
@@ -259,21 +270,25 @@ type replay struct {
 	expires time.Time
 }
 type instance struct {
-	appearanceMu    sync.Mutex
-	appearanceCache *appearanceEntry
-	skins           *SkinStore
-	brandingMu      sync.Mutex
-	brandingBlobs   map[string]brandingBlob
-	iconMu          sync.Mutex
-	iconBlobs       map[string]webclient.VelaIconAsset
-	bootstrapMu     sync.Mutex
-	bootstraps      map[string]*bootstrapEntry
-	db              *sql.DB
-	seal            cipher.AEAD
-	nonceMu         sync.Mutex
-	nonceKey        []byte
-	rowMu           sync.Mutex
-	rowMeta         map[string]frontend.RowView
+	typeAhead        typeAheadState
+	discs            frontend.DiscMenuSessions
+	discMenusEnabled func() bool
+	discSources      DiscSourceBackend
+	appearanceMu     sync.Mutex
+	appearanceCache  *appearanceEntry
+	skins            *SkinStore
+	brandingMu       sync.Mutex
+	brandingBlobs    map[string]brandingBlob
+	iconMu           sync.Mutex
+	iconBlobs        map[string]webclient.VelaIconAsset
+	bootstrapMu      sync.Mutex
+	bootstraps       map[string]*bootstrapEntry
+	db               *sql.DB
+	seal             cipher.AEAD
+	nonceMu          sync.Mutex
+	nonceKey         []byte
+	rowMu            sync.Mutex
+	rowMeta          map[string]frontend.RowView
 
 	preferenceWrites [64]sync.Mutex
 
@@ -376,6 +391,9 @@ func (i *instance) Close(context.Context) error {
 		s.mu.Unlock()
 	}
 	i.mu.Unlock()
+	if i.discs != nil {
+		i.discs.Close()
+	}
 	i.closeReadTickets()
 	i.downloads.close()
 	return nil
@@ -427,7 +445,11 @@ func failWithPolicy(w http.ResponseWriter, policy any, viewer *frontend.Viewer, 
 		if status == http.StatusTooManyRequests {
 			class = "capacity"
 		}
-		send(w, status, object{"error": object{"class": class, "code": code, "message": msg, "retry": object{"allowed": false}}})
+		problem := object{"class": class, "code": code, "message": msg, "retry": object{"allowed": false}}
+		if detail := frontend.PlaybackProblemDetail(err); detail != "" {
+			problem["detail"] = detail
+		}
+		send(w, status, object{"error": problem})
 		return
 	}
 	pending := err
@@ -458,10 +480,13 @@ func failWithPolicy(w http.ResponseWriter, policy any, viewer *frontend.Viewer, 
 		return
 	}
 
+	var ineligible *frontend.VersionIneligibleError
 	var incompatible *frontend.NoCompatiblePathError
 	var reqLang *frontend.RequiredAudioLanguageError
 	var changed *bootstrapChangedError
 	switch {
+	case errors.As(err, &ineligible):
+		send(w, http.StatusConflict, object{"error": object{"class": "source", "code": "version_unavailable", "reason": ineligible.Code, "retry": object{"allowed": false}}})
 	case errors.As(err, &incompatible):
 		message := "no compatible playback path"
 		if errors.Is(err, frontend.ErrVideoTranscodingDisabled) {
@@ -627,7 +652,9 @@ func cache(w http.ResponseWriter, r *http.Request, v any) {
 }
 
 func cacheWithRevision(w http.ResponseWriter, r *http.Request, v any, revision string) {
+	done := frontend.MeasureSearch(r.Context(), "encode")
 	b, err := json.Marshal(v)
+	done()
 	if err != nil {
 		fail(w, err, r)
 		return
@@ -718,6 +745,10 @@ func (i *instance) serverNow() time.Time {
 
 func (i *instance) serve(w http.ResponseWriter, r *http.Request) {
 	received := i.serverNow()
+	if i.host.ClientLaunch != nil && i.host.ClientLaunch.Scoped(r.URL.Path) {
+		i.host.ClientLaunch.ServeHTTP(w, r.WithContext(i.identityContext(r)))
+		return
+	}
 	if (strings.HasPrefix(r.URL.Path, "/vela/v0/") || strings.HasPrefix(r.URL.Path, "/sessions/media/")) && cors(w, r) {
 		return
 	}
@@ -755,6 +786,10 @@ func (i *instance) serve(w http.ResponseWriter, r *http.Request) {
 	// and unsupported methods dispatch straight to ServeMux so they answer 404
 	// or 405 instead of 400/401.
 	_, r.Pattern = i.mux.Handler(r)
+	switch r.Pattern {
+	case "GET /vela/v0/live/guide", "POST /vela/v0/live/guide/window":
+		w, r = timeLiveGuide(w, r)
+	}
 	if r.Pattern == "POST /vela/v0/titles/{id}/watch" {
 		r = r.WithContext(context.WithValue(r.Context(), requestReceivedKey{}, received))
 	}
@@ -763,7 +798,7 @@ func (i *instance) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Sign-out has no request payload or replay result that needs persistence.
-	if r.Pattern == "POST /vela/v0/auth/revoke" {
+	if r.Pattern == "POST /vela/v0/titles/{id}/launch" || r.Pattern == "POST /vela/v0/auth/revoke" || r.Pattern == "DELETE /vela/v0/disc-sessions/{id}" {
 		i.mux.ServeHTTP(w, r)
 		return
 	}
@@ -832,7 +867,12 @@ func (i *instance) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	idemKey := *envelope.IdempotencyKey
-	public := strings.HasPrefix(r.URL.Path, "/vela/v0/auth/") && !strings.HasSuffix(r.URL.Path, "/approve") && r.URL.Path != "/vela/v0/auth/web-code" && r.URL.Path != "/vela/v0/auth/plex/profiles/challenge"
+	authPath, authRoute := strings.CutPrefix(r.URL.Path, "/vela/v0/auth/")
+	public := authRoute && !strings.HasSuffix(authPath, "/approve")
+	switch authPath {
+	case "web-code", plexProfileChallengeRoute, plexProfileEnrollRoute:
+		public = false
+	}
 	public = public || r.URL.Path == "/vela/v0/negotiate"
 	scope := ""
 	var replayDevice device
@@ -1011,6 +1051,15 @@ func (i *instance) Routes() []frontend.Route {
 
 func (i *instance) route(method, path string, h http.HandlerFunc) {
 	pattern := "/vela/v0" + path
+	if strings.HasPrefix(path, "/playlists") || strings.HasSuffix(path, "/playlists") || path == "/recent" {
+		handler := h
+		h = func(w http.ResponseWriter, r *http.Request) {
+			if !i.offersFavorites() {
+				r = r.WithContext(frontend.WithHiddenFavoritesPlaylist(r.Context()))
+			}
+			handler(w, r)
+		}
+	}
 	i.mux.HandleFunc(method+" "+pattern, h)
 	i.registered = append(i.registered, frontend.Route{Method: method, Pattern: pattern})
 }
@@ -1036,13 +1085,15 @@ func (i *instance) routes() {
 	i.route("GET", "/people/{id}", i.person)
 	i.route("GET", "/people/{id}/titles", i.personTitles)
 	i.route("GET", "/collections/{id}", i.openCollectionCard)
+	i.route("GET", "/collections/{id}/page", i.openCollectionLayout)
 	i.route("GET", "/capabilities", func(w http.ResponseWriter, r *http.Request) { cache(w, r, i.requestCapabilities(r)) })
 	i.route("POST", "/negotiate", i.negotiate)
 	i.route("POST", "/auth/revoke", i.revoke)
-	for _, p := range []string{"sign-in", "plex", "plex/profile", "plex/profiles/challenge", "refresh", "web-code", "web-code/redeem", "device", "device/poll", "device/approve", "quick-connect", "quick-connect/poll", "quick-connect/approve"} {
+	for _, p := range []string{"sign-in", "plex", "plex/profile", plexProfileChallengeRoute, plexProfileEnrollRoute, "refresh", "web-code", "web-code/redeem", "device", "device/poll", "device/approve", "quick-connect", "quick-connect/poll", "quick-connect/approve"} {
 		i.route("POST", "/auth/"+p, i.auth)
 	}
 	i.route("GET", "/bootstrap", i.bootstrap)
+	i.route("GET", "/calendar", i.calendar)
 	i.route("GET", "/rows", i.rows)
 	i.route("GET", "/rows/{id}", i.rows)
 	i.route("GET", "/themes/{secret}/theme.m4a", i.theme)
@@ -1057,6 +1108,7 @@ func (i *instance) routes() {
 	i.route("GET", "/titles/{id}/continuation", i.titleContinuation)
 	i.route("DELETE", "/titles/{id}/versions/choice", i.clearVersionChoice)
 	i.route("POST", "/search", i.search)
+	i.route("GET", "/search/updates", i.typeAheadUpdates)
 	i.route("POST", "/search/ai", i.startAISearch)
 	i.route("GET", "/search/ai/{id}", i.pollAISearch)
 	i.route("POST", "/search/ai/{id}/cancel", i.cancelAISearch)
@@ -1065,6 +1117,13 @@ func (i *instance) routes() {
 	i.route("POST", "/multiview", i.createMultiviewGroup)
 	i.route("DELETE", "/multiview/{groupId}", i.deleteMultiviewGroup)
 	i.route("POST", "/playback", i.playback)
+	if i.discs != nil {
+		i.route("POST", "/disc-sessions", i.newDiscSession)
+		i.route("GET", "/disc-sessions/{id}/state", i.discState)
+		i.route("POST", "/disc-sessions/{id}/input", i.discInput)
+		i.route("DELETE", "/disc-sessions/{id}", i.deleteDisc)
+		i.route("GET", "/disc-sessions/{id}/assets/{asset}", i.discAsset)
+	}
 	i.route("POST", "/titles/{id}/trailer-preview", i.trailerPreview)
 	i.route("GET", "/titles/{id}/trailer-preview", i.trailerPreviewStatus)
 	i.route("POST", "/sessions/{id}/audio-fallback", i.audioFallback)
@@ -1103,6 +1162,7 @@ func (i *instance) routes() {
 	i.route("GET", "/download/{ticket}/subtitles/{track}", i.downloadSubtitle)
 	i.route("HEAD", "/download/{ticket}/subtitles/{track}", i.downloadSubtitle)
 	i.route("POST", "/titles/{id}/read", i.read)
+	i.route("POST", "/titles/{id}/launch", i.launchClient)
 	i.route("GET", "/read/{ticket}", i.readFile)
 	i.route("HEAD", "/read/{ticket}", i.readFile)
 	i.route("POST", "/titles/{id}/reading-progress", i.readingProgress)
@@ -1175,15 +1235,26 @@ func (i *instance) capabilitiesForLive(live bool) object {
 	if source, ok := i.host.Identity.(frontend.AuthenticationFeatureSource); ok {
 		auth = source.AuthenticationFeatures()
 	}
-	methods := i.signInMethods()
+	settings, revision := i.velaSettings()
+	_, playlists := i.offeredViewerPlaylists(settings)
+	_, favoritesList := i.favoriteTitlesSource(settings)
+	methods := SignInMethodsFromSettings(settings)
 	passwordAvail := auth.Password && methods.Password
 	plexAvail := auth.PlexAccountSignIn && methods.Plex
 	quickAvail := auth.QuickConnect && methods.QuickConnect
-	trailerMode := i.trailerPlaybackMode()
+	trailerMode := trailerPlaybackMode(settings)
 	trailerEmbed := object{"available": trailerMode == trailerPlaybackClient, "mode": trailerMode}
-	caps := object{"protocolVersion": 0, "revision": i.capabilitiesRevision(), "compatibleClientBuilds": object{"minInclusive": "0.1.0", "maxExclusive": "0.3.0"}, "server": object{"id": s.MachineID, "name": s.FriendlyName, "version": cmp.Or(s.EtherVersion, s.Version)}, "features": object{"versions": f(i.versionsAvailable()), "passwordSignIn": f(passwordAvail), "deviceGrant": f(quickAvail && i.host.ViewerPortalURL != nil), "quickConnect": f(quickAvail), "descriptiveSearch": f(descriptive), "unifiedSearch": f(unified), "aiSearch": f(i.aiSearchAvailable()), "proactiveFallback": f(i.proactiveFallbackAvailable()), "liveTV": f(live), "liveEvents": f(i.liveEventsAvailable()), "multiview": object{"available": live && i.multiviewAvailable(), "maxTiles": frontend.MaxMultiviewTiles}, "livePreview": object{"available": live, "mode": i.livePreviewMode()}, "libraryLive": f(i.host.LibraryLive != nil && i.host.Sessions != nil), "extras": f(i.extrasAvailable()), "initialTrackSelection": f(true), "audioFallback": f(i.audioFallbackAvailable()), "sessionTrackChanges": f(trackChanges), "extraPlayback": f(i.extraPlaybackAvailable()), "trailerPreview": f(i.previewAvailable()), "trailerEmbed": trailerEmbed, "themeMusic": f(i.themeAvailable()), "playlists": object{"available": i.playlistsAvailable(), "maxEntries": frontend.MaxPlaylistEntries}, "removeFromContinue": f(true), "favoritesList": f(i.favoritesListAvailable()), "lyrics": object{"available": i.lyricsAvailable(), "words": i.lyricsAvailable(), "romanization": i.lyricsAvailable(), "translation": false}, "playContexts": f(i.playContextsAvailable()), "queuedPlayback": object{"available": true, "handoverSeconds": int(frontend.QueuedHandover.Seconds())}, "continuation": f(i.continuationAvailable()), "libraryExperiences": object{"available": true, "experiences": frontend.LibraryExperiences}, "loudness": object{"available": i.host.Loudness != nil, "album": i.host.Loudness != nil, "fades": i.host.Loudness != nil}, "audioQuality": f(true), "historyRecap": object{"available": i.recapAvailable(), "periods": frontend.RecapPeriods}, "duplicates": f(i.duplicatesAvailable()), "playlistImport": i.playlistImportFeature(context.Background()), "mediaClasses": object{"available": true, "classes": []string{string(frontend.MediaClassVideo), string(frontend.MediaClassMusic), string(frontend.MediaClassAudiobook), string(frontend.MediaClassBook), string(frontend.MediaClassPodcast), string(frontend.MediaClassPhoto)}}, "audioPlayback": f(true), "reading": object{"available": i.readingAvailable(), "formats": readingFormats}, "pluginLevels": object{"available": true, "tabRows": true, "childRoles": true, "expandOnOpen": true}}, "searchSorts": []object{{"id": "relevance", "directions": []string{"asc"}}, {"id": "title", "directions": []string{"asc", "desc"}}, {"id": "released", "directions": []string{"asc", "desc"}}, {"id": "added", "directions": []string{"asc", "desc"}}, {"id": "rating", "directions": []string{"asc", "desc"}}, {"id": "popularity", "directions": []string{"asc", "desc"}}}, "searchKinds": []object{{"id": "movie", "label": "Movies"}, {"id": "show", "label": "Shows"}}, "searchLibraries": true, "skins": []object{{"id": "cinematic", "name": "Cinematic"}}, "defaultSkinId": i.appearanceDocument().skinID}
+	caps := object{"protocolVersion": 0, "revision": revision, "compatibleClientBuilds": object{"minInclusive": "0.1.0", "maxExclusive": "0.3.0"}, "server": object{"id": s.MachineID, "name": s.FriendlyName, "version": cmp.Or(s.EtherVersion, s.Version)}, "features": object{"versions": f(i.versionsAvailable()), "passwordSignIn": f(passwordAvail), "deviceGrant": f(quickAvail && i.host.ViewerPortalURL != nil), "quickConnect": f(quickAvail), "descriptiveSearch": f(descriptive), "unifiedSearch": f(unified), "aiSearch": f(i.aiSearchAvailable()), "proactiveFallback": f(i.proactiveFallbackAvailable()), "liveTV": f(live), "liveEvents": f(i.liveEventsAvailable()), "multiview": object{"available": live && i.multiviewAvailable(), "maxTiles": frontend.MaxMultiviewTiles}, "livePreview": object{"available": live, "mode": i.livePreviewMode()}, "libraryLive": f(i.host.LibraryLive != nil && i.host.Sessions != nil), "extras": f(i.extrasAvailable()), "initialTrackSelection": f(true), "audioFallback": f(i.audioFallbackAvailable()), "sessionTrackChanges": f(trackChanges), "extraPlayback": f(i.extraPlaybackAvailable()), "trailerPreview": f(i.previewAvailable()), "trailerEmbed": trailerEmbed, "themeMusic": f(i.themeAvailable()), "playlists": object{"available": playlists, "maxEntries": frontend.MaxPlaylistEntries}, "removeFromContinue": f(true), "favorites": ownerOfferFeature(offersFavorites(settings)), "calendar": ownerOfferFeature(offersCalendar(settings)), "favoritesList": f(favoritesList), "lyrics": object{"available": i.lyricsAvailable(), "words": i.lyricsAvailable(), "romanization": i.lyricsAvailable(), "translation": false}, "playContexts": f(i.playContextsAvailable()), "queuedPlayback": object{"available": true, "handoverSeconds": int(frontend.QueuedHandover.Seconds())}, "continuation": f(i.continuationAvailable()), "libraryExperiences": object{"available": true, "experiences": frontend.LibraryExperiences}, "loudness": object{"available": i.host.Loudness != nil, "album": i.host.Loudness != nil, "fades": i.host.Loudness != nil}, "audioQuality": f(true), "historyRecap": object{"available": i.recapAvailable(), "periods": frontend.RecapPeriods}, "duplicates": f(i.duplicatesAvailable()), "playlistImport": i.playlistImportFeature(context.Background(), settings), "mediaClasses": object{"available": true, "classes": []string{string(frontend.MediaClassVideo), string(frontend.MediaClassMusic), string(frontend.MediaClassAudiobook), string(frontend.MediaClassBook), string(frontend.MediaClassPodcast), string(frontend.MediaClassPhoto)}}, "audioPlayback": f(true), "reading": object{"available": i.readingAvailable(), "formats": readingFormats}, "pluginLevels": object{"available": true, "tabRows": true, "childRoles": true, "expandOnOpen": true}}, "searchSorts": []object{{"id": "relevance", "directions": []string{"asc"}}, {"id": "title", "directions": []string{"asc", "desc"}}, {"id": "released", "directions": []string{"asc", "desc"}}, {"id": "added", "directions": []string{"asc", "desc"}}, {"id": "rating", "directions": []string{"asc", "desc"}}, {"id": "popularity", "directions": []string{"asc", "desc"}}}, "searchKinds": []object{{"id": "movie", "label": "Movies"}, {"id": "show", "label": "Shows"}}, "searchLibraries": true, "skins": []object{{"id": "cinematic", "name": "Cinematic"}}, "defaultSkinId": i.appearanceDocument().skinID}
+	if _, ok := i.host.Experience.(frontend.TypeAheadSearcher); ok {
+		caps["features"].(object)["typeAheadSearch"] = object{"available": true, "version": 1, "maxCards": frontend.TypeAheadMaxCards}
+	}
 	preferencesAvailable := i.host.Experience != nil
 	adaptive := i.proactiveFallbackAvailable()
+	discFeature := frontend.DiscMenusFeature{Version: 1, Formats: []frontend.DiscFormat{}}
+	if i.discs != nil && i.discSources != nil && i.host.Capabilities != nil {
+		discFeature = i.discs.Feature()
+	}
+	caps["features"].(object)["discMenus"] = discFeature
 	caps["features"].(object)["adaptiveHLS"] = object{"available": adaptive, "serverHandoff": adaptive}
 	caps["features"].(object)["notInterested"] = object{"available": preferencesAvailable, "thumbsUp": preferencesAvailable}
 	if plexAvail {
@@ -1192,7 +1263,11 @@ func (i *instance) capabilitiesForLive(live bool) object {
 	if plexAvail && auth.HouseholdProfiles {
 		if _, ok := i.host.Identity.(frontend.HouseholdProfileAuth); ok {
 			caps["plexHomeProfiles"] = true
+			caps[plexProfileEnrollFeature] = true
 		}
+	}
+	if live {
+		caps["features"].(object)["liveLineupBatch"] = object{"available": true, "maxLimit": maxCompactLiveChannels}
 	}
 	if _, ok := i.liveGuideWindowReader(); ok {
 		caps["liveGuideWindow"] = object{
@@ -1268,6 +1343,7 @@ func (i *instance) requestCapabilitiesFor(r *http.Request, v *frontend.Viewer, p
 	c := i.capabilitiesForLive(live)
 	if !plexHomeSwitchAllowed {
 		delete(c, "plexHomeProfiles")
+		delete(c, plexProfileEnrollFeature)
 	}
 	c["features"].(object)["liveCatchUp"] = i.catchUpFeature(r, v, live)
 	downloads, ok := r.Context().Value(downloadCapabilityKey{}).(downloadCapability)
@@ -1297,7 +1373,32 @@ func (i *instance) requestCapabilitiesFor(r *http.Request, v *frontend.Viewer, p
 // and current title/source policy before accessing the shared byte engine.
 func (i *instance) serveMedia(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/sessions/media/")
-	id, _, ok := strings.Cut(rest, "/")
+	id, tail, ok := strings.Cut(rest, "/")
+	log := slog.Default()
+	var sessionID, clientID string
+	logEnabled := i.host.LogEnabled
+	if logEnabled == nil {
+		logEnabled = log.Enabled
+	}
+	if logEnabled(r.Context(), slog.LevelDebug) {
+		recorder := mediaRequestRecorders.Get().(*requestlog.Recorder)
+		recorder.ResponseWriter = w
+		w = recorder
+		start := time.Now()
+		defer func() {
+			defer func() {
+				*recorder = requestlog.Recorder{}
+				mediaRequestRecorders.Put(recorder)
+			}()
+			logMediaRequest(log, r, recorder, start, tail, sessionID, clientID)
+		}()
+	}
+	if grant, resource, found := strings.Cut(tail, "/"); found && strings.HasPrefix(resource, "disc/") {
+		if device, found := i.serveDiscMedia(w, r, id, grant); found {
+			sessionID, clientID = id, device
+		}
+		return
+	}
 	i.mu.Lock()
 	s := i.sessions[id]
 	i.mu.Unlock()
@@ -1310,6 +1411,7 @@ func (i *instance) serveMedia(w http.ResponseWriter, r *http.Request) {
 	ended := !s.ended.IsZero() || (!s.previewExpires.IsZero() && !s.previewExpires.After(time.Now()))
 	scope, deviceID := s.scope, s.device
 	s.mu.Unlock()
+	sessionID, clientID = id, deviceID
 	if ended {
 		http.NotFound(w, r)
 		return
@@ -1319,9 +1421,14 @@ func (i *instance) serveMedia(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if _, tail, _ := strings.Cut(rest, "/"); strings.HasPrefix(tail, "archive/") {
+	if strings.HasPrefix(tail, "archive/") {
 		i.serveCatchUpMedia(w, r, viewer, s, strings.TrimPrefix(tail, "archive/"))
 		return
+	}
+	if key, resource, ok := strings.Cut(tail, "/"); ok {
+		if file, live := strings.CutPrefix(resource, "live/"); live && i.serveCatchUpHandoff(w, r, viewer, s, key, file) {
+			return
+		}
 	}
 	i.serveObservedMedia(w, r)
 }

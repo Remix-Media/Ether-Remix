@@ -47,7 +47,7 @@ func TestPSEEmptyVersionSlotsRenamedOnlyOnceSearched(t *testing.T) {
 			if !reflect.DeepEqual(ids(warm), ids(cold)) {
 				t.Fatalf("emplacements modifiés : %v → %v", ids(cold), ids(warm))
 			}
-			if !warm[0].Auto || !strings.Contains(warm[0].Label, "GRP") {
+			if !warm[0].Auto || warm[0].Release.ID != "hd" || !strings.Contains(warm[0].Label, "1080p") {
 				t.Fatalf("Auto doit garder la release trouvée : %q", warm[0].Label)
 			}
 			want := "No other"

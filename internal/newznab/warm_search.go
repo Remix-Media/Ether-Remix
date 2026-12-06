@@ -2,8 +2,11 @@ package newznab
 
 import (
 	"context"
+	"errors"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/debuggate"
+	"github.com/braedonsaunders/ether/internal/logredact"
 )
 
 type warmSearchKey struct{}
@@ -37,7 +40,7 @@ func (m *Manager) reuseWarmSearch(ctx context.Context, req core.SearchRequest, c
 		c.capsMu.Unlock()
 		if (animeOnly(cfg, caps) && !isAnimeSearch(req)) ||
 			(!cfg.UsesBackend() && len(routedCategories(cfg, caps, req)) == 0) ||
-			!c.supportsSearchCategory(ctx, cfg, req.Category, cats) {
+			c.checkSearchCategory(ctx, cfg, req.Category, cats) != nil {
 			continue
 		}
 		if !req.Fresh {
@@ -62,7 +65,9 @@ func (m *Manager) reuseWarmSearch(ctx context.Context, req core.SearchRequest, c
 }
 
 func (m *Manager) logNoLiveBackgroundSearch(ctx context.Context, reason string) {
-	m.log.DebugContext(ctx, "background search admitted no live indexer requests", "purpose", usagePurpose(ctx), "reason", reason)
+	if debuggate.Enabled(ctx, m.log) {
+		m.log.DebugContext(ctx, "background search admitted no live indexer requests", "purpose", usagePurpose(ctx), "reason", reason)
+	}
 }
 
 func cacheOnlySearch(ctx context.Context, c *Client, req core.SearchRequest) bool {
@@ -73,7 +78,18 @@ func cacheOnlySearch(ctx context.Context, c *Client, req core.SearchRequest) boo
 	return ok && core.IsUnattendedSearch(ctx) && !allowed[c]
 }
 
-func (m *Manager) logSearchFailure(ctx context.Context, c *Client, name string, req core.SearchRequest, err error) {
-	m.log.DebugContext(ctx, "indexer search failed", "indexer", name, "purpose", core.IndexerPurpose(ctx),
-		"cacheOnly", cacheOnlySearch(ctx, c, req), "err", err)
+func (m *Manager) logSearchFailure(ctx context.Context, c *Client, req core.SearchRequest, err error) {
+	if errors.Is(err, ErrCategoryUnsupported) {
+		return
+	}
+	cacheOnly := cacheOnlySearch(ctx, c, req)
+	if cacheOnly && errors.Is(err, core.ErrForegroundOnly) {
+		// No request was admitted. The warm-up policy logs cache-only
+		// admission separately, and a cache miss is an expected result.
+		return
+	}
+	if debuggate.Enabled(ctx, m.log) {
+		m.log.DebugContext(ctx, "indexer search failed", "purpose", core.IndexerPurpose(ctx),
+			"cache_only", cacheOnly, "outcome", logredact.ErrorKind(err))
+	}
 }

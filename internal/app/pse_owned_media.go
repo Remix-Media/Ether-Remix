@@ -31,10 +31,8 @@ func (a *App) ownedMedia() {
 func (a *App) startOwnedMedia() {
 	a.ownedMedia()
 	rt := pseRuntimeOf(a)
-	ctx, cancel := context.WithCancel(context.Background())
-	a.closers = append(a.closers, cancel)
 	run := func(kick <-chan struct{}, fn func(context.Context) error) {
-		go func() {
+		a.background.start(func(ctx context.Context) {
 			timer := time.NewTicker(time.Hour)
 			defer timer.Stop()
 			for {
@@ -44,6 +42,9 @@ func (a *App) startOwnedMedia() {
 				if err != nil && ctx.Err() == nil {
 					a.log.Warn("synchronisation des médias personnels", "err", err)
 				}
+				if ctx.Err() != nil {
+					return
+				}
 				a.reloadOwnedMusic()
 				select {
 				case <-ctx.Done():
@@ -52,7 +53,7 @@ func (a *App) startOwnedMedia() {
 				case <-kick:
 				}
 			}
-		}()
+		})
 	}
 	run(rt.localKick, rt.local.Scan)
 	run(rt.ibKick, func(ctx context.Context) error {
@@ -158,7 +159,7 @@ func (a *App) publishLocalMedia(ctx context.Context, r localmedia.Root, files []
 		}
 	}
 
-	spec := core.CollectionSpec{Name: r.Name, MediaType: "mixed", Sources: []core.CollectionSource{{Kind: "localFiles", Label: r.ID}}, Match: "all", Sort: "title", Refresh: "live", Enabled: true, LocalOnly: true, TemplateID: marker}
+	spec := core.CollectionSpec{Name: r.Name, MediaType: "mixed", Sources: []core.CollectionSource{{Kind: "localFiles", Label: r.ID}}, Match: "all", Sort: "title", Refresh: "live", Disabled: false, LocalOnly: true, TemplateID: marker}
 	var saved *core.CollectionSpec
 	if existing != nil {
 		spec = *existing
@@ -222,7 +223,7 @@ func (a *App) removeLocalMedia(ctx context.Context, id string) error {
 				if hasLocalSource(sp, id) {
 					sp.Sources = slices.DeleteFunc(sp.Sources, func(src core.CollectionSource) bool { return src.Kind == "localFiles" && src.Label == id })
 					if len(sp.Sources) == 0 {
-						sp.Enabled = false
+						sp.Disabled = true
 						sp.Sources = []core.CollectionSource{{Kind: "localFiles", Label: id}}
 					}
 					if _, err = a.collections.UpdateSpec(ctx, sp.ID, sp); err != nil {

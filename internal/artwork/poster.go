@@ -74,7 +74,7 @@ func NewRenderer(src ImageSource, dir string, log *slog.Logger) *Renderer {
 const (
 	defaultWidth = 600
 	minWidth     = 150
-	maxWidth     = 1200
+	maxWidth     = 2560
 )
 
 func clampWidth(w int) int {
@@ -140,7 +140,7 @@ func (r *Renderer) trim() {
 
 func cacheKey(req PosterRequest) string {
 	b, _ := json.Marshal(req)
-	sum := sha1.Sum(append([]byte("v1:"), b...))
+	sum := sha1.Sum(append([]byte("v2:"), b...))
 	return hex.EncodeToString(sum[:])[:24]
 }
 
@@ -166,6 +166,10 @@ func (r *Renderer) render(ctx context.Context, req PosterRequest) (data []byte, 
 			dst.transient = !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrInvalidPath)
 			return
 		}
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 20_000_000/cfg.Height {
+			return
+		}
 		img, _, err := image.Decode(bytes.NewReader(data))
 		if err != nil {
 			return
@@ -173,6 +177,9 @@ func (r *Renderer) render(ctx context.Context, req PosterRequest) (data []byte, 
 		dst.img, dst.ok = img, true
 	}
 	tile := w / 2
+	if len(req.Posters) < 4 {
+		tile = w
+	}
 	for i, p := range req.Posters {
 		wg.Add(1)
 		go load(&posters[i], p, tile)

@@ -10,7 +10,7 @@ import (
 func TestLegacyPlacementPreservesCollectionAudience(t *testing.T) {
 	db := store.OpenTest(t)
 	raw := `{"name":"Private","enabled":true,"mediaType":"movie","targets":{"collectionsTab":true,"homeRow":true,"users":[7]}}`
-	if _, err := db.Exec(`INSERT INTO collections_specs(id,spec_json,enabled) VALUES(1,?,1)`, raw); err != nil {
+	if _, err := db.Exec(`INSERT INTO collections_specs(id,spec_json) VALUES(1,?)`, raw); err != nil {
 		t.Fatal(err)
 	}
 	s := &Service{db: db}
@@ -25,7 +25,7 @@ func TestLegacyPlacementPreservesCollectionAudience(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &sp); err != nil {
 		t.Fatal(err)
 	}
-	row := &specRow{enabled: true, spec: sp}
+	row := &specRow{spec: sp}
 	if !sp.BrowseInApps || !visible(row, &core.User{ID: 7}) || visible(row, &core.User{ID: 8}) || visible(row, nil) {
 		t.Fatalf("audience lost: %+v", sp)
 	}

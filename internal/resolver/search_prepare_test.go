@@ -25,6 +25,44 @@ type slowTailIndexer struct {
 	joined atomic.Bool
 }
 
+func TestOptimisticPlayUsesArrivedSourcesWithoutWaitingForTheFleet(t *testing.T) {
+	cfg := testCfg()
+	cfg.Resolver.OptimisticStart = true
+	s := New(nil, nil, nil, cfg, Options{})
+	t.Cleanup(func() { _ = s.Close() })
+	title := matrixTitle()
+	prep := newSearchPreparation(t.Context(), s, core.ResolveRequest{Title: title}, searchRequestFor(title), core.QualityProfile{}, "")
+	t.Cleanup(prep.close)
+	source := rel("fast", "The.Signal.1999.1080p.BluRay.x264-GROUP", 6000)
+	prep.arrived([]core.Release{source})
+	prep.first = time.Now().Add(-playStartDeadline)
+	if ready := prep.readyResults(); len(ready) != 0 || len(prep.byID) != 0 {
+		t.Fatalf("optimistic discovery started speculative validation: %v", ready)
+	}
+	if arrived := prep.overdueResults(t.Context()); len(arrived) != 1 || arrived[0].ID != "fast" {
+		t.Fatalf("foreground admission did not get the arrived release: %v", arrived)
+	}
+}
+
+func TestEarlyPlayWaitsForRequestedRelease(t *testing.T) {
+	cfg := testCfg()
+	cfg.Resolver.OptimisticStart = true
+	s := New(nil, nil, nil, cfg, Options{})
+	t.Cleanup(func() { _ = s.Close() })
+	title := matrixTitle()
+	prep := newSearchPreparation(t.Context(), s, core.ResolveRequest{Title: title, Prefer: "picked"}, searchRequestFor(title), core.QualityProfile{}, "")
+	t.Cleanup(prep.close)
+	prep.arrived([]core.Release{rel("other", "The.Signal.1999.1080p.BluRay.x264-ONE", 6000)})
+	prep.first = time.Now().Add(-playStartDeadline)
+	if got := prep.overdueResults(t.Context()); len(got) != 0 {
+		t.Fatalf("discovery stopped before the requested release arrived: %v", got)
+	}
+	prep.arrived([]core.Release{rel("picked", "The.Signal.1999.1080p.BluRay.x264-TWO", 6000)})
+	if got := prep.overdueResults(t.Context()); len(got) != 2 {
+		t.Fatalf("discovery kept waiting after the requested release arrived: %v", got)
+	}
+}
+
 func (p *slowTailIndexer) SearchWith(ctx context.Context, _ core.SearchRequest, arrived func([]core.Release)) ([]core.Release, error) {
 	arrived(p.releases)
 	<-ctx.Done() // Represents an indexer whose trailing response never finishes.
@@ -60,6 +98,68 @@ func TestPlayableCandidateDoesNotWaitForSlowIndexer(t *testing.T) {
 		t.Fatalf("discovery trace: %+v", got)
 	}
 	t.Logf("playable source selected in %s while the remaining search was blocked", time.Since(start))
+}
+
+func TestHealthyPlaybackPreferenceDoesNotWaitForSlowIndexer(t *testing.T) {
+	preferred := rel("preferred", "The.Signal.1999.1080p.BluRay.x264-GROUP", 6000)
+	other := rel("other", "The.Signal.1999.720p.BluRay.x264-OTHER", 4000)
+	for _, scenario := range []string{"release", "shown version"} {
+		t.Run(scenario, func(t *testing.T) {
+			cfg := testCfg()
+			cfg.Resolver.AlternativesPerResolution = true
+			idx := &slowTailIndexer{fakeIndexer: fakeIndexer{releases: []core.Release{other, preferred}}}
+			s := New(idx, fakeHealth{}, nil, cfg, Options{})
+			t.Cleanup(func() { _ = s.Close() })
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			req := core.ResolveRequest{Title: matrixTitle(), Client: webCaps(), Prefer: preferred.ID}
+			if scenario == "shown version" {
+				req.Prefer = (versionSlot{Kind: "tier", Height: 1080}).id()
+				ctx = core.WithPlaybackVersionOffer(ctx, req.Prefer, core.VersionOffer{Release: preferred})
+			}
+			result, err := s.Resolve(ctx, req)
+			if err != nil || !result.MatchesVersion(req.Prefer) || result.Release.ID != preferred.ID {
+				t.Fatalf("wanted the preferred release before the slow indexer finished: %+v, %v", result, err)
+			}
+			if idx.joined.Load() {
+				t.Fatal("early start canceled the remaining indexer search")
+			}
+		})
+	}
+}
+
+func TestColdSameQualityVersionStartsBeforeSlowIndexer(t *testing.T) {
+	auto := rel("auto", "The.Signal.1999.2160p.BluRay.x265-FIRST", 20000)
+	alternative := rel("alternative", "The.Signal.1999.2160p.BluRay.x265-SECOND", 19000)
+	cfg := testCfg()
+	cfg.Quality.Default = "4K"
+	cfg.Resolver.SameQualityAlternatives = 1
+	idx := &slowTailIndexer{fakeIndexer: fakeIndexer{releases: []core.Release{auto, alternative}}}
+	s := New(idx, fakeHealth{}, nil, cfg, Options{})
+	t.Cleanup(func() { _ = s.Close() })
+	s.SetLocalCacheLookup(func(id string) bool { return id == auto.ID || id == alternative.ID })
+
+	ctx, cancel := context.WithTimeout(core.WithIndexerPurpose(t.Context(), core.IndexerPurposePlayback), 2*time.Second)
+	defer cancel()
+	req := core.ResolveRequest{Title: matrixTitle(), Client: appleTVCaps(), Prefer: (versionSlot{Kind: "alternative"}).id()}
+	prep := newSearchPreparation(ctx, s, req, searchRequestFor(req.Title), SelectProfile(cfg.Quality, req.Client, nil), "")
+	lower := []core.Release{
+		rel(auto.ID, "The.Signal.1999.1080p.BluRay.x264-FIRST", 6500),
+		rel(alternative.ID, "The.Signal.1999.1080p.BluRay.x264-SECOND", 6000),
+	}
+	if prep.offerReady != nil && prep.offerReady(lower) {
+		t.Fatal("early discovery downgraded an unfilled 4K slot before the search completed")
+	}
+	result, err := s.Resolve(ctx, req)
+	if err != nil || !result.MatchesVersion(req.Prefer) || result.Release.Info.Height != 2160 {
+		t.Fatalf("cold same-quality version selection: %+v %v", result, err)
+	}
+	if trace := s.Traces()[0]; len(trace.Discovery) != 1 || trace.Discovery[0].Path != "live-early" {
+		t.Fatalf("version selection waited for the fleet: %+v", trace.Discovery)
+	}
+	if idx.joined.Load() {
+		t.Fatal("early start canceled the remaining indexer search")
+	}
 }
 
 func (p *pipelinedIndexer) SearchWith(ctx context.Context, _ core.SearchRequest, arrived func([]core.Release)) ([]core.Release, error) {
@@ -220,6 +320,8 @@ func TestDeliveryEstimateDoesNotOverridePreferredReleaseWithoutStall(t *testing.
 	}
 
 	cfg := testCfg()
+	caps := webCaps()
+	caps.AudioCodecs = append(caps.AudioCodecs, "eac3")
 	cfg.Resolver.SearchCacheTTL = 0
 	for i := range cfg.Quality.Profiles {
 		if cfg.Quality.Profiles[i].Name == "1080p" {
@@ -238,7 +340,7 @@ func TestDeliveryEstimateDoesNotOverridePreferredReleaseWithoutStall(t *testing.
 		s.ObserveSourceDelivery(preferred, 637_500)
 		now = now.Add(3 * time.Second)
 	}
-	res, err := s.Resolve(t.Context(), core.ResolveRequest{Title: title, Client: webCaps()})
+	res, err := s.Resolve(t.Context(), core.ResolveRequest{Title: title, Client: caps})
 	if err != nil {
 		t.Fatalf("resolve without stall: %v", err)
 	}
@@ -267,7 +369,7 @@ func TestDeliveryEstimateDoesNotOverridePreferredReleaseWithoutStall(t *testing.
 		sTie.ObserveSourceDelivery(preferred, 637_500)
 		now = now.Add(3 * time.Second)
 	}
-	tieRes, err := sTie.Resolve(t.Context(), core.ResolveRequest{Title: title, Client: webCaps()})
+	tieRes, err := sTie.Resolve(t.Context(), core.ResolveRequest{Title: title, Client: caps})
 	if err != nil || tieRes.Release.ID != "equal-light" {
 		t.Fatalf("soft delivery tie-break among equal candidates: got %v (err=%v), want equal-light", tieRes, err)
 	}
@@ -278,7 +380,7 @@ func TestDeliveryEstimateDoesNotOverridePreferredReleaseWithoutStall(t *testing.
 	sStall := New(&fakeIndexer{releases: []core.Release{preferred, light}}, fakeHealth{}, nil, cfg, Options{Now: func() time.Time { return now }})
 	defer sStall.Close()
 	sStall.ObserveSourceStall(preferred, 625_000)
-	vela := webCaps()
+	vela := caps
 	vela.Protocol, vela.ClientID, vela.ClientIP = "vela", "device", "192.0.2.1"
 	stallRes, err := sStall.Resolve(t.Context(), core.ResolveRequest{Title: title, Client: vela})
 	if err != nil {

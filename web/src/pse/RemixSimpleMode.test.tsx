@@ -26,6 +26,7 @@ vi.mock("../lib/api", async (original) => ({
   apiFetch: (...args: unknown[]) => apiFetch(...args),
 }));
 vi.mock("../app-context", () => ({
+  useAppOptional: () => undefined,
   useApp: () => ({ dashboard: app.dashboard, health: app.health, refreshDashboard: vi.fn() }),
 }));
 vi.mock("../i18n", async (original) => ({

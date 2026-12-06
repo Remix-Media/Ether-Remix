@@ -10,6 +10,8 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/debuggate"
+	"github.com/braedonsaunders/ether/internal/logredact"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -62,17 +64,18 @@ var ErrMissingDefinition = fmt.Errorf("indexer definition is not installed: %w",
 // Remaining reports one indexer's budget state for today (UTC).
 // A remaining value of -1 means there is no personal cap; service limits still apply.
 type Remaining struct {
-	Indexer           string `json:"indexer"`
-	Day               string `json:"day"`
-	HitsUsed          int    `json:"hitsUsed"`
-	HitsLimit         int    `json:"hitsLimit"`
-	HitsRemaining     int    `json:"hitsRemaining"`
-	GrabsUsed         int    `json:"grabsUsed"`
-	GrabsLimit        int    `json:"grabsLimit"`
-	GrabsRemaining    int    `json:"grabsRemaining"`
-	RetryAt           int64  `json:"retryAt,omitempty"`     // service-reported throttling; automatic retry (Unix seconds)
-	PausedUntil       int64  `json:"pausedUntil,omitempty"` // circuit-breaker pause after repeated failures (Unix seconds)
-	MissingDefinition bool   `json:"missingDefinition,omitempty"`
+	Indexer             string `json:"indexer"`
+	Day                 string `json:"day"`
+	HitsUsed            int    `json:"hitsUsed"`
+	HitsLimit           int    `json:"hitsLimit"`
+	HitsRemaining       int    `json:"hitsRemaining"`
+	UnlimitedDailyLimit bool   `json:"unlimitedDailyLimit,omitempty"`
+	GrabsUsed           int    `json:"grabsUsed"`
+	GrabsLimit          int    `json:"grabsLimit"`
+	GrabsRemaining      int    `json:"grabsRemaining"`
+	RetryAt             int64  `json:"retryAt,omitempty"`     // service-reported throttling; automatic retry (Unix seconds)
+	PausedUntil         int64  `json:"pausedUntil,omitempty"` // circuit-breaker pause after repeated failures (Unix seconds)
+	MissingDefinition   bool   `json:"missingDefinition,omitempty"`
 	// Enabled and Torrent let the dashboard warn when nothing can be
 	// searched, or when debrid has no torrent indexer to search.
 	Enabled bool `json:"enabled"`
@@ -138,10 +141,19 @@ func (c *Client) reserve(ctx context.Context, kind string) error {
 	}
 	cfg := c.Config()
 	limit := c.reportedLimit(kind)
-	if kind == "grab" {
+	if cfg.UnlimitedDailyLimit {
+		if kind == "grab" {
+			limit = cfg.DailyGrabs
+		} else {
+			limit = 0
+		}
+	} else if kind == "grab" {
 		limit = lowerLimit(limit, cfg.DailyGrabs)
 	}
 	totalLimit := cfg.DailyLimit
+	if cfg.UnlimitedDailyLimit {
+		totalLimit = 0
+	}
 	feed := kind == "hit" && core.IndexerPurpose(ctx) == core.IndexerPurposeFeed
 	background := backgroundSearch(ctx)
 	if wasBackground, caps := ctx.Value(capsRequestKey{}).(bool); caps {
@@ -150,7 +162,7 @@ func (c *Client) reserve(ctx context.Context, kind string) error {
 	if err := c.speculativeRoom(ctx, kind); err != nil {
 		return err
 	}
-	if background {
+	if background && !cfg.UnlimitedDailyLimit {
 		// Every background producer shares a ceiling on total consumption,
 		// including foreground work already spent today.
 		all := lowerLimit(totalLimit, c.reportedLimit("hit"))
@@ -192,7 +204,7 @@ func (c *Client) reserve(ctx context.Context, kind string) error {
 			used = c.mem.grabs
 		}
 		if (limit > 0 && used >= limit) || (totalLimit > 0 && c.mem.hits+c.mem.grabs >= totalLimit) ||
-			(feed && c.mem.feedHits >= maxDailyFeedHits) {
+			(feed && !cfg.UnlimitedDailyLimit && c.mem.feedHits >= maxDailyFeedHits) {
 			c.budgetMu.Unlock()
 			if !background {
 				effective := lowerLimit(limit, totalLimit)
@@ -244,7 +256,7 @@ func (c *Client) reserve(ctx context.Context, kind string) error {
 		q += ` AND hits+grabs<?`
 		args = append(args, totalLimit)
 	}
-	if feed {
+	if feed && !cfg.UnlimitedDailyLimit {
 		q += ` AND feed_hits<?`
 		args = append(args, maxDailyFeedHits)
 	}
@@ -281,18 +293,21 @@ func (c *Client) Remaining(ctx context.Context) (Remaining, error) {
 	r := Remaining{
 		Indexer: c.Name(), Day: c.today(),
 		HitsUsed: hits, HitsLimit: c.DailyAPILimit(), HitsRemaining: -1,
-		GrabsUsed: grabs, GrabsLimit: lowerLimit(cfg.DailyGrabs, c.reportedLimit("grab")), GrabsRemaining: -1,
+		UnlimitedDailyLimit: cfg.UnlimitedDailyLimit,
+		GrabsUsed:           grabs, GrabsLimit: c.dailyGrabLimit(), GrabsRemaining: -1,
 		PausedUntil:       c.br.pausedUntil(now),
 		MissingDefinition: c.missingDefinition(),
 		Enabled:           cfg.Enabled, Torrent: cfg.IsTorrent(),
 	}
-	if limit := c.reportedLimit("hit"); limit > 0 {
-		r.HitsRemaining = max(0, limit-hits)
+	if !cfg.UnlimitedDailyLimit {
+		if limit := c.reportedLimit("hit"); limit > 0 {
+			r.HitsRemaining = max(0, limit-hits)
+		}
 	}
 	if r.GrabsLimit > 0 {
 		r.GrabsRemaining = max(0, r.GrabsLimit-grabs)
 	}
-	if cfg.DailyLimit > 0 {
+	if !cfg.UnlimitedDailyLimit && cfg.DailyLimit > 0 {
 		left := max(0, cfg.DailyLimit-hits-grabs)
 		if r.HitsRemaining < 0 || r.HitsRemaining > left {
 			r.HitsRemaining = left
@@ -327,6 +342,7 @@ func (c *Client) searchExhausted(ctx context.Context) bool {
 
 type memCacheEntry struct {
 	results []core.Release
+	private []string
 	expires time.Time
 }
 
@@ -336,6 +352,8 @@ func (c *Client) ttl() time.Duration {
 	return c.cacheTTL
 }
 
+// cacheGet answers from the result cache and notes the private hashes
+// stored with the results in ctx (core.NotePrivateHashes).
 func (c *Client) cacheGet(ctx context.Context, key string) ([]core.Release, bool) {
 	if c.ttl() <= 0 {
 		return nil, false
@@ -348,6 +366,7 @@ func (c *Client) cacheGet(ctx context.Context, key string) ([]core.Release, bool
 		if !ok || now.After(e.expires) {
 			return nil, false
 		}
+		core.NotePrivateHashes(ctx, e.private)
 		return c.bindReleases(e.results), true
 	}
 	var raw string
@@ -356,18 +375,25 @@ func (c *Client) cacheGet(ctx context.Context, key string) ([]core.Release, bool
 	if err != nil || now.Unix() > exp {
 		return nil, false
 	}
-	return c.decodeCached(raw)
+	rels, private, ok := c.decodeCachedPrivate(raw)
+	if ok {
+		core.NotePrivateHashes(ctx, private)
+	}
+	return rels, ok
 }
 
 // emptySearchCacheTTL bounds how long a 0-result indexer search is cached, so
 // an episode checked at 8 PM before its upload is re-searched once it drops.
 const emptySearchCacheTTL = 3 * time.Minute
 
+// cachePut stores results with the private hashes ctx's record holds
+// (core.PrivateHashes), which a de-duplication may have dropped from them.
 func (c *Client) cachePut(ctx context.Context, key string, results []core.Release) {
 	if c.pseNoSearchCache() { // PSE-HOOK: source Alkodiques locale, jamais de lien privé en cache — voir docs/pse/FORK.fr.md
 		return
 	}
 	results = c.bindReleases(results)
+	private := core.PrivateHashesFrom(ctx).Hashes()
 	// The owner's "Remember searches for" is a hard cap: age may only shorten it.
 	ttl := min(searchCacheTTL(c.ttl(), cacheAge(ctx), c.now(), len(results) == 0), c.ttl())
 	if ttl <= 0 {
@@ -380,10 +406,10 @@ func (c *Client) cachePut(ctx context.Context, key string, results []core.Releas
 		if c.memCache == nil {
 			c.memCache = map[string]memCacheEntry{}
 		}
-		c.memCache[key] = memCacheEntry{results: append([]core.Release(nil), results...), expires: exp}
+		c.memCache[key] = memCacheEntry{results: append([]core.Release(nil), results...), private: private, expires: exp}
 		return
 	}
-	raw, ok := c.encodeCached(results)
+	raw, ok := c.encodeCached(results, private)
 	if !ok {
 		return
 	}
@@ -391,7 +417,9 @@ func (c *Client) cachePut(ctx context.Context, key string, results []core.Releas
 		`INSERT INTO newznab_cache(cache_key, indexer_id, results, expires_at) VALUES (?,?,?,?)
 		 ON CONFLICT(cache_key) DO UPDATE SET results=excluded.results, expires_at=excluded.expires_at`,
 		key, c.indexerID(), raw, exp.Unix()); err != nil {
-		c.log.Debug("newznab cache save failed", "indexer", c.Name(), "err", err)
+		if debuggate.Enabled(context.Background(), c.log) {
+			c.log.Debug("newznab cache save failed", "outcome", logredact.ErrorKind(err))
+		}
 	}
 }
 
@@ -428,6 +456,8 @@ func (c *Client) capsToDB(ctx context.Context, caps *Caps, endpoint string) {
 		`INSERT INTO newznab_caps(indexer_id, caps, fetched_at, endpoint) VALUES (?,?,?,?)
 		 ON CONFLICT(indexer_id) DO UPDATE SET caps=excluded.caps, fetched_at=excluded.fetched_at, endpoint=excluded.endpoint`,
 		c.indexerID(), string(raw), c.now().Unix(), endpoint); err != nil {
-		c.log.Debug("newznab caps save failed", "indexer", c.Name(), "err", err)
+		if debuggate.Enabled(context.Background(), c.log) {
+			c.log.Debug("newznab caps save failed", "outcome", logredact.ErrorKind(err))
+		}
 	}
 }

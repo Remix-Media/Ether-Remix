@@ -45,6 +45,7 @@ type ImageGrantOptions struct {
 	LibraryLiveThumbs frontend.LibraryLiveThumbAuthorizer
 	// PluginImages authorizes plugin-named image URLs (frontend.PluginImagePrefix).
 	PluginImages frontend.PluginImageAuthorizer
+	ClientResume frontend.ClientResumeArtwork
 }
 
 type ImageGrantService struct {
@@ -113,6 +114,12 @@ func (s *ImageGrantService) authorized(ctx context.Context, viewer *core.Viewer,
 		return rankErr
 	}
 	image = base
+	if image.Kind == frontend.ImageResume {
+		if s.surface != "vela" || s.requestOptions.ClientResume == nil || channel != "" || item == 0 {
+			return core.ErrUnauthorized
+		}
+		return s.requestOptions.ClientResume.AuthorizeResumeArtwork(ctx, viewer, item, image)
+	}
 	if strings.HasPrefix(image.Path, frontend.ViewerAvatarPrefix) {
 		if item != 0 || channel != "" {
 			return core.ErrUnauthorized
@@ -267,16 +274,7 @@ func (s *ImageGrantService) Issue(ctx context.Context, req frontend.ImageGrantRe
 	if err != nil {
 		return "", err
 	}
-	claims := imageClaims{
-		Viewer:   viewer.ID,
-		Item:     int64(req.Item),
-		Channel:  req.Channel,
-		Kind:     req.Image.Kind,
-		Path:     req.Image.Path,
-		Tag:      req.Image.Tag,
-		Subject:  req.Image.Subject,
-		Language: req.Device.Language,
-	}
+	claims := artworkClaims(viewer.ID, req)
 	if !validateImageClaims(claims) {
 		return "", core.ErrUnauthorized
 	}
@@ -287,6 +285,36 @@ func (s *ImageGrantService) Issue(ctx context.Context, req frontend.ImageGrantRe
 		return "", err
 	}
 	return s.sealClaims(claims)
+}
+
+func (s *ImageGrantService) PrepareGuideArtwork(ctx context.Context, credential string, viewerID int64) (func(frontend.ImageGrantRequest) (string, error), error) {
+	viewer, _, err := s.resolveCredential(ctx, credential)
+	if err != nil {
+		return nil, err
+	}
+	if viewer.ID != viewerID {
+		return nil, core.ErrUnauthorized
+	}
+	return func(req frontend.ImageGrantRequest) (string, error) {
+		claims := artworkClaims(viewerID, req)
+		if !validateImageClaims(claims) {
+			return "", core.ErrUnauthorized
+		}
+		return s.sealClaims(claims)
+	}, nil
+}
+
+func artworkClaims(viewerID int64, req frontend.ImageGrantRequest) imageClaims {
+	return imageClaims{
+		Viewer:   viewerID,
+		Item:     int64(req.Item),
+		Channel:  req.Channel,
+		Kind:     req.Image.Kind,
+		Path:     req.Image.Path,
+		Tag:      req.Image.Tag,
+		Subject:  req.Image.Subject,
+		Language: req.Device.Language,
+	}
 }
 
 // IssueChannelLogo seals the channel's own artwork descriptor for the
@@ -513,10 +541,11 @@ func (s *ImageGrantService) writeGrantedImage(w http.ResponseWriter, r *http.Req
 	}
 	// Direct sources retain their immutable descriptor contract. Shared
 	// artwork descriptors authorize a selection and can resolve to new pixels
-	// after a provider refresh. Collage URLs include their source identity.
+	// after a provider refresh. Collage grants must revalidate because their
+	// selection can become unauthorized when the viewer's policy changes.
 	immutable := (s.artwork == nil && !strings.HasPrefix(img.Path, frontend.LibraryLiveThumbPrefix) &&
-		!strings.HasPrefix(img.Path, frontend.PluginImagePrefix)) ||
-		strings.HasPrefix(img.Path, frontend.ImmutableArtworkPrefix) || strings.HasPrefix(img.Path, frontend.LibraryCollagePrefix)
+		!strings.HasPrefix(img.Path, frontend.PluginImagePrefix) && !strings.HasPrefix(img.Path, frontend.LibraryCollagePrefix)) ||
+		strings.HasPrefix(img.Path, frontend.ImmutableArtworkPrefix)
 	var etag string
 	if immutable {
 		etag = imageETag(img, width, height, format+strconv.Itoa(quality), blur)
@@ -540,7 +569,10 @@ func (s *ImageGrantService) writeGrantedImage(w http.ResponseWriter, r *http.Req
 		Width: width, Height: height, Format: format, Blur: blur, Quality: quality,
 		Fit: mediaBrowser || s.surface == "vela" || explicitSize,
 	}
-	if s.artwork != nil {
+	if img.Kind == frontend.ImageResume && s.requestOptions.ClientResume != nil {
+		data, err = s.requestOptions.ClientResume.ReadResumeArtwork(ctx, viewer, item, img)
+		contentType = "image/jpeg"
+	} else if s.artwork != nil {
 		data, contentType, err = s.artwork.Read(core.WithLiveApp(ctx, string(s.surface)), grantedArtworkRequest(viewer, device, item, channel, img), img, transform)
 	} else {
 		data, contentType, err = s.images.Get(ctx, img.Path, width)

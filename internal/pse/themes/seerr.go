@@ -111,9 +111,9 @@ func (s *Service) seerrSet(ctx context.Context, ed Editor, specs []core.Collecti
 		if sp == nil {
 			return "", nil
 		}
-		if sp.Enabled {
+		if !bool(sp.Disabled) {
 			next := *sp
-			next.Enabled = false
+			next.Disabled = true
 			if _, err := ed.UpdateSpec(ctx, sp.ID, next); err != nil {
 				return "", err
 			}
@@ -127,11 +127,11 @@ func (s *Service) seerrSet(ctx context.Context, ed Editor, specs []core.Collecti
 		}
 		return created.ID, nil
 	}
-	if sp.Enabled && slices.Equal(sp.Sources[0].Keys, keys) {
+	if !bool(sp.Disabled) && slices.Equal(sp.Sources[0].Keys, keys) {
 		return sp.ID, nil
 	}
 	next := *sp
-	next.Enabled = true
+	next.Disabled = false
 	next.Sources = []core.CollectionSource{{Kind: "titles", Keys: keys}}
 	if _, err := ed.UpdateSpec(ctx, sp.ID, next); err != nil {
 		return "", err

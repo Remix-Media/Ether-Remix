@@ -36,6 +36,9 @@ type ArchiveRangeInput struct {
 }
 
 type HLSRequest struct {
+	// ReplaySource is the authorized source file revision for local opening reuse.
+	ReplaySource string `json:"-"`
+
 	// WaitForEncoder gives interactive starts a bounded wait at the local encoder.
 	// EncoderViewer identifies a viewer in owner-only capacity diagnostics.
 	WaitForEncoder bool   `json:"-"`
@@ -58,9 +61,15 @@ type HLSRequest struct {
 	QualityRungs    bool
 	QualityRungIDs  []string
 	QualityVariants []QualityVariant `json:"-"`
+	// SDRFallbackRungID names the quality rung an HDR master also lists as
+	// its VIDEO-RANGE=SDR alternative, for players on an SDR output.
+	SDRFallbackRungID string
 
 	// LazyStart defers the first encoder until the client selects a rendition.
 	LazyStart bool
+	// StartupSegments delays the first media response until this many leading
+	// segments are ready. Zero and one preserve immediate first-segment delivery.
+	StartupSegments int
 	// LadderVideoCodecs restricts optional encoded rungs when non-nil.
 	// An empty list permits only the primary decision.
 	LadderVideoCodecs []string
@@ -105,11 +114,16 @@ type HLSRequest struct {
 	// LiveInput permits playlist demuxers for owner-configured live sources.
 	// Ordinary resolved media must leave this false, even if duration is unknown.
 	LiveInput bool
+	// LiveKeyframeOpening opts an owned MPEG-TS relay into short initial cuts at keyframes.
+	LiveKeyframeOpening bool `json:"-"`
 	// ArchiveInput reads a finite provider range from a sequential HTTP
 	// response. ArchiveTrim discards the provider's rounded leading time.
 	ArchiveInput     bool               `json:"-"`
 	ArchiveTrim      time.Duration      `json:"-"`
 	OpenArchiveRange ArchiveRangeOpener `json:"-"`
+	// MeasuredArchive publishes a growing playlist for eligible archive
+	// remuxes. The caller can seek beyond its prefix by opening a new range.
+	MeasuredArchive bool `json:"-"`
 	// NoVideoTranscode enforces the owner's per-viewer "no video transcoding"
 	// policy on this session (never re-encode video; LiveInput is unaffected).
 	NoVideoTranscode bool `json:",omitempty"`
@@ -220,15 +234,16 @@ type DecideOptions struct {
 	// DisableVideoTranscode prevents optional enhancement from promoting direct playback.
 	DisableVideoTranscode bool
 
-	DirectPlay     bool     // client allows direct play
-	DirectStream   bool     // client allows remux
-	MaxBitrateKbps int      // client-requested cap (maxVideoBitrate)
-	MaxHeight      int      // from videoResolution
-	MaxWidth       int      // explicit output width ceiling
-	AudioStream    int      // selected stream index, -1 default
-	SubtitleStream int      // -1 none
-	AudioFilters   []string // trusted owner/viewer audio processing; forces audio encoding
-	BurnSubtitles  bool
+	DirectPlay       bool     // client allows direct play
+	DirectStream     bool     // client allows remux
+	MaxBitrateKbps   int      // client-requested cap (maxVideoBitrate)
+	MaxHeight        int      // from videoResolution
+	MaxWidth         int      // explicit output width ceiling
+	AudioStream      int      // selected stream index, -1 default
+	SubtitleStream   int      // -1 none
+	AudioFilters     []string // trusted owner/viewer audio processing; forces audio encoding
+	ForceAudioEncode bool     // a copied track failed the negotiated output profile
+	BurnSubtitles    bool
 	// BurnTextSubtitles lets BurnSubtitles burn a text track too. Set for
 	// a client that draws no soft text track in this playback (Plex Web
 	// asking to burn an ASS track). Additive.
@@ -283,7 +298,7 @@ type PlaySession struct {
 	// DecisionAudioCopy false is transcoding only the audio.
 	DecisionVideoCopy bool  `json:"decisionVideoCopy,omitempty"`
 	DecisionAudioCopy bool  `json:"decisionAudioCopy,omitempty"`
-	BytesServed       int64 // source bytes delivered (direct play and ffmpeg input)
+	BytesServed       int64 // media bytes written to client responses
 	SpeedBps          int64 // recent delivery rate, bytes per second
 	// BufferedBytes is contiguous media downloaded ahead of the reader; zero
 	// when the source cannot report it. BufferedUntil is the absolute media
@@ -299,7 +314,13 @@ type PlaySession struct {
 	// ViewOffset is the client's last reported playhead in milliseconds.
 	// Nil means no timeline has arrived; source bytes do not imply progress.
 	ViewOffset *int64 `json:"viewOffset,omitempty"`
-	Failovers  int    // mid-stream release swaps so far
+	// Watched is how long the viewer watched this session, from its own
+	// timeline reports: the playhead's advance between reports while
+	// playing. PlayedTo is the furthest position it reported while playing
+	// (additive).
+	Watched   time.Duration `json:"watched,omitempty"`
+	PlayedTo  time.Duration `json:"playedTo,omitempty"`
+	Failovers int           // mid-stream release swaps so far
 	// Origin names where the current release streams from: "Usenet" or the
 	// debrid service, such as "Real-Debrid" (additive).
 	Origin        string `json:"origin,omitempty"`
@@ -513,9 +534,9 @@ type SourceBinding uint8
 const (
 	// SourceBindingUnspecified keeps the exact selection locked.
 	SourceBindingUnspecified SourceBinding = iota
-	// SourceBindingExplicit is a version the viewer picked. It is never
-	// replaced. A provably unreadable release ends playback with
-	// ErrVersionUnreadable instead.
+	// SourceBindingExplicit is a version the viewer picked. Active encoder
+	// playback can recover an unreadable source with an equivalent release.
+	// Otherwise permanent read failures end it with ErrVersionUnreadable.
 	SourceBindingExplicit
 	// SourceBindingRemembered resumes the release this viewer last played.
 	// It is replaced only when it is proven unreadable.
@@ -601,6 +622,9 @@ type sourceDecisionKey struct{}
 type SourceDecision struct {
 	Options DecideOptions
 	Decide  func(MediaInfo, *Resolution) Decision
+	// Compatibility uses the same delivery negotiation at the resolver's
+	// chosen source limits, independent of output presets.
+	Compatibility func(MediaInfo, *Resolution, ClientCaps) Decision
 }
 
 // WithSourceDecision carries the playback request's output permissions

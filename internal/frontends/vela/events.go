@@ -77,6 +77,7 @@ func (i *instance) watchSession(viewer *frontend.Viewer, device frontend.Device,
 
 			case <-playingC:
 				i.pollPlayingRelease(ctx, viewer, device, id, s)
+				i.refreshVersionHealth(s)
 
 			case <-trickplayC:
 				i.pollSessionTrickplay(ctx, viewer, device, id, s)
@@ -121,17 +122,15 @@ func (i *instance) watchSession(viewer *frontend.Viewer, device frontend.Device,
 					archiveTune = s.archive.tuneID
 				}
 				s.mu.Unlock()
+				var archiveGone bool
 				if err == nil && archiveTune != "" {
 					_, lookupErr := i.host.LiveTV.Session(ctx, archiveTune, viewer)
-					if errors.Is(lookupErr, frontend.ErrNotFound) {
-						s.mu.Lock()
-						if s.archive.tuneID == archiveTune && !s.commandActive {
-							err = lookupErr
-						}
-						s.mu.Unlock()
-					}
+					archiveGone = errors.Is(lookupErr, frontend.ErrNotFound)
 				}
 				s.mu.Lock()
+				if archiveGone && s.archive.tuneID == archiveTune && !s.commandActive {
+					err = frontend.ErrNotFound
+				}
 				ended := !s.ended.IsZero()
 				if err != nil && !ended {
 					s.ended = time.Now()

@@ -45,7 +45,7 @@ func queryInt(r *http.Request, name string, def int) int {
 	case "StartIndex":
 		return min(n, maxPageOffset)
 	case "CategoryLimit":
-		return min(n, personalRowMax)
+		return min(n, recommendationCategoryMax)
 	default:
 		return min(n, maxPageSize)
 	}
@@ -150,7 +150,7 @@ func (i *instance) itemDTO(t frontend.Title, state frontend.WatchStatus) map[str
 		bookPath, container, _ := reading.VirtualPath(t)
 		m["Path"] = bookPath
 		m["Container"] = container
-		m["CanDownload"] = i.host.KindStreams != nil
+		m["CanDownload"] = i.host.KindStreams != nil && i.downloadsAllowedByOperator()
 	}
 	if i.protocol == "emby" {
 		delete(m, "LocationType")
@@ -198,12 +198,15 @@ func (i *instance) itemDTO(t frontend.Title, state frontend.WatchStatus) map[str
 	if kind == "MusicAlbum" || kind == "Audio" {
 		attachMusicArtistCredits(m, t)
 	}
+	if t.Key.IsPluginKey() && t.ParentKey == 0 && t.LibraryID > 0 {
+		if id, err := ids.GUID(ids.View, int64(t.LibraryID)); err == nil {
+			m["ParentId"] = id
+		}
+	}
 	if i.protocol == "emby" {
 		i.embyItemDTO(m, t, state)
 		// Movies and shows belong to their configured library. Episodes and
-		// seasons already name the season or series that contains them. A
-		// declared non-video root (a music artist, a book) names its own
-		// plugin library instead of a built-in section.
+		// seasons already name the season or series that contains them.
 		if _, ok := m["ParentId"]; !ok {
 			section := int64(0)
 			if mbDeclaredNonVideo(t) && t.LibraryID != 0 {
@@ -565,6 +568,10 @@ func (i *instance) browseRoutes() error {
 					}
 				}
 			}
+			if viewID := facetView(r); purpose == frontend.RowNextUp && viewID != "" && (viewID != "invalid" || !scoped) {
+				titles = i.libraryTitleFilter(r, v, viewID, titles)
+				spans = nil
+			}
 			offset := queryInt(r, "StartIndex", 0)
 			limit := queryInt(r, "Limit", 50)
 			page := paging.Slice(titles, offset, limit)
@@ -648,6 +655,10 @@ func (i *instance) browseRoutes() error {
 			return
 		}
 		wireID := r.PathValue("id")
+		if number, err := ids.ParseDecimal(wireID); i.protocol == "emby" && err == nil && number > 0 {
+			i.writeFacetItem(w, r, v, wireID)
+			return
+		}
 		if i.catchUpDetail(w, r, v, token, wireID) {
 			return
 		}
@@ -748,7 +759,7 @@ func (i *instance) browseRoutes() error {
 			dto["EnableMediaSourceDisplay"] = false
 		}
 		if !mbIsBookItem(d.Title) && (len(d.Versions) > 0 || d.Title.Type == "movie" || d.Title.Type == "episode") {
-			if sources := i.detailSources(r, v, token, d, dto, key, releaseID); sources != nil {
+			if sources := i.detailSources(r, v, token, d, key, releaseID); sources != nil {
 				i.completeDetailSources(r, dto, d, sources)
 				dto["MediaSources"] = sources
 				if i.protocol == "jellyfin" {
@@ -810,10 +821,9 @@ func (i *instance) browseRoutes() error {
 				i.attachUnplayedCount(r, v, dto, d.Title)
 				i.attachCumulativeRuntime(r, v, dto, d.Title)
 			}
-			if !mbDeclaredNonVideo(d.Title) {
-				i.attachTrickplay(r, v, key, dto)
-			}
-
+		}
+		if !mbDeclaredNonVideo(d.Title) {
+			i.attachTrickplay(r, v, key, dto)
 		}
 		if i.protocol == "emby" {
 			i.setVideoCanDownload(v, dto, d.Title)
@@ -830,7 +840,7 @@ func (i *instance) browseRoutes() error {
 	endpoints := []struct {
 		path    string
 		handler http.HandlerFunc
-	}{{"/UserViews", views}, {"/Users/{userId}/Views", views}, {"/Items/Latest", func(w http.ResponseWriter, r *http.Request) { i.libraryActivity(w, r, true) }}, {"/Users/{userId}/Items/Latest", func(w http.ResponseWriter, r *http.Request) { i.libraryActivity(w, r, true) }}, {"/UserItems/Resume", func(w http.ResponseWriter, r *http.Request) { i.libraryActivity(w, r, false) }}, {"/Users/{userId}/Items/Resume", func(w http.ResponseWriter, r *http.Request) { i.libraryActivity(w, r, false) }}, {"/Shows/NextUp", rowHandler(frontend.RowNextUp, false)}, {"/Items", i.items}, {"/Users/{userId}/Items", i.items}, {"/Items/{id}/Similar", i.similar}, {"/Items/{id}/Collections", i.itemCollections}, {"/Items/{id}/Ancestors", i.ancestors}, {"/Items/{id}/LocalTrailers", i.localTrailers}, {"/Items/{id}/SpecialFeatures", i.specialFeatures}, {"/Users/{userId}/Items/{id}/LocalTrailers", i.localTrailers}, {"/Users/{userId}/Items/{id}/SpecialFeatures", i.specialFeatures}, {"/Items/{id}/Intros", i.intros}, {"/Users/{userId}/Items/{id}/Intros", i.intros}, {"/Search/Hints", i.search}, {"/Genres", i.facets("genre")}, {"/MusicGenres", i.facets("musicgenre")}, {"/Studios", i.facets("studio")}, {"/Persons", i.facets("person")}, {"/Shows/{id}/Seasons", i.children}, {"/Shows/{id}/Episodes", i.episodes}, {"/Shows//Episodes", i.episodes}, {"/Items/{id}", detail}, {"/Users/{userId}/Items/{id}", detail}}
+	}{{"/UserViews", views}, {"/Users/{userId}/Views", views}, {"/Items/Latest", func(w http.ResponseWriter, r *http.Request) { i.libraryActivity(w, r, true) }}, {"/Users/{userId}/Items/Latest", func(w http.ResponseWriter, r *http.Request) { i.libraryActivity(w, r, true) }}, {"/UserItems/Resume", func(w http.ResponseWriter, r *http.Request) { i.libraryActivity(w, r, false) }}, {"/Users/{userId}/Items/Resume", func(w http.ResponseWriter, r *http.Request) { i.libraryActivity(w, r, false) }}, {"/Shows/NextUp", rowHandler(frontend.RowNextUp, false)}, {"/Items", i.items}, {"/Users/{userId}/Items", i.items}, {"/Items/{id}/Similar", i.similar}, {"/Items/{id}/Collections", i.itemCollections}, {"/Items/{id}/Ancestors", i.ancestors}, {"/Items/{id}/LocalTrailers", i.localTrailers}, {"/Items/{id}/SpecialFeatures", i.specialFeatures}, {"/Users/{userId}/Items/{id}/LocalTrailers", i.localTrailers}, {"/Users/{userId}/Items/{id}/SpecialFeatures", i.specialFeatures}, {"/Items/{id}/Intros", i.intros}, {"/Users/{userId}/Items/{id}/Intros", i.intros}, {"/Search/Hints", i.search}, {"/Genres", i.facets("genre")}, {"/MusicGenres", i.facets("musicgenre")}, {"/Studios", i.facets("studio")}, {"/Tags", i.facets("tag")}, {"/Persons", i.facets("person")}, {"/Shows/{id}/Seasons", i.children}, {"/Shows/{id}/Episodes", i.episodes}, {"/Shows//Episodes", i.episodes}, {"/Items/{id}", detail}, {"/Users/{userId}/Items/{id}", detail}}
 	for _, e := range endpoints {
 		if err := add("GET", e.path, e.handler); err != nil {
 			return err
@@ -938,8 +948,33 @@ func sortByRandom(r *http.Request) bool {
 	return strings.EqualFold(firstListValue(route.Query(r.URL.Query(), "SortBy")), "Random")
 }
 
+func parseIncludedItemTypes(r *http.Request, q *frontend.ItemQuery) {
+	for _, value := range route.Query(r.URL.Query(), "IncludeItemTypes") {
+		for _, typ := range strings.Split(value, ",") {
+			name := strings.ToLower(strings.TrimSpace(typ))
+			switch name {
+			case "":
+			case "movie":
+				q.Types = append(q.Types, "movie")
+			case "series":
+				q.Types = append(q.Types, "show")
+			case "season":
+				q.Types = append(q.Types, "season")
+			case "episode":
+				q.Types = append(q.Types, "episode")
+			default:
+				// A kind the catalogue does not hold. Remember it so the
+				// listing can answer empty instead of dropping the filter and
+				// returning every type (Moonfin's Favorites screen, #405).
+				q.UnservedTypes = append(q.UnservedTypes, name)
+			}
+		}
+	}
+
+}
+
 func itemQuery(r *http.Request) frontend.ItemQuery {
-	q := frontend.ItemQuery{Offset: queryInt(r, "StartIndex", 0), Limit: queryInt(r, "Limit", 50)}
+	q := frontend.ItemQuery{MediaBrowserTypes: true, Offset: queryInt(r, "StartIndex", 0), Limit: queryInt(r, "Limit", 50)}
 	// SortBy and SortOrder are lists. Clients send them comma-joined
 	// (SortBy=CommunityRating,SortName) or repeated
 	// (sortBy=CommunityRating&sortBy=SortName, what Jellyfin Web sends). The
@@ -962,27 +997,7 @@ sortKeys:
 	}
 
 	q.Recursive = queryBool(r, "Recursive", false)
-	for _, value := range route.Query(r.URL.Query(), "IncludeItemTypes") {
-		for _, typ := range strings.Split(value, ",") {
-			name := strings.ToLower(strings.TrimSpace(typ))
-			switch name {
-			case "":
-			case "movie":
-				q.Types = append(q.Types, "movie")
-			case "series":
-				q.Types = append(q.Types, "show")
-			case "season":
-				q.Types = append(q.Types, "season")
-			case "episode":
-				q.Types = append(q.Types, "episode")
-			default:
-				// A kind the catalogue does not hold. Remember it so the
-				// listing can answer empty instead of dropping the filter and
-				// returning every type (Moonfin's Favorites screen, #405).
-				q.UnservedTypes = append(q.UnservedTypes, name)
-			}
-		}
-	}
+	parseIncludedItemTypes(r, &q)
 	for _, value := range route.Query(r.URL.Query(), "ExcludeItemTypes") {
 		for _, typ := range splitCSV(value) {
 			name := strings.ToLower(typ)
@@ -995,6 +1010,9 @@ sortKeys:
 
 	if values := route.Query(r.URL.Query(), "Genres"); len(values) == 1 && values[0] != "" {
 		q.Filter.Genres = splitCSV(values[0])
+	}
+	for _, value := range route.Query(r.URL.Query(), "Tags") {
+		q.Filter.Tags = append(q.Filter.Tags, splitCSV(value)...)
 	}
 	queryYears(&q, route.Query(r.URL.Query(), "Years"))
 	for name, op := range map[string]string{"MinPremiereDate": ">=", "MaxPremiereDate": "<="} {
@@ -1049,9 +1067,6 @@ sortKeys:
 			case "isunplayed":
 				v := false
 				q.Watched = &v
-			case "isfavorite":
-				v := true
-				q.Favorite = &v
 			}
 		}
 	}
@@ -1063,6 +1078,7 @@ sortKeys:
 			}
 		}
 	}
+	q.Favorite = favoriteFilter(r)
 	q.ProviderIDs, q.FilterByProviderIDs = parseAnyProviderIDEquals(route.Query(r.URL.Query(), "AnyProviderIdEquals"))
 	return q
 }
@@ -1282,7 +1298,9 @@ func (i *instance) children(w http.ResponseWriter, r *http.Request) {
 }
 
 func (i *instance) search(w http.ResponseWriter, r *http.Request) {
-	r = r.WithContext(frontend.WithSearchMemo(frontend.WithSearchSummaryFacts(r.Context())))
+	// Search hints carry primary image grants, but no hash or dimensions.
+	ctx := frontend.WithoutArtworkMetadata(frontend.WithoutSynchronousArtworkMetadata(r.Context()))
+	r = r.WithContext(frontend.WithSearchMemo(frontend.WithSearchSummaryFacts(ctx)))
 	v, _, err := i.viewer(r)
 	if err != nil || v == nil {
 		http.Error(w, "Unauthorized", 401)
@@ -1319,7 +1337,7 @@ func (i *instance) search(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_, token, _ := i.viewer(r)
-	parent := route.Query(r.URL.Query(), "parentId")
+	parent := libraryParents(r)
 	if len(parent) == 1 && strings.EqualFold(parent[0], catchUpViewID()) {
 		var hints []any
 		total := 0
@@ -1342,19 +1360,24 @@ func (i *instance) search(w http.ResponseWriter, r *http.Request) {
 	var result frontend.SearchPage
 	var live []any
 	var extra []any
-	if len(parent) == 1 && parent[0] != "" {
-		if id, pe := ids.ParseGUID(ids.View, parent[0]); pe == nil && !ids.PersonalView(id) && i.scopedSearchView(r, v, parent[0], id) {
-			libQ := q
-			libQ.Filter.Query = terms[0]
-			page, le := i.host.Experience.LibraryItems(r.Context(), v, device(r), ids.Decimal(id), libQ)
-			if le != nil {
-				http.Error(w, "Unavailable", 503)
-				return
-			}
-			result.Page = page
-			goto hintsBuilt
+	if !unscopedLibraryRequest(r) {
+		libQ := q
+		libQ.Filter.Query = terms[0]
+		view := facetView(r)
+		if requestedSpecialItems(r) == specialBoxSets || collectionView(r) == "" {
+			result, err = i.searchPage(r, v, terms[0], q)
+		} else if view != "invalid" {
+			result.Page, err = i.host.Experience.LibraryItems(r.Context(), v, device(r), view, libQ)
+		} else if key, e := ids.ParseRatingKeyGUID(firstLibraryParent(r)); e == nil {
+			result.Page, err = i.host.Experience.Children(r.Context(), v, device(r), key, libQ)
 		}
+		if err != nil && !errors.Is(err, frontend.ErrNotFound) {
+			http.Error(w, "Unavailable", 503)
+			return
+		}
+		goto hintsBuilt
 	}
+
 	{
 		var e error
 		live, e = i.liveSearchItems(r, v, token, terms[0], len(parent) == 0 || parent[0] == "")
@@ -1445,6 +1468,10 @@ hintsBuilt:
 }
 
 func (i *instance) items(w http.ResponseWriter, r *http.Request) {
+	if terms := route.Query(r.URL.Query(), "searchTerm"); len(terms) == 1 && strings.TrimSpace(terms[0]) != "" {
+		// Send available image metadata without waiting for background hashing.
+		r = r.WithContext(frontend.WithoutSynchronousArtworkMetadata(r.Context()))
+	}
 	v, token, err := i.viewer(r)
 	if err != nil || v == nil {
 		http.Error(w, "Unauthorized", 401)
@@ -1457,7 +1484,7 @@ func (i *instance) items(w http.ResponseWriter, r *http.Request) {
 	if i.discoveryItems(w, r, v, false) {
 		return
 	}
-	if i.catchUpBrowse(w, r, v, token, r.URL.Query().Get("ParentId"), isCatchUpRecursive(r)) {
+	if i.catchUpBrowse(w, r, v, token, firstLibraryParent(r), isCatchUpRecursive(r)) {
 		return
 	}
 	if itemIDs := route.Query(r.URL.Query(), "Ids"); len(itemIDs) == 1 && frontend.IsCatchUpGUID(itemIDs[0]) {
@@ -1476,11 +1503,12 @@ func (i *instance) items(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := itemQuery(r)
-	if !q.FilterByProviderIDs && i.writeLiveSearchItems(w, r, v) {
+	if unscopedLibraryRequest(r) && q.Favorite == nil && !q.FilterByProviderIDs && i.writeLiveSearchItems(w, r, v) {
 		return
 	}
 	if liveChannelTypesOnly(r) {
-		if q.FilterByProviderIDs {
+		parent, _ := ids.ParseGUID(ids.View, firstLibraryParent(r))
+		if q.FilterByProviderIDs || !unscopedLibraryRequest(r) && parent != liveTVViewNumber {
 			i.replyItems(w, r, i.queryResult([]any{}, 0, q.Offset))
 			return
 		}
@@ -1489,10 +1517,10 @@ func (i *instance) items(w http.ResponseWriter, r *http.Request) {
 		i.writeLiveChannelItems(w, r, v)
 		return
 	}
-	if i.writeLiveItemsByID(w, r, v) {
+	if unscopedLibraryRequest(r) && i.writeLiveItemsByID(w, r, v) {
 		return
 	}
-	if parent := route.Query(r.URL.Query(), "ParentId"); len(parent) == 1 && i.liveTVEnabled(r.Context(), v) {
+	if parent := libraryParents(r); len(parent) == 1 && i.liveTVEnabled(r.Context(), v) {
 		// Opening the Live TV folder (Jellyfin Web's Live TV library) browses
 		// its channels; without this the folder 404'd while /LiveTv/Channels
 		// worked. Answer the same channel list.
@@ -1509,10 +1537,10 @@ func (i *instance) items(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unavailable", 503)
 		return
 	}
-	if i.writeItemsByID(w, r, v) {
+	if i.writeItemsByID(w, r, v, q) {
 		return
 	}
-	parent := route.Query(r.URL.Query(), "ParentId")
+	parent := libraryParents(r)
 	if len(parent) > 1 {
 		http.Error(w, "Bad Request", 400)
 		return
@@ -1538,7 +1566,7 @@ func (i *instance) items(w http.ResponseWriter, r *http.Request) {
 		i.writeBoxSets(w, r, v, q)
 		return
 	case specialPlaylists:
-		if q.FilterByProviderIDs {
+		if q.FilterByProviderIDs || !unscopedLibraryRequest(r) {
 			i.replyItems(w, r, i.queryResult([]any{}, 0, q.Offset))
 			return
 		}
@@ -1549,8 +1577,14 @@ func (i *instance) items(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid navigation anchor", http.StatusBadRequest)
 		return
 	}
+	if len(parent) == 1 {
+		if id, e := ids.ParseGUID(ids.View, parent[0]); e == nil && ids.PersonalView(id) {
+			i.writePersonalItems(w, r, v, id, q)
+			return
+		}
+	}
 	if err := i.resolveFilters(r, v, &q); err != nil {
-		http.Error(w, "Invalid filter", 400)
+		i.replyItems(w, r, i.queryResult([]any{}, 0, q.Offset))
 		return
 	}
 	// PSE-HOOK: bibliothèques Vus et notés et AnyProviderIdEquals (Scrob) — voir docs/pse/FORK.fr.md
@@ -1558,7 +1592,7 @@ func (i *instance) items(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var page frontend.Page
-	if search := q.Filter.Query; search != "" && !q.FilterByProviderIDs && i.searchableParent(r, v, parent) {
+	if search := q.Filter.Query; search != "" && !q.FilterByProviderIDs {
 		if q.Favorite == nil {
 			if only, excluded := personTypesOnly(q); only {
 				if excluded {
@@ -1571,15 +1605,20 @@ func (i *instance) items(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+	}
+	if search := q.Filter.Query; search != "" && !q.FilterByProviderIDs && unscopedLibraryRequest(r) {
 		// /Items?searchTerm= is how Jellyfin and Emby apps search. Answer it
 		// from the title index with a bounded window, not a library walk
 		// filtered by name.
 		q.Filter.Query = ""
 		_, token, _ := i.viewer(r)
-		live, e := i.liveSearchItems(r, v, token, search, len(parent) == 0 || parent[0] == "")
-		if e != nil {
-			http.Error(w, "Unavailable", 503)
-			return
+		var live []any
+		if q.Favorite == nil || !*q.Favorite {
+			live, err = i.liveSearchItems(r, v, token, search, len(parent) == 0 || parent[0] == "")
+			if err != nil {
+				http.Error(w, "Unavailable", 503)
+				return
+			}
 		}
 		extra := paging.Slice(live, q.Offset, q.Limit)
 		catalogQuery := q
@@ -1604,22 +1643,23 @@ func (i *instance) items(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if artistKey, ok := artistParentKey(r); ok && (len(parent) == 0 || parent[0] == "" || func() bool { _, e := ids.ParseGUID(ids.View, parent[0]); return e == nil }()) {
-		artistQuery := q
-		artistQuery.Recursive = true
-		page, err = i.host.Experience.Children(r.Context(), v, device(r), artistKey, artistQuery)
+		if i.libraryAllowsParent(r, v, artistKey) {
+			artistQuery := q
+			artistQuery.Recursive = true
+			page, err = i.host.Experience.Children(r.Context(), v, device(r), artistKey, artistQuery)
+		}
 	} else if albumKey, ok := singleAlbumID(r); ok && (len(parent) == 0 || parent[0] == "" || func() bool { _, e := ids.ParseGUID(ids.View, parent[0]); return e == nil }()) {
 		// AlbumIds=<album> lists that album's tracks whether or not a view
 		// ParentId was included.
-		page, err = i.host.Experience.Children(r.Context(), v, device(r), albumKey, q)
+		if i.libraryAllowsParent(r, v, albumKey) {
+			page, err = i.host.Experience.Children(r.Context(), v, device(r), albumKey, q)
+		}
 	} else if viewID, ok := i.viewForRequestedTypes(r, v, q); ok && (len(parent) == 0 || parent[0] == "") {
 		// IncludeItemTypes names only kinds one plugin library presents
 		// (MusicAlbum, AudioBook, Book…): list that library, not the server.
 		page, err = i.host.Experience.LibraryItems(r.Context(), v, device(r), viewID, q)
-	} else if len(parent) == 0 || parent[0] == "" {
+	} else if unscopedLibraryRequest(r) {
 		page, err = i.host.Experience.LibraryItems(r.Context(), v, device(r), "", q)
-	} else if id, e := ids.ParseGUID(ids.View, parent[0]); e == nil && ids.PersonalView(id) {
-		i.writePersonalItems(w, r, v, id)
-		return
 	} else if id, e := ids.ParseGUID(ids.View, parent[0]); e == nil {
 		pseLibrarySort(r, &q) // PSE-HOOK: tri par date de sortie — voir docs/pse/FORK.fr.md
 		// SortBy=Random: a bounded random window of the library, shuffled so
@@ -1664,7 +1704,11 @@ func (i *instance) items(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		if errors.Is(err, frontend.ErrNotFound) {
-			http.NotFound(w, r)
+			if q.StartAt != 0 || q.AdjacentTo != 0 {
+				http.NotFound(w, r)
+				return
+			}
+			i.replyItems(w, r, i.queryResult([]any{}, 0, q.Offset))
 			return
 		}
 		http.Error(w, "Unavailable", 503)
@@ -1694,7 +1738,7 @@ const maxItemsByID = 200
 // Jellyfin Web); without it the filter was dropped and the whole library came
 // back, so the app opened the first title of the library instead. Ids that
 // are not titles, or that this viewer may not see, are left out.
-func (i *instance) writeItemsByID(w http.ResponseWriter, r *http.Request, v *frontend.Viewer) bool {
+func (i *instance) writeItemsByID(w http.ResponseWriter, r *http.Request, v *frontend.Viewer, q frontend.ItemQuery) bool {
 	values := route.Query(r.URL.Query(), "Ids")
 	if len(values) == 0 {
 		return false
@@ -1726,6 +1770,10 @@ func (i *instance) writeItemsByID(w http.ResponseWriter, r *http.Request, v *fro
 			page.Items = append(page.Items, detail.Title)
 		}
 	}
+	page.Items = i.libraryTitleFilter(r, v, facetView(r), page.Items)
+	page.Items = slices.DeleteFunc(page.Items, func(title frontend.Title) bool {
+		return title.Key.IsPluginKey() && !q.MatchesItemTypes(title)
+	})
 	page.Total = len(page.Items)
 	i.page(w, r, v, page, 0)
 	return true
@@ -1735,40 +1783,19 @@ func (i *instance) writeItemsByID(w http.ResponseWriter, r *http.Request, v *fro
 // O(1) independent of total catalog size.
 const maxRandomBrowseWindow = 500
 
-// scopedSearchView reports whether a view GUID must search within itself
-// (plugin libraries and scoped built-in/custom libraries) instead of the global
-// title index.
-func (i *instance) scopedSearchView(r *http.Request, v *frontend.Viewer, parentGUID string, id int64) bool {
-	if i.pluginView(r, v, parentGUID) {
-		return true
-	}
-	if sr, ok := i.host.Experience.(frontend.LibraryScopeReader); ok {
-		if _, scoped, err := sr.LibraryBrowseFilter(r.Context(), v, ids.Decimal(id), frontend.Filter{}); err == nil && scoped {
-			return true
-		}
-	}
-	return false
-}
-
-// searchableParent reports whether a search may use the global title index:
-// no parent, or an unscoped library view. Searches inside a show, season,
-// personal library, plugin library, custom library or library-scoped built-in
-// library filter that view directly.
-func (i *instance) searchableParent(r *http.Request, v *frontend.Viewer, parent []string) bool {
-	if len(parent) == 0 || parent[0] == "" {
-		return true
-	}
-	id, err := ids.ParseGUID(ids.View, parent[0])
-	if err != nil || ids.PersonalView(id) {
-		return false
-	}
-	return !i.scopedSearchView(r, v, parent[0], id)
+// Only a root request may use the global search indexes.
+func unscopedLibraryRequest(r *http.Request) bool {
+	return facetView(r) == ""
 }
 
 func (i *instance) similar(w http.ResponseWriter, r *http.Request) {
 	v, _, err := i.viewer(r)
 	if err != nil || v == nil {
 		http.Error(w, "Unauthorized", 401)
+		return
+	}
+	q := itemQuery(r)
+	if i.catchUpNoRelatedItems(w, r, r.PathValue("id"), i.queryResult([]any{}, 0, q.Offset)) {
 		return
 	}
 	if i.host.Experience == nil {
@@ -1780,8 +1807,12 @@ func (i *instance) similar(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	q := itemQuery(r)
+	q.SearchView = facetView(r)
 	p, err := i.host.Experience.Similar(r.Context(), v, device(r), key, q)
+	if errors.Is(err, frontend.ErrNotFound) || errors.Is(err, frontend.ErrNotAvailable) && q.SearchView != "" {
+		i.replyItems(w, r, i.queryResult([]any{}, 0, q.Offset))
+		return
+	}
 	if err != nil {
 		http.Error(w, "Unavailable", 503)
 		return
@@ -1840,6 +1871,35 @@ func (i *instance) ancestors(w http.ResponseWriter, r *http.Request) {
 		i.jellyfinSeasonListFields(r, item, t)
 		i.applyListedRatings(item, ratingFacts, t.Key)
 		items = append(items, item)
+	}
+	if key.IsPluginKey() {
+		// Experience exposes the hierarchy root first. A root item has no
+		// title ancestors, so read its own library ID without expanding it.
+		var libraryID frontend.LibraryID
+		if len(titles) > 0 {
+			libraryID = titles[0].LibraryID
+		} else if detail, err := i.host.Experience.Item(frontend.WithNoContainerExpand(r.Context()), frontend.ItemRequest{
+			Viewer: v, Device: device(r), Key: key,
+		}); err == nil {
+			libraryID = detail.Title.LibraryID
+		}
+		if libraryID > 0 {
+			views, err := i.host.Experience.Views(r.Context(), v)
+			if err != nil {
+				http.Error(w, "Unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			for _, view := range views {
+				if view.ID == ids.Decimal(int64(libraryID)) {
+					if folder, ok := i.collectionFolder(r, v, view); ok {
+						items = append(items, folder)
+					}
+					break
+				}
+			}
+		}
+		// MediaBrowser lists parents from the immediate parent outward.
+		slices.Reverse(items[:len(titles)])
 	}
 	i.replyItems(w, r, items)
 }

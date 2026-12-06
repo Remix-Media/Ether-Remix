@@ -30,6 +30,13 @@ type HLSRung struct {
 	FrameRate           float64
 }
 
+// HLSPlaylistToucher is an HLSSession that records a client's manifest
+// request as playback activity, so an encoder held for a paused but still
+// polling viewer is not reclaimed as abandoned.
+type HLSPlaylistToucher interface {
+	TouchPlaylist()
+}
+
 // HLSLadderSession is an HLSSession that can serve a multi-rung ABR
 // ladder. Encoding begins when a client requests a rendition. A switch
 // retains the previous encoder only until its replacement publishes the
@@ -43,6 +50,12 @@ type HLSLadderSession interface {
 	// ServeRungSegment writes segment n of rung (InitSegment numbering as
 	// in ServeSegment: the caller passes the parsed segment number).
 	ServeRungSegment(w http.ResponseWriter, r *http.Request, rung string, n int)
+}
+
+// HLSSDRFallbackSession exposes the SDR rung an HDR master lists last, so an
+// AVPlayer on an SDR output can select it. ok is false for SDR sessions.
+type HLSSDRFallbackSession interface {
+	SDRFallbackRung() (HLSRung, bool)
 }
 
 // AdaptiveHLSSession exposes the renditions that may share a player-driven master.

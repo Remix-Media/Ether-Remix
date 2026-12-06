@@ -115,7 +115,7 @@ func Spec(card Card, order int, typ, region string) core.CollectionSpec {
 		Description: "Carte de navigation · " + card.Name, MediaType: typ,
 		NavigationGroup: card.Group, NavigationOrder: order,
 		Sources: []core.CollectionSource{src}, Match: "all", Rules: []core.CollectionRule{}, Exclude: []core.CollectionRule{},
-		Sort: "popularity", SortDesc: true, Limit: 100, Refresh: "daily", ReleaseMode: "released", Enabled: true,
+		Sort: "popularity", SortDesc: true, Limit: 100, Refresh: "daily", ReleaseMode: "released", Disabled: false,
 		Artwork:      core.CollectionArtwork{Mode: "auto", Accent: card.Accent},
 		BrowseInApps: true,
 	}

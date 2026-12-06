@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/braedonsaunders/ether/internal/collections"
 	"io"
 	"net/http"
 	"net/url"
@@ -23,15 +24,18 @@ import (
 	"github.com/braedonsaunders/ether/internal/events"
 	"github.com/braedonsaunders/ether/internal/experience"
 	"github.com/braedonsaunders/ether/internal/extend"
+	"github.com/braedonsaunders/ether/internal/frontend/kit/route"
 	"github.com/braedonsaunders/ether/internal/identity"
 	"github.com/braedonsaunders/ether/internal/livetv"
 	"github.com/braedonsaunders/ether/internal/llm"
 	"github.com/braedonsaunders/ether/internal/notify"
+	"github.com/braedonsaunders/ether/internal/operatorpolicy"
 	"github.com/braedonsaunders/ether/internal/playback"
 	"github.com/braedonsaunders/ether/internal/pluginitems"
 	"github.com/braedonsaunders/ether/internal/plugins"
 	"github.com/braedonsaunders/ether/internal/plugins/adapters"
 	"github.com/braedonsaunders/ether/internal/plugins/catalogue"
+	"github.com/braedonsaunders/ether/internal/plugins/clientlaunch"
 	"github.com/braedonsaunders/ether/internal/plugins/frontendadapter"
 	"github.com/braedonsaunders/ether/internal/plugins/kit"
 	"github.com/braedonsaunders/ether/internal/plugins/remote"
@@ -53,6 +57,7 @@ type pluginRuntime struct {
 	catalogImports *adapters.CatalogImporter
 	pluginitems    *pluginitems.Service
 	blobcache      *blobcache.Cache
+	launchResume   *clientlaunch.ResumeStore
 	kindCatalog    *adapters.KindCatalog
 	kindResolver   *adapters.KindResolver
 	screens        *screens.Service
@@ -85,14 +90,16 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 		ffmpeg, ffprobe = a.transcoder.FFmpegPath(), a.transcoder.FFprobePath()
 	}
 	mgr, err := plugins.New(plugins.Deps{
-		FFmpeg:            ffmpeg,
-		FFprobe:           ffprobe,
-		DurableStorage:    durableStorage,
-		EventBus:          a.EventBus(),
-		IsIndexerHost:     a.isConfiguredIndexerHost,
-		EventRegistry:     a.EventRegistry(),
-		FlowActions:       a.FlowsActions(),
-		ReadRuntimeConfig: func() config.Plugins { return a.cfg.Read().Plugins },
+		ScheduleManifestRefreshExternally: true,
+		OperatorPolicy:                    a.cfg.OperatorPolicy(),
+		FFmpeg:                            ffmpeg,
+		FFprobe:                           ffprobe,
+		DurableStorage:                    durableStorage,
+		EventBus:                          a.EventBus(),
+		IsIndexerHost:                     a.isConfiguredIndexerHost,
+		EventRegistry:                     a.EventRegistry(),
+		FlowActions:                       a.FlowsActions(),
+		ReadRuntimeConfig:                 func() config.Plugins { return a.cfg.Read().Plugins },
 		SaveRuntimeConfig: func(id string, limits config.PluginRuntimeLimits) error {
 			return a.cfg.Update(func(c *config.Config) error {
 				if id == "" {
@@ -234,7 +241,8 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 				}
 				return json.Marshal(map[string]any{"id": title.Key.String(), "title": title.Title, "type": title.Type, "year": title.Year, "tmdbId": title.IDs.TMDB, "imdbId": title.IDs.IMDB, "genres": title.Genres, "posterPath": title.PosterPath, "summary": title.Summary})
 			},
-			SetWatchState: a.setPluginWatchState,
+			SetWatchState:  a.setPluginWatchState,
+			OwnItemHistory: a.ownItemHistory,
 			ViewerHistory: func(ctx context.Context, viewerID int64, limit, offset int) (json.RawMessage, error) {
 				if viewerID <= 0 || limit <= 0 || limit > 200 || offset < 0 || offset > 2000 {
 					return nil, errors.New("invalid history page")
@@ -308,11 +316,12 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 	}
 	indexURL, indexKey := cfg.Plugins.Catalogue()
 	cat, err := catalogue.New(catalogue.Options{
-		DB:        a.db,
-		Manager:   mgr,
-		IndexURL:  indexURL,
-		PublicKey: indexKey,
-		Log:       a.log.With("component", "plugins-catalogue"),
+		OperatorPolicy: a.cfg.OperatorPolicy(),
+		DB:             a.db,
+		Manager:        mgr,
+		IndexURL:       indexURL,
+		PublicKey:      indexKey,
+		Log:            a.log.With("component", "plugins-catalogue"),
 	})
 	if err != nil {
 		return nil, err
@@ -332,6 +341,9 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 		a.log.Warn("plugin credentials unavailable", "err", err)
 	}
 	auth := remote.CredentialResolverFunc(func(ctx context.Context, credential string) (string, error) {
+		if err := cfg.OperatorPolicy().Require(operatorpolicy.PluginCode); err != nil {
+			return "", remote.ErrUnauthorized
+		}
 		if grants == nil {
 			return "", remote.ErrUnavailable
 		}
@@ -350,6 +362,7 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 	factory := &remote.Factory{Tunnel: tunnel, TrustedLAN: remote.GrantsLAN(mgr.GrantsOf), LocalHosts: remote.GrantsLocalHosts(mgr.GrantsOf), CheckHost: mgr.CheckIndexerNetwork, Logger: log}
 	mgr.RegisterRuntime("remote", factory.RuntimeFactory())
 	mgr.SetSidecarState(factory.SidecarState)
+	mgr.SetConnectionEndpoint(factory.ConnectionEndpoint)
 	// A sidecar that (re)connects is checked at once, so the console does
 	// not keep showing the failures recorded while it was away.
 	tunnel.SetOnConnect(func(pluginID string) {
@@ -393,12 +406,35 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 		return scheme + "://" + host + remote.TunnelPath
 	}
 	a.closers = append(a.closers, func() { _ = tunnel.Close() })
+	a.collections.SetEtherRowPlugins(func(ctx context.Context) (map[string]collections.EtherRowPlugin, error) {
+		records, err := mgr.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make(map[string]collections.EtherRowPlugin, len(records))
+		for _, record := range records {
+			name := record.Name
+			if name == "" {
+				name = record.Manifest.Name
+			}
+			out[record.ID] = collections.EtherRowPlugin{Name: name, Enabled: record.Enabled}
+		}
+		return out, nil
+	})
+	mgr.OnRemove(func(ctx context.Context, id string) {
+		if err := a.collections.RemoveEtherRowPlugin(ctx, id); err != nil {
+			a.log.Warn("collections: remove plugin row collections", "err", err)
+		}
+	})
 	adapters.Attach(mgr, a.collections, a.personalize, a.livetv)
 	catalogImports := adapters.AttachCatalogImporter(a.db, mgr, a.collections, a.log.With("component", "addon-imports"))
 	adapters.AttachSubtitles(mgr, a.subtitles)
 	adapters.AttachMetadata(mgr, a.catalog)
 	adapters.AttachDebrid(mgr, a.debrid)
 	adapters.AttachDebridCacheHints(mgr, a.debrid)
+	// Search-time hint asks stop before the plugin runtimes and the
+	// database close.
+	a.closers = append(a.closers, a.debrid.Close)
 	subtitleProbe := adapters.NewSubtitleProbe(mgr, a.catalog)
 	a.closers = append(a.closers, subtitleProbe.Close)
 	markerCtx, cancelMarkers := context.WithCancel(context.Background())
@@ -451,7 +487,7 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 		Items:     itemsSvc,
 		Blobs:     blobs,
 		BlobDir:   blobDir,
-		Logger:    a.log,
+		Logger:    a.log.With("component", "kind-catalog"),
 	})
 	if a.state != nil {
 		a.state.SetSkipResume(kindCatalog.SkipResume)
@@ -509,7 +545,7 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 		},
 		ProbeCache:    a.playback,
 		ProbeStream:   probeStream,
-		Logger:        a.log,
+		Logger:        a.log.With("component", "kind-resolver"),
 		PreparingWait: adapters.DefaultKindPreparingWait,
 	})
 	cachePut, cacheOpen, cacheDelete := blobs.HostBackends(kindCatalog.QuotaFor)
@@ -581,11 +617,28 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 	// the running search manager in step with installs, removals and role
 	// switches. Also refresh published library sections when plugin libraries
 	// appear or disappear.
-	mgr.OnSync(func(_ context.Context, r plugins.Record) {
+	mgr.OnSync(func(ctx context.Context, r plugins.Record) {
+		if a.collections != nil {
+			for _, d := range a.collections.SourceDescriptors() {
+				if !strings.HasPrefix(d.ID, "ether-row:plugin:"+r.ID+"/") {
+					continue
+				}
+				if _, exists := a.extendRT.registry.Get(d.Kind, d.ID); !exists {
+					if err := a.extendRT.registry.Register(d); err != nil {
+						a.log.Warn("register plugin row collection source", "source", d.ID, "err", err)
+					}
+				}
+			}
+		}
 		if r.Manifest.IsStremioOnly() || r.Manifest.HasCapability(plugins.CapStreamSource) {
 			a.reapplyAddonIndexers()
 		}
 		if r.Manifest.Ether != nil && len(r.Manifest.Ether.Contributes.MediaKinds) > 0 {
+			if r.Enabled && a.personalize != nil {
+				if err := a.personalize.EnsurePluginShelfCollections(ctx); err != nil {
+					a.log.Warn("collections: refresh plugin shelves", "plugin", r.ID, "err", err)
+				}
+			}
 			a.publishLibrarySections()
 		}
 	})
@@ -600,25 +653,28 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 	}
 	unsubscribe := mgr.SubscribeInvalidations()
 
-	studioSvc := studio.New(studio.Deps{
-		Manager: mgr,
-		Engine:  engine,
-		Publish: func(pubCtx context.Context, event string, data any) error {
-			if a.streamRT != nil {
-				a.streamRT.Publish(pubCtx, event, data)
-			}
-			return nil
-		},
-		Logger: a.log.With("component", "plugins-studio"),
-		Installed: func(_ context.Context, rec plugins.Record) {
-			a.startPluginLiveTV(rec)
-		},
-	})
+	var studioSvc *studio.Studio
+	if cfg.OperatorPolicy().Allows(operatorpolicy.PluginCode) {
+		studioSvc = studio.New(studio.Deps{
+			Manager: mgr,
+			Engine:  engine,
+			Publish: func(pubCtx context.Context, event string, data any) error {
+				if a.streamRT != nil {
+					a.streamRT.Publish(pubCtx, event, data)
+				}
+				return nil
+			},
+			Logger: a.log.With("component", "plugins-studio"),
+			Installed: func(_ context.Context, rec plugins.Record) {
+				a.startPluginLiveTV(rec)
+			},
+		})
 
-	if err := studioSvc.OpenStorage(ctx, a.db); err != nil {
-		cancelRun()
-		unsubscribe()
-		return nil, err
+		if err := studioSvc.OpenStorage(ctx, a.db); err != nil {
+			cancelRun()
+			unsubscribe()
+			return nil, err
+		}
 	}
 	// Auto-import Live TV channels when a native channels plugin is newly installed.
 	mgr.OnInstall(func(_ context.Context, rec plugins.Record) {
@@ -627,7 +683,9 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 		}
 	})
 	// Removing a plugin removes the drafts it was installed from.
-	mgr.OnRemove(func(ctx context.Context, id string) { studioSvc.ForgetPlugin(ctx, id) })
+	if studioSvc != nil {
+		mgr.OnRemove(func(ctx context.Context, id string) { studioSvc.ForgetPlugin(ctx, id) })
+	}
 
 	// Event sources (SPEC §5.7): playback, watch state and notifications.
 	publish := func(ev plugins.Event) {
@@ -697,8 +755,13 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 		})
 	}
 
-	go mgr.Run(runCtx)
-	go cat.Run(runCtx, catalogue.DefaultRefreshInterval)
+	var pluginWorkers backgroundGroup
+	if !a.opts.fixtureDisablePluginScheduler {
+		pluginWorkers.start(func() { mgr.Run(runCtx) })
+	}
+	if a.cfg.OperatorPolicy().Allows(operatorpolicy.Marketplace) {
+		pluginWorkers.start(func() { cat.RunRevocations(runCtx, catalogue.DefaultRefreshInterval) })
+	}
 	a.closers = append(a.closers, func() {
 		cancelRun()
 		kindResolver.Close()
@@ -706,6 +769,7 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 		stopState()
 		stopNotify()
 		unsubscribe()
+		pluginWorkers.Wait()
 	})
 	return &pluginRuntime{
 		subtitleProbe:  subtitleProbe,
@@ -718,6 +782,7 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 		pluginHost:     host,
 		pluginitems:    itemsSvc,
 		blobcache:      blobs,
+		launchResume:   clientlaunch.NewResumeStore(filepath.Join(a.opts.DataDir, "client-resume"), blobs),
 		kindCatalog:    kindCatalog,
 		kindResolver:   kindResolver,
 		screens:        screensSvc,
@@ -733,18 +798,20 @@ func (a *App) pluginHandlers(m map[string]http.Handler) {
 			h = a.pluginsRT.studio.WrapPluginHandler(h)
 		}
 		h = a.wrapPluginLiveEventsHandler(h)
-		if a.pluginsRT.pairing != nil {
-			wrapped := a.pluginsRT.pairing.WrapOwner(h)
-			h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-				if len(parts) >= 2 && (parts[1] == "pair" || parts[1] == "pairings") {
-					access, ok := admin.RequestAccess(r.Context())
-					if !ok || !access.Owner {
-						http.Error(w, "owner authentication required", http.StatusUnauthorized)
-						return
+		if a.pluginsRT.pairing != nil && a.cfg.OperatorPolicy().Allows(operatorpolicy.PluginCode) {
+			h = route.Wrap(a.pluginsRT.pairing.WrapOwner(h), func(wrapped http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+					id, pairing := remote.OwnerPath(r.URL.Path)
+					if len(parts) >= 2 && (parts[1] == "pair" || parts[1] == "pairings") || (pairing && id != "") {
+						access, ok := admin.RequestAccess(r.Context())
+						if !ok || !access.Owner {
+							http.Error(w, "owner authentication required", http.StatusUnauthorized)
+							return
+						}
 					}
-				}
-				wrapped.ServeHTTP(w, r)
+					wrapped.ServeHTTP(w, r)
+				})
 			})
 		}
 		m["plugins"] = h
@@ -768,11 +835,20 @@ func (a *App) publicExtensionHandlers() map[string]http.Handler {
 	if a.pluginsRT == nil || a.pluginsRT.mgr == nil {
 		return nil
 	}
-	return map[string]http.Handler{"addon-relay": a.pluginsRT.mgr.RelayHandler()}
+	return map[string]http.Handler{"addon-relay": route.Leaf(a.pluginsRT.mgr.RelayHandler())}
 }
 
 // mountPlugins mounts the plugin tunnel and plugin host API (WS8b).
 func (a *App) mountPlugins(mux *http.ServeMux) {
+	if err := a.cfg.OperatorPolicy().Require(operatorpolicy.PluginCode); err != nil {
+		deny := func(w http.ResponseWriter, _ *http.Request) {
+			operatorpolicy.DenyHTTP(w, err.Error())
+		}
+		mux.HandleFunc(remote.TunnelPath, deny)
+		mux.HandleFunc(remote.HostPath, deny)
+		mux.HandleFunc(remote.PairExchangePath, deny)
+		return
+	}
 	if a.pluginsRT == nil {
 		return
 	}
@@ -783,7 +859,7 @@ func (a *App) mountPlugins(mux *http.ServeMux) {
 		mux.Handle(remote.HostPath, a.perf.wrap("plugin-host", a.pluginsRT.pluginHost))
 	}
 	if a.pluginsRT.pairing != nil {
-		mux.Handle(remote.PairExchangePath, lanOnly(http.HandlerFunc(a.pluginsRT.pairing.Exchange), a.cfg.TrustedProxyCIDRs, nil))
+		mux.Handle(remote.PairExchangePath, a.proxyConsoleNetwork(http.HandlerFunc(a.pluginsRT.pairing.Exchange), nil))
 	}
 }
 
@@ -804,9 +880,10 @@ func (a *App) startPluginLiveTV(rec plugins.Record) {
 		return
 	}
 	kind := extend.PluginID(rec.ID, "channels")
-	go func() {
+	a.background.start(func(context.Context) {
 		a.pluginLiveTVMu.Lock()
 		defer a.pluginLiveTVMu.Unlock()
+		// Finish adding the source for an install already acknowledged to the owner.
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		// The source kind registers when the install syncs; wait for it.
@@ -829,7 +906,7 @@ func (a *App) startPluginLiveTV(rec plugins.Record) {
 			case <-time.After(time.Second):
 			}
 		}
-	}()
+	})
 }
 
 // pluginPlayableTitle is the viewer check for a plugin library item: the

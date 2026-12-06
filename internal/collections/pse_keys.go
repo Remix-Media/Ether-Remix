@@ -17,7 +17,7 @@ import (
 // ailleurs.
 func (s *Service) PSEKeys(ctx context.Context, id string, user *core.User) []core.RatingKey {
 	row, err := s.rowByID(ctx, id)
-	if err != nil || !row.enabled {
+	if err != nil || bool(row.spec.Disabled) {
 		return nil
 	}
 	if row.owner != 0 && (user == nil || user.ID != row.owner) {
@@ -72,7 +72,7 @@ func (s *Service) PSEMembers(ctx context.Context, id string) ([]core.RatingKey, 
 // participate in a server-wide release policy.
 func (s *Service) PSEQualityKeys(ctx context.Context, id string) []core.RatingKey {
 	row, err := s.rowByID(ctx, id)
-	if err != nil || !row.enabled || row.owner != 0 {
+	if err != nil || bool(row.spec.Disabled) || row.owner != 0 {
 		return nil
 	}
 	members, err := s.membersFor(ctx, row, false)

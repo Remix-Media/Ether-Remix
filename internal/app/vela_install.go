@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/pse/etherversion"
 	"github.com/braedonsaunders/ether/internal/veladist"
 	releasenotes "github.com/braedonsaunders/ether/release-notes"
@@ -13,7 +14,11 @@ import (
 // console's Apps page and the automatic first install.
 func (a *App) velaManager() *veladist.Manager {
 	a.velaOnce.Do(func() {
-		a.velaDist = veladist.New(a.frontendClientsDir(), etherversion.Latest(releasenotes.Files()), func() string { return a.cfg.Get().Vela.ChannelURL }) // PSE-HOOK: version Ether intégrée pour Vela — voir docs/pse/FORK.fr.md
+		m := veladist.New(a.frontendClientsDir(), etherversion.Latest(releasenotes.Files()), func() string { return a.cfg.Get().Vela.ChannelURL })
+		if a.clientsDirReadOnly() {
+			m.SetManagedByEnvironment(config.ClientsDirEnv)
+		}
+		a.velaDist = m
 	})
 	return a.velaDist
 }
@@ -21,8 +26,12 @@ func (a *App) velaManager() *veladist.Manager {
 // ensureVelaInstalled installs the signed stable Vela web client once, so
 // Watch opens Vela on a new install without anyone visiting Apps. Updates
 // and rollbacks stay the owner's choice on the Apps page. An owner who
-// turned Vela off gets nothing installed.
+// turned Vela off gets nothing installed. When ETHER_CLIENTS_DIR is read-only,
+// Ether never downloads clients.
 func (a *App) ensureVelaInstalled(ctx context.Context) {
+	if a.clientsDirReadOnly() {
+		return
+	}
 	wait := time.Minute // let startup settle before a ~100 MB download
 	for {
 		select {
@@ -31,10 +40,10 @@ func (a *App) ensureVelaInstalled(ctx context.Context) {
 		case <-time.After(wait):
 		}
 		m := a.velaManager()
-		if st := m.Status(); st.Installed || st.Busy {
+		if st := m.Status(); st.Installed || st.Busy || st.ManagedByEnvironment {
 			return
 		}
-		if !frontendDesired(a.cfg.Get(), "vela") {
+		if !frontendDesired(a.cfg.Read(), "vela") {
 			wait = time.Hour
 			continue
 		}

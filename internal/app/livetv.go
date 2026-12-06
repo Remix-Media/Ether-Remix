@@ -12,11 +12,15 @@ import (
 	"github.com/braedonsaunders/ether/internal/egress"
 	"github.com/braedonsaunders/ether/internal/livetv"
 	"github.com/braedonsaunders/ether/internal/markers"
+	"github.com/braedonsaunders/ether/internal/operatorpolicy"
 	"github.com/braedonsaunders/ether/internal/playback"
 	"github.com/braedonsaunders/ether/internal/plexguide"
 )
 
 func (a *App) buildLiveTV() error {
+	if !a.cfg.OperatorPolicy().Allows(operatorpolicy.LiveTV) {
+		return nil
+	}
 	if err := a.buildOnAir(); err != nil {
 		return err
 	}
@@ -36,16 +40,16 @@ func (a *App) buildLiveTV() error {
 	if a.tmdb != nil {
 		imageURL = a.tmdb.ImageURL
 	}
-	svc, err := livetv.New(livetv.Options{ActivityChanged: a.onair.SetEnabled, SessionsChanged: a.notifySessionsChanged, SessionExpired: func(playID string) {
+	svc, err := livetv.New(livetv.Options{OperatorPolicy: a.cfg.OperatorPolicy(), ActivityChanged: a.onair.SetEnabled, SessionsChanged: a.notifySessionsChanged, SessionExpired: func(playID string) {
 		if playID == "" || a.frontends == nil || a.frontends.broker == nil {
 			return
 		}
 		broker := a.frontends.broker
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		a.background.start(func(parent context.Context) {
+			ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 			defer cancel()
 			broker.CleanupStoppedLive(ctx, playID)
-		}()
+		})
 	}, ObserveSession: func(p *core.PlaySession, ended bool, problem string) {
 		if a.stats == nil || p == nil {
 			return
@@ -55,7 +59,14 @@ func (a *App) buildLiveTV() error {
 		if err := a.stats.Record(ctx, p, ended, problem); err != nil {
 			a.log.Warn("record live tv stats", "err", err)
 		}
-	}, RemoteUploadCap: a.remoteUploadCap, SourcesChanged: a.publishDashboard, VODChanged: func() {
+	}, RemoteUploadCap: a.remoteUploadCap, SourcesChanged: func() {
+		a.publishDashboard()
+		if a.streamRT != nil {
+			if err := a.streamRT.Publish(context.Background(), admin.StreamLiveTVChanged, nil); err != nil {
+				a.log.Warn("publish live TV source change", "error", err)
+			}
+		}
+	}, VODChanged: func() {
 		if a.resolver != nil {
 			a.resolver.VODCatalogChanged(context.Background())
 		}
@@ -102,19 +113,21 @@ func (a *App) buildLiveTV() error {
 	svc.SetOnChange(func() {
 		a.frontends.notifyLiveLineup(0)
 	})
+	a.subscribeLiveTVConfig(svc)
+	a.onair.SetEnabled(svc.Enabled())
+	a.closers = append(a.closers, func() { svc.Close() })
+	return nil
+}
+
+func (a *App) subscribeLiveTVConfig(svc *livetv.Service) {
 	var offered atomic.Bool
 	offered.Store(a.cfg.Read().LiveTV.AppsOffered())
 	a.cfg.Subscribe(func(cfg config.Config) {
 		if next := cfg.LiveTV.AppsOffered(); offered.Swap(next) != next {
 			a.frontends.notifyLiveLineup(0)
 		}
-		if err := svc.RefreshGuide(context.Background()); err != nil {
-			a.log.Warn("live guide configuration refresh failed", "error", err)
-		}
+		svc.RequestGuideRefresh()
 	})
-	a.onair.SetEnabled(svc.Enabled())
-	a.closers = append(a.closers, func() { svc.Close() })
-	return nil
 }
 
 // liveTVInputUser supplies source identity only after admin auth has admitted

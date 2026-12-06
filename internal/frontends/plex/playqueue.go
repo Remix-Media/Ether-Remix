@@ -129,7 +129,9 @@ func (s *Server) handlePlayQueueCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			s.log.Debug("play queue uri", "uri", uri, "err", err)
-			if errors.Is(err, frontend.ErrNotFound) {
+			if errors.Is(err, frontend.ErrNotAvailable) {
+				s.writeErr(w, r, err)
+			} else if errors.Is(err, frontend.ErrNotFound) {
 				writeHTTPError(w, http.StatusNotFound)
 			} else {
 				writeHTTPError(w, http.StatusBadRequest)
@@ -149,7 +151,8 @@ func (s *Server) handlePlayQueueCreate(w http.ResponseWriter, r *http.Request) {
 			path, _, _ = strings.Cut(path, "?")
 			if m := reMetadataPath.FindStringSubmatch(path); len(m) > 0 {
 				if k, err := frontend.ParseRatingKey(m[1]); err == nil && k.Kind() == frontend.KindShow {
-					eps, _ := s.metadataGrandchildren(ctx, pr, k)
+					episodeCtx := frontend.WithCompleteEpisodeList(frontend.WithColdDetail(s.exp().NoProviderWait(ctx), k), k)
+					eps, _ := s.metadataGrandchildren(episodeCtx, pr, k)
 					byKey := make(map[frontend.RatingKey]*frontend.Title, len(eps))
 					for n := range eps {
 						byKey[eps[n].Key] = &eps[n]
@@ -174,6 +177,11 @@ func (s *Server) handlePlayQueueCreate(w http.ResponseWriter, r *http.Request) {
 			if k == start {
 				startIdx = i
 				break
+			}
+		}
+		if startIdx < 0 && playlistID == "" && plKey == 0 && q.Get("continuous") == "1" {
+			if reseeded, ok := s.reseedQueueAtKey(ctx, pr, uri, keys, start); ok {
+				keys, startIdx = reseeded, 0
 			}
 		}
 		if startIdx < 0 || !s.queueStartPlayable(ctx, pr, start) {
@@ -264,6 +272,41 @@ func (s *Server) queuePlaylist(ctx context.Context, pr *Request, key frontend.Ra
 		return &frontend.Playlist{Key: key, Title: t.Title}, nil
 	}
 	return s.playlist(ctx, pr.User, key)
+}
+
+// reseedQueueAtKey rebuilds a continuous show queue from start when the client
+// seeded it at one episode (Plezy: the show's first) but pressed an episode of
+// the same show outside the seed's presented season, which continuous
+// expansion deliberately does not load. The queue then runs from start to the
+// end of start's own season, as if the client had seeded it there.
+func (s *Server) reseedQueueAtKey(ctx context.Context, pr *Request, uri string, seed []frontend.RatingKey, start frontend.RatingKey) ([]frontend.RatingKey, bool) {
+	if len(seed) == 0 || seed[0].Kind() != frontend.KindEpisode || start.Kind() != frontend.KindEpisode {
+		return nil, false
+	}
+	path, err := uriPath(uri)
+	path, _, _ = strings.Cut(path, "?")
+	if err != nil || strings.TrimSuffix(path, "/") != "/library/metadata/"+seed[0].String() {
+		return nil, false
+	}
+	seedTitle, err := s.metadataTitle(ctx, pr, seed[0])
+	if err != nil || seedTitle == nil {
+		return nil, false
+	}
+	startTitle, err := s.metadataTitle(ctx, pr, start)
+	if err != nil || startTitle == nil || startTitle.IsFutureRelease(s.now()) {
+		return nil, false
+	}
+	if show := titleShow(seedTitle); show == 0 || show != titleShow(startTitle) {
+		return nil, false
+	}
+	if s.presentedParent(ctx, pr, seedTitle) == s.presentedParent(ctx, pr, startTitle) {
+		return nil, false
+	}
+	keys, err := s.expandQueueURI(ctx, pr, "/library/metadata/"+start.String(), true)
+	if err != nil || len(keys) == 0 || keys[0] != start {
+		return nil, false
+	}
+	return keys, true
 }
 
 func (s *Server) queueStartPlayable(ctx context.Context, pr *Request, key frontend.RatingKey) bool {
@@ -727,12 +770,17 @@ func (s *Server) writePlayQueue(w http.ResponseWriter, r *http.Request, pq playQ
 	if len(rows) > 0 {
 		mc.Metadata = make([]model.Metadata, len(rows))
 	}
+	catalogCtx := s.exp().NoProviderWait(ctx)
 	for i, row := range rows {
 		md := &mc.Metadata[i]
 		if row.extra != nil {
 			*md = *row.extra
 		} else {
-			s.metadataInto(ctx, pr, row.t, renderOpts{detail: true, media: true, listRender: len(rows) > 1 && row.it.ID != selItem.ID, state: state, slotPage: slotPage}, md)
+			rowCtx := catalogCtx
+			if row.t.Key.IsPluginKey() {
+				rowCtx = ctx
+			}
+			s.metadataInto(rowCtx, pr, row.t, renderOpts{detail: true, media: true, playbackResponse: true, listRender: len(rows) > 1 && row.it.ID != selItem.ID, state: state, slotPage: slotPage}, md)
 		}
 		md.PlayQueueItemID = row.it.ID
 	}

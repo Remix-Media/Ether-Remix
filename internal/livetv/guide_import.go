@@ -325,9 +325,20 @@ func (s *Service) writeImportedSource(ctx context.Context, tx *sql.Tx, src *Sour
 		return false, err
 	}
 	write := err != nil
+	src.PlaybackCDNDomains = nil
 	renamed := false
+	src.AutoAddGuideTabs = false
 	if !write {
 		old, _, derr := s.decodeSource(raw)
+		if derr == nil {
+			if err := refreshGuideTabs(ctx, tx, old, src); err != nil {
+				return false, err
+			}
+		}
+		// The owner can edit playback grants while a provider import is in flight.
+		if derr == nil && sourcePluginID(*src) == sourcePluginID(old) {
+			src.PlaybackCDNDomains = old.PlaybackCDNDomains
+		}
 		if derr == nil && src.Priority == 0 && old.Priority > 0 {
 			src.Priority = old.Priority
 		}

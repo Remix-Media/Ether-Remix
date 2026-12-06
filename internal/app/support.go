@@ -36,13 +36,13 @@ func (a *App) supportDeps() diagnostics.Deps {
 		Container:   container,
 		InstallType: supportInstallType(container),
 		Uptime:      func() time.Duration { return time.Since(started) },
-		Secrets:     func() []string { return supportSecrets(a.cfg.Get()) },
-		Settings:    func() (diagnostics.Settings, error) { return a.supportSettings(a.cfg.Get()), nil },
+		Secrets:     func() []string { return supportSecrets(a.cfg.Read()) },
+		Settings:    func() (diagnostics.Settings, error) { return a.supportSettings(a.cfg.Read()), nil },
 		Sessions:    a.supportSessions,
 		Hardware:    a.supportHardware,
 		Storage:     a.supportStorage,
 		Connectivity: func() (diagnostics.ConnectivityFact, error) {
-			fact := supportConnectivity(a.cfg.Get())
+			fact := supportConnectivity(a.cfg.Read())
 			if a.registrar != nil {
 				st := a.registrar.Status()
 				if d := st.TokenDiagnostics; d != nil {
@@ -52,6 +52,7 @@ func (a *App) supportDeps() diagnostics.Deps {
 						"ownerCredentialAvailable": d.OwnerCredentialAvailable,
 						"matchingDevices":          d.MatchingDevices, "sameNameServers": d.SameNameServers,
 						"tokenMatchesDevice": d.TokenMatchesDevice, "owned": d.Owned,
+						"deviceTokenPresent": d.DeviceTokenPresent, "claimIdentityMatchesConfig": d.ClaimIdentityMatchesConfig,
 						"provides": d.Provides, "product": d.Product, "sourceTitlePresent": d.SourceTitlePresent,
 						"claimResponseShapes": d.ClaimResponseShapes,
 					}
@@ -69,13 +70,17 @@ func (a *App) supportDeps() diagnostics.Deps {
 
 func supportSecrets(cfg config.Config) []string {
 	out := config.ProtectedValues(cfg)
-	if v := strings.TrimSpace(os.Getenv("ETHER_DATABASE_URL")); v != "" {
-		out = append(out, v)
+	for _, variable := range []string{"ETHER_DATABASE_URL", config.PlexClaimEnv} {
+		if v := strings.TrimSpace(os.Getenv(variable)); v != "" {
+			out = append(out, v)
+		}
 	}
-	if v := tmdb.EnvKey(); v != "" {
-		out = append(out, v)
+	for _, key := range []string{tmdb.EnvKey(), tvdb.EnvKey(), tmdb.EnvDefaultKey(), tvdb.EnvDefaultKey()} {
+		if key != "" {
+			out = append(out, key)
+		}
 	}
-	if v := tvdb.EnvKey(); v != "" {
+	if v, err := config.EnvAIAPIKey(); err == nil && v != "" {
 		out = append(out, v)
 	}
 	return out

@@ -65,11 +65,14 @@ func (c *Catalog) RecentEpisodesMany(ctx context.Context, shows []core.RatingKey
 	sinceTS := since.Unix()
 	nowTS := c.now().Unix()
 	const batch = 200
+	// Artwork status asks about a page of shows. On SQLite, start with
+	// those shows rather than every recent episode in the catalogue.
+	titles := "catalog_titles" + c.indexedBy("catalog_titles_episode_aired")
 	for chunk := range store.Chunks(args, batch) {
 		qArgs := make([]any, 0, 2+len(chunk))
 		qArgs = append(qArgs, sinceTS, nowTS)
 		qArgs = append(qArgs, chunk...)
-		rows, err := c.db.QueryContext(ctx, `SELECT show_key,key,episode FROM catalog_titles WHERE type='episode' AND release_known=1 AND adult=0 AND released_ts BETWEEN ? AND ? AND show_key IN (`+placeholders(len(chunk))+`)`, qArgs...)
+		rows, err := c.db.QueryContext(ctx, `SELECT show_key,key,episode FROM `+titles+` WHERE type='episode' AND release_known=1 AND adult=0 AND released_ts BETWEEN ? AND ? AND show_key IN (`+placeholders(len(chunk))+`)`, qArgs...)
 		if err != nil {
 			return nil, err
 		}
@@ -759,7 +762,7 @@ func (c *Catalog) PlaylistTitleRows(ctx context.Context, keys []core.RatingKey, 
 	// are still loaded only for the page Plex sends.
 	var items []core.Title
 	for part := range store.Chunks(args, 400) {
-		rows, err := c.readVisibilityRowFacts(ctx, part, facts, episodeAir)
+		rows, err := c.readVisibilityRowFacts(ctx, part, facts, episodeAir, true)
 		if err != nil {
 			return nil, err
 		}
@@ -783,8 +786,21 @@ func (c *Catalog) PlaylistTitleRows(ctx context.Context, keys []core.RatingKey, 
 			}
 		}
 	}
-	if err := c.hydrateShows(ctx, items); err != nil {
+	// Only members without a stored runtime might still need series identity
+	// outside the page, to look up a previously probed playback duration.
+	var durationRows []core.Title
+	for _, item := range items {
+		if item.Type == core.TypeEpisode && item.Runtime <= 0 {
+			durationRows = append(durationRows, item)
+		}
+	}
+	if err := c.hydrateShows(ctx, durationRows); err != nil {
 		return nil, err
+	}
+	for i := range items {
+		if items[i].Type == core.TypeEpisode && items[i].Runtime <= 0 {
+			items[i], durationRows = durationRows[0], durationRows[1:]
+		}
 	}
 	if err := c.ProjectEpisodeTitles(ctx, items); err != nil {
 		return nil, err

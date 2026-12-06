@@ -52,10 +52,9 @@ import { channelLabel, isPausedSession, type HealthItem, type NowPlaying } from 
 import { useAsync, useInterval } from "../lib/hooks";
 import { fetchLiveSessions, useLiveSessionsRefresh, useSessionsChanged } from "../lib/sessions";
 import { useTitle } from "../lib/titles";
-import type { EtherConfig, UploadBudgetStatus } from "../lib/types";
+import type { EtherConfig } from "../lib/types";
 import { useLocale } from "../i18n/react";
 import { PlayDrawer, usePlayParam } from "./activity/PlayDrawer";
-import { UploadBudgetPanel } from "./activity/UploadBudget";
 import { hoursOf } from "./activity/types";
 import { connectDevicePath } from "./setup/connect-path";
 
@@ -221,9 +220,6 @@ export default function Home() {
                 onSelect={openPlay}
               />
               <MusicActivity className="shrink-0" />
-              <UploadBudgetPanel
-                status={dashboard?.sections["upload-budget"] as UploadBudgetStatus | undefined}
-              />
               <ActivityPanel state={activity} className="@5xl:min-h-72 @5xl:flex-1 @5xl:basis-0" />
             </div>
             <ServerPanel hwaccel={hw?.hwaccel?.name} className="@5xl:col-span-4" />
@@ -483,7 +479,10 @@ const LEVEL_TONE: Record<HealthItem["level"], string> = {
  */
 function HealthRow({ h, fix = false }: { h: HealthItem; fix?: boolean }) {
   const explain = fix || (h.level !== "ok" && h.level !== "off");
-  const more = [explain ? "" : h.summary, ...h.details].filter(Boolean).join("\n");
+  const showDetails = h.id === "artwork";
+  const more = showDetails
+    ? ""
+    : [explain ? "" : h.summary, ...h.details].filter(Boolean).join("\n");
   return (
     <li className="relative rounded-md px-2 py-1 hover:bg-surface-hover" title={more || undefined}>
       <span className="flex items-center gap-2.5">
@@ -516,8 +515,19 @@ function HealthRow({ h, fix = false }: { h: HealthItem; fix?: boolean }) {
         )}
       </span>
       {explain ? (
-        <span className="block text-pretty pl-5 text-xs text-fg-muted">{h.summary}</span>
+        <span className="block text-pretty pl-5 text-xs text-fg-muted [overflow-wrap:anywhere]">
+          {h.summary}
+        </span>
       ) : null}
+      {showDetails &&
+        h.details.map((detail, i) => (
+          <span
+            key={i}
+            className="mt-1 block text-pretty pl-5 text-xs text-fg-muted [overflow-wrap:anywhere]"
+          >
+            {detail}
+          </span>
+        ))}
     </li>
   );
 }
@@ -710,11 +720,8 @@ function RowsPanel({
       className={className}
       bodyClassName="flex flex-col"
       actions={
-        <Link
-          to="/activity/recommendations"
-          className="text-xs font-medium text-primary hover:underline"
-        >
-          {t("Recommendations")}
+        <Link to="/recommendations" className="text-xs font-medium text-primary hover:underline">
+          {t("Open Home screens")}
         </Link>
       }
     >
@@ -754,7 +761,7 @@ function RowsPanel({
                 <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
                   <span className="min-w-0 truncate text-fg">
                     <span className="mr-1.5 tabular-nums text-fg-subtle">{i + 1}</span>
-                    {r.title}
+                    {r.title === "other" ? t("Other") : r.title}
                   </span>
                   <span className="shrink-0 tabular-nums text-fg-muted">
                     {rate !== null ? formatPercent(rate, 1) : t("Not enough data yet")}

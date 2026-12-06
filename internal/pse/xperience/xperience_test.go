@@ -118,7 +118,7 @@ func TestImportConcurrentPreservesEditsAndNoSecrets(t *testing.T) {
 		t.Fatal("duplicated libraries")
 	}
 	for i, sp := range cols.specs {
-		if sp.Refresh != "daily" || sp.Sort != "source" || sp.Rotate != nil || !sp.Enabled || !sp.BrowseInApps || sp.Sources[0].MaxItems != 500 {
+		if sp.Refresh != "daily" || sp.Sort != "source" || sp.Rotate != nil || bool(sp.Disabled) || !sp.BrowseInApps || sp.Sources[0].MaxItems != 500 {
 			t.Fatalf("defaults %+v", sp)
 		}
 		if all[i+2].Present.Plex == nil || all[i+2].Present.MediaBrowser == nil {
@@ -131,9 +131,9 @@ func TestImportConcurrentPreservesEditsAndNoSecrets(t *testing.T) {
 	}
 	cols.specs[0].Name = "My edit"
 	cols.specs[0].Sort = "rating"
-	cols.specs[0].Enabled = false
+	cols.specs[0].Disabled = true
 	_ = libs.Rename(ctx, all[2].ID, "My library")
-	if _, err := s.Apply(ctx, req); err != nil || cols.specs[0].Name != "My edit" || cols.specs[0].Sort != "rating" || cols.specs[0].Enabled {
+	if _, err := s.Apply(ctx, req); err != nil || cols.specs[0].Name != "My edit" || cols.specs[0].Sort != "rating" || !bool(cols.specs[0].Disabled) {
 		t.Fatal("overwritten edits", err)
 	}
 	lib, _ := libs.Get(ctx, all[2].ID)

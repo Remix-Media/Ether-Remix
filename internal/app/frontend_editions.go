@@ -7,6 +7,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
+	"github.com/braedonsaunders/ether/internal/releaseparse"
 )
 
 // surfaceEditions exposes probed local copies and release variants.
@@ -144,6 +145,10 @@ func (s surfaceEditions) Available(ctx context.Context, key core.RatingKey) (boo
 	return s.app.resolver.Available(ctx, key)
 }
 
+func (s surfaceEditions) VersionSourceUnavailable(item core.RatingKey, release core.Release) bool {
+	return s.app != nil && s.app.resolver != nil && s.app.resolver.VersionSourceUnavailable(item, release)
+}
+
 func (s surfaceEditions) VersionSlots(ctx context.Context, req core.ResolveRequest, max int, labels bool) ([]core.ReleaseVariant, error) {
 	if s.app == nil {
 		return nil, nil
@@ -179,6 +184,7 @@ func (s surfaceEditions) VersionSlots(ctx context.Context, req core.ResolveReque
 		if vs, ok := labMediaVariants(s.app.opts.DataDir, req.Title); ok {
 			for i := range vs {
 				vs[i].Availability = core.VersionInstant
+				vs[i].Label = releaseparse.VersionLabelFromMedia(vs[i].Release, vs[i].Info)
 			}
 			return vs, nil
 		}

@@ -70,8 +70,8 @@ func (s *Server) variantIDsFor(ctx context.Context, refs []frontend.VariantRef) 
 }
 
 // slotMedia is the single projection for configured menus, including hubs.
-// Settings choose the identities; cache/probe state can change their labels
-// and stream facts but never the shape. No release search occurs here.
+// Settings choose the fixed identities. A detected language can add an
+// offer for a missing language. No release search occurs here.
 func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, versions []frontend.ReleaseVariant, ids map[frontend.VariantRef]int64, info frontend.MediaInfo, ps *frontend.PlaySession, resumed resumedVersionResult, stamp int64, streams, batchDetail bool, selectedChapterMedia *frontend.MediaInfo) []model.Media {
 	ik := s.playIdentityFor(pr, t.Key)
 	now := s.now()
@@ -82,7 +82,7 @@ func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, 
 	}
 	var pin pinnedVariants
 	if issuePlayID {
-		pin = s.playIDs.pinned(ik, ps != nil, now)
+		pin = s.playIDs.pinned(ik, ps != nil || s.trackRestarts.pending(ik, now), now)
 	}
 	selected := pin.selected
 	var (
@@ -154,6 +154,7 @@ func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, 
 		}
 	}
 	out := make([]model.Media, 0, len(versions))
+	usedLabels := make(map[string]bool, len(versions))
 	caps := s.clientCapsForKey(pr, t.Key)
 	stored := selection{}
 	if streams {
@@ -222,6 +223,7 @@ func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, 
 				*selectedChapterMedia = v.Info
 			}
 		}
+		reserveMediaTitle(&m, usedLabels)
 		out = append(out, m)
 	}
 	// A settings list is issued only by detail/queue. Hubs and batch lookups
@@ -244,7 +246,11 @@ func (p *playIdentities) issueConfiguredSlots(k playIdentityKey, vs []frontend.R
 	if e == nil {
 		return
 	}
+	if e.frozen && e.configured && e.resolved {
+		return
+	}
 	e.variants = cloneVariants(vs)
+	e.configured = true
 	e.resolved = true
 	e.at = now
 }

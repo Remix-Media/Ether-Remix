@@ -17,6 +17,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/markers"
 	"github.com/braedonsaunders/ether/internal/playback"
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
+	"github.com/braedonsaunders/ether/internal/releaseparse"
 	"github.com/braedonsaunders/ether/internal/resolver"
 	"github.com/braedonsaunders/ether/internal/trackprefs"
 	"github.com/braedonsaunders/ether/internal/transcode"
@@ -45,8 +46,9 @@ func (a *App) buildPlayback(ctx context.Context, cfg config.Config) error {
 	a.buildPlaybackPresentation()
 	// Playback and prefetch.
 	a.playback, err = playback.New(playback.Deps{
-		OpenResolution: a.openVaultResolution,
-		AugmentMedia:   a.enrichSubtitles,
+		OpenResolution:  a.openVaultResolution,
+		CheckResolution: a.checkReleaseResolution,
+		AugmentMedia:    a.enrichSubtitles,
 		NativeProbe: func(ctx context.Context, src core.MediaSource) (*core.MediaInfo, error) {
 			return transcode.ProbeSource(ctx, src, src.Size())
 		},
@@ -110,6 +112,7 @@ func (a *App) buildPlayback(ctx context.Context, cfg config.Config) error {
 			}
 			return meta.Path, meta.Size, true
 		},
+		ExternalMediaInfo: a.newRemuxDB().Lookup,
 		ContentIDOf: func(releaseID string) string {
 			if a.resolver == nil {
 				return ""
@@ -131,6 +134,9 @@ func (a *App) buildPlayback(ctx context.Context, cfg config.Config) error {
 	a.initMediaEventBridges()
 	if a.resolver != nil {
 		a.resolver.SetProbedMedia(a.playback.CachedReleaseProbe)
+		if video, ok := tc.(interface{ VideoTranscodingOff() bool }); ok {
+			a.resolver.SetVideoUnavailable(video.VideoTranscodingOff)
+		}
 		if a.cache != nil {
 			a.resolver.SetLocalCacheLookup(func(releaseID string) bool {
 				return releaseID != "" && a.cache.ReleaseBytes(releaseID) > 0
@@ -143,11 +149,11 @@ func (a *App) buildPlayback(ctx context.Context, cfg config.Config) error {
 		if ev.Kind == "stop" && ev.Session != nil && ev.Session.ID != "" && a.frontends != nil && a.frontends.broker != nil {
 			broker := a.frontends.broker
 			playID := ev.Session.ID
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			a.background.start(func(parent context.Context) {
+				ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 				defer cancel()
 				broker.CleanupStoppedPlayback(ctx, playID)
-			}()
+			})
 		}
 		a.notifySessionsChanged()
 	})
@@ -182,7 +188,11 @@ func (a *App) buildPlaybackPresentation() {
 				if err != nil || u == nil {
 					return nil, nil
 				}
-				return a.resolver.ProfileFor(core.ClientCaps{}, u).PreferredLanguages, nil
+				profile := a.resolver.ProfileFor(core.ClientCaps{}, u)
+				if lang := releaseparse.LanguageName(profile.Language); releaseparse.KnownLanguage(lang) {
+					return []string{lang}, nil
+				}
+				return profile.PreferredLanguages, nil
 			})
 			return langs
 		},
@@ -235,7 +245,7 @@ func (a *App) buildEncoder(ctx context.Context, cfg config.Config) error {
 	tracePlayback := os.Getenv("ETHER_TRACE_PLAYBACK") == "1"
 	a.tracePlayback = tracePlayback
 	if a.opts.FixtureTranscoder == nil {
-		a.transcoder, err = transcode.New(cfg.Transcode, log, transcode.WithPauseRetention(cfg.Server.PausedStreamRetention()), transcode.WithEvents(a.eventBus), transcode.WithDecodeStore(a.db), transcode.WithRuntimeDir(filepath.Join(dataDir, "tools")), transcode.WithTracePlayback(tracePlayback), transcode.WithCPULoad(a.transcodeCPUPercent), transcode.WithOnChange(a.publishDashboard), transcode.WithSubtitleOpener(a.openTranscodeSubtitle), transcode.WithEncoderObserver(func(sessionID string, started bool, excerpt string) {
+		a.transcoder, err = transcode.New(cfg.Transcode, log, transcode.WithPauseRetention(cfg.Server.PausedStreamRetention()), transcode.WithEvents(a.eventBus), transcode.WithDecodeStore(a.db), transcode.WithCapabilityIdentity(a.clusterNodeID(), a.opts.Version), transcode.WithRuntimeDir(filepath.Join(dataDir, "tools")), transcode.WithTracePlayback(tracePlayback), transcode.WithCPULoad(a.transcodeCPUPercent), transcode.WithOnChange(a.publishDashboard), transcode.WithSubtitleOpener(a.openTranscodeSubtitle), transcode.WithEncoderObserver(func(sessionID string, started bool, excerpt string) {
 			if !started && excerpt != "" {
 				a.observePlayTimeline(playback.TimelineEvent{
 					SessionID: a.resolvePlayLogSession(sessionID),
@@ -308,5 +318,8 @@ func playbackFetchNZB(a *App, dataDir string) func(context.Context, core.Release
 	if a.opts.FixtureMedia != nil {
 		return a.opts.FixtureMedia.FetchNZB
 	}
-	return parityIndexer(a.sources, dataDir).FetchNZB
+	fetch := parityIndexer(a.sources, dataDir).FetchNZB
+	return func(ctx context.Context, release core.Release) ([]byte, error) {
+		return a.resolver.FetchPlaybackNZB(ctx, release, fetch)
+	}
 }

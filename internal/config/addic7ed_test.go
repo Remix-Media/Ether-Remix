@@ -31,7 +31,7 @@ func TestAddic7edCookieSealedAtRest(t *testing.T) {
 		t.Fatal("cookie round trip failed")
 	}
 	found := false
-	for _, v := range ProtectedValues(reopened.Get()) {
+	for _, v := range ProtectedValues(reopened.Read()) {
 		if v == cookie {
 			found = true
 		}

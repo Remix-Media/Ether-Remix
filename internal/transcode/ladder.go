@@ -128,6 +128,18 @@ func decisionAudioKbps(info core.MediaInfo, d core.Decision) int {
 	}
 }
 
+// EncodedBitrates returns the target rates used for the streams being encoded.
+// A copied stream retains its measured bitrate in the input metadata.
+func EncodedBitrates(info core.MediaInfo, d core.Decision) (video, audio int) {
+	if d.EncodesVideo(info) {
+		video = videoBitrate(info, d)
+	}
+	if !d.AudioCopy {
+		audio = decisionAudioKbps(info, d)
+	}
+	return video, audio
+}
+
 // minRungVideoKbps is the floor videoBitrate gives an encode's video.
 const minRungVideoKbps = 200
 
@@ -191,8 +203,8 @@ func buildRungs(info core.MediaInfo, primary core.Decision, adapt adaptiveSettin
 		d.VideoCopy = false
 		d.MaxHeight = h
 		d.BitrateKbps = total
-		// Keep HDR only when the primary keeps it in HEVC; otherwise the
-		// cheap, universally decoded SDR H.264 encode.
+		// Keep the base's HEVC output when both endpoints support it.
+		// Other lower rungs use SDR H.264.
 		d.VideoCodec = "h264"
 		d.ToneMap = primary.ToneMap || encodedRange(v) != rangeSDR
 		if keepsHDR(v) && !primary.ToneMap && (primary.VideoCodec == "hevc" || (primary.VideoCopy && v.Codec == "hevc")) {
@@ -208,9 +220,29 @@ func buildRungs(info core.MediaInfo, primary core.Decision, adapt adaptiveSettin
 			avgKbps: total, peakKbps: peakKbps(total),
 			codecs: rungCodecs(info, d, h),
 		})
+		if adapt.LadderSDRHEVC && encodedRange(v) == rangeSDR {
+			// Preserve the original H.264 rendition for clients with an
+			// earlier playlist. Both encoders still start only on request.
+			hevc := rungs[len(rungs)-1]
+			hevc.id += "-hevc"
+			hevc.decision.VideoCodec = "hevc"
+			hevc.codecs = rungCodecs(info, hevc.decision, h)
+			rungs = append(rungs, hevc)
+		}
 		below = total
 	}
 	return rungs
+}
+
+func (m *Manager) useSDRHEVCLadder(req core.HLSRequest, proto string, d core.Decision) bool {
+	// A copied HEVC base does not establish that this worker can encode
+	// HEVC or that the client accepts HEVC in the transcode target.
+	if proto != core.ProtocolHLS || d.VideoCopy || d.ToneMap || d.VideoCodec != "hevc" ||
+		!slices.Contains(req.LadderVideoCodecs, "hevc") {
+		return false
+	}
+	_, hardware := (runSpec{Info: req.Info, Decision: d, Accel: m.hw, Features: m.feat}).videoEncoder()
+	return hardware
 }
 
 // rungMaxHeightPercent bounds a rung's class height against the
@@ -341,6 +373,28 @@ func (s *Session) AdaptiveRungs() []core.HLSRung {
 	defer s.mu.Unlock()
 	rungs, _ := s.adaptiveRungsLocked()
 	return rungs
+}
+
+// SDRFallbackRung implements core.HLSSDRFallbackSession: the tone-mapped
+// rung an HDR (PQ/HLG) master also lists, after its HDR variants, so an
+// AVPlayer on an SDR output has a variant it can select. Like every quality
+// rung it encodes only once fetched. None when the base is already SDR.
+func (s *Session) SDRFallbackRung() (core.HLSRung, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sdrFallback == "" || s.closed || s.isDASH() || len(s.rungs) < 2 {
+		return core.HLSRung{}, false
+	}
+	rungs := s.rungsLocked()
+	if rungs[0].DynamicRange == rangeSDR || rungs[0].DynamicRange == "" {
+		return core.HLSRung{}, false
+	}
+	for t, r := range rungs[1:] {
+		if r.ID == s.sdrFallback && r.DynamicRange == rangeSDR && r.Bandwidth > 0 && s.rungWithinAdaptiveCapLocked(t+1) {
+			return r, true
+		}
+	}
+	return core.HLSRung{}, false
 }
 
 // AdaptiveHLSUnavailable identifies the gate that prevented a switching set.
@@ -495,7 +549,7 @@ func adaptiveHEVCLevel(r rung, fps float64) int {
 
 // Cache the declaration when authoring the rung. Init segments remain
 // diagnostic evidence and cannot rewrite an already published master.
-func setAdaptiveRungCodecs(info core.MediaInfo, r *rung, v *core.StreamInfo) {
+func setAdaptiveRungCodecs(info core.MediaInfo, r *rung, v *core.StreamInfo, encoder string) {
 	if r.decision.VideoCopy {
 		if v.CodecString != "" && !r.decision.StripDolbyVision {
 			setRungVideoCodec(r, v.CodecString)
@@ -512,7 +566,7 @@ func setAdaptiveRungCodecs(info core.MediaInfo, r *rung, v *core.StreamInfo) {
 		}
 		r.codecs = rungCodecs(info, r.decision, r.height)
 	case "hevc":
-		setAdaptiveHEVCLevel(r, v)
+		setAdaptiveHEVCLevel(r, v, encoder)
 	}
 }
 
@@ -524,7 +578,20 @@ func setRungVideoCodec(r *rung, video string) {
 	}
 }
 
-func setAdaptiveHEVCLevel(r *rung, v *core.StreamInfo) {
+// hevcEncoderConstraint is the general constraint byte (progressive,
+// interlaced, non-packed, frame-only flags) an HEVC encoder writes into its
+// SPS profile_tier_level, so a rung's CODECS match its parameter sets:
+// VAAPI and VideoToolbox set non_packed_constraint_flag (0xB0); libx265
+// clears it (0x90). Other encoders keep 0x90.
+func hevcEncoderConstraint(encoder string) string {
+	switch encoder {
+	case "hevc_vaapi", "hevc_videotoolbox":
+		return "B0"
+	}
+	return "90"
+}
+
+func setAdaptiveHEVCLevel(r *rung, v *core.StreamInfo, encoder string) {
 	if r.decision.VideoCopy || r.decision.VideoCodec != "hevc" || v.FrameRate <= 0 {
 		return
 	}
@@ -535,9 +602,9 @@ func setAdaptiveHEVCLevel(r *rung, v *core.StreamInfo) {
 	r.hevcLevel = level
 	var video string
 	if keepsHDR(v) && !r.decision.ToneMap {
-		video = fmt.Sprintf("hvc1.2.4.L%d.90", level)
+		video = fmt.Sprintf("hvc1.2.4.L%d.%s", level, hevcEncoderConstraint(encoder))
 	} else {
-		video = fmt.Sprintf("hvc1.1.6.L%d.90", level)
+		video = fmt.Sprintf("hvc1.1.6.L%d.%s", level, hevcEncoderConstraint(encoder))
 	}
 	setRungVideoCodec(r, video)
 }
@@ -576,6 +643,7 @@ func (s *Session) ServeRungPlaylist(w http.ResponseWriter, r *http.Request, rung
 		http.NotFound(w, r)
 		return
 	}
+	s.touchPlaylistLocked()
 	s.mu.Unlock()
 	if err := s.awaitLiveTarget(r.Context(), t); err != nil {
 		http.Error(w, "live playlist unavailable", http.StatusServiceUnavailable)

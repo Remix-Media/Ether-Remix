@@ -372,6 +372,34 @@
   },
   {
     "kind": "integration",
+    "id": "remuxdb",
+    "owner": "builtin",
+    "label": {
+      "source": "RemuxDB"
+    },
+    "hint": {
+      "source": "Fills in real video, audio and subtitle tracks before Play, sending only the IMDb ID (with season and episode) and a random ID per start."
+    },
+    "group": "playback-extras",
+    "order": 30,
+    "meta": {
+      "category": "playback-extras",
+      "logo": "remuxdb",
+      "adds": [
+        {
+          "source": "Track details"
+        }
+      ],
+      "connect": "fields",
+      "tab": "remuxdb",
+      "configKey": "remuxdb",
+      "endpoint": "remuxdb",
+      "flag": "enabled",
+      "publicFallback": true
+    }
+  },
+  {
+    "kind": "integration",
     "id": "tmdb",
     "owner": "builtin",
     "label": {
@@ -709,7 +737,7 @@
     "id": "recommendations",
     "owner": "builtin",
     "label": {
-      "source": "Recommendations"
+      "source": "Home screens"
     },
     "hint": {},
     "icon": "LayoutTemplate",
@@ -1301,6 +1329,15 @@
           "keywords": {
             "source": "subtitles account session"
           }
+        },
+        {
+          "key": "remuxdb",
+          "label": {
+            "source": "RemuxDB"
+          },
+          "keywords": {
+            "source": "remuxdb tracks audio subtitles versions"
+          }
         }
       ]
     }
@@ -1427,7 +1464,7 @@
     "id": "recommendations",
     "owner": "builtin",
     "label": {
-      "source": "Recommendations"
+      "source": "Home screens"
     },
     "hint": {},
     "icon": "LayoutTemplate",

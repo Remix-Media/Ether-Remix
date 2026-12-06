@@ -255,7 +255,7 @@ func TestBackendPathThrottleGrowsAndNoRequestKeepsStep(t *testing.T) {
 	cfg := testConfig("http://127.0.0.1:1")
 	c := New(cfg, nil, Options{Now: clock.now, Vault: &testVault{}, Backend: func(config.Indexer) (Backend, error) { return b, nil }})
 	search := func() error {
-		_, err := c.stampBackend(ctx, "search", func(ctx context.Context, reserve func(context.Context, string) error) ([]core.Release, error) {
+		_, err := c.stampBackend(ctx, "search", false, func(ctx context.Context, reserve func(context.Context, string) error) ([]core.Release, error) {
 			return b.Search(ctx, core.SearchRequest{}, reserve)
 		})
 		return err

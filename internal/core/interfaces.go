@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"time"
@@ -101,6 +102,12 @@ type FilterGroup struct {
 	Operator         string        `json:"operator"`
 	Filter           *Filter       `json:"filter,omitempty"`
 	Children         []FilterGroup `json:"children,omitempty"`
+}
+
+// LibraryPersonCredit identifies an indexed credit within a library page's scope.
+type LibraryPersonCredit struct {
+	PersonID int64
+	Key      RatingKey
 }
 
 // Filter narrows a browse or a smart collection. Zero values mean "any".
@@ -439,11 +446,14 @@ type Hub struct {
 
 	// ItemBadges are localized labels specific to the title’s membership in this row.
 	ItemBadges map[RatingKey]string `json:"-"`
+	// CollectionEdited avoids applying the same row rules again in an adapter.
+	CollectionEdited bool `json:"-"`
 }
 
 type Collection struct {
 	NavigationGroup string    `json:"navigationGroup,omitempty"`
 	NavigationOrder int       `json:"navigationOrder,omitempty"`
+	Folder          string    `json:"-"` // Existing collection folder used for client grouping.
 	RankedTop10     bool      `json:"rankedTop10,omitempty"`
 	PreviewOnFocus  bool      `json:"previewOnFocus,omitempty"`
 	Key             RatingKey `json:"key"`
@@ -461,12 +471,15 @@ type Collection struct {
 	// UpdatedAt changes when the collection's members or artwork change, so
 	// Plex clients refetch artwork (additive).
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+	// MemberLimit is the authored cap, applied after selecting eligible members.
+	MemberLimit int `json:"-"`
 	// MembershipRevision identifies ordered source membership, including changes
 	// within one timestamp tick. Internal only; wire protocols choose their token.
-	MembershipRevision string `json:"-"`
+	MembershipRevision string    `json:"-"`
+	CreatedAt          time.Time `json:"-"`
 }
 
-// OwnedCollectionLister lists the collections the owner made or enabled,
+// OwnedCollectionLister lists the collections the owner made or can browse,
 // without the movie franchises the catalogue derives. Listing franchises
 // groups the whole movie library, so a search never does it.
 type OwnedCollectionLister interface {
@@ -486,16 +499,22 @@ type CollectionCardHeaders interface {
 }
 
 type CollectionCardMember struct {
-	Position int64
-	Key      RatingKey
+	Position       int64
+	Key            RatingKey
+	CatalogAddedAt time.Time
 }
 
 type CollectionCardMembers interface {
 	CollectionCardPage(ctx context.Context, viewer *User, key RatingKey, after int64, offset, limit int) ([]CollectionCardMember, string, error)
 }
 
+// CollectionLayoutMembers reads the bounded members of an owner collection card.
+type CollectionLayoutMembers interface {
+	CollectionLayoutMembers(context.Context, *User, RatingKey) (Collection, []CollectionCardMember, error)
+}
+
 // CollectionPlaceholder resolves a future title only through a visible,
-// enabled collection in which it is currently a member for this viewer.
+// saved collection in which it is currently a member for this viewer.
 type CollectionPlaceholder interface {
 	AllowsPlaceholders(context.Context, *User, RatingKey, string) bool
 	Placeholder(context.Context, *User, RatingKey, RatingKey, string) (*Title, error)
@@ -676,13 +695,17 @@ type Auth interface {
 // Indexers and resolver (internal/newznab, internal/resolver)
 
 type SearchRequest struct {
-	AttachedKey  RatingKey `json:"-"`
-	AttachedOnly bool      `json:"-"`
+	ArrTitleKey    RatingKey `json:"-"`
+	ArrEpisodeTVDB int64     `json:"-"`
+	AttachedKey    RatingKey `json:"-"`
+	AttachedOnly   bool      `json:"-"`
 	// Fresh bypasses completed indexer search results while retaining the
 	// same cache key for the new answer.
 	Fresh bool `json:"-"`
 	// Category is an explicit Newznab category list for a generic plugin search.
 	Category string
+	// CategoryKey selects an owner override for the calling plugin kind.
+	CategoryKey string
 	// Lookup is an optional typed lookup on a category search; only plugin
 	// sources that declared its type read it (additive).
 	Lookup        *SourceLookup
@@ -706,6 +729,7 @@ type SearchRequest struct {
 	ReleaseAliases        []EpisodeNumber
 	ReleasePackTargets    []EpisodeNumber
 	ReleaseNumberingKnown bool
+	DisableSeasonSplits   bool     `json:"-"` // the owner selected release numbering
 	ReleaseAliasesOnly    bool     // canonical discovery already ran; query additional forms only
 	EpisodeTitle          string   // optional title used to distinguish same-numbered episodes
 	SpecialTitles         []string `json:"SpecialTitles,omitempty"` // locally stored sibling special titles
@@ -742,7 +766,15 @@ type Indexer interface {
 	FetchNZB(ctx context.Context, r Release) ([]byte, error)
 }
 
+// ArrFileIndexer lists matching configured Arr files without querying remote indexers.
+type ArrFileIndexer interface {
+	ArrFileReleases(context.Context, SearchRequest) []Release
+}
+
 type ResolveRequest struct {
+	// RecoveryMaxHeight constrains fresh source discovery after repeated
+	// playback stalls, including when the original quality floor was higher.
+	RecoveryMaxHeight int
 	// ClientDeliveryBudgetKbps is an advisory last-mile budget based on recent device stalls and measurements.
 	ClientDeliveryBudgetKbps int
 	// PreferVideoCodec softly preserves the representation family during background replacement.
@@ -761,6 +793,9 @@ type ResolveRequest struct {
 	// PlayedRelease when available (e.g. from playback_resume) so the slot
 	// keeps its release metadata even after the search cache expires.
 	PlayedReleaseRecord *Release
+	// PresentedAudioLanguages are probed audio languages from a source the
+	// client already shows, used only to avoid redundant version choices.
+	PresentedAudioLanguages []string
 	// Exclude releases already tried (failover).
 	Exclude []string
 	// ExcludeReleases excludes every copy/repost matching these releases
@@ -839,6 +874,26 @@ type ArticleFetcher interface {
 	Stat(ctx context.Context, messageID string) (bool, error)
 }
 
+// ErrArticleSuperseded is the cancel cause of a fetch whose article another
+// fetch of the same slot already delivered. A fetcher may let a reply already
+// on the wire finish and discard it, rather than break the connection.
+var ErrArticleSuperseded = errors.New("article delivered by another fetch")
+
+type readAheadRaisedKey struct{}
+
+// WithReadAheadRaised marks a read-ahead fetch that a stream queued past its
+// share of connections, on the fetcher's ReadAheadSlots report. A fetcher
+// may send it second on a socket where pipelining pays.
+func WithReadAheadRaised(ctx context.Context) context.Context {
+	return context.WithValue(ctx, readAheadRaisedKey{}, true)
+}
+
+// ReadAheadRaised reports whether ctx carries WithReadAheadRaised.
+func ReadAheadRaised(ctx context.Context) bool {
+	raised, _ := ctx.Value(readAheadRaisedKey{}).(bool)
+	return raised
+}
+
 // BurstArticleFetcher optionally borrows idle live-reserved capacity for a
 // short, explicitly bounded bulk-read burst. Live waiters retain precedence.
 // The deadline limits new burst admission, not already transmitted bytes.
@@ -856,6 +911,10 @@ type ArticlePart struct {
 	Total    int    `json:"total"`
 	Begin    int64  `json:"begin"`
 	End      int64  `json:"end"`
+	// CRCChecked is set by a progressive fetch when the trailer carried a CRC
+	// that applies to the part (pcrc32, or crc32 of a whole-file part) and
+	// matched. It belongs to this copy alone and is never serialized.
+	CRCChecked bool `json:"-"`
 }
 
 // ArticlePartValidator checks whether a decoded article belongs to the requested
@@ -872,6 +931,23 @@ func WithArticlePartValidator(ctx context.Context, validate ArticlePartValidator
 func ArticleValidator(ctx context.Context) ArticlePartValidator {
 	validate, _ := ctx.Value(articlePartValidatorKey{}).(ArticlePartValidator)
 	return validate
+}
+
+// ArticleProgress hears a live article while its body arrives. Only a live
+// fetch that starts its own unpipelined BODY reports; a copy from another
+// provider or a retry reports into a new buffer. Whether the copy that is
+// finally returned passed a CRC is on its ArticlePart (CRCChecked).
+type ArticleProgress struct {
+	// Prefix gets the yEnc header and the bytes decoded so far, which are
+	// never rewritten. Nothing in them is checked yet.
+	Prefix func(ArticlePart, []byte)
+}
+
+// ProgressiveArticleFetcher is the opt-in path for a read that can consume an
+// article prefix. A nil progress value or callback requests CRC provenance
+// without any reports.
+type ProgressiveArticleFetcher interface {
+	BodyPartProgress(context.Context, string, []string, Priority, *ArticleProgress) ([]byte, ArticlePart, error)
 }
 
 // ---------------------------------------------------------------------------
@@ -975,6 +1051,7 @@ type SegmentCache interface {
 // Transcoder (internal/transcode)
 
 type StreamInfo struct {
+	Stereo3D string `json:"stereo3d,omitempty"` // explicit probe layout, including "2D"; empty when unknown
 	// MalformedHEVC marks an invalid SPS header found in the probe data.
 	MalformedHEVC bool `json:"malformedHEVC,omitempty"`
 	// Probe hints for enhancement backends that require progressive, steady-rate input.
@@ -1094,9 +1171,9 @@ type Chapter struct {
 // ProbeFactsVersion is the generation of facts a probe is expected to carry,
 // including reference frames, descriptive audio handler titles, HEVC decoder-
 // configuration completeness, in-band-only parameter sets, AAC channels,
-// scan and rotation facts.
+// scan and rotation facts, and duration provenance.
 // Persisted probes from an older generation are cache misses.
-const ProbeFactsVersion = 10
+const ProbeFactsVersion = 11
 
 type MediaInfo struct {
 	Has64bitOffsets       *bool         `json:"has64bitOffsets,omitempty"`
@@ -1105,6 +1182,7 @@ type MediaInfo struct {
 	ChaptersProbed        bool          `json:"chaptersProbed,omitempty"`
 	Container             string        `json:"container"` // mkv, mp4, avi, mpegts
 	Duration              time.Duration `json:"duration"`
+	DurationEstimated     bool          `json:"durationEstimated,omitempty"` // duration inferred from bitrate
 	Size                  int64         `json:"size"`
 	FileSize              int64         `json:"fileSize,omitempty"` // measured or known file bytes, even when stream facts are estimated
 	BitrateKbps           int           `json:"bitrateKbps"`
@@ -1187,6 +1265,7 @@ type Decision struct {
 	SubtitleStream int      `json:"subtitleStream"` // -1 none
 	BurnSubtitles  bool     `json:"burnSubtitles"`
 	Reason         string   `json:"reason"`
+	ReasonCode     string   `json:"reasonCode,omitempty"`
 	AudioFilters   []string `json:"audioFilters,omitempty"`
 	// AudioChannels and AudioSampleRate keep the already negotiated audio
 	// decoder configuration across a source change. Zero uses the normal
@@ -1212,7 +1291,7 @@ func (d *Decision) EncodesVideo(info MediaInfo) bool {
 }
 
 type HWAccel struct {
-	Name     string   `json:"name"` // "videotoolbox", "nvenc", "qsv", "vaapi", "none"
+	Name     string   `json:"name"` // "videotoolbox", "nvenc", "qsv", "vaapi", "amf", "none"
 	Encoders []string `json:"encoders"`
 	Device   string   `json:"device,omitempty"`
 	// NoGPUScale: the encoder works but the device's video processing
@@ -1226,11 +1305,23 @@ type HWAccel struct {
 	// QSV modes are ordered, successfully probed rate-control choices for Device.
 	QSVQualityModes map[string][]string `json:"qsvQualityModes,omitempty"`
 	QSVBitrateModes map[string][]string `json:"qsvBitrateModes,omitempty"`
+	QSVDeinterlace  bool                `json:"qsvDeinterlace,omitempty"`
+	// BitmapOverlay is the exact hardware overlay graph admitted by an
+	// execution probe for this device (overlay_vaapi/qsv/vulkan).
+	BitmapOverlay string `json:"bitmapOverlay,omitempty"`
 	// VAAPIQualityRC / VAAPIBitrateRC record the probed VAAPI rate-control
 	// modes ("QVBR", "VBR", "CBR", "CQP") per encoder ("h264_vaapi",
 	// "hevc_vaapi"); nil/empty falls back to the default QVBR/VBR modes.
 	VAAPIQualityRC map[string]string `json:"vaapiQualityRc,omitempty"`
 	VAAPIBitrateRC map[string]string `json:"vaapiBitrateRc,omitempty"`
+	// AMF processing filters are populated only after the installed Windows
+	// driver executes the corresponding D3D11 graph. Empty means that stage
+	// stays in software while the confirmed AMF encoder remains usable.
+	AMFScale       string `json:"amfScale,omitempty"`
+	AMFDeinterlace string `json:"amfDeinterlace,omitempty"`
+	AMFToneMap     string `json:"amfToneMap,omitempty"`
+	AMFOverlay     string `json:"amfOverlay,omitempty"`
+	AMFMain10      bool   `json:"amfMain10,omitempty"`
 }
 
 // DelegationAuth issues expiring, server-local casting credentials. Implementations

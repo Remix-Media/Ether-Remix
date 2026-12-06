@@ -197,7 +197,7 @@ func Parse(name string) core.ReleaseInfo {
 	// already names a specific episode ("Show.S01.COMPLETE/Show.S01E02.mkv")
 	// is that episode, not a whole-season pack.
 	if len(info.Episodes) == 0 {
-		if idx := tokenIndex(spaced, "COMPLETE"); idx >= 0 && (idx > yearAt || len(info.Seasons) > 0 || namesPack(spaced[idx+len("COMPLETE"):])) {
+		if idx := tokenIndex(spaced, "COMPLETE"); idx >= 0 && ((idx > yearAt && DiscBackupFormat(stem) == "") || len(info.Seasons) > 0 || namesPack(spaced[idx+len("COMPLETE"):])) {
 			info.FullSeason = true
 		}
 	}
@@ -290,6 +290,12 @@ func Parse(name string) core.ReleaseInfo {
 		info.Subbed = true
 	}
 	info.Title = extractTitle(spaced, yearAt, markerAt, airAt, metaAt, floor, &info)
+	if layout, title := stereoName(normStem, spaced, yearAt, markerAt, airAt, metaAt); layout != "" {
+		info.Stereo3D = layout
+		if title != "" {
+			info.Title = extractTitle(title, -1, -1, -1, -1, -1, &info)
+		}
+	}
 	return info
 }
 

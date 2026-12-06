@@ -230,6 +230,12 @@ func (h *Handler) handleProviderImportPreview(w http.ResponseWriter, r *http.Req
 	case len(rows) == 0:
 		writeError(w, http.StatusBadRequest, "import_empty", "no accounts found in the configuration")
 	default:
+		policy := h.deps.Config.OperatorPolicy()
+		for i := range rows {
+			if d := rows[i].debrid; d != nil && !policy.AllowsDebridKind(d.Kind) {
+				rows[i].problem = "operator_policy"
+			}
+		}
 		slices.SortStableFunc(rows, func(a, b importProvider) int {
 			if (a.debrid != nil) != (b.debrid != nil) {
 				if a.debrid != nil {
@@ -239,7 +245,7 @@ func (h *Handler) handleProviderImportPreview(w http.ResponseWriter, r *http.Req
 			}
 			return cmp.Compare(a.priority(), b.priority())
 		})
-		saved := providerImportAccounts(h.deps.Config.Get())
+		saved := providerImportAccounts(h.deps.Config.Read())
 		seen := make(map[importedAccount]bool, len(rows))
 		preview := make([]providerImportRow, 0, len(rows))
 		for i, row := range rows {
@@ -353,7 +359,7 @@ func (h *Handler) handleProviderImportApply(w http.ResponseWriter, r *http.Reque
 		selected[i] = true
 	}
 
-	seen := providerImportAccounts(h.deps.Config.Get())
+	seen := providerImportAccounts(h.deps.Config.Read())
 	results := make([]providerImportResult, 0, len(input.Indexes))
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()

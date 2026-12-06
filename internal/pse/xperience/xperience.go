@@ -227,7 +227,7 @@ func (s *Service) Apply(ctx context.Context, req Request) (Result, error) {
 		}
 		if found == nil {
 			visible := req.Mode != "libraries"
-			sp := core.CollectionSpec{Name: strings.TrimSpace(c.Name), Description: "Sélection Xperience", TemplateID: tid, MediaType: typ, Sources: []core.CollectionSource{src}, Match: "all", Rules: []core.CollectionRule{}, Exclude: []core.CollectionRule{}, Sort: "source", Refresh: refreshSchedule(req.CollectionRefreshHours), ReleaseMode: "released", Enabled: true, Artwork: core.CollectionArtwork{Mode: "auto"}, BrowseInApps: visible}
+			sp := core.CollectionSpec{Name: strings.TrimSpace(c.Name), Description: "Sélection Xperience", TemplateID: tid, MediaType: typ, Sources: []core.CollectionSource{src}, Match: "all", Rules: []core.CollectionRule{}, Exclude: []core.CollectionRule{}, Sort: "source", Refresh: refreshSchedule(req.CollectionRefreshHours), ReleaseMode: "released", Disabled: false, Artwork: core.CollectionArtwork{Mode: "auto"}, BrowseInApps: visible}
 			found, err = s.cols.CreateSpec(ctx, sp)
 			if err != nil {
 				return out, fmt.Errorf("création de la collection impossible ; réessayez sans dupliquer les éléments déjà créés")

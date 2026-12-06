@@ -32,15 +32,17 @@ func (e *Engine) setRSSRow(ctx context.Context, sp core.CollectionSpec, key core
 	if !ok {
 		return nil
 	}
+	row.Placement.Mode = core.PlacementPinned
+	row.Placement.Position = 1
 	offer := "rss:collection:" + sp.ID
-	if !enabled || !sp.Enabled {
+	if !enabled || bool(sp.Disabled) {
 		if !slices.Contains(page.Offered, offer) {
 			return nil
 		}
 		page.Rows = slices.DeleteFunc(page.Rows, func(r core.Row) bool { return rowSourceKey(r) == rowSourceKey(row) })
 		page.Offered = slices.DeleteFunc(page.Offered, func(s string) bool { return s == offer })
 	} else {
-		if !sp.Enabled || slices.Contains(page.Offered, offer) {
+		if bool(sp.Disabled) || slices.Contains(page.Offered, offer) {
 			return nil
 		}
 		found := false

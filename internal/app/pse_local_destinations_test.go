@@ -53,7 +53,7 @@ func TestLocalDestinationsPersistAndKeepPrivateVideos(t *testing.T) {
 	roots, _ := rt.local.Roots(ctx)
 	root := roots[0]
 	original := rt.themes.Libraries()[0]
-	target, err := cols.CreateSpec(ctx, core.CollectionSpec{Name: "Cartoons", MediaType: "movie", Sources: []core.CollectionSource{{Kind: "titles", Keys: []string{core.MovieKey(999).String()}}}, Enabled: true, Refresh: "live", Sort: "title"})
+	target, err := cols.CreateSpec(ctx, core.CollectionSpec{Name: "Cartoons", MediaType: "movie", Sources: []core.CollectionSource{{Kind: "titles", Keys: []string{core.MovieKey(999).String()}}}, Disabled: false, Refresh: "live", Sort: "title"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestLocalDestinationsPersistAndKeepPrivateVideos(t *testing.T) {
 		t.Fatalf("private video leaked: %v", keys)
 	}
 	// A restricted first request must not poison the shared build for the owner.
-	fresh, err := cols.CreateSpec(denied, core.CollectionSpec{Name: "Restricted first", MediaType: "mixed", Sources: []core.CollectionSource{{Kind: "localFiles", Label: root.ID}}, Enabled: true, Refresh: "live", Sort: "title", LocalOnly: true})
+	fresh, err := cols.CreateSpec(denied, core.CollectionSpec{Name: "Restricted first", MediaType: "mixed", Sources: []core.CollectionSource{{Kind: "localFiles", Label: root.ID}}, Disabled: false, Refresh: "live", Sort: "title", LocalOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}

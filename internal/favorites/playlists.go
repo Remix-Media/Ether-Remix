@@ -66,6 +66,9 @@ func (p *Playlists) List(ctx context.Context, uid int64) ([]core.Playlist, error
 	if err != nil {
 		return nil, err
 	}
+	if core.FavoritesPlaylistHidden(ctx) {
+		return slices.DeleteFunc(items, func(pl core.Playlist) bool { return pl.Key == fav.Key }), nil
+	}
 	for i := range items {
 		if items[i].Key == fav.Key {
 			projected, e := p.project(ctx, uid, &items[i])
@@ -98,6 +101,9 @@ func (p *Playlists) ListHeaders(ctx context.Context, uid int64) ([]core.Playlist
 	}
 	if err != nil {
 		return nil, err
+	}
+	if core.FavoritesPlaylistHidden(ctx) {
+		return slices.DeleteFunc(items, func(pl core.Playlist) bool { return pl.Key == fav.Key }), nil
 	}
 	for i := range items {
 		if items[i].Key == fav.Key {
@@ -137,6 +143,9 @@ func (p *Playlists) GetHeader(ctx context.Context, uid int64, key core.RatingKey
 		return nil, e
 	}
 	if e == nil && fav.Key == key {
+		if core.FavoritesPlaylistHidden(ctx) {
+			return nil, core.ErrNotFound
+		}
 		updated, err := p.Favorites.UpdatedAt(ctx, uid)
 		if err != nil {
 			return nil, err
@@ -179,6 +188,10 @@ func (p *Playlists) GetHeaders(ctx context.Context, uid int64, keys []core.Ratin
 		return nil, e
 	}
 	if e == nil {
+		if core.FavoritesPlaylistHidden(ctx) {
+			delete(out, fav.Key)
+			return out, nil
+		}
 		if pl, exists := out[fav.Key]; exists {
 			updated, err := p.Favorites.UpdatedAt(ctx, uid)
 			if err != nil {
@@ -196,9 +209,10 @@ func (p *Playlists) GetHeaders(ctx context.Context, uid int64, keys []core.Ratin
 type playlistOwnershipKey struct{}
 
 type playlistOwnership struct {
-	viewer int64
-	owned  map[core.RatingKey]bool
-	heads  map[core.RatingKey][]core.RatingKey
+	viewer   int64
+	favorite *core.Playlist
+	owned    map[core.RatingKey]bool
+	heads    map[core.RatingKey][]core.RatingKey
 }
 
 const playlistArtworkHeadLimit = 16
@@ -206,7 +220,12 @@ const playlistArtworkHeadLimit = 16
 // PreparePlaylistArtwork shares ownership checks and the first member window
 // across the artwork page.
 func (p *Playlists) PreparePlaylistArtwork(ctx context.Context, uid int64, keys []core.RatingKey) (context.Context, []core.RatingKey, error) {
-	page := playlistOwnership{viewer: uid, owned: make(map[core.RatingKey]bool, len(keys))}
+	fav, err := p.favorite(ctx, uid)
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		return ctx, nil, err
+	}
+	// Keep the marker result, including absence, for every lookup on this page.
+	page := playlistOwnership{viewer: uid, favorite: fav, owned: make(map[core.RatingKey]bool, len(keys))}
 	if base, ok := p.Base.(interface {
 		PlaylistArtworkHeads(context.Context, int64, []core.RatingKey, int) (map[core.RatingKey][]core.RatingKey, error)
 	}); ok {
@@ -333,15 +352,23 @@ func (p *Playlists) PlaylistItemKeys(ctx context.Context, uid int64, key core.Ra
 		PlaylistItemKeys(context.Context, int64, core.RatingKey, int, int) ([]core.RatingKey, error)
 	})
 	if paged {
-		fav, err := reqmemo.Do(ctx, "favorites:artwork-marker:"+strconv.FormatInt(uid, 10), func() (*core.Playlist, error) {
-			return p.favorite(ctx, uid)
-		})
-		if err != nil && !errors.Is(err, core.ErrNotFound) {
-			return nil, err
+		page, _ := ctx.Value(playlistOwnershipKey{}).(playlistOwnership)
+		fav := page.favorite
+		if page.viewer != uid {
+			var err error
+			fav, err = reqmemo.Do(ctx, "favorites:artwork-marker:"+strconv.FormatInt(uid, 10), func() (*core.Playlist, error) {
+				pl, err := p.favorite(ctx, uid)
+				if errors.Is(err, core.ErrNotFound) {
+					return nil, nil
+				}
+				return pl, err
+			})
+			if err != nil {
+				return nil, err
+			}
 		}
 		if fav == nil || fav.Key != key {
-			if page, ok := ctx.Value(playlistOwnershipKey{}).(playlistOwnership); ok && page.viewer == uid &&
-				offset == 0 && limit <= playlistArtworkHeadLimit {
+			if page.viewer == uid && offset == 0 && limit <= playlistArtworkHeadLimit {
 				if keys, loaded := page.heads[key]; loaded {
 					return keys[:min(limit, len(keys))], nil
 				}
@@ -369,6 +396,9 @@ func (p *Playlists) Get(ctx context.Context, uid int64, key core.RatingKey) (*co
 		return nil, e
 	}
 	if e == nil && fav.Key == key {
+		if core.FavoritesPlaylistHidden(ctx) {
+			return nil, core.ErrNotFound
+		}
 		return p.project(ctx, uid, pl)
 	}
 	return pl, nil

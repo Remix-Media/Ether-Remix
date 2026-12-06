@@ -48,7 +48,7 @@ func (c *Catalog) visibilityFor(ctx context.Context) *libraryfilter.Filter {
 	if core.CatalogCandidates(ctx) {
 		return nil
 	}
-	return c.viewerFilter(core.CatalogViewerID(ctx), core.ExplicitSearch(ctx))
+	return c.viewerFilter(core.CatalogViewerID(ctx), core.DiscoveryRulesWaived(ctx))
 }
 
 func (c *Catalog) searchFilter() *libraryfilter.Filter {
@@ -88,6 +88,17 @@ type requestStoredRatingFacts struct {
 	byKey map[core.RatingKey]storedRatingFacts
 }
 
+func (c *Catalog) storedRatingMemo(ctx context.Context, generation uint64) *requestStoredRatingFacts {
+	facts, _ := reqmemo.Do(ctx, fmt.Sprintf("catalog:stored-ratings:%p:%d", c, generation), func() (*requestStoredRatingFacts, error) {
+		return &requestStoredRatingFacts{byKey: make(map[core.RatingKey]storedRatingFacts)}, nil
+	})
+	return facts
+}
+
+func storedEnforcementSQL() string {
+	return `CASE WHEN enforcement_rating<>'' THEN enforcement_rating WHEN content_rating='' AND (` + adultKeywordsExistsSQL("catalog_titles.key") + `) THEN '` + contentrating.UncertifiedAdult + `' ELSE '' END`
+}
+
 // loadStoredRatings copies known local certifications onto remote summaries.
 // Repeated ranking passes often share titles but carry different summaries.
 // Share the stored facts, then apply them to each summary independently.
@@ -95,9 +106,7 @@ func (c *Catalog) loadStoredRatings(ctx context.Context, out []core.Title, idx m
 	if c == nil || c.db == nil || len(out) == 0 {
 		return nil
 	}
-	facts, _ := reqmemo.Do(ctx, fmt.Sprintf("catalog:stored-ratings:%p:%d", c, c.writeGen.Load()), func() (*requestStoredRatingFacts, error) {
-		return &requestStoredRatingFacts{byKey: make(map[core.RatingKey]storedRatingFacts)}, nil
-	})
+	facts := c.storedRatingMemo(ctx, c.writeGen.Load())
 	facts.mu.Lock()
 	defer facts.mu.Unlock()
 	var missing []core.RatingKey
@@ -106,7 +115,7 @@ func (c *Catalog) loadStoredRatings(ctx context.Context, out []core.Title, idx m
 			missing = append(missing, key)
 		}
 	}
-	enfCol := `CASE WHEN enforcement_rating<>'' THEN enforcement_rating WHEN content_rating='' AND (` + adultKeywordsExistsSQL("catalog_titles.key") + `) THEN '` + contentrating.UncertifiedAdult + `' ELSE '' END`
+	enfCol := storedEnforcementSQL()
 	for part := range store.Chunks(missing, 200) {
 		args := make([]any, len(part))
 		for i, key := range part {
@@ -414,10 +423,6 @@ func (c *Catalog) compileLibraryRules(rules []core.LibraryExclusion, fallback st
 	return c.compileLibraryRulesModeForViewer(rules, fallback, false, 0)
 }
 
-func (c *Catalog) compileLibraryRulesMode(rules []core.LibraryExclusion, fallback string, membershipOnly bool) (*libraryfilter.Filter, error) {
-	return c.compileLibraryRulesModeForViewer(rules, fallback, membershipOnly, 0)
-}
-
 func (c *Catalog) compileLibraryRulesModeForViewer(rules []core.LibraryExclusion, fallback string, membershipOnly bool, viewerID int64) (*libraryfilter.Filter, error) {
 	f, err := libraryfilter.CompilePolicy(rules, fallback)
 	if err != nil {
@@ -432,10 +437,6 @@ func (c *Catalog) compileLibraryRulesModeForViewer(rules []core.LibraryExclusion
 
 func (c *Catalog) bindLibraryRules(f *libraryfilter.Filter) (*libraryfilter.Filter, error) {
 	return c.bindLibraryRulesModeForViewer(f, false, 0)
-}
-
-func (c *Catalog) bindLibraryRulesMode(f *libraryfilter.Filter, membershipOnly bool) (*libraryfilter.Filter, error) {
-	return c.bindLibraryRulesModeForViewer(f, membershipOnly, 0)
 }
 
 func (c *Catalog) bindLibraryRulesModeForViewer(f *libraryfilter.Filter, membershipOnly bool, viewerID int64) (*libraryfilter.Filter, error) {
@@ -468,4 +469,57 @@ func (c *Catalog) bindLibraryRulesModeForViewer(f *libraryfilter.Filter, members
 // as startup and serving, without evaluating or fetching any title.
 func (c *Catalog) CompileLibraryRules(rules []core.LibraryExclusion, fallback string) (*libraryfilter.Filter, error) {
 	return c.compileLibraryRules(rules, fallback)
+}
+
+// searchVisibilityMask evaluates the current viewer over a bounded local
+// candidate window. Strict rules with incomplete metadata share one
+// indexed detail check per batch instead of probing each title.
+func (c *Catalog) searchVisibilityMask(ctx context.Context, f *libraryfilter.Filter, items []core.Title, local map[core.RatingKey]bool) []uint64 {
+	mask := make([]uint64, (len(items)+63)/64)
+	mark := func(i int) { mask[i/64] |= 1 << (i % 64) }
+	viewer := core.CatalogViewerID(ctx)
+	custom := c.hasCustomViewerRules(viewer)
+	strict := !f.Passive() && (custom || core.CatalogViewerRestricted(ctx))
+	var keys []core.RatingKey
+	var at map[core.RatingKey][]int
+	for i := range items {
+		title := &items[i]
+		if !local[title.Key] {
+			continue
+		}
+		if !custom && c.isTitleOrShowOwnerIncluded(title) {
+			if c.visibleWith(nil, title) {
+				mark(i)
+			}
+			continue
+		}
+		if !c.visibleWith(f, title) {
+			continue
+		}
+		if !strict || f.Decidable(title) {
+			mark(i)
+			continue
+		}
+		if at == nil {
+			at = make(map[core.RatingKey][]int)
+		}
+		if len(at[title.Key]) == 0 {
+			keys = append(keys, title.Key)
+		}
+		at[title.Key] = append(at[title.Key], i)
+	}
+	for batch := range store.Chunks(keys, 200) {
+		args := make([]any, len(batch))
+		for i, key := range batch {
+			args[i] = key
+		}
+		err := c.scanPairs(ctx, "SELECT key, '1' FROM catalog_titles WHERE detail<>0 AND key IN ("+placeholders(len(args))+")", args, func(i int, _ string) {
+			mark(i)
+		}, at)
+		if err != nil {
+			// An unreadable decision remains denied for this request.
+			return mask
+		}
+	}
+	return mask
 }

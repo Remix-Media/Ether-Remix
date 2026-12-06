@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 )
 
@@ -17,7 +18,7 @@ func (s *Service) reusablePayload(ctx context.Context, rel core.Release) (Payloa
 	if core.QuickSource(ctx) == "torrent" && p.Kind != "plugin:remix-torrent" {
 		return Payload{}, false
 	}
-	if !ok || p.ReleaseID != rel.ID {
+	if !ok || p.ReleaseID != rel.ID || (p.Kind == config.DebridDebridge && !s.fresh(p)) {
 		return Payload{}, false
 	}
 	e := s.entryByID(p.Provider)

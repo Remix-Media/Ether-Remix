@@ -7,7 +7,14 @@ import (
 	"fmt"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/releaseparse"
+	"github.com/braedonsaunders/ether/internal/store"
 )
+
+func init() {
+	store.Register("pse_releases", 14, `CREATE TABLE IF NOT EXISTS pse_releases_quarantine AS SELECT *, '' AS association_reason FROM pse_releases WHERE 0;`)
+	store.Register("pse_release_library", 5, `CREATE TABLE IF NOT EXISTS pse_release_library_quarantine AS SELECT *, '' AS association_reason FROM pse_release_library WHERE 0;`)
+	store.Register("pse_association_audit", 1, `CREATE TABLE IF NOT EXISTS pse_association_audit(version INTEGER PRIMARY KEY,checked INTEGER NOT NULL,quarantined INTEGER NOT NULL);`)
+}
 
 const AssociationAuditVersion = 2
 

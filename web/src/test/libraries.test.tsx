@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CatalogueResults } from "../pages/libraries/browser/CatalogueResults";
 import { calls, renderApp, settleUi } from "./harness";
 import { renderAppWith } from "./routes";
@@ -17,6 +17,28 @@ describe("Libraries workspace", () => {
     expect(screen.queryByRole("button", { name: /Library settings/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /From a plugin/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/Titles from:/)).not.toBeInTheDocument();
+  });
+
+  it("publishes a library to its named adapter and saves adapter visibility", async () => {
+    const { fake } = renderApp("/libraries");
+    const card = await screen.findByRole("region", { name: "Music" });
+    expect(
+      within(card).getByText(/In apps: Vela, Plex, Jellyfin & Emby, Subsonic/),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(card).getByRole("link", { name: "Music" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Settings" }));
+    const toggle = await screen.findByRole("switch", { name: "Show in Subsonic" });
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    expect(screen.getByText("In apps: Vela, Plex, Jellyfin & Emby")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await settleUi(() => {
+      expect(calls(fake, "PATCH", "/libraries/9").at(-1)?.body).toMatchObject({
+        presentApps: { adapters: { "plugin:ether.music:subsonic": false } },
+      });
+      expect(screen.getByRole("switch", { name: "Show in Subsonic" })).not.toBeChecked();
+    });
   });
 
   it("explains disabled plugin libraries with a link to Plugins and keeps card actions in the menu", async () => {
@@ -134,12 +156,34 @@ describe("Libraries workspace", () => {
     expect(within(nav).queryByText("Collections")).not.toBeInTheDocument();
   });
 
+  it("deletes the built-in Movies library like any other library", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { fake } = renderApp("/libraries/1/settings");
+    await screen.findByText("Delete this library", {}, { timeout: 15000 });
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await settleUi(() => {
+      expect(calls(fake, "DELETE", "/libraries/1")).toHaveLength(1);
+    });
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Delete the library"));
+    confirm.mockRestore();
+  });
+
   it("picks TMDB from the New library source drawer to create a library with rules", async () => {
     const { fake } = renderApp("/libraries");
     fireEvent.click(await screen.findByRole("button", { name: "New library" }, { timeout: 15000 }));
     expect(await screen.findByText("Where do titles come from?")).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("checkbox", { name: /TMDB Movies/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const movies = await screen.findByRole("button", {
+      name: "TMDB Movies",
+      description: "Every movie on TMDB",
+    });
+    expect(
+      screen.getByRole("button", {
+        name: "TMDB TV shows",
+        description: "Every show on TMDB",
+      }),
+    ).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).queryByRole("checkbox")).not.toBeInTheDocument();
+    fireEvent.click(movies);
     fireEvent.click(screen.getByRole("button", { name: /Add rules/ }));
     fireEvent.change(await screen.findByLabelText("Library name"), {
       target: { value: "Weekend films" },
@@ -147,7 +191,7 @@ describe("Libraries workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create library" }));
     await settleUi(() => {
       const post = calls(fake, "POST", "/libraries").at(-1);
-      expect(post?.body).toMatchObject({ name: "Weekend films" });
+      expect(post?.body).toMatchObject({ name: "Weekend films", sources: ["tmdb-movies"] });
       expect((post?.body as { present?: unknown }).present).toBeUndefined();
     });
     expect(
@@ -155,10 +199,46 @@ describe("Libraries workspace", () => {
     ).toBeInTheDocument();
   });
 
+  it("creates a Trakt library through the shared inline source editor", async () => {
+    const { fake } = renderApp("/libraries");
+    fireEvent.click(await screen.findByRole("button", { name: "New library" }, { timeout: 15000 }));
+    const drawer = await screen.findByRole("dialog", { name: "New library" });
+    expect(
+      await within(drawer).findByRole("button", {
+        name: "Manual titles",
+        description: "Titles you add yourself",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(drawer).getByRole("button", { name: "Radarr — Home server" }),
+    ).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Trakt list" }));
+    const url = "https://trakt.tv/users/demo/lists/weekend";
+    fireEvent.change(await screen.findByRole("textbox", { name: "Trakt list URL" }), {
+      target: { value: url },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Library name" }), {
+      target: { value: "Weekend picks" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create library" }));
+    await settleUi(() => {
+      expect(calls(fake, "POST", "/libraries").at(-1)?.body).toMatchObject({
+        name: "Weekend picks",
+        mediaType: "movie",
+        sources: [`list:movie:${JSON.stringify({ kind: "traktList", url })}`],
+      });
+    });
+  });
+
   it("creates a library from a collection through the From a collection step", async () => {
     const { fake } = renderApp("/libraries");
     fireEvent.click(await screen.findByRole("button", { name: "New library" }, { timeout: 15000 }));
-    fireEvent.click(await screen.findByRole("button", { name: /From a collection/ }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "From a collection",
+        description: "Choose a collection",
+      }),
+    );
     await new Promise((r) => setTimeout(r, 300));
 
     expect(await screen.findByText("New library from a collection")).toBeInTheDocument();
@@ -185,17 +265,33 @@ describe("Libraries workspace", () => {
     });
   });
 
-  it("links to Plugins when no content-kind plugin is installed, and ensures plugin setup when picked", async () => {
+  it("opens the Stremio manifest drawer directly from the source picker", async () => {
+    renderApp("/libraries");
+    fireEvent.click(await screen.findByRole("button", { name: "New library" }, { timeout: 15000 }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Stremio add-on",
+        description: "Paste an add-on's manifest link",
+      }),
+    );
+    const drawer = await screen.findByRole("dialog", { name: "Add a Stremio add-on" });
+    expect(within(drawer).getByRole("textbox", { name: "Install link" })).toBeInTheDocument();
+  });
+
+  it("links missing Radarr and Sonarr sources to Integrations", async () => {
     renderAppWith("/libraries", (_method, path) => {
-      if (path === "/plugins-setup") return { plugins: [] };
+      if (path === "/libraries/catalogue-sources") return { sources: [] };
       return undefined;
     });
     fireEvent.click(await screen.findByRole("button", { name: "New library" }, { timeout: 15000 }));
-    fireEvent.click(await screen.findByRole("button", { name: "Add catalogue source" }));
-    const install = await within(await screen.findByRole("dialog")).findByRole("link", {
-      name: /Plugin/,
-    });
-    expect(install).toHaveAttribute("href", "/plugins/marketplace");
+    for (const app of ["Radarr", "Sonarr"]) {
+      expect(
+        await screen.findByRole("link", {
+          name: app,
+          description: "Connect in Integrations",
+        }),
+      ).toHaveAttribute("href", "/services/overview");
+    }
   });
 
   it("browses a plugin library and re-matches from the item drawer", async () => {
@@ -325,6 +421,34 @@ describe("Libraries workspace", () => {
         },
       });
     });
+  });
+
+  it("keeps app switches editable and explains when required setup blocks publication", async () => {
+    renderApp("/libraries/3/settings", {}, (server) => {
+      const base = server.fetch;
+      server.fetch = async (input, init) => {
+        const res = await base(input, init);
+        if (
+          new URL(String(input), "http://localhost").pathname !== "/ether/api/libraries/3/setup"
+        ) {
+          return res;
+        }
+        return Response.json({ ...(await res.json()), blockers: ["account"] });
+      };
+    });
+
+    expect(
+      await screen.findByText("This library stays hidden in apps until you finish plugin setup."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Waiting for plugin setup")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open plugin settings" })).toHaveAttribute(
+      "href",
+      "/plugins/installed?plugin=demo&tab=setup",
+    );
+    const vela = screen.getByRole("switch", { name: "Show in Vela" });
+    fireEvent.click(vela);
+    expect(vela).not.toBeChecked();
+    expect(screen.getByText("Waiting for plugin setup")).toBeInTheDocument();
   });
 
   it("derives Show in apps hints from the library kind without per-app pickers", async () => {

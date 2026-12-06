@@ -23,6 +23,7 @@ const (
 	AccelNVENC        = "nvenc"
 	AccelQSV          = "qsv"
 	AccelVAAPI        = "vaapi"
+	AccelAMF          = "amf"
 )
 
 // DefaultVAAPIDevice is used by specs without an assigned VAAPI render node.
@@ -30,6 +31,7 @@ const DefaultVAAPIDevice = "/dev/dri/renderD128"
 
 // features is what the ffmpeg build offers: encoders, hwaccels, filters.
 type features struct {
+	goos          string
 	decode        decodeCapabilities
 	qsvToneMap    qsvToneMapper
 	vaapiToneMap  func(vaapiToneKey) vaapiToneMethod
@@ -45,12 +47,17 @@ type features struct {
 	vppQSVTonemap bool
 	// Jellyfin patches the segment muxer's origin and first-entry duration.
 	jellyfinSegmentClock bool
+	inputThreadQueue     bool
 	// Optional startup-only inventory. Unknown lists deny distributed admission
 	// without changing standalone encoder behavior.
 	muxers, demuxers, decoders, bsfs, inputProtocols map[string]bool
 	encoders                                         map[string]bool
 	hwaccels                                         map[string]bool
 	filters                                          map[string]bool
+	// overlayEOF is set only when filter help confirms both sparse-subtitle
+	// controls. A filter name alone may expose repeat-last behavior that holds
+	// a bitmap after its cue has ended.
+	overlayEOF map[string]bool
 	// filtersProbed is true only after -filters parsed at least one filter.
 	// A nil or empty map means those filters are unavailable, never that
 	// every filter exists.
@@ -128,7 +135,7 @@ func parseFilters(out []byte) map[string]bool {
 	return m
 }
 
-func probeFeatures(ctx context.Context, r Runner, ffmpeg string) (features, error) {
+func probeFeatures(ctx context.Context, r Runner, ffmpeg string, probeHardware bool) (features, error) {
 	run := func(args ...string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
@@ -140,19 +147,22 @@ func probeFeatures(ctx context.Context, r Runner, ffmpeg string) (features, erro
 		return out.Bytes(), nil
 	}
 	f := features{
-		encoders: map[string]bool{},
-		hwaccels: map[string]bool{},
-		filters:  map[string]bool{},
+		encoders:   map[string]bool{},
+		hwaccels:   map[string]bool{},
+		filters:    map[string]bool{},
+		overlayEOF: map[string]bool{},
 	}
 	enc, err := probeList(run, "-encoders", parseEncoders)
 	if err != nil {
 		return f, fmt.Errorf("transcode: ffmpeg encoders: %w", err)
 	}
 	f.encoders = enc
-	if hw, hwErr := probeList(run, "-hwaccels", parseHWAccels); hwErr != nil {
-		f.probeDetail = hwErr.Error()
-	} else {
-		f.hwaccels = hw
+	if probeHardware {
+		if hw, hwErr := probeList(run, "-hwaccels", parseHWAccels); hwErr != nil {
+			f.probeDetail = hwErr.Error()
+		} else {
+			f.hwaccels = hw
+		}
 	}
 	filters, filtersErr := probeList(run, "-filters", parseFilters)
 	if filtersErr != nil {
@@ -165,16 +175,32 @@ func probeFeatures(ctx context.Context, r Runner, ffmpeg string) (features, erro
 		f.filters = filters
 		f.filtersProbed = true
 	}
-	if f.hasFilter("scale_vt") {
+	if probeHardware && f.hasFilter("scale_vt") {
 		// Optional probing cannot make a formerly usable build fail startup.
 		if help, helpErr := run("-h", "filter=scale_vt"); helpErr == nil {
 			f.scaleVTFormat = filterHasOption(help, "format")
 		}
 	}
-	if f.hasFilter("vpp_qsv") {
+	if probeHardware && f.hasFilter("vpp_qsv") {
 		if help, helpErr := run("-h", "filter=vpp_qsv"); helpErr == nil {
 			f.vppQSVTonemap = filterHasOption(help, "tonemap")
 		}
+	}
+	if probeHardware {
+		for _, name := range []string{"overlay_vaapi", "overlay_qsv", "overlay_vulkan", "overlay_d3d11"} {
+			if !f.hasFilter(name) {
+				continue
+			}
+			if help, helpErr := run("-h", "filter="+name); helpErr == nil {
+				f.overlayEOF[name] = filterHasOption(help, "eof_action") && filterHasOption(help, "repeatlast")
+			}
+		}
+	}
+	// Newer FFmpeg builds keep thread_queue_size for muxers only. Probe
+	// the input position, since finding the option in help is ambiguous.
+	if probeHardware {
+		_, queueErr := run("-loglevel", "error", "-thread_queue_size", "8", "-f", "lavfi", "-i", "nullsrc=s=16x16", "-frames:v", "1", "-f", "null", "-")
+		f.inputThreadQueue = queueErr == nil
 	}
 	probeDistributedFeatures(ctx, r, ffmpeg, &f)
 	return f, nil
@@ -216,6 +242,7 @@ type accelCandidate struct {
 	name     string
 	h264     string
 	hevc     string
+	av1      string
 	platform []string
 }
 
@@ -224,6 +251,7 @@ var accelCandidates = []accelCandidate{
 	{name: AccelNVENC, h264: "h264_nvenc", hevc: "hevc_nvenc", platform: []string{"linux", "windows"}},
 	{name: AccelQSV, h264: "h264_qsv", hevc: "hevc_qsv", platform: []string{"linux", "windows"}},
 	{name: AccelVAAPI, h264: "h264_vaapi", hevc: "hevc_vaapi", platform: []string{"linux"}},
+	{name: AccelAMF, h264: "h264_amf", hevc: "hevc_amf", av1: "av1_amf", platform: []string{"windows"}},
 }
 
 // testEncodeArgs is a 1-frame lavfi encode that proves an encoder works on
@@ -234,7 +262,7 @@ func testEncodeArgs(accel, encoder string) []string {
 	switch accel {
 	case AccelQSV:
 		vf = "format=nv12"
-	case AccelNVENC, AccelVideoToolbox:
+	case AccelNVENC, AccelVideoToolbox, AccelAMF:
 		vf = "format=yuv420p"
 	}
 	args = append(args, "-f", "lavfi", "-i", "testsrc=size=320x240:rate=1", "-frames:v", "1")
@@ -408,6 +436,15 @@ func (d hwDetector) detect(ctx context.Context, mode, vaapiDevice string, f feat
 			}
 			continue
 		}
+		if c.name == AccelAMF {
+			if hw := d.detectAMF(ctx, c, f); len(hw.Encoders) > 0 {
+				d.log.Info("hardware encoder detected", "hwaccel", hw.Name, "encoders", hw.Encoders,
+					"gpuScale", hw.AMFScale != "", "gpuDeinterlace", hw.AMFDeinterlace != "",
+					"gpuToneMap", hw.AMFToneMap != "", "gpuOverlay", hw.AMFOverlay != "")
+				return hw
+			}
+			continue
+		}
 		if err := d.testEncode(ctx, c.name, c.h264); err != nil {
 			d.log.Info("hardware encoder test failed", "hwaccel", c.name, "encoder", c.h264, "err", err)
 			continue
@@ -418,6 +455,11 @@ func (d hwDetector) detect(ctx context.Context, mode, vaapiDevice string, f feat
 				hw.Encoders = append(hw.Encoders, c.hevc)
 			} else {
 				d.log.Info("hardware HEVC encoder test failed", "hwaccel", c.name, "encoder", c.hevc, "err", err)
+			}
+		}
+		if c.av1 != "" && f.hasEncoder(c.av1) {
+			if err := d.testEncode(ctx, c.name, c.av1); err == nil {
+				hw.Encoders = append(hw.Encoders, c.av1)
 			}
 		}
 		d.log.Info("hardware encoder detected", "hwaccel", hw.Name, "encoders", hw.Encoders, "device", hw.Device, "gpuScale", !hw.NoGPUScale)
@@ -469,6 +511,12 @@ func (d hwDetector) detectVAAPI(ctx context.Context, device string, c accelCandi
 				}
 			}
 		}
+	}
+	if f.overlayEOF["overlay_vaapi"] && d.testRun(ctx, vaapiOverlayProbeArgs(device, "overlay_vaapi")) == nil {
+		hw.BitmapOverlay = "overlay_vaapi"
+	} else if f.overlayEOF["overlay_vulkan"] && f.hwaccels["vulkan"] && f.hasFilter("hwmap") &&
+		d.testRun(ctx, vaapiOverlayProbeArgs(device, "overlay_vulkan")) == nil {
+		hw.BitmapOverlay = "overlay_vulkan"
 	}
 	return hw
 }

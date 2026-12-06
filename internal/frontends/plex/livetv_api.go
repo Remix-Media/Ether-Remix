@@ -363,9 +363,9 @@ func (s *Server) liveGuideLogo(r *http.Request, c frontend.LiveTVChannel) string
 	}
 	// These clients load guide thumbnails as standalone URLs without auth headers.
 	u := url.URL{Scheme: scheme, Host: host, Path: "/livetv/channels/" + c.ID + "/logo.png", RawPath: path}
-	q := url.Values{}
-	q.Set("X-Plex-Token", pr.Token)
-	u.RawQuery = q.Encode()
+	if pr.Token != "" {
+		u.RawQuery = url.Values{"X-Plex-Token": {pr.Token}}.Encode()
+	}
 	return u.String()
 }
 
@@ -1179,12 +1179,20 @@ func (s *Server) writeChannelLogo(w http.ResponseWriter, r *http.Request, c fron
 		ct   string
 	)
 	if src != "" && s.channelLogos != nil {
-		data, ct, err = s.channelLogos.GetUntrustedURL(r.Context(), src)
+		fetchCtx := r.Context()
+		if trust, ok := s.svc().liveTV.(frontend.LiveTVLogoContext); ok {
+			fetchCtx = trust.ChannelLogoContext(fetchCtx, c, src, false)
+		}
+		data, ct, err = s.channelLogos.GetUntrustedURL(fetchCtx, src)
 	}
 	if (src == "" || err != nil || len(data) == 0) && s.svc().liveTV != nil && s.channelLogos != nil && c.GuideID != "" {
-		if guideLogo := s.svc().liveTV.GuideChannelLogo(r.Context(), c); guideLogo != "" && guideLogo != c.Logo {
+		if guideLogo := s.guideChannelLogo(r.Context(), c); guideLogo != "" && guideLogo != c.Logo {
 			src = guideLogo
-			data, ct, err = s.channelLogos.GetUntrustedURL(r.Context(), src)
+			fetchCtx := r.Context()
+			if trust, ok := s.svc().liveTV.(frontend.LiveTVLogoContext); ok {
+				fetchCtx = trust.ChannelLogoContext(fetchCtx, c, src, true)
+			}
+			data, ct, err = s.channelLogos.GetUntrustedURL(fetchCtx, src)
 		}
 	}
 	if err == nil && len(data) > 0 {

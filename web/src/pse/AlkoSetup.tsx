@@ -5,7 +5,6 @@ import { getLocale } from "../i18n";
 import { api, apiFetch, errorMessage } from "../lib/api";
 import type { DebridProvider, EtherConfig } from "../lib/types";
 import { SourceProxyFields } from "./SourceProxyFields";
-import { DEBRID_TOKEN_URL } from "../pages/sources/cards";
 
 /** Alkodiques au premier lancement (Ether-Remix) : compte AllDebrid et API de StreamFusion. */
 const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
@@ -109,7 +108,7 @@ export function AlkoSource({
         />
         <a
           className="text-sm text-primary underline"
-          href={DEBRID_TOKEN_URL.alldebrid}
+          href="https://alldebrid.com/apikeys"
           target="_blank"
           rel="noreferrer"
         >

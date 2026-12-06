@@ -12,7 +12,7 @@ func TestLayoutTemplatePreservesSourcesAndAudience(t *testing.T) {
 	db := store.OpenTest(t)
 	svc := &Service{db: db}
 	ctx := t.Context()
-	original := core.CollectionSpec{Name: "A", Sources: []core.CollectionSource{{Kind: "titles", Keys: []string{"1"}}}, BrowseInApps: true, Enabled: true}
+	original := core.CollectionSpec{Name: "A", Sources: []core.CollectionSource{{Kind: "titles", Keys: []string{"1"}}}, BrowseInApps: true, Disabled: false}
 	b, _ := json.Marshal(original)
 	if _, e := db.Exec(`INSERT INTO collections_specs(id,spec_json) VALUES(1,?)`, string(b)); e != nil {
 		t.Fatal(e)

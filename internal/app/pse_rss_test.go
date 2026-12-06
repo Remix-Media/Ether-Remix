@@ -32,7 +32,7 @@ func TestRSSRetentionSealingAndSourceRemoval(t *testing.T) {
 	a := &App{db: db, cfg: cfg, catalog: cat, collections: cols, log: slog.Default()}
 	t.Cleanup(pseenv.Replace(map[string]string{"PSE_PLAYABLE": "off", "PSE_FRENCH_ONLY": "off"}))
 	raw := "https://rss.example/feed?key=fixture-not-a-real-secret"
-	sp, err := cols.CreateSpecDeferred(t.Context(), core.CollectionSpec{Name: "My catalogue", MediaType: "mixed", Sources: []core.CollectionSource{{Kind: "rss", URL: raw}}, Match: "all", Refresh: "hourly", Sort: "source", Enabled: true})
+	sp, err := cols.CreateSpecDeferred(t.Context(), core.CollectionSpec{Name: "My catalogue", MediaType: "mixed", Sources: []core.CollectionSource{{Kind: "rss", URL: raw}}, Match: "all", Refresh: "hourly", Sort: "source", Disabled: false})
 	if err != nil {
 		t.Fatal(err)
 	}

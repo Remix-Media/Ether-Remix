@@ -13,6 +13,7 @@ export function DebridKeyField({
   onChange,
   ariaLabel,
   invalid,
+  disabled = false,
 }: {
   providerId: string;
   kind: string;
@@ -20,6 +21,7 @@ export function DebridKeyField({
   onChange: (value: string) => void;
   ariaLabel: string;
   invalid?: boolean;
+  disabled?: boolean;
 }) {
   const [revealed, setRevealed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -72,14 +74,20 @@ export function DebridKeyField({
           spellCheck={false}
         />
       ) : (
-        <SecretInput ariaLabel={ariaLabel} value={value} invalid={invalid} onChange={onChange} />
+        <SecretInput
+          disabled={disabled}
+          ariaLabel={ariaLabel}
+          value={value}
+          invalid={invalid}
+          onChange={onChange}
+        />
       )}
       {value === "••••" ? (
         <Button
           type="button"
           variant="outline"
           size="sm"
-          disabled={busy}
+          disabled={busy || disabled}
           aria-pressed={revealed !== null}
           onClick={revealed === null ? () => void reveal() : hide}
         >

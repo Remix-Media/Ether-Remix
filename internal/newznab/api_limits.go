@@ -11,6 +11,8 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/debuggate"
+	"github.com/braedonsaunders/ether/internal/logredact"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -84,7 +86,9 @@ func (c *Client) noteAPILimit(ctx context.Context, body []byte) {
 		return
 	}
 	if _, err := c.db.ExecContext(context.WithoutCancel(ctx), `INSERT INTO newznab_api_limits(indexer_id,api_max,grab_max,endpoint) VALUES(?,?,?,?) ON CONFLICT(indexer_id) DO UPDATE SET api_max=excluded.api_max,grab_max=excluded.grab_max,endpoint=excluded.endpoint`, c.indexerID(), api, grab, ep); err != nil {
-		c.log.Debug("could not remember indexer API limit", "indexer", c.Name(), "err", err)
+		if debuggate.Enabled(context.Background(), c.log) {
+			c.log.Debug("could not remember indexer API limit", "outcome", logredact.ErrorKind(err))
+		}
 	}
 }
 
@@ -121,16 +125,33 @@ func lowerLimit(a, b int) int {
 	return min(a, b)
 }
 
-// DailyAPILimit is the lower of the owner's cap and the reported API limit.
+// DailyAPILimit is the lower of the owner's cap and the reported API limit,
+// or zero when the owner marked the indexer unlimited.
 func (c *Client) DailyAPILimit() int {
-	return lowerLimit(c.Config().DailyLimit, c.reportedLimit("hit"))
+	cfg := c.Config()
+	if cfg.UnlimitedDailyLimit {
+		return 0
+	}
+	return lowerLimit(cfg.DailyLimit, c.reportedLimit("hit"))
+}
+
+func (c *Client) dailyGrabLimit() int {
+	cfg := c.Config()
+	if cfg.UnlimitedDailyLimit {
+		return cfg.DailyGrabs
+	}
+	return lowerLimit(cfg.DailyGrabs, c.reportedLimit("grab"))
 }
 
 func (c *Client) dailyLimitOrAssumed(kind string) int {
 	n := c.DailyAPILimit()
 	if kind == "grab" {
 		cfg := c.Config()
-		n = lowerLimit(cfg.DailyLimit, lowerLimit(cfg.DailyGrabs, c.reportedLimit(kind)))
+		if cfg.UnlimitedDailyLimit {
+			n = cfg.DailyGrabs
+		} else {
+			n = lowerLimit(cfg.DailyLimit, lowerLimit(cfg.DailyGrabs, c.reportedLimit(kind)))
+		}
 	}
 	if n <= 0 {
 		n = config.AssumedDailyLimit
@@ -175,6 +196,9 @@ func usagePurpose(ctx context.Context) string {
 // Fallbacks and rescues inherit their originating class, so they cannot
 // escape its allowance. Playback and owner actions bypass these shares.
 func (c *Client) speculativeRoom(ctx context.Context, kind string) error {
+	if cfg := c.Config(); cfg.UnlimitedDailyLimit && (kind != "grab" || cfg.DailyGrabs <= 0) {
+		return nil
+	}
 	purposes, share, label := warmupHitPurposes, warmupShare, "background"
 	col := "hits"
 	if kind == "grab" {

@@ -103,7 +103,7 @@ func specDocumentArgs(raw string) []any {
 // browseMode is kept beside the display tuple so an exact page can detect
 // whether any candidate needs serving-time rule evaluation.
 func browseMode(spec core.CollectionSpec) int {
-	if !spec.BrowseInApps {
+	if bool(spec.Disabled) || !spec.BrowseInApps {
 		return 0
 	}
 	if plainCollectionSpec(spec) {

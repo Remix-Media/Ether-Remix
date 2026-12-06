@@ -17,7 +17,7 @@ func TestFailoverAlternatesVerifiedFileFirst(t *testing.T) {
 	addon.Protocol = core.ProtocolHTTP
 	vf := alkoRelease("a1", "The.Signal.1999.720p.WEB-DL.DDP5.1.H.264-ALKO", 3000)
 	cands := []candidate{{rel: winner}, {rel: addon}, {rel: vf, vfFirst: true}}
-	res := svc.resolutionSkipping(core.MovieKey(1), cands, 0, nil, func(candidate) bool { return false })
+	res := svc.resolutionSkipping(core.MovieKey(1), cands, 0, nil, false, func(candidate) bool { return false })
 	if len(res.Alternates) != 2 || res.Alternates[0].ID != vf.ID || res.Alternates[1].ID != "addon" {
 		t.Fatalf("alternates %+v", res.Alternates)
 	}

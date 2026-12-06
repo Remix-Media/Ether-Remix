@@ -202,7 +202,7 @@ function initialHouseholdLanguage(input: {
 }): HouseholdLanguage {
   // PSE-HOOK: français proposé à la première installation — voir docs/pse/FORK.fr.md
   const proposed = freshInstallLanguages(input);
-  if (proposed) return freshHouseholdLanguage(proposed);
+  if (proposed) return freshHouseholdLanguage([...proposed, ...input.browserLanguages]);
   const untouched =
     !input.setupComplete &&
     input.remembered == null &&

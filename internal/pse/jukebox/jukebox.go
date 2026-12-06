@@ -129,7 +129,7 @@ func (s *Service) Apply(ctx context.Context, req Request) (Result, error) {
 					TemplateID: "remix-jukebox-" + l.Slug + "-" + typ,
 					Sources:    []core.CollectionSource{{Kind: "mdblist", URL: source, MediaType: typ}}, Match: "all",
 					Rules: []core.CollectionRule{}, Exclude: []core.CollectionRule{}, Sort: "released", SortDesc: true,
-					Refresh: "daily", ReleaseMode: "released", Enabled: true, Artwork: core.CollectionArtwork{Mode: "auto"},
+					Refresh: "daily", ReleaseMode: "released", Artwork: core.CollectionArtwork{Mode: "auto"},
 					BrowseInApps: true}
 				found, err = s.cols.CreateSpec(ctx, sp)
 				if err != nil {

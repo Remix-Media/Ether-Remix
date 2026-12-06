@@ -61,7 +61,7 @@ func TestSyncSeerrRoutesFallbackToVostfrLibrary(t *testing.T) {
 		t.Fatalf("collections recréées : %d → %d", created, len(cols.created))
 	}
 	for _, sp := range cols.specs {
-		if sp.Name == SeerrVostfrName && sp.Enabled {
+		if sp.Name == SeerrVostfrName && !bool(sp.Disabled) {
 			t.Fatalf("collection VOSTFR vide encore active : %+v", sp)
 		}
 	}

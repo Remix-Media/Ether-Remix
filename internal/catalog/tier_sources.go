@@ -77,6 +77,7 @@ var tierTouchSources = []touchSource{
 	{table: "state_playlist_items", column: "rating_key", tierA: true},
 	{table: "state_playlists", column: "smart_uri", form: touchScan},
 	{table: "collections_members", column: "key", tierA: true},
+	{table: "arr_titles", column: "key", tierA: true},
 	{table: "collections_specs", column: "spec_json", form: touchScan},
 	{table: "episodeorder_preferences", column: "show_key", tierA: true},
 	{table: "episodeorder_release_preferences", column: "show_key", tierA: true},
@@ -177,20 +178,25 @@ var tierTouchSources = []touchSource{
 // the titles behind them would keep every title an Xtream client ever
 // listed, which is the whole mirror.
 var tierUntouchedTables = []string{
-	"pse_book_acquisition_config",   // External connection settings, no catalogue title key.
-	"pse_book_acquisition_choices",  // Expiring external edition selections, no catalogue title key.
-	"pse_book_acquisition_requests", // Remote request IDs, no film/series catalogue references.
-	"pse_alko_titles",               // Derived availability snapshot, not viewer intent.
-	"pse_music_flows",               // Musical schedules reference tracks, not film/series catalogue titles.
-	"pse_reference_backfill",        // Automatic reference recovery, no viewer intent.
-	"pse_release_library",           // Automatically observed source references; no viewer intent.
-	"pse_local_destinations",        // Folder routing marker only; memberships carry title references.
-	"remix_submaker_budget",         // Daily counters, no title references.
-	"remix_submaker_scopes",         // Library/collection identifiers, no title keys.
-	"remix_quality_config",          // Release policy configuration, no viewer title references.
-	"transcode_decode_caps",         // Device capabilities hold no title references.
-	"personalize_meta",              // One-time migration markers, no titles.
-	"loudness_",                     // Rebuilt loudness measurements.
+	"pse_association_audit",          // Audit counters, no viewer title references.
+	"pse_release_library_quarantine", // Rejected automatic associations, not viewer intent.
+	"pse_releases_quarantine",        // Rejected automatic associations, not viewer intent.
+	"pse_book_acquisition_config",    // External connection settings, no catalogue title key.
+	"pse_book_acquisition_choices",   // Expiring external edition selections, no catalogue title key.
+	"pse_book_acquisition_requests",  // Remote request IDs, no film/series catalogue references.
+	"pse_alko_titles",                // Derived availability snapshot, not viewer intent.
+	"pse_music_flows",                // Musical schedules reference tracks, not film/series catalogue titles.
+	"pse_reference_backfill",         // Automatic reference recovery, no viewer intent.
+	"pse_release_library",            // Automatically observed source references; no viewer intent.
+	"pse_local_destinations",         // Folder routing marker only; memberships carry title references.
+	"remix_submaker_budget",          // Daily counters, no title references.
+	"remix_submaker_scopes",          // Library/collection identifiers, no title keys.
+	"remix_quality_config",           // Release policy configuration, no viewer title references.
+	"transcode_decode_caps",          // Device capabilities hold no title references.
+	"personalize_meta",               // One-time migration markers, no titles.
+	"loudness_",                      // Rebuilt loudness measurements.
+	"maintenance_task",
+	"state_watch_listing",
 	// Release identity memory (blocklist links, failed grabs) names releases, not titles.
 	"resolver_content_links",
 	"resolver_failed_grabs",
@@ -207,6 +213,9 @@ var tierUntouchedTables = []string{
 	"flows_", "events_outbox",
 	// A viewer's remembered version choice is re-made if the title returns.
 	"resolver_viewer_choices",
+	// Preferred pins upkeep results are keyed by torrent hash, not title,
+	// and its attempt record holds only a time.
+	"resolver_pin_upkeep", "resolver_pin_upkeep_attempt",
 	// The catalogue (the job's own tables, and its caches).
 	"catalog_",
 	// Startup upgrade markers (credential conversion progress).
@@ -237,6 +246,11 @@ var tierUntouchedTables = []string{
 	// title only ends the grant.
 	"safety_offline_download_grants",
 	"collections_addon_imports",
+	// Arr download jobs store release files. Connections, categories and
+	// webhook registrations store integration state.
+	"arr_download_categories", "arr_download_connections", "arr_download_jobs", "arr_webhooks",
+	// Expiring audio fallback verdicts are rebuilt on playback.
+	"playback_audio_fallback",
 	// A derived index of the title references in collections_specs, which
 	// is already a touch source (touchScan); provider speed tests hold no
 	// title at all.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +15,8 @@ import (
 )
 
 type candidate struct {
+	media              core.MediaInfo
+	rangeFit           int
 	sourcePreferred    bool     // source routing deliberately selected this candidate as the leader
 	knownCachedHint    bool     // caller already knows this torrent candidate is cached on debrid
 	identityWeak       bool     // shared title without evidence identifying this show
@@ -30,7 +33,8 @@ type candidate struct {
 	verified           bool
 	langOK             bool            // declares no audio, or an accepted audio language (acceptedAudio)
 	preferredSubtitles bool            // matches the viewer subtitle format when scored by the profile
-	trackPreference    int             // original audio evidence, then wanted subtitles
+	trackPreference    int             // evidence for the profile's preferred or original audio
+	subtitlePriority   bool            // wanted subtitles with no video transcode
 	langRank           int             // 1-based viewer-language rank (1 = first choice, 2 = second, ...; 0 = unmatched)
 	starved            bool            // below its resolution's bitrate floor (bitrateScore) or a presumed upscale
 	bandwidth          int             // fits client cap (+1), unknown (0), or exceeds hard cap / stall limit (-1)
@@ -49,6 +53,11 @@ type candidate struct {
 	vfFirst              bool
 	vfTie                bool
 	subtitled            bool
+	videoPenalty         int
+	videoProbed          bool
+	audio                audioFit
+	audioPenalty         int
+	deviceRank           int
 }
 
 type validation struct {
@@ -103,7 +112,7 @@ func (s *Service) optimisticCheck(r core.Release, nzb []byte) {
 		// released. A no-op budget marks the check background without charging
 		// the availability ledger.
 		ctx = core.WithBackgroundBudget(ctx, func(context.Context, string, string, int64) error { return nil })
-		r, extraKeys := s.learnReleaseContent(ctx, r, nzb)
+		r, extraKeys := s.learnReleaseContent(ctx, 0, r, nzb)
 		ok, _, err := s.checkHealthCachedKeys(ctx, r.ID, s.allVerificationKeys(r, extraKeys...), nzb)
 		if ctx.Err() != nil {
 			return
@@ -117,7 +126,7 @@ func (s *Service) optimisticCheck(r core.Release, nzb []byte) {
 func (s *Service) resolution(key core.RatingKey, cands []candidate, winner int, nzb []byte, tr *Trace) *core.Resolution {
 	chosen := make([]candidate, 1, 1+s.maxCandidates())
 	chosen[0] = cands[winner]
-	res := s.resolutionSkipping(key, cands, winner, nzb, func(c candidate) bool {
+	res := s.resolutionSkipping(key, cands, winner, nzb, tr.preferredRelease == cands[winner].rel.ID, func(c candidate) bool {
 		if tr.Candidates[c.trace].Rejected {
 			return true
 		}
@@ -140,7 +149,7 @@ func (s *Service) resolution(key core.RatingKey, cands []candidate, winner int, 
 
 // resolutionSkipping is resolution with the caller deciding which
 // candidates cannot serve as failover alternates.
-func (s *Service) resolutionSkipping(key core.RatingKey, cands []candidate, winner int, nzb []byte, skip func(candidate) bool) *core.Resolution {
+func (s *Service) resolutionSkipping(key core.RatingKey, cands []candidate, winner int, nzb []byte, preferEdition bool, skip func(candidate) bool) *core.Resolution {
 	res := &core.Resolution{Title: key, Release: cands[winner].rel, NZB: nzb, ResolvedAt: s.now(), AutoSelectionReason: cands[winner].autoReason}
 	if cands[winner].keys.addonOrder > 0 {
 		// Failover for an add-on-ordered source follows the ranked order
@@ -156,36 +165,57 @@ func (s *Service) resolutionSkipping(key core.RatingKey, cands []candidate, winn
 		}
 		return res
 	}
-	// Failover stays on the same cut first: alternates of the winner's
-	// edition come before other cuts (ranked order within each group).
-	edition := cands[winner].rel.Info.Edition
-	for _, same := range []bool{true, false} {
-		// Keep a cached equivalent inside the bounded alternate list even
-		// when source preference put many Usenet releases ahead of it.
-		// Tiers: verified files (resolver.verifiedFiles "first") lead the
-		// failover order as they lead the ranking, then cached equivalents,
-		// then the rest. A cached torrent or an add-on stream never goes
-		// ahead of a verified file that is still untried.
-		for tier := 0; tier < 3; tier++ {
-			for i, c := range cands {
-				cachedPeer := s.readyPeer([]candidate{cands[winner], c}) == 1
-				t := 2
-				switch {
-				case c.vfFirst:
-					t = 0
-				case cachedPeer:
-					t = 1
-				}
-				if i == winner || t != tier || (s.maxCandidates() > 0 && len(res.Alternates) >= s.maxCandidates()) {
-					continue
-				}
-				if (c.rel.Info.Edition == edition) == same {
-					if skip(c) {
-						continue
-					}
-					res.Alternates = append(res.Alternates, c.rel)
-				}
+	// Auto prefers the profile quality first. An explicitly picked release
+	// keeps its cut ahead of other cuts during recovery.
+	type alternate struct {
+		index     int
+		cutRank   int
+		cacheRank int
+	}
+	alternates := make([]alternate, 0, len(cands)-1)
+	for i, c := range cands {
+		if i == winner {
+			continue
+		}
+		alt := alternate{index: i}
+		if c.rel.Info.Edition != cands[winner].rel.Info.Edition {
+			alt.cutRank = 1
+		}
+		if s.readyPeer([]candidate{cands[winner], c}) != 1 {
+			alt.cacheRank = 1
+		}
+		alternates = append(alternates, alt)
+	}
+	slices.SortStableFunc(alternates, func(a, b alternate) int {
+		if preferEdition && a.cutRank != b.cutRank {
+			return a.cutRank - b.cutRank
+		}
+		x, y := cands[a.index], cands[b.index]
+		if x.vfFirst != y.vfFirst {
+			if x.vfFirst {
+				return -1
 			}
+			return 1
+		}
+		if x.keys.position != y.keys.position {
+			return y.keys.position - x.keys.position
+		}
+		if x.keys.position == 0 && x.rel.Info.Height != y.rel.Info.Height {
+			return y.rel.Info.Height - x.rel.Info.Height
+		}
+		if a.cutRank != b.cutRank {
+			return a.cutRank - b.cutRank
+		}
+		return a.cacheRank - b.cacheRank
+	})
+	limit := s.maxCandidates()
+	for _, alt := range alternates {
+		if limit > 0 && len(res.Alternates) >= limit {
+			break
+		}
+		c := cands[alt.index]
+		if !skip(c) {
+			res.Alternates = append(res.Alternates, c.rel)
 		}
 	}
 	return res
@@ -245,7 +275,7 @@ func (s *Service) validateCandidates(ctx context.Context, cands []candidate, tr 
 	if race <= 0 {
 		return s.validateRanked(ctx, cands, tr)
 	}
-	ctx, cancelBudget := context.WithTimeout(ctx, validationBudget)
+	ctx, cancelBudget := validationContext(ctx, cands)
 	defer cancelBudget()
 	attempts := &atomic.Int64{}
 	ctx = context.WithValue(ctx, healthAttemptsKey{}, attempts)
@@ -338,6 +368,11 @@ func (s *Service) validateCandidates(ctx context.Context, cands []candidate, tr 
 				wg.Wait()
 				drainValidations(ctx, cands, results)
 				return -1, nil, ctx.Err()
+			}
+			if origLeader.rel.OpensOnDemand() && (errors.Is(v.err, core.ErrPreparing) || errors.Is(v.err, context.Canceled)) {
+				cancel()
+				wg.Wait()
+				return -1, nil, v.err
 			}
 			if ct.Healthy {
 				if v.healthChecked && !v.healthCached {

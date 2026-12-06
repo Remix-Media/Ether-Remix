@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/text/unicode/norm"
@@ -186,9 +187,27 @@ func (s *Server) prepareHub(ctx context.Context, pr *Request, hs hubSpec, hc hub
 		}
 	}
 	kindSec := renderSec != nil && isPluginKindSection(*renderSec)
+	applyCollection := func(items []frontend.Title) []frontend.Title {
+		if h.CollectionEdited || hc.related != 0 || hc.searchIdentity || len(items) == 0 {
+			return items
+		}
+		edits, ok := s.recommender().(frontend.HomeCollectionSource)
+		if !ok {
+			return items
+		}
+		situation := s.hubContext(pr, hc.section)
+		situation.HomeScoped = hc.section == 0 && hc.renderSec != nil
+		candidate := h
+		candidate.Items = items
+		edited := edits.ApplyEtherHubCollection(ctx, pr.User, situation, candidate)
+		if edited.CollectionEdited {
+			h.More = edited.More
+		}
+		return edited.Items
+	}
 	build := func() []frontend.Title {
 		if kindSec {
-			return h.Items
+			return applyCollection(h.Items)
 		}
 		if loader, ok := s.catalog().(frontend.RowFactsLoader); ok {
 			h.Items = loader.LoadRowFacts(ctx, h.Items)
@@ -202,9 +221,9 @@ func (s *Server) prepareHub(ctx context.Context, pr *Request, hs hubSpec, hc hub
 				return unavailable(t)
 			},
 		}); sel != nil {
-			return sel.Items(ctx, pr.User, h)
+			return applyCollection(sel.Items(ctx, pr.User, h))
 		}
-		return h.Items
+		return applyCollection(h.Items)
 	}
 	// Filter the section and availability before rendering or paging. The
 	// resulting wire list is the canonical generation (including its counts).
@@ -384,6 +403,7 @@ func (s *Server) paintHubPages(ctx context.Context, pr *Request, pages []hubRend
 	batch := hubTitlePage{slots: &slotMediaPage{}}
 	if len(all) > 0 {
 		ctx = s.withSeriesRows(ctx, pr.User, all)
+		s.preloadUltraBlur(ctx, all)
 		batch.state = s.stateFor(ctx, pr, all)
 		if pr.User != nil {
 			if pre, ok := s.playback().(resumePagePreloader); ok {
@@ -421,6 +441,11 @@ func (s *Server) paintHubPages(ctx context.Context, pr *Request, pages []hubRend
 		}
 	}
 	ctx = context.WithValue(ctx, hubTitlePageKey{}, batch)
+	if len(all) > 0 {
+		// Shelf pages share track memory and show-language lookups. Preload
+		// the rendered cards together, including any that request streams.
+		ctx = s.preloadPageStreams(ctx, pr, all, renderOpts{media: true, detailEpisodes: true})
+	}
 	out := make([]model.Hub, 0, len(pages))
 	for _, page := range pages {
 		out = append(out, page.paint(ctx))
@@ -705,7 +730,11 @@ func (s *Server) buildHomeHubs(r *http.Request, promotedOnly bool) homeBuild {
 	if source, ok := s.recommender().(collectionCardHubSource); ok {
 		hubs = append(hubs, source.CollectionCardHubs(ctx, pr.User, hc, count)...)
 	}
-	includeContinue := !metadataOptionOn(q.Get("excludeContinueWatching"))
+	excludeContinue := metadataOptionOn(q.Get("excludeContinueWatching"))
+	layout, hasLayout := s.recommender().(frontend.HomeLayoutStampSource)
+	composed := hasLayout && layout.ViewerHomeLayoutStamp() != "" && selected == nil
+	// A hidden progress row still claims its Designer slot, as on scoped Home.
+	includeContinue := !excludeContinue || composed
 	progress := s.homeProgressSpecs(ctx, pr, selected, includeContinue, count)
 	var discovery []frontend.Hub
 	for _, spec := range s.discoveryHubs(ctx, pr, count) {
@@ -770,6 +799,13 @@ func (s *Server) buildHomeHubs(r *http.Request, promotedOnly bool) homeBuild {
 		},
 	}
 	rows, served := assembly.Rows(hubs, includeContinue, promotedOnly, true, frontend.HomePurpose)
+	if excludeContinue && composed {
+		rows = slices.DeleteFunc(rows, func(row model.Hub) bool {
+			return row.HubIdentifier == "home.continue" || row.HubIdentifier == "home.ondeck"
+		})
+		delete(served, "home.continue")
+		delete(served, "home.ondeck")
+	}
 	mc.Hub = heroReadyHomeHubs(stableHomeHubs(pr, rows))
 	if pr.HasPage {
 		total := len(mc.Hub)
@@ -1281,7 +1317,10 @@ func (s *Server) findHub(ctx context.Context, pr *Request, id string, sections [
 		}
 	}
 	if !singleKindSection {
-		for _, h := range s.discoveryHubsFor(ctx, pr, count, section != 0) {
+		// A Home availability shelf also opens from a pinned library block.
+		// Discover it again if the original emitted snapshot has expired.
+		libraryPage := section != 0 && !strings.HasPrefix(native, "availability.")
+		for _, h := range s.discoveryHubsFor(ctx, pr, count, libraryPage) {
 			if !matchHubID(h.ID, candidates) || !s.hubInSections(h.Hub, sections) {
 				continue
 			}
@@ -1864,6 +1903,11 @@ func (s *Server) searchPeople(ctx context.Context, pr *Request, query string, se
 		return personSearchScore(query, candidates[i].Name) > personSearchScore(query, candidates[j].Name)
 	})
 	walkBudget, partialBudget := limit+limit/2, min(max(limit/2, 3), 15)
+	if len(terms) == 1 && utf8.RuneCountInString(terms[0]) == 1 {
+		// One letter can match a large fraction of the people index. Walk
+		// a small head of partial names and keep exact names eligible.
+		partialBudget = min(partialBudget, 4)
+	}
 	if !inHub {
 		creditLimit = min(max(limit, 30), 60)
 		walkBudget = min(walkBudget, 60)
@@ -2461,7 +2505,11 @@ func (s *Server) handleHubSearch(w http.ResponseWriter, r *http.Request) {
 		plugPeople := s.searchPluginPeople(peopleCtx, pr, query, sectionID, limit, true)
 		peopleDone <- mergePeopleSearchResults(catPeople, plugPeople, limit)
 	}()
-	pluginItems := s.searchPluginTitles(ctx, pr, query, sectionID, fetch)
+	pluginDone := make(chan []frontend.Title, 1)
+	pluginCtx := ctx
+	go func() {
+		pluginDone <- s.searchPluginTitles(pluginCtx, pr, query, sectionID, fetch)
+	}()
 	// Hub items render as list items (three cast members, directors,
 	// genres): the catalogue reads those facts for the titles a hub shows,
 	// not every credit, keyword and alternative title, and returns the rest
@@ -2470,6 +2518,7 @@ func (s *Server) handleHubSearch(w http.ResponseWriter, r *http.Request) {
 	searchCtx, listDetails := s.hubSearchCandidates(frontend.WithSearchListFacts(ctx), pr.User)
 	result, err := s.searchExperience().Resolve(searchCtx, pr.User, query, s.searchTypes(pr.User, sectionID), fetch, true)
 	people := <-peopleDone
+	pluginItems := <-pluginDone
 	if err != nil {
 		s.writeSearchErr(w, r, err, emptyHubSearch())
 		return
@@ -2508,6 +2557,8 @@ func (s *Server) handleHubSearch(w http.ResponseWriter, r *http.Request) {
 	// first, best match first, then the rest in searchHubDefs order.
 	mc := &model.MediaContainer{}
 	var tops []float64 // each hub's best score
+	var titlePages []hubRender
+	var titleHubIndices []int
 	for _, hd := range searchHubDefs {
 		top := 0.0
 		hubMediaType := frontend.MediaType(hd.typ)
@@ -2572,28 +2623,39 @@ func (s *Server) handleHubSearch(w http.ResponseWriter, r *http.Request) {
 					relevant[items[i].Key.String()] = items[i].SearchScore > 0
 				}
 			}
-			mh := s.renderHub(ctx, pr, hubSpec{Hub: h, noPromoted: true}, hubCtx{searchIdentity: true})
-			mh.Context, mh.Key, mh.HubKey = "", "", ""
-			for i := range mh.Metadata {
-				score, ok := scores[mh.Metadata[i].RatingKey]
-				if !ok {
-					score = searchScore(i, len(mh.Metadata))
+			hubIndex := len(mc.Hub)
+			spec := hubSpec{Hub: h, noPromoted: true}
+			hc, vis := s.hubVisibility(spec, hubCtx{searchIdentity: true})
+			prepared := s.prepareHub(ctx, pr, spec, hc, vis)
+			paint := prepared.paint
+			prepared.paint = func(paintCtx context.Context) model.Hub {
+				mh := paint(paintCtx)
+				mh.Context, mh.Key, mh.HubKey = "", "", ""
+				for i := range mh.Metadata {
+					score, ok := scores[mh.Metadata[i].RatingKey]
+					if !ok {
+						score = searchScore(i, len(mh.Metadata))
+					}
+					if rt, ok := reasons[mh.Metadata[i].RatingKey]; ok {
+						mh.Metadata[i].Reason = rt.reason
+						mh.Metadata[i].ReasonID = rt.reasonID
+						mh.Metadata[i].ReasonTitle = rt.reasonTitle
+						score = searchReasonedScore
+					}
+					mh.Metadata[i].Score = strconv.FormatFloat(reportedScore(score), 'f', 5, 64)
+					if relevant[mh.Metadata[i].RatingKey] {
+						top = max(top, score)
+					}
 				}
-				if rt, ok := reasons[mh.Metadata[i].RatingKey]; ok {
-					mh.Metadata[i].Reason = rt.reason
-					mh.Metadata[i].ReasonID = rt.reasonID
-					mh.Metadata[i].ReasonTitle = rt.reasonTitle
-					score = searchReasonedScore
+				if hubHasAI && len(mh.Metadata) > 0 {
+					top = max(top, 1.9-float64(bestAIRank)*0.001)
 				}
-				mh.Metadata[i].Score = strconv.FormatFloat(reportedScore(score), 'f', 5, 64)
-				if relevant[mh.Metadata[i].RatingKey] {
-					top = max(top, score)
-				}
+				tops[hubIndex] = top
+				return mh
 			}
-			if hubHasAI && len(mh.Metadata) > 0 {
-				top = max(top, 1.9-float64(bestAIRank)*0.001)
-			}
-			mc.Hub = append(mc.Hub, mh)
+			titlePages = append(titlePages, prepared)
+			titleHubIndices = append(titleHubIndices, hubIndex)
+			mc.Hub = append(mc.Hub, model.Hub{})
 		case hd.id == "collection":
 			mh := model.Hub{
 				Title:         hd.title,
@@ -2665,6 +2727,10 @@ func (s *Server) handleHubSearch(w http.ResponseWriter, r *http.Request) {
 	// PSE-HOOK: musique dans la recherche globale — voir docs/pse/FORK.fr.md
 	if sectionID == 0 {
 		s.pseMusicFillSearchHubs(ctx, pr, query, limit, mc.Hub, tops)
+	}
+	// Read watch, artwork and playback facts once across the selected hubs.
+	for j, hub := range s.paintHubPages(ctx, pr, titlePages) {
+		mc.Hub[titleHubIndices[j]] = hub
 	}
 	orderSearchHubs(mc.Hub, tops)
 	s.appendLiveSearchHubs(r, mc, query, limit)

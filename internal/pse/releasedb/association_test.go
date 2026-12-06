@@ -39,7 +39,7 @@ func TestAssociationAuditPreservesQuarantineAndVerifiedRows(t *testing.T) {
 		t.Fatal("dry run mutated library")
 	}
 	// Version 1 is deliberately insufficient for the stricter audit.
-	if _, err = db.Exec(`CREATE TABLE pse_association_audit(version INTEGER PRIMARY KEY,checked INTEGER,quarantined INTEGER); INSERT INTO pse_association_audit VALUES(1,4,0)`); err != nil {
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS pse_association_audit(version INTEGER PRIMARY KEY,checked INTEGER,quarantined INTEGER); INSERT INTO pse_association_audit VALUES(1,4,0)`); err != nil {
 		t.Fatal(err)
 	}
 	applied, err := AuditAssociations(ctx, db, l.Open, true)

@@ -549,7 +549,7 @@ describe("setup wizard", () => {
       if (kind === "indexer") {
         const torrentio = () => screen.getByRole("button", { name: /Torrentio/ });
         fireEvent.click(torrentio());
-        expect(torrentio()).toHaveAttribute("aria-pressed", "true");
+        await waitFor(() => expect(torrentio()).toHaveAttribute("aria-pressed", "true"));
         expect(screen.getByText("finds releases; needs debrid to play")).toBeInTheDocument();
         expect(
           screen.getAllByText(
@@ -559,6 +559,7 @@ describe("setup wizard", () => {
         fireEvent.click(torrentio());
         expect(torrentio()).toHaveAttribute("aria-pressed", "false");
         fireEvent.click(torrentio());
+        await waitFor(() => expect(torrentio()).toHaveAttribute("aria-pressed", "true"));
         fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
         await screen.findByRole("heading", { name: "Indexers and addons" });
         expect(
@@ -926,6 +927,7 @@ describe("setup wizard", () => {
   });
 
   it("keeps a separate audio language and the browser region under more options", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-US"]);
     const fake = renderWizard();
     await screen.findByRole("heading", { name: "Choose a language" });
     fireEvent.click(screen.getByRole("button", { name: "More options" }));

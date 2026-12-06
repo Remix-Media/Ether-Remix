@@ -70,6 +70,7 @@ type relayProducer struct {
 	sess         atomic.Pointer[session]
 	caps         core.ClientCaps // the relay's output capabilities
 
+	launchMu  sync.Mutex // serializes replacement with background overlap startup
 	mu        sync.Mutex
 	hls       core.HLSSession
 	cancel    context.CancelFunc
@@ -124,13 +125,6 @@ type relayProducer struct {
 // bind points the producer at the published session after a staged tune.
 func (p *relayProducer) bind(ss *session) { p.sess.Store(ss) }
 
-// current is the relay session producing now (tests and diagnostics).
-func (p *relayProducer) current() core.HLSSession {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.hls
-}
-
 // relayTargetFloor is the cut itself: an Apple player reloads a changed
 // live playlist only once per target duration, so a target longer than the
 // segments delivers each one late. Copy cuts at the first source keyframe
@@ -146,7 +140,7 @@ func (s *Service) startOwnedRelay(ctx context.Context, ss *session, info core.Me
 		return s.acquireOwnedRelay(ctx, ss, info, caps, dec, cut)
 	}
 	p := s.newRelayProducer(ss, info, caps, dec, cut)
-	if err := p.start(ctx, info, dec, cut, false); err != nil {
+	if err := p.start(ctx, info, dec, cut, false, true); err != nil {
 		return nil, err
 	}
 	return s.runRelay(ss, p), nil
@@ -156,6 +150,8 @@ func (s *Service) startOwnedRelay(ctx context.Context, ss *session, info core.Me
 // playlist while gathering enough startup depth (at least two segments and
 // ~2x target) so a player does not stall on a single short opening segment.
 const relayStartWait = 6 * time.Second
+
+const browserOpeningSegments = 3
 
 func (s *Service) newRelayProducer(ss *session, info core.MediaInfo, caps core.ClientCaps, dec core.Decision, cut time.Duration) *relayProducer {
 	c := ss.info.Channel
@@ -190,7 +186,12 @@ func (s *Service) newRelayProducer(ss *session, info core.MediaInfo, caps core.C
 	// input's backlog has three in hand within moments, so its first
 	// playlist waits for them, even when one long copy GOP already covers
 	// the startup media. A real-time producer keeps the bounds above.
-	tl.startAheadSegs = 3
+	tl.startAheadSegs = browserOpeningSegments
+	if keyframeRelayOpening(info) {
+		tl.startMinMedia, tl.startMedia = 0, 0
+		tl.startSegs, tl.startAheadSegs = 1, 0
+		tl.startBurstSegments = browserOpeningSegments
+	}
 	p := &relayProducer{s: s, tl: tl, log: log, caps: caps, info: info, dec: dec, cut: cut}
 	p.bind(ss)
 	// The timeline reads only these flags under its lock; input health is
@@ -199,9 +200,18 @@ func (s *Service) newRelayProducer(ss *session, info core.MediaInfo, caps core.C
 	tl.stalled = func() bool { return p.starving.Load() || p.inputStalled.Load() }
 	p.ingest = newHLSIngest(tl, nil, log, 0, 2)
 	p.ingest.live = true
+	p.ingest.ownTarget = keyframeRelayOpening(info)
 	p.ingest.accept = p.accept
 	p.ingest.split = p.split
 	return p
+}
+
+func keyframeRelayOpening(info core.MediaInfo) bool {
+	return info.Container == "mpegts" && info.Video() != nil
+}
+
+func browserRelayStartup(caps core.ClientCaps) bool {
+	return caps.NativeBrowserLiveHLS || strings.EqualFold(caps.Product, "Plex Web")
 }
 
 // runRelay starts publishing; the lease's release stops the producer.
@@ -220,23 +230,56 @@ func (s *Service) runRelay(ss *session, p *relayProducer) *ownedLease {
 	}}
 }
 
-// start launches a relay session for the session's current input and makes
-// it the producer, retiring the previous one. newFormat joins the input at
-// the oldest buffered keyframe of its current format (the old format must
-// not be read again after a codec change, and the new one is in hand at
-// once).
-func (p *relayProducer) start(ctx context.Context, info core.MediaInfo, dec core.Decision, cut time.Duration, newFormat bool) error {
+// start keeps the previous producer until its replacement is ready, unless
+// the transcode limit requires releasing its slot to start the replacement.
+// newFormat joins the input at the oldest buffered keyframe of its current
+// format. discard drops queued media from the previous producer.
+func (p *relayProducer) start(ctx context.Context, info core.MediaInfo, dec core.Decision, cut time.Duration, newFormat, discard bool) error {
+	p.launchMu.Lock()
+	defer p.launchMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	closed := p.closed
+	p.mu.Unlock()
+	if closed {
+		return core.ErrNotFound
+	}
+
 	id, hls, cancel, err := p.launch(ctx, info, dec, cut, newFormat)
+	if errors.Is(err, transcode.ErrTooManyTranscodes) && ctx.Err() == nil && p.retireForReplacement() {
+		id, hls, cancel, err = p.launch(ctx, info, dec, cut, newFormat)
+	}
 	if err != nil {
 		return err
 	}
-	if err := p.adopt(id, hls, cancel, info, dec, cut, true); err != nil {
+	if err := p.adopt(id, hls, cancel, info, dec, cut, discard); err != nil {
 		return err
 	}
 	if g := p.s.sessionGrant(p.sess.Load()); g != nil {
 		p.provider.set(g.provider)
 	}
 	return nil
+}
+
+func (p *relayProducer) retireForReplacement() bool {
+	p.mu.Lock()
+	old, stop := p.hls, p.cancel
+	if old == nil {
+		p.mu.Unlock()
+		return false
+	}
+	p.hls, p.cancel = nil, nil
+	hedge, overlap := p.hedge, p.overlap
+	p.hedge, p.overlap = nil, nil
+	p.mu.Unlock()
+
+	stop()
+	old.Close()
+	hedge.close()
+	overlap.close()
+	return true
 }
 
 func (p *relayProducer) servingProvider() *providerChange {
@@ -278,6 +321,7 @@ func (p *relayProducer) launch(ctx context.Context, info core.MediaInfo, dec cor
 	hls, cancel, err := p.s.startOwnedHLS(ctx, ss, core.HLSRequest{
 		SessionID: id, InputURL: input, LiveInput: true, LiveFromBacklog: backlog,
 		LiveEndOnEOF: hlsInput, Info: info, Decision: dec, SegmentDuration: cut, MultiviewGroup: ss.caps.MultiviewGroup,
+		LiveKeyframeOpening: id == "livetv-"+ss.info.ID && keyframeRelayOpening(info),
 	})
 	return id, hls, cancel, err
 }
@@ -303,7 +347,7 @@ func (p *relayProducer) adopt(id string, hls core.HLSSession, cancel context.Can
 	p.startedAt = time.Now()
 	p.tl.producerStarted(p.startedAt)
 	origin := &localRelayOrigin{hls: hls, name: id}
-	if old == nil && steady == nil {
+	if p.ingest.origin == nil {
 		p.ingest.origin = origin
 	} else {
 		p.ingest.rebase(origin)
@@ -464,6 +508,15 @@ func (p *relayProducer) accept(seg *ownedSegment) bool {
 	}
 	if copyMode && seg.ext == "ts" && !p.damaged.Load() && damageCheckable(seg.format) && p.s != nil {
 		if damaged, detail := p.s.segmentDamaged(seg.data); damaged {
+			// A connection can join mid-GOP, ahead of the parameter sets.
+			// Give subsequent opening cuts a chance before escalating.
+			if p.ingest != nil && p.ingest.ownTarget && !opened && dropped < maxOpeningSkewDrops {
+				p.mu.Lock()
+				p.droppedSkewed++
+				p.mu.Unlock()
+				p.log.Warn("owned relay skipped a damaged opening segment", "detail", detail)
+				return false
+			}
 			// Copy hands damaged pictures straight to the player, which drops
 			// them (seconds of frozen picture). Keep this one off the
 			// playlist; the producer switches to a re-encode that conceals.
@@ -849,7 +902,7 @@ func (p *relayProducer) reopen(ctx context.Context, f mediaFormat) {
 	}
 	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if err := p.start(sctx, info, dec, cut, true); err != nil {
+	if err := p.start(sctx, info, dec, cut, true, true); err != nil {
 		p.log.Warn("owned relay reopen failed", Diagnose("relay_reopen", err).LogAttrs()...)
 		p.recover(ctx, "reopen failed")
 	}
@@ -911,7 +964,7 @@ func (p *relayProducer) reopenPlan(f mediaFormat) (core.MediaInfo, core.Decision
 // segment is already cut.
 func (p *relayProducer) startOverlap(ctx context.Context) {
 	p.mu.Lock()
-	cut, busy, began := p.cut, p.overlap != nil || p.closed, time.Now()
+	cut, gen, busy, began := p.cut, p.gen, p.overlap != nil || p.closed, time.Now()
 	p.mu.Unlock()
 	if busy {
 		return
@@ -921,6 +974,14 @@ func (p *relayProducer) startOverlap(ctx context.Context) {
 		f = sniffInputFormat(ctx, input)
 	}
 	info, dec := p.reopenPlan(f)
+	p.launchMu.Lock()
+	defer p.launchMu.Unlock()
+	p.mu.Lock()
+	stale := p.closed || p.hls == nil || p.overlap != nil || p.gen != gen || p.reopened.After(began)
+	p.mu.Unlock()
+	if stale {
+		return
+	}
 	sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	id, hls, hcancel, err := p.launch(sctx, info, dec, cut, true)
@@ -1135,7 +1196,7 @@ func (p *relayProducer) escalate(ctx context.Context, why string) {
 	p.log.Warn("owned relay switching producer to re-encode", "reason", why)
 	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if err := p.start(sctx, info, next, p.s.latencyPolicy().SegmentDuration(), false); err != nil {
+	if err := p.start(sctx, info, next, p.s.latencyPolicy().SegmentDuration(), false, true); err != nil {
 		p.log.Warn("owned relay re-encode producer failed", Diagnose("relay_escalate", err).LogAttrs()...)
 		p.recover(ctx, "re-encode start failed")
 	}
@@ -1148,11 +1209,7 @@ func (p *relayProducer) restartProgram(ctx context.Context) {
 	p.log.Info("owned relay restarting live encoder", "reason", "program change")
 	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	id, hls, stop, err := p.launch(sctx, info, dec, cut, false)
-	if err == nil {
-		err = p.adopt(id, hls, stop, info, dec, cut, false)
-	}
-	if err != nil && ctx.Err() == nil {
+	if err := p.start(sctx, info, dec, cut, false, false); err != nil && ctx.Err() == nil {
 		p.log.Warn("owned relay program restart failed", Diagnose("relay_program_restart", err).LogAttrs()...)
 		p.recover(ctx, "program restart failed")
 	}
@@ -1248,7 +1305,7 @@ func (p *relayProducer) switchSource(ctx context.Context, ss *session, c Channel
 		info.Duration = 0
 		dec, cut, _ = p.s.relayPlan(ss, info)
 	}
-	err = p.start(sctx, info, dec, cut, false)
+	err = p.start(sctx, info, dec, cut, false, true)
 	started = err == nil
 	return err
 }

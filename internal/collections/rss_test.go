@@ -69,7 +69,7 @@ func TestRSSGroupingDatesAndPreviewNoRetention(t *testing.T) {
 	if err != nil || old.ItemCount != 2 {
 		t.Fatalf("old snapshot lost: %+v %v", old, err)
 	}
-	old.Enabled = false
+	old.Disabled = true
 	if _, err = e.svc.UpdateSpec(e.ctx, created.ID, *old); err != nil {
 		t.Fatal(err)
 	}

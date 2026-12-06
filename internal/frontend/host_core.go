@@ -12,11 +12,13 @@ import (
 
 // Host service ports.
 type Auth = core.Auth
+type ExactVariantPlayback = core.ExactVariantPlayback
 type Catalog = core.Catalog
 type Collections = core.Collections
 type OwnedCollectionLister = core.OwnedCollectionLister
 type DownloadRemuxer = core.DownloadRemuxer
 type HomeLayoutSource = core.HomeLayoutSource
+type HomeCollectionSource = core.HomeCollectionSource
 type HubItemSource = core.HubItemSource
 type ImpressionSink = core.ImpressionSink
 type NeutralHomeLayoutSource = core.NeutralHomeLayoutSource
@@ -47,6 +49,7 @@ type ClientCapabilityOverride = core.ClientCapabilityOverride
 type DASHSession = core.DASHSession
 type EncoderStatus = core.EncoderStatus
 type HLSLadderSession = core.HLSLadderSession
+type HLSPlaylistToucher = core.HLSPlaylistToucher
 type HLSRequest = core.HLSRequest
 type HLSSession = core.HLSSession
 type HTTPSession = core.HTTPSession
@@ -200,6 +203,10 @@ func EnterSearchGeneration(ctx context.Context, viewerID int64, client, query st
 	return core.EnterSearchGeneration(ctx, viewerID, client, query, generation)
 }
 
+func WithSearchTiming(ctx context.Context) context.Context       { return core.WithSearchTiming(ctx) }
+func MeasureSearch(ctx context.Context, stage string) func()     { return core.MeasureSearch(ctx, stage) }
+func SearchTimings(ctx context.Context) map[string]time.Duration { return core.SearchTimings(ctx) }
+
 // SearchWasSuperseded reports a search cancelled by a newer one from the
 // same client (core.SearchWasSuperseded); it answers empty, not an error.
 func SearchWasSuperseded(ctx context.Context) bool {
@@ -215,6 +222,17 @@ func WithSearchSummaryFacts(ctx context.Context) context.Context {
 // so browsing-only catalogue rules do not filter out explicit search hits.
 func WithExplicitSearch(ctx context.Context) context.Context {
 	return core.WithExplicitSearch(ctx)
+}
+
+// WithDirectLookup marks a request that opens one known title by key, so
+// browsing-only catalogue rules do not hide it (see core.WithDirectLookup).
+func WithDirectLookup(ctx context.Context) context.Context {
+	return core.WithDirectLookup(ctx)
+}
+
+// WithoutDirectLookup removes the direct-lookup mark (see core.WithoutDirectLookup).
+func WithoutDirectLookup(ctx context.Context) context.Context {
+	return core.WithoutDirectLookup(ctx)
 }
 
 // ErrBedtime carries the next playback admission time.
@@ -237,6 +255,16 @@ func WithoutLocalResponse(ctx context.Context) context.Context {
 func IsAutoVersionSelector(selector string) bool {
 	return core.IsAutoVersionSelector(selector)
 }
+
+// VersionSlotLanguage returns the audio language a per-language
+// version slot was offered for, or "" for any other version.
+func VersionSlotLanguage(selector string) string {
+	return core.VersionSlotLanguage(selector)
+}
+
+var WithVersionOffer = core.WithVersionOffer
+var WithVersionVariantOffer = core.WithVersionVariantOffer
+var ExactVersionRelease = core.ExactVersionRelease
 
 // IsExplicitVersionSlotSelector reports whether selector denotes a non-Auto
 // configured version slot (as opposed to Auto or a legacy concrete release ID).
@@ -304,3 +332,14 @@ func WithDetailPending(ctx context.Context, key RatingKey) (context.Context, *De
 
 var IsWatchlistHub = core.IsWatchlistHub
 var WatchlistHubAvailable = core.WatchlistHubAvailable
+
+// HLSMasterRungs selects the HLS variants a player can switch between.
+var HLSMasterRungs = core.HLSMasterRungs
+
+func WithCompleteEpisodeList(ctx context.Context, show RatingKey) context.Context {
+	return core.WithCompleteEpisodeList(ctx, show)
+}
+
+func CompleteEpisodeList(ctx context.Context, show RatingKey) bool {
+	return core.CompleteEpisodeList(ctx, show)
+}

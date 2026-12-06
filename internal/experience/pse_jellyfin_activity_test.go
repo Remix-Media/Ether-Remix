@@ -92,6 +92,12 @@ func jellyfinThemeActivityFixture(t *testing.T) (*Service, *core.User) {
 
 func TestPSEJellyfinResumeFiltersThemeBeforePagination(t *testing.T) {
 	s, viewer := jellyfinThemeActivityFixture(t)
+	statuses := s.d.State.(activityState)
+	for i := range statuses.statuses {
+		statuses.statuses[i].ViewCount = 0
+		statuses.statuses[i].ViewOffset = 2 * time.Minute
+	}
+	s.d.State = statuses
 	ctx := context.Background()
 	movie, episode := core.MovieKey(1), core.EpisodeKey(5, 1, 1)
 	global, err := s.Resume(ctx, viewer, core.Device{}, "", nil, 0, 10, true)

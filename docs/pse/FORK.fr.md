@@ -285,3 +285,16 @@ L'historique rapide passe par `queueHistory`, comme le parcours avancé, et cons
 LRCLIB fournit les paroles à la demande aux routes musicales `getLyrics`, `getLyricsBySongId` (extension `songLyrics` v1) et Jellyfin `/Audio/{id}/Lyrics`. Le cache mémoire est borné, les échecs sont temporisés et les identifiants sont résolus dans le contexte du spectateur avant son accès. Aucun scan ni téléchargement audio supplémentaire. [Utilisation, confidentialité et limites](GUIDE.fr.md).
 
 - Issue #257 : `internal/releaseparse/association.go` et `internal/resolver/resolver.go` partagent la confiance TMDB limitée à la source API Alkodiques vérifiée. Le nom traduit et l'année absente sont tolérés ; les contradictions et contrôles de lecture sont conservés. Les autres sources gardent les règles Ether.
+
+
+## Compatibilité de la synchronisation du 6 décembre 2026
+
+La base Ether intégrée est `7010169d6d54e90d83871fad623fc55f87b0e2dd`. Le modèle amont distingue le contenu des collections de leur placement sur les pages. Remix conserve en plus l'état historique `enabled` et les restrictions `users` : une collection explicitement désactivée ne réapparaît pas dans les bibliothèques et n'est pas reconstruite par le planificateur. Un document amont sans champ `enabled` reste actif.
+
+La préparation des sources FTP et XDCC précède l'analyse de l'URL utilisée pour la lecture HTTP. Le contrôle des destinations reste appliqué à l'origine produite par la source. Le routage MediaFlow et les proxys par source restent disponibles.
+
+Les liens d'avertissement de configuration suivent les redirections vers les pages Remix. Le classement partagé des indexeurs conserve la position des sources masquées dans la catégorie courante. Les versions affichées restent injectées par le build Docker, avec les liens vers Ether et Ether-Remix.
+
+Les tables de quarantaine et le journal des associations sont déclarés dans les migrations de schéma avant toute restauration logique. Une sauvegarde qui les contient peut ainsi être restaurée avant le démarrage des tâches d’audit. Les jetons du propriétaire restent révoqués par la restauration.
+
+Les tâches de musique personnelle, playlists, statistiques, reprise, Scrob, Nuvio et thèmes sont rattachées à `appWork`. `App.Close` annule et attend ces tâches avant de fermer leurs composants et la base, y compris si `Run` n’a jamais été lancé.
