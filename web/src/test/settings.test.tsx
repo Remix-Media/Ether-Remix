@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 describe("Settings", () => {
-  it("fills a proxy suggestion and tests the connection inline", async () => {
+  it("saves a proxy suggestion before testing the persisted connection", async () => {
     const { fake } = renderApp("/server");
     fireEvent.click(await screen.findByLabelText("Send sources through a proxy", {}, WAIT));
     fireEvent.click(screen.getByRole("button", { name: "Common proxy setups" }));
@@ -35,12 +35,16 @@ describe("Settings", () => {
       ),
     );
     expect(screen.getByLabelText("Proxy address")).toHaveValue("http://gluetun:8888");
-    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
-    expect(await screen.findByText("Split tunnel working", {}, WAIT)).toBeVisible();
-    expect(calls(fake, "POST", "/outbound/check")[0]?.body).toMatchObject({
-      enabled: true,
-      url: "http://gluetun:8888",
-    });
+    const test = screen.getByRole("button", { name: "Test connection" });
+    expect(test).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Save changes/ }));
+    await waitFor(() => expect(test).toBeEnabled(), WAIT);
+    expect(fake.state.config.outbound).toMatchObject({ enabled: true, url: "http://gluetun:8888" });
+    fireEvent.click(test);
+    expect(
+      await screen.findByText("The probe and Plex use different IPs.", {}, WAIT),
+    ).toBeVisible();
+    expect(calls(fake, "POST", "/outbound/check")[0]?.body).toBeUndefined();
   });
   it("removes How apps connect from General and saves dedicated app ports on the app page", async () => {
     const general = renderApp("/server", {}, (f) => {

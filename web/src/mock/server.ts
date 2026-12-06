@@ -4687,7 +4687,7 @@ export function createFakeServer(opts: FakeOptions = {}) {
       case "GET /system/load":
         return json(mockSystemLoad(Date.now()));
       case "POST /outbound/check": {
-        const posted = body as { enabled?: boolean; url?: string };
+        const posted = (body ?? state.config.outbound) as { enabled?: boolean; url?: string };
         if (posted?.enabled && posted.url === "http://down") {
           return json({
             sourceError: "proxy did not answer",

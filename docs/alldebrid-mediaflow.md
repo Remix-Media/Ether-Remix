@@ -41,6 +41,8 @@ MediaFlow est facultatif si vous disposez déjà d’un proxy HTTP/HTTPS/SOCKS5 
 
 Le conteneur Remix doit pouvoir joindre le proxy, notamment via un réseau Docker commun pour un nom de service interne. Activez **Services et flux Debrid**, ainsi que **Addons Stremio** pour les flux issus des addons. Sans proxy spécifique à la source, l’option MediaFlow AllDebrid, si activée, reste prioritaire pour les appels qu’elle prend en charge : laissez-la désactivée si vous choisissez uniquement le proxy SSDV2. Un Worker qui relaie seulement l’API n’assure pas le transport de la vidéo.
 
+Le test de connexion dans Général est disponible après enregistrement et utilise la configuration enregistrée côté serveur. Son IP est celle d’une sonde générale : un résultat réussi ne prouve pas qu’AllDebrid emprunte cette route ou accepte cette IP. Les routes AllDebrid enregistrées affichent, pour chaque compte actif, la priorité réelle : proxy du compte, sinon MediaFlow, sinon proxy global avec **Services et flux de débridage** activé. Les exclusions de destinations restent applicables au proxy global. Modifier le formulaire efface le résultat précédent, y compris si le test était encore en cours.
+
 ## Vérifications
 
 1. Vérifiez l’IP de sortie de Gluetun puis celle de MediaFlow (`/proxy/ip`, authentification `api_password` dans l’en-tête). Elles doivent correspondre à la sortie choisie.

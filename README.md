@@ -201,6 +201,8 @@ Les connecteurs torrent, XDCC, FTP/SFTP, aMule et slskd sont désactivés par d�
 
 **Réseau par source** : les flux RSS et PRE peuvent utiliser la sortie globale, une connexion directe, un proxy HTTP/HTTPS/SOCKS5 ou MediaFlow, sans repli direct en cas d’échec. [RSS](docs/pse/RSS.fr.md) · [PRE](docs/pse/PRE.fr.md).
 
+**Diagnostic proxy AllDebrid** : le test de connexion utilise les réglages enregistrés et vérifie uniquement la sonde IP générale. Général affiche la route de chaque compte AllDebrid : proxy du compte, sinon MediaFlow, sinon proxy global si le débridage est activé. Testez ensuite le compte et une lecture. [Guide réseau](docs/alldebrid-mediaflow.md).
+
 <a id="nav-applications-compatibles"></a>
 <a id="applications"></a>
 

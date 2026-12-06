@@ -8,7 +8,7 @@ import {
   Switch,
   toast,
 } from "@braedonsaunders/appkit-ui";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ErrorPanel } from "../../components/feedback";
 import { ListInput, SecretInput } from "../../components/fields";
 import { MoreOptions } from "../../components/ConfigSection";
@@ -87,6 +87,7 @@ export function OutboundInternet({ hidden = false }: { hidden?: boolean }) {
   const [fields, setFields] = useState<Record<string, string>>({});
   const [check, setCheck] = useState<OutboundCheck | null>(null);
   const [checking, setChecking] = useState(false);
+  const checkGeneration = useRef(0);
   const [imported, setImported] = useState(false);
 
   const saveBar = (
@@ -131,13 +132,22 @@ export function OutboundInternet({ hidden = false }: { hidden?: boolean }) {
     );
   }
 
-  const patch = (part: Partial<OutboundConfig>) => setDraft({ ...draft, ...part });
+  const patch = (part: Partial<OutboundConfig>) => {
+    checkGeneration.current++;
+    setCheck(null);
+    setDraft({ ...draft, ...part });
+  };
   const runCheck = async () => {
+    if (dirty || saving || checking) return;
+    const generation = ++checkGeneration.current;
     setChecking(true);
     setCheck(null);
     try {
-      setCheck(await api.checkOutbound(draft));
+      // An empty body makes the server test its persisted configuration.
+      const result = await api.checkOutbound(undefined);
+      if (generation === checkGeneration.current) setCheck(result);
     } catch (e) {
+      if (generation !== checkGeneration.current) return;
       setCheck({
         proxyEnabled: draft.enabled,
         sourceError: e instanceof Error ? e.message : t("Couldn't check the proxy"),
@@ -249,12 +259,27 @@ export function OutboundInternet({ hidden = false }: { hidden?: boolean }) {
           type="button"
           size="sm"
           variant="outline"
-          disabled={checking}
+          disabled={checking || dirty || saving}
           onClick={() => void runCheck()}
         >
           {checking ? t("Checking…") : t("Test connection")}
         </Button>
-        {check ? <CheckResult result={check} /> : null}
+        {dirty && (
+          <p role="status" className="text-sm">
+            {L(
+              "Enregistrez les modifications avant de tester la connexion.",
+              "Save your changes before testing the connection.",
+            )}
+          </p>
+        )}
+        <p className="text-sm text-fg-muted">
+          {L(
+            "Ce test vérifie l’IP de sortie générale enregistrée. Il ne valide ni la connexion AllDebrid ni la lecture d’une vidéo.",
+            "This test checks the saved general exit IP. It does not validate AllDebrid connectivity or video playback.",
+          )}
+        </p>
+        {!dirty && check ? <CheckResult result={check} /> : null}
+        {config.data && <AllDebridRoutes config={config.data} />}
       </div>
       <MoreOptions
         reveal={imported}
@@ -372,16 +397,26 @@ function CheckResult({ result }: { result: OutboundCheck }) {
           ? t("Connection failed")
           : verdict === "off"
             ? t("Proxy is off")
-            : t("Connection successful")}
+            : L("Sonde IP réussie", "IP probe successful")}
       </Badge>
       {result.publishedIp ? <p>{t("Plex publishes {ip}", { ip: result.publishedIp })}</p> : null}
       {result.publishedError ? <p>{result.publishedError}</p> : null}
-      {result.sourceIp ? <p>{t("Sources will use {ip}", { ip: result.sourceIp })}</p> : null}
-      {verdict === "split" ? <p>{t("Split tunnel working")}</p> : null}
+      {result.sourceIp ? (
+        <p>{L("IP de la sonde générale : ", "General probe IP: ") + result.sourceIp}</p>
+      ) : null}
+      {verdict === "split" ? (
+        <p>
+          {L(
+            "La sonde et Plex utilisent deux IP différentes.",
+            "The probe and Plex use different IPs.",
+          )}
+        </p>
+      ) : null}
       {verdict === "same" ? (
         <p>
-          {t(
-            "Sources and Plex are using the same address. A split tunnel should show two different addresses.",
+          {L(
+            "La sonde et Plex utilisent la même IP. Vérifiez les routes enregistrées si vous attendiez une autre sortie.",
+            "The probe and Plex use the same IP. Check the saved routes if you expected a different exit.",
           )}
         </p>
       ) : null}
@@ -391,6 +426,53 @@ function CheckResult({ result }: { result: OutboundCheck }) {
             t("The proxy did not answer. Sources stay off that route until it does.")}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+export function AllDebridRoutes({ config }: { config: EtherConfig }) {
+  const accounts =
+    config.debrid?.providers?.filter((p) => p.enabled && p.kind === "alldebrid") ?? [];
+  if (!accounts.length) return null;
+  const outbound = config.outbound;
+  return (
+    <div className="space-y-2 rounded-lg border border-border p-3 text-sm">
+      <p className="font-medium">{L("Routes AllDebrid enregistrées", "Saved AllDebrid routes")}</p>
+      {accounts.map((account) => (
+        <p key={account.id}>
+          {account.name || "AllDebrid"} :{" "}
+          {account.proxy?.enabled
+            ? L(
+                "proxy du compte prioritaire sur MediaFlow et le proxy global.",
+                "account proxy takes precedence over MediaFlow and the global proxy.",
+              )
+            : outbound?.allDebridMediaFlow?.enabled
+              ? L(
+                  "MediaFlow prioritaire sur le proxy global. L’IP de la sonde ci-dessus ne vérifie pas la sortie de MediaFlow.",
+                  "MediaFlow takes precedence over the global proxy. The probe IP above does not check MediaFlow’s exit.",
+                )
+              : outbound?.enabled
+                ? outbound.debrid
+                  ? L(
+                      "proxy global pour l’API et les flux, sauf les destinations exclues ci-dessous.",
+                      "global proxy for API and streams, except bypassed destinations below.",
+                    )
+                  : L(
+                      "proxy global non utilisé : activez Services et flux de débridage dans Plus d’options si vous souhaitez cette route.",
+                      "global proxy is not used: enable Debrid services and streams under More options to use this route.",
+                    )
+                : L(
+                    "proxy global désactivé ; la connexion suit l’environnement du serveur.",
+                    "global proxy is disabled; the connection follows the server environment.",
+                  )}
+        </p>
+      ))}
+      <p className="text-fg-muted">
+        {L(
+          "Le proxy du compte et MediaFlow se règlent dans Sources > Debrid. Un relais inaccessible provoque une erreur, sans repli direct. Testez aussi le compte dans Sources > Debrid, puis une lecture réelle.",
+          "Configure the account proxy and MediaFlow under Sources > Debrid. An unreachable relay fails without direct fallback. Also test the account under Sources > Debrid, then actual playback.",
+        )}
+      </p>
     </div>
   );
 }

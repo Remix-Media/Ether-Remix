@@ -201,6 +201,8 @@ Torrent, XDCC, FTP/SFTP, aMule and slskd connectors are off by default. **Priori
 
 **Per-source networking**: RSS and PRE feeds can use the global route, a direct connection, an HTTP/HTTPS/SOCKS5 proxy or MediaFlow, without direct fallback on failure. [RSS](docs/pse/RSS.en.md) · [PRE](docs/pse/PRE.en.md).
 
+**AllDebrid proxy diagnostics**: the connection test uses saved settings and checks only the general IP probe. General displays each AllDebrid account route: account proxy, otherwise MediaFlow, otherwise the global proxy when debrid routing is enabled. Then test the account and actual playback. [Network guide](docs/alldebrid-mediaflow.md).
+
 <a id="nav-compatible-apps"></a>
 <a id="apps"></a>
 <a id="applications"></a>

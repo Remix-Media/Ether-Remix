@@ -68,15 +68,8 @@ describe("authenticated proxy import", () => {
     expect(address).toHaveValue("http://ssdv2-vpn-example:8888");
     expect(await screen.findByLabelText("Username")).toHaveValue("relay");
     fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
-    await waitFor(() =>
-      expect(check).toHaveBeenCalledWith(
-        expect.objectContaining({
-          username: "relay",
-          password: "test@password",
-          allDebridMediaFlow: outbound.allDebridMediaFlow,
-        }),
-      ),
-    );
+    expect(check).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() =>
       expect(put).toHaveBeenCalledWith(
