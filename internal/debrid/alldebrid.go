@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -41,10 +42,12 @@ const (
 )
 
 type allDebrid struct {
-	pace *accountPacer
-	key  string
-	opts ProviderOptions
-	list listCache
+	diagnosticMu    sync.Mutex
+	diagnosticAfter time.Time
+	pace            *accountPacer
+	key             string
+	opts            ProviderOptions
+	list            listCache
 }
 
 func newAllDebrid(key string, opts ProviderOptions) *allDebrid {
@@ -82,6 +85,7 @@ func (p *allDebrid) do(ctx context.Context, r apiRequest) (json.RawMessage, erro
 }
 
 func (p *allDebrid) request(ctx context.Context, r apiRequest) (json.RawMessage, error) {
+	ctx = egress.SnapshotRoute(egress.WithAllDebrid(ctx))
 	if r.query == nil {
 		r.query = url.Values{}
 	}
@@ -107,11 +111,21 @@ func (p *allDebrid) request(ctx context.Context, r apiRequest) (json.RawMessage,
 		}
 		return env.Data, nil
 	}
-	if derr != nil && status >= 200 && status < 300 {
+	plainRefusal := derr != nil && strings.Contains(strings.ToLower(string(body)), "servers are not allowed")
+	if derr != nil && status >= 200 && status < 300 && !plainRefusal {
 		return nil, derr
 	}
-	logProviderResponse(ctx, p.key, status, env.Error.Code, env.Error.Message)
-	return nil, adRequestError(r.path, status, env.Error.Code, cleanDiagnostic(env.Error.Message, p.key))
+	message := cleanDiagnostic(env.Error.Message, p.key)
+	// Some relays flatten the API error into a plain-text response.
+	if plainRefusal {
+		env.Error.Code = "NO_SERVER"
+		message = "Servers are not allowed to use this feature"
+	}
+	if env.Error.Code == "NO_SERVER" || strings.Contains(strings.ToLower(message), "servers are not allowed") {
+		message = "NO_SERVER : " + p.refusedIPDiagnostic(ctx) + ": " + message
+	}
+	logProviderResponse(ctx, p.key, status, env.Error.Code, message)
+	return nil, adRequestError(r.path, status, env.Error.Code, message)
 }
 
 func adRequestError(path string, status int, code, msg string) error {

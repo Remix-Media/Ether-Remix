@@ -26,8 +26,23 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-06-hydranos-client",
+    id: "2026-12-06-proxy-diagnostic-alldebrid",
     version: "current",
+    date: "2026-12-06",
+    title: [
+      "AllDebrid : IP de sortie et diagnostic proxy",
+      "AllDebrid: exit IP and proxy diagnostics",
+    ],
+    items: [
+      [
+        "Le test réseau exige d’enregistrer les réglages et distingue la sonde IP générale de la connexion AllDebrid. Les routes de chaque compte affichent la priorité du proxy du compte, de MediaFlow ou du proxy global, ainsi que l’exclusion du débridage. Un ancien résultat disparaît dès une modification. Lors d’un refus NO_SERVER, l’historique conserve aussi l’IP de sortie mesurée sur la route API, son horodatage et la route utilisée, ou indique que la mesure a échoué.",
+        "The network test requires saved settings and distinguishes the general IP probe from AllDebrid connectivity. Each account shows account-proxy, MediaFlow or global-proxy priority, including excluded debrid traffic. Editing clears previous results. For NO_SERVER refusals, history also retains the exit IP measured on the API route, its timestamp and route, or reports that measurement was unavailable.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-06-hydranos-client",
+    version: "0.2.37-remix.194.1",
     date: "2026-12-06",
     title: ["Hydranos dans les clients BitTorrent", "Hydranos in BitTorrent clients"],
     items: [

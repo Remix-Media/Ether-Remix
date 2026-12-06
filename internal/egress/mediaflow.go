@@ -66,7 +66,7 @@ func (t *mediaFlowTransport) RoundTrip(req *http.Request) (*http.Response, error
 	if _, explicit := sourceProxy(req.Context()); explicit {
 		return t.base.RoundTrip(req)
 	}
-	cfg := Current().MediaFlow
+	cfg := requestPolicy(req).MediaFlow
 	forced, _ := req.Context().Value(allDebridContextKey{}).(bool)
 	if !cfg.Enabled || (!forced && !IsAllDebridHost(req.URL.Hostname())) {
 		return t.base.RoundTrip(req)

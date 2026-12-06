@@ -2196,7 +2196,6 @@
   "m_0643a12e17aa72": "Tämä laitteisto ei ilmoita tätä",
   "m_0643a740c5f9c9": "Seuraava jakso alkaa nopeasti tavallisessa kodissa.",
   "m_064453b3cc3482": "Instanssi",
-  "m_0645266cccce67": "Jaettu tunneli toimii",
   "m_06475ac8d34b84": "Ether {version}",
   "m_064a1ab5bd5313": "Omaksu klusterin identiteetti, katselijat ja asetukset. Tämän palvelimen olemassa olevaa historiaa ei yhdistetä.",
   "m_064a89e6bb3e31": "Paikallinen portti, välimuistipolut ja transkoodausasetukset pysyvät tällä koneella. Alkuperäinen SQLite-tietokanta pysyy datahakemistossasi.",
@@ -2396,7 +2395,6 @@
   "m_06dd435866d846": "Suoratoistopalvelut",
   "m_06dea04cfc1d12": "Usenet (Newznab)",
   "m_06deba0b5ab978": "Estetty",
-  "m_06decc4acd7c82": "Lähteet käyttävät osoitetta {ip}",
   "m_06df4abeb859c2": {
     "one": "{count} kanava · ei vielä yhtään käytössä",
     "other": "{count} kanavaa · ei vielä yhtään käytössä"
@@ -3369,7 +3367,6 @@
   "m_09bc1acd36ca4a": "Arvoa ei tarvita",
   "m_09bc4612d6a113": "Valitse laitteet tai sovellukset",
   "m_09bcb524cf9150": "Sisältää käännösvirheitä",
-  "m_09bcf86e4a05a4": "Yhteys onnistui",
   "m_09bfaed1f837c2": "Määritys",
   "m_09bfc7da7429b3": "Hallitse SubDLia",
   "m_09bfd82959f8d2": "Sisäänrakennettu",
@@ -3920,7 +3917,6 @@
   },
   "m_0b46dbaeba1f0b": "{date}: kuukausi",
   "m_0b47933c7ed907": "Käytössä kohteissa",
-  "m_0b47cf3dcec330": "Lähteet ja Plex käyttävät samaa osoitetta. Jaetun tunnelin pitäisi näyttää kaksi eri osoitetta.",
   "m_0b4bb06005a237": "Tilit, joilla voit kirjautua.",
   "m_0b4c26c4337897": "Säilytä enintään",
   "m_0b4c807f3ccdc0": "Ota tilisi käyttöön täällä: {link}",

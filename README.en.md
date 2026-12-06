@@ -201,6 +201,8 @@ Torrent, XDCC, FTP/SFTP, aMule and slskd connectors are off by default. **Priori
 
 **Per-source networking**: RSS and PRE feeds can use the global route, a direct connection, an HTTP/HTTPS/SOCKS5 proxy or MediaFlow, without direct fallback on failure. [RSS](docs/pse/RSS.en.md) · [PRE](docs/pse/PRE.en.md).
 
+**AllDebrid proxy diagnostics**: the connection test uses saved settings and checks only the general IP probe. General displays each AllDebrid account route: account proxy, otherwise MediaFlow, otherwise the global proxy when debrid routing is enabled. Then test the account and actual playback. [Network guide](docs/alldebrid-mediaflow.md). On an AllDebrid NO_SERVER refusal, Activity > History retains the exit IP measured on the API route, its timestamp and route (or an unavailable result). This probe does not confirm the IP seen by AllDebrid; old refusals are not retroactively enriched.
+
 <a id="nav-compatible-apps"></a>
 <a id="apps"></a>
 <a id="applications"></a>

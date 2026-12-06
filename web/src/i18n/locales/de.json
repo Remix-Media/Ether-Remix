@@ -2196,7 +2196,6 @@
   "m_0643a12e17aa72": "Von dieser Hardware nicht gemeldet",
   "m_0643a740c5f9c9": "Die nächste Folge startet in einem normalen Haushalt schnell.",
   "m_064453b3cc3482": "Instanz",
-  "m_0645266cccce67": "Geteilter Tunnel funktioniert",
   "m_06475ac8d34b84": "Ether {version}",
   "m_064a1ab5bd5313": "Übernimm Identität, Zuschauer und Einstellungen des Clusters. Der bestehende Verlauf dieses Servers wird nicht zusammengeführt.",
   "m_064a89e6bb3e31": "Lokaler Port, Cache-Pfade und Transkodierungseinstellungen bleiben auf diesem Rechner. Die ursprüngliche SQLite-Datenbank bleibt in deinem Datenverzeichnis.",
@@ -2396,7 +2395,6 @@
   "m_06dd435866d846": "Streaming-Dienste",
   "m_06dea04cfc1d12": "Usenet (Newznab)",
   "m_06deba0b5ab978": "Gesperrt",
-  "m_06decc4acd7c82": "Quellen verwenden {ip}",
   "m_06df4abeb859c2": {
     "one": "{count} Kanal · noch keiner in Verwendung",
     "other": "{count} Kanäle · noch keiner in Verwendung"
@@ -3369,7 +3367,6 @@
   "m_09bc1acd36ca4a": "Kein Wert nötig",
   "m_09bc4612d6a113": "Geräte oder Apps wählen",
   "m_09bcb524cf9150": "Hat Kompilierfehler",
-  "m_09bcf86e4a05a4": "Verbindung erfolgreich",
   "m_09bfaed1f837c2": "Definition",
   "m_09bfc7da7429b3": "SubDL verwalten",
   "m_09bfd82959f8d2": "Integriert",
@@ -3920,7 +3917,6 @@
   },
   "m_0b46dbaeba1f0b": "{date}: Monat",
   "m_0b47933c7ed907": "Verwendet von",
-  "m_0b47cf3dcec330": "Quellen und Plex verwenden dieselbe Adresse. Ein geteilter Tunnel sollte zwei verschiedene Adressen zeigen.",
   "m_0b4bb06005a237": "Konten, mit denen du dich anmelden kannst.",
   "m_0b4c26c4337897": "Höchstens behalten",
   "m_0b4c807f3ccdc0": "Richte hier dein Konto ein: {link}",

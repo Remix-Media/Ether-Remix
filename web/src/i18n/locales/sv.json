@@ -2196,7 +2196,6 @@
   "m_0643a12e17aa72": "Rapporteras inte av den här hårdvaran",
   "m_0643a740c5f9c9": "Nästa avsnitt startar snabbt i ett vanligt hushåll.",
   "m_064453b3cc3482": "Instans",
-  "m_0645266cccce67": "Delad tunnel fungerar",
   "m_06475ac8d34b84": "Ether {version}",
   "m_064a1ab5bd5313": "Ta över klustrets identitet, tittare och inställningar. Den här serverns befintliga historik slås inte ihop.",
   "m_064a89e6bb3e31": "Lokal port, cachesökvägar och omkodningsinställningar finns kvar på den här maskinen. Den ursprungliga SQLite-databasen ligger kvar i din datakatalog.",
@@ -2396,7 +2395,6 @@
   "m_06dd435866d846": "Streamingtjänster",
   "m_06dea04cfc1d12": "Usenet (Newznab)",
   "m_06deba0b5ab978": "Spärrad",
-  "m_06decc4acd7c82": "Källor använder {ip}",
   "m_06df4abeb859c2": {
     "one": "{count} kanal · inte i bruk än",
     "other": "{count} kanaler · ingen i bruk än"
@@ -3369,7 +3367,6 @@
   "m_09bc1acd36ca4a": "Inget värde behövs",
   "m_09bc4612d6a113": "Välj enheter eller appar",
   "m_09bcb524cf9150": "Har kompileringsfel",
-  "m_09bcf86e4a05a4": "Anslutningen lyckades",
   "m_09bfaed1f837c2": "Definition",
   "m_09bfc7da7429b3": "Hantera SubDL",
   "m_09bfd82959f8d2": "Inbyggd",
@@ -3920,7 +3917,6 @@
   },
   "m_0b46dbaeba1f0b": "{date}: månad",
   "m_0b47933c7ed907": "Används av",
-  "m_0b47cf3dcec330": "Källor och Plex använder samma adress. En delad tunnel ska visa två olika adresser.",
   "m_0b4bb06005a237": "Konton som kan logga in som du.",
   "m_0b4c26c4337897": "Behåll högst",
   "m_0b4c807f3ccdc0": "Skapa ditt konto här: {link}",
