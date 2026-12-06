@@ -161,7 +161,11 @@ export function LocalMedia() {
           <div>
             <strong>{r.name}</strong>
             <span className="ml-2 text-xs text-fg-muted">
-              {r.kind === "audiobook" ? L("Livres audio", "Audiobooks") : r.kind === "audio" ? L("Musique", "Music") : L("Vidéos", "Videos")}
+              {r.kind === "audiobook"
+                ? L("Livres audio", "Audiobooks")
+                : r.kind === "audio"
+                  ? L("Musique", "Music")
+                  : L("Vidéos", "Videos")}
             </span>
             <p className="break-all text-sm text-fg-muted">{r.path}</p>
             {r.kind === "video" && <LocalDestinations rootId={r.id} />}
