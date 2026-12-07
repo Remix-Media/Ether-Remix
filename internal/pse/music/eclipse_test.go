@@ -157,6 +157,71 @@ func TestEclipseCheck(t *testing.T) {
 	}
 }
 
+// Exercise the real transport: a custom RoundTripper would not add Go's
+// default User-Agent, and would miss the incompatibility seen on Ricky.
+func TestEclipseStandardUserAgent(t *testing.T) {
+	for _, http2 := range []bool{false, true} {
+		name := "HTTP1"
+		if http2 {
+			name = "HTTP2"
+		}
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+			addon := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if !strings.HasPrefix(r.UserAgent(), "Go-http-client/") {
+					t.Errorf("unexpected User-Agent: %q", r.UserAgent())
+					http.Error(w, "client refused", http.StatusForbidden)
+					return
+				}
+				if r.Header.Get("Accept") != "application/json" || r.URL.Query().Get("token") != "test-token" {
+					t.Errorf("lost JSON accept header or addon token")
+				}
+				if http2 && r.ProtoMajor != 2 {
+					t.Errorf("protocol = %s, want HTTP/2", r.Proto)
+				}
+				switch r.URL.Path {
+				case "/u/test/manifest.json":
+					_, _ = io.WriteString(w, `{"resources":["search","stream"]}`)
+				case "/u/test/search":
+					_, _ = io.WriteString(w, `{"tracks":[{"id":"42","title":"One More Time","artist":"Daft Punk","duration":320}]}`)
+				case "/u/test/stream/42":
+					_, _ = io.WriteString(w, `{"url":"https://audio.example/42.flac","format":"flac"}`)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			addon.EnableHTTP2 = http2
+			addon.StartTLS()
+			t.Cleanup(addon.Close)
+			e := NewEclipse([]string{addon.URL + "/u/test/manifest.json?token=test-token"}, addon.Client())
+			if err := e.Check(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			stream, err := e.Resolve(context.Background(), Track{ID: 42, Title: "One More Time", Artist: Artist{Name: "Daft Punk"}, Duration: 320})
+			if err != nil || stream.URL != "https://audio.example/42.flac" {
+				t.Fatalf("Resolve = %+v, %v", stream, err)
+			}
+			if calls.Load() != 3 {
+				t.Fatalf("requests = %d, want manifest, search and stream", calls.Load())
+			}
+		})
+	}
+}
+
+func TestEclipseForbiddenIsNotRetried(t *testing.T) {
+	var calls atomic.Int32
+	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(addon.Close)
+	err := NewEclipse([]string{addon.URL + "/manifest.json"}, addon.Client()).Check(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "403") || calls.Load() != 1 {
+		t.Fatalf("Check = %v, requests = %d; want one explicit 403", err, calls.Load())
+	}
+}
+
 func TestDeezerEclipseSubsonic(t *testing.T) {
 	db, err := store.OpenMemory(context.Background())
 	if err != nil {

@@ -216,7 +216,11 @@ Dans **Ether-Remix → Sources → Streaming musical → Sources communautaires 
 | SoundCloud Eclipse | `PSE_MUSIC_SOUNDCLOUD_URL` |
 | SoundCloud Ricky | `PSE_MUSIC_SOUNDCLOUD_RICKY_URL` |
 
-Les sources dédiées sont essayées dans cet ordre, après les liens Eclipse libres et avant les comptes debrid. Le catalogue reste Deezer ; les titres absents ou sans correspondance fiable ne sont pas lus. **Tester** contrôle le manifest et le catalogue, **Tester les sources** vérifie les premiers octets audio. Ni un manifest valide ni la mention FLAC ne garantissent une lecture complète ou du Hi-Res.
+Les sources dédiées sont essayées dans cet ordre, après les liens Eclipse libres et avant les comptes debrid. Le catalogue reste Deezer ; les titres absents ou sans correspondance fiable ne sont pas lus.
+
+Les appels Eclipse au manifeste, à la recherche et à la résolution de flux utilisent le User-Agent standard de Go (`Go-http-client/1.1` avec le transport fourni). L'identifiant personnalisé Ether-Remix provoquait un HTTP 403 chez certains hébergeurs. Ce réglage ne modifie ni le proxy ni les routes réseau. Un refus 403 reste une erreur, sans nouvel essai sous une autre identité. Un manifeste joignable ne garantit pas que la recherche ou la lecture sera autorisée.
+
+**Tester** contrôle le manifest et le catalogue, **Tester les sources** vérifie les premiers octets audio. Ni un manifest valide ni la mention FLAC ne garantissent une lecture complète ou du Hi-Res.
 
 **Suivi des adresses :** `PSE_MUSIC_ADDON_REGISTRY=on` par défaut, consultation du registre public Eclipse toutes les 6 h lorsque la musique est active. Le bouton d’actualisation fonctionne aussi si le suivi automatique est désactivé (limité à une tentative par minute). Les liens publics sont conservés en base pour les redémarrages et les pannes. Un changement par rapport à l’adresse fournie avec Ether-Remix est signalé : vérifiez le fournisseur avant de recréer votre lien. Aucun manifest personnel n’est modifié automatiquement. Les fournisseurs absents du registre gardent leur dernière adresse connue. Pas de surveillance Discord.
 

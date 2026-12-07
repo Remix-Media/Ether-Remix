@@ -216,7 +216,11 @@ Under **Ether-Remix → Sources → Music streaming → Eclipse community source
 | SoundCloud Eclipse | `PSE_MUSIC_SOUNDCLOUD_URL` |
 | SoundCloud Ricky | `PSE_MUSIC_SOUNDCLOUD_RICKY_URL` |
 
-Dedicated sources run in this order, after custom Eclipse links and before debrid accounts. The catalogue remains Deezer’s; missing or uncertain matches are not played. **Test** checks the manifest and catalogue; **Test sources** checks the first audio bytes. Neither a valid manifest nor a FLAC label guarantees full playback or Hi-Res.
+Dedicated sources run in this order, after custom Eclipse links and before debrid accounts. The catalogue remains Deezer’s; missing or uncertain matches are not played.
+
+Eclipse manifest, search and stream-resolution calls use Go's standard User-Agent (`Go-http-client/1.1` with the supplied transport). The custom Ether-Remix identifier caused HTTP 403 responses on some hosts. This does not change proxy settings or network routes. A 403 remains an error, without retrying under another identity. A reachable manifest does not guarantee that search or playback is authorized.
+
+**Test** checks the manifest and catalogue; **Test sources** checks the first audio bytes. Neither a valid manifest nor a FLAC label guarantees full playback or Hi-Res.
 
 **Address tracking:** `PSE_MUSIC_ADDON_REGISTRY=on` by default, checking the public Eclipse registry every 6 hours while music is active. The refresh button also works when automatic checks are disabled (at most one attempt per minute). Public links are cached in the database across restarts and outages. Changes from the address shipped with Ether-Remix are flagged: verify the provider before recreating your link. Personal manifests are never changed automatically. Providers absent from the registry retain their last known address. No Discord monitoring.
 
