@@ -27,7 +27,7 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 - **Alongside your setup**: Remix can coexist with an existing Plex, Jellyfin or Emby server.
 - **Depending on your sources**: some connectors write to disk. A catalogue entry does not guarantee playback.
 
-- **Alkodiques**: source-guaranteed French audio, TMDB association with contradiction checks, retained-file counts and rejection reasons. Previous rejections are automatically reconsidered. [Details](docs/pse/ALKODIQUES.fr.md).
+- **Alkodiques**: source-guaranteed French audio, TMDB association with contradiction checks (an episode number established by title prevails over the filename, with an up-to-date StreamFusion), retained-file counts and rejection reasons. Previous rejections are automatically reconsidered. [Details](docs/pse/ALKODIQUES.fr.md).
 
 - **Addic7ed subtitles**: TV episodes with your account, encrypted browser session, language and release matching, caching and limit handling. [Setup](docs/pse/ADDIC7ED.en.md).
 

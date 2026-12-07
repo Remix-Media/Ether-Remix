@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-06-subsense-search",
+    id: "2026-12-07-alko-episode-numbering",
     version: "current",
+    date: "2026-12-07",
+    title: ["Plus d'épisodes Alkodiques retenus", "More Alkodiques episodes retained"],
+    items: [
+      [
+        "Quand StreamFusion indique que l'épisode a été identifié par son titre ou par une numérotation alternative, ce numéro l'emporte sur celui écrit dans le nom du fichier. Nécessite une version de StreamFusion qui transmet cette information ; sinon rien ne change. La première synchronisation après la mise à jour relit tout le catalogue.",
+        "When StreamFusion reports that an episode was identified by its title or an alternative numbering, that number prevails over the one in the filename. Requires a StreamFusion version that sends this information; otherwise nothing changes. The first sync after updating re-reads the whole catalog.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-06-subsense-search",
+    version: "0.2.37-remix.198.1",
     date: "2026-12-06",
     title: ["Recherche de sous-titres avec SubSense", "Subtitle search with SubSense"],
     items: [
