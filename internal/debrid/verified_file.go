@@ -32,6 +32,11 @@ func (s *Service) acquireFile(ctx context.Context, r core.Release) ([]byte, erro
 		r.Target = nil
 	}
 	if p, ok := s.reusablePayload(ctx, r); ok && p.VerifiedFile && p.Link == r.StreamURL {
+		// PSE-HOOK: un accès mémorisé peut précéder le numéro fourni.
+		p.AlkoSeason, p.AlkoEpisode = r.AlkoSeason, r.AlkoEpisode
+		if r.AlkoEpisode > 0 {
+			p.Target = nil
+		}
 		p, err := s.Refresh(ctx, p, false)
 		if err != nil {
 			return nil, err
