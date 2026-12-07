@@ -1,3 +1,7 @@
+**SubSense**: under Playback > Subtitles, add the personal manifest from the [public instance](https://subsense.nepiraw.com/) or your [self-hosted server](https://github.com/NepiRaw/Stremio-SubSense). Searches existing movie and series subtitles, without creation or translation; SubMaker remains independent. [Setup](docs/pse/SUBSENSE.fr.md).
+
+**Hydranos**: under Sources > BitTorrent clients, links to the official project and the fork with options appear below the client description.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/ether-remix-signature-dark.svg">
@@ -67,7 +71,7 @@ Screenshots from a real installation with its configured sources and libraries.
 - **Movies, shows, anime, concerts and stage performances**: one catalogue in the applications you already use.
 - **Languages and quality**: VF, VFF, VFQ, MULTi and VOSTFR exceptions; profiles per library or collection, resolution, codecs, HDR and size.
 - **Filtered catalogues**: “playable only” mode, Alkodiques libraries and visibility rules for each library.
-- **Subtitles**: external providers and optional French translation with SubMaker.
+- **Subtitles**: search existing files with SubSense (public or self-hosted instance), external providers and optional French translation with SubMaker.
 
 ### <img src="docs/assets/icons/books.svg" width="24" height="24" alt=""> Build your libraries and home screen
 

@@ -1,3 +1,5 @@
+import { Subsense } from "./Subsense";
+import { HydranosHelp } from "./HydranosHelp";
 import { PeerStatus } from "./PeerStatus";
 import { ReleaseLibraryDashboard } from "./ReleaseLibraryDashboard";
 import { DiscoveryCardsSetup } from "./DiscoveryCardsSetup";
@@ -578,10 +580,18 @@ function PseSettings() {
           ) : null}
           {tab === "lecture" && view === "vostfr" ? <VostfrTitles /> : null}
           {tab === "lecture" && view === "soustitres" ? (
-            <CollapsibleBlock title="SubMaker" id="submaker-integration">
-              {current.features.filter((f) => f.id === "submaker").map((f) => renderFeature(f))}
-              <Submaker />
-            </CollapsibleBlock>
+            <>
+              <CollapsibleBlock
+                title={L("SubSense : recherche de sous-titres", "SubSense: subtitle search")}
+                id="subsense-integration"
+              >
+                <Subsense />
+              </CollapsibleBlock>
+              <CollapsibleBlock title="SubMaker" id="submaker-integration">
+                {current.features.filter((f) => f.id === "submaker").map((f) => renderFeature(f))}
+                <Submaker />
+              </CollapsibleBlock>
+            </>
           ) : null}
           {tab === "lecture" && view === "qualite" ? (
             <>
@@ -798,6 +808,7 @@ function FeatureSection({
   return (
     <div id={`pse-${feature.id}`}>
       <SettingsSection title={T(feature.title)} description={T(feature.description)}>
+        {feature.id === "torrent" ? <HydranosHelp /> : null}
         {feature.id !== "music" || placement === "content" ? (
           <StatusLine feature={feature} />
         ) : null}

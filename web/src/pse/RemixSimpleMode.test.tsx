@@ -563,3 +563,32 @@ it.each([false, true])("conserve les deux accès RSS en mode expert=%s", (expert
     groups.filter((g) => g.items.some((i) => i.href === "/rss-catalogues")).map((g) => g.label),
   ).toEqual(["Remix", "Library"]);
 });
+
+it("place les liens Hydranos sous la description des clients BitTorrent", async () => {
+  window.localStorage.setItem("remix.mode", "expert");
+  apiFetch.mockResolvedValue({
+    features: [
+      {
+        id: "torrent",
+        title: { fr: "Clients BitTorrent", en: "BitTorrent clients" },
+        description: { fr: "Description des clients", en: "Client description" },
+        fields: [],
+      },
+    ],
+  });
+  render(page("/remix/sources?source=torrent"));
+  const official = await screen.findByRole("link", { name: "Hydranos" });
+  const section = document.getElementById("pse-torrent")!;
+  expect(section).toContainElement(official);
+  expect(official).toHaveAttribute("href", "https://github.com/Kheopsian/Hydranos");
+  expect(within(section).getByRole("link", { name: "Fork avec options." })).toHaveAttribute(
+    "href",
+    "https://github.com/Aerya/Hydranos",
+  );
+  const description = within(section).getByText("Description des clients");
+  expect(
+    description.compareDocumentPosition(official) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.getAllByRole("link", { name: "Hydranos" })).toHaveLength(1);
+  expect(screen.queryByText(/VPN par moteur/)).toBeNull();
+});
