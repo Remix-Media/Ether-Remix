@@ -120,7 +120,8 @@ func (e *Eclipse) getJSON(ctx context.Context, u string) (any, error) {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "Ether-Remix/1.0 (+https://github.com/Remix-Media/Ether-Remix)")
+	// Keep net/http's standard User-Agent: some Eclipse hosts reject the
+	// custom Ether-Remix identifier even on their public setup page.
 	res, err := e.http.Do(req)
 	if err != nil {
 		var ue *url.Error

@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-07-activity-source-provider",
+    id: "2026-12-07-eclipse-http-compatibility",
     version: "current",
+    date: "2026-12-07",
+    title: ["Compatibilité HTTP des addons Eclipse", "Eclipse addon HTTP compatibility"],
+    items: [
+      [
+        "Les appels aux manifestes, recherches et résolutions de flux Eclipse utilisent l'identifiant HTTP standard de Go pour éviter les refus liés à l'ancien identifiant personnalisé sur certains hébergements. Les réglages de proxy et de réseau sont conservés.",
+        "Eclipse manifest, search and stream-resolution requests use Go's standard HTTP identifier to avoid rejections caused by the former custom identifier on some hosts. Proxy and network settings are preserved.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-07-activity-source-provider",
+    version: "0.2.37-remix.200.1",
     date: "2026-12-07",
     title: ["Source et débrideur des lectures", "Playback source and debrid service"],
     items: [
