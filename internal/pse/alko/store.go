@@ -52,8 +52,13 @@ CREATE TABLE pse_alko_checked(
 );
 `)
 	store.Register("pse_alko", 2, `ALTER TABLE pse_alko_files ADD COLUMN pub_reason TEXT NOT NULL DEFAULT '';`)
-	store.Register("pse_alko", 3, `ALTER TABLE pse_alko_files ADD COLUMN verified_by TEXT NOT NULL DEFAULT '';`)
+	store.Register("pse_alko", 3, `ALTER TABLE pse_alko_files ADD COLUMN verified_by TEXT NOT NULL DEFAULT '';`+rereadSQL)
 }
+
+// rereadSQL fait relire tout le catalogue à la prochaine synchronisation, pour
+// remplir une colonne ajoutée : l'époque mémorisée ne correspond plus à aucune
+// époque de SFR. Le repère reste, le miroir est donc toujours tenu pour rempli.
+const rereadSQL = `UPDATE pse_state SET v='-1' WHERE k='alko_epoch';`
 
 // Valeurs de pub.
 const (
