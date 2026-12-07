@@ -75,7 +75,10 @@ type Payload struct {
 	// from an authority the provider never approved.
 	OnReplayEdge bool                `json:"onReplayEdge,omitempty"`
 	Target       *core.ReleaseTarget `json:"target,omitempty"`
-	Release      string              `json:"release,omitempty"` // release name, for logs
+	// PSE-HOOK: voir core.Release.AlkoEpisode.
+	AlkoSeason  int    `json:"alkoSeason,omitempty"`
+	AlkoEpisode int    `json:"alkoEpisode,omitempty"`
+	Release     string `json:"release,omitempty"` // release name, for logs
 	// Direct HTTP streams (Kind KindHTTP, direct.go): Link is the addon's
 	// stream link, Headers the request headers it requires and Origin the
 	// owner-configured addon origin. Link and Headers can carry the

@@ -663,7 +663,7 @@ func toRow(e Element) (row, bool) {
 		strings.TrimSpace(e.Filename) == "" || !core.ValidAllDebridFileURL(e.SourceURL) {
 		return row{}, false
 	}
-	r := row{ID: id, Kind: e.Kind, TMDB: e.TMDB, Filename: e.Filename, Size: e.Filesize, Fingerprint: e.Fingerprint, SyncedAt: e.SyncedAt}
+	r := row{ID: id, Kind: e.Kind, TMDB: e.TMDB, Filename: e.Filename, Size: e.Filesize, Fingerprint: e.Fingerprint, SyncedAt: e.SyncedAt, VerifiedBy: e.VerifiedBy}
 	if e.Kind == "episode" {
 		if e.Season != nil {
 			r.Season = *e.Season
@@ -673,7 +673,7 @@ func toRow(e Element) (row, bool) {
 		}
 	}
 	r.Info, r.Langs = parseMediaInfo(e.MediaInfo)
-	r.Hash = contentHash(Element{PlaybackID: id, Kind: e.Kind, TMDB: e.TMDB, Filename: e.Filename, Filesize: e.Filesize, Fingerprint: e.Fingerprint, SourceURL: e.SourceURL, MediaInfo: e.MediaInfo}, r.Season, r.Episode)
+	r.Hash = contentHash(Element{PlaybackID: id, Kind: e.Kind, TMDB: e.TMDB, Filename: e.Filename, Filesize: e.Filesize, Fingerprint: e.Fingerprint, SourceURL: e.SourceURL, MediaInfo: e.MediaInfo, VerifiedBy: e.VerifiedBy}, r.Season, r.Episode)
 	return r, true
 }
 
@@ -732,7 +732,7 @@ func (s *Service) apply(ctx context.Context, elems []Element, gen int64) error {
 	}
 	files := make([]releasedb.AlkoFile, len(changed))
 	for i, r := range changed {
-		files[i] = releasedb.AlkoFile{ID: r.ID, Kind: r.Kind, Name: r.Filename, URL: urls[r.ID], Size: r.Size, TMDB: r.TMDB, Season: r.Season, Episode: r.Episode}
+		files[i] = releasedb.AlkoFile{ID: r.ID, Kind: r.Kind, Name: r.Filename, URL: urls[r.ID], Size: r.Size, TMDB: r.TMDB, Season: r.Season, Episode: r.Episode, VerifiedBy: r.VerifiedBy}
 	}
 	return s.publish(ctx, files, prior)
 }
@@ -910,7 +910,7 @@ func (s *Service) catchUp(ctx context.Context) error {
 					if err != nil {
 						continue
 					}
-					files = append(files, releasedb.AlkoFile{ID: r.ID, Kind: r.Kind, Name: r.Filename, URL: url, Size: r.Size, TMDB: r.TMDB, Season: r.Season, Episode: r.Episode})
+					files = append(files, releasedb.AlkoFile{ID: r.ID, Kind: r.Kind, Name: r.Filename, URL: url, Size: r.Size, TMDB: r.TMDB, Season: r.Season, Episode: r.Episode, VerifiedBy: r.VerifiedBy})
 				}
 				if err := s.publish(ctx, files, prior); err != nil {
 					return err

@@ -27,7 +27,7 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 - **Avec votre installation** : Remix peut coexister avec un serveur Plex, Jellyfin ou Emby existant.
 - **Selon vos sources** : certains connecteurs écrivent sur disque. Un titre au catalogue ne garantit pas sa lecture.
 
-- **Alkodiques** : VF garantie par la source, rapprochement par TMDB avec contrôle des contradictions, suivi des fichiers retenus et des motifs de rejet. Les anciens rejets sont réévalués automatiquement. [Détails](docs/pse/ALKODIQUES.fr.md).
+- **Alkodiques** : VF garantie par la source, rapprochement par TMDB avec contrôle des contradictions (le numéro d'épisode établi par le titre l'emporte sur celui du nom, avec un StreamFusion à jour), suivi des fichiers retenus et des motifs de rejet. Les anciens rejets sont réévalués automatiquement. [Détails](docs/pse/ALKODIQUES.fr.md).
 
 - **Sous-titres Addic7ed** : séries avec votre compte, session navigateur chiffrée, recherche par langue et version, cache et gestion des limites. [Configuration](docs/pse/ADDIC7ED.fr.md).
 

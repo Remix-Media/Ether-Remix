@@ -52,7 +52,13 @@ CREATE TABLE pse_alko_checked(
 );
 `)
 	store.Register("pse_alko", 2, `ALTER TABLE pse_alko_files ADD COLUMN pub_reason TEXT NOT NULL DEFAULT '';`)
+	store.Register("pse_alko", 3, `ALTER TABLE pse_alko_files ADD COLUMN verified_by TEXT NOT NULL DEFAULT '';`+rereadSQL)
 }
+
+// rereadSQL fait relire tout le catalogue à la prochaine synchronisation, pour
+// remplir une colonne ajoutée : l'époque mémorisée ne correspond plus à aucune
+// époque de SFR. Le repère reste, le miroir est donc toujours tenu pour rempli.
+const rereadSQL = `UPDATE pse_state SET v='-1' WHERE k='alko_epoch';`
 
 // Valeurs de pub.
 const (
@@ -86,6 +92,7 @@ type row struct {
 	PubSig      string
 	RelID       string
 	TitleKey    int64
+	VerifiedBy  string
 }
 
 // contentHash résume ce qui change la publication ou la lecture d'un fichier.
@@ -100,6 +107,10 @@ func contentHash(e Element, season, episode int) string {
 		e.Filename, strconv.FormatInt(e.Filesize, 10), e.Fingerprint, e.SourceURL, media} {
 		h.Write([]byte(p))
 		h.Write([]byte{0})
+	}
+	// Ajouté seulement s'il existe : les empreintes sans lui restent valables.
+	if e.VerifiedBy != "" {
+		h.Write([]byte(e.VerifiedBy))
 	}
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
@@ -176,15 +187,15 @@ func (s Store) upsert(ctx context.Context, rows []row, gen int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO pse_alko_files(playback_id,kind,tmdb,season,episode,filename,filesize,fingerprint,synced_at,langs,info_json,url_sealed,content_hash,gen,pub)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)
-ON CONFLICT(playback_id) DO UPDATE SET kind=excluded.kind,tmdb=excluded.tmdb,season=excluded.season,episode=excluded.episode,filename=excluded.filename,filesize=excluded.filesize,fingerprint=excluded.fingerprint,synced_at=excluded.synced_at,langs=excluded.langs,info_json=excluded.info_json,url_sealed=excluded.url_sealed,content_hash=excluded.content_hash,gen=excluded.gen,pub=0,pub_reason=''`)
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO pse_alko_files(playback_id,kind,tmdb,season,episode,filename,filesize,fingerprint,synced_at,langs,info_json,url_sealed,content_hash,gen,verified_by,pub)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)
+ON CONFLICT(playback_id) DO UPDATE SET kind=excluded.kind,tmdb=excluded.tmdb,season=excluded.season,episode=excluded.episode,filename=excluded.filename,filesize=excluded.filesize,fingerprint=excluded.fingerprint,synced_at=excluded.synced_at,langs=excluded.langs,info_json=excluded.info_json,url_sealed=excluded.url_sealed,content_hash=excluded.content_hash,gen=excluded.gen,verified_by=excluded.verified_by,pub=0,pub_reason=''`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 	for _, r := range rows {
-		if _, err := stmt.ExecContext(ctx, r.ID, r.Kind, r.TMDB, r.Season, r.Episode, r.Filename, r.Size, r.Fingerprint, r.SyncedAt, r.Langs, r.Info, r.Sealed, r.Hash, gen); err != nil {
+		if _, err := stmt.ExecContext(ctx, r.ID, r.Kind, r.TMDB, r.Season, r.Episode, r.Filename, r.Size, r.Fingerprint, r.SyncedAt, r.Langs, r.Info, r.Sealed, r.Hash, gen, r.VerifiedBy); err != nil {
 			return err
 		}
 	}
@@ -287,7 +298,7 @@ func (s Store) forPublish(ctx context.Context, kind string, tmdb []int64, sig st
 		args = append(args, id)
 	}
 	args = append(args, sig, after, limit)
-	rows, err := s.DB.QueryContext(ctx, `SELECT playback_id,kind,tmdb,season,episode,filename,filesize,url_sealed,pub,rel_id,title_key
+	rows, err := s.DB.QueryContext(ctx, `SELECT playback_id,kind,tmdb,season,episode,filename,filesize,url_sealed,pub,rel_id,title_key,verified_by
 FROM pse_alko_files WHERE kind=? AND tmdb IN (`+placeholders(len(tmdb))+`) AND (pub=0 OR pub_sig<>?) AND playback_id>? ORDER BY playback_id LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
@@ -296,7 +307,7 @@ FROM pse_alko_files WHERE kind=? AND tmdb IN (`+placeholders(len(tmdb))+`) AND (
 	var out []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.ID, &r.Kind, &r.TMDB, &r.Season, &r.Episode, &r.Filename, &r.Size, &r.Sealed, &r.Pub, &r.RelID, &r.TitleKey); err != nil {
+		if err := rows.Scan(&r.ID, &r.Kind, &r.TMDB, &r.Season, &r.Episode, &r.Filename, &r.Size, &r.Sealed, &r.Pub, &r.RelID, &r.TitleKey, &r.VerifiedBy); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -306,7 +317,7 @@ FROM pse_alko_files WHERE kind=? AND tmdb IN (`+placeholders(len(tmdb))+`) AND (
 
 // forSearch lit les fichiers d'un film ou d'un épisode.
 func (s Store) forSearch(ctx context.Context, kind string, tmdb int64, season, episode, limit int) ([]row, error) {
-	q := `SELECT playback_id,filename,filesize,tmdb,url_sealed FROM pse_alko_files WHERE kind=? AND tmdb=?`
+	q := `SELECT playback_id,filename,filesize,tmdb,url_sealed,verified_by FROM pse_alko_files WHERE kind=? AND tmdb=?`
 	args := []any{kind, tmdb}
 	if kind == "episode" {
 		q += ` AND season=? AND episode=?`
@@ -320,7 +331,7 @@ func (s Store) forSearch(ctx context.Context, kind string, tmdb int64, season, e
 	var out []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.ID, &r.Filename, &r.Size, &r.TMDB, &r.Sealed); err != nil {
+		if err := rows.Scan(&r.ID, &r.Filename, &r.Size, &r.TMDB, &r.Sealed, &r.VerifiedBy); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

@@ -34,6 +34,14 @@ func AssociationReason(req core.SearchRequest, r core.Release) string {
 	} else if r.Category/1000 == 2 {
 		return "media_type_conflict"
 	}
+	// PSE-HOOK: un fichier lié à un numéro par la source ne vaut que pour lui,
+	// quoi que dise son nom.
+	if req.Type == core.TypeEpisode && r.AlkoEpisode > 0 && TrustedAlkoAssociation(req, r) {
+		if r.AlkoSeason != req.Season || r.AlkoEpisode != req.Episode {
+			return "episode_conflict"
+		}
+		return ""
+	}
 	names := append([]string{req.Title, req.OriginalTitle}, req.AlternativeTitles...)
 	titleOK := false
 	for _, name := range names {
@@ -91,4 +99,11 @@ func associationTitleMatches(a, b string) bool {
 func TrustedAlkoAssociation(req core.SearchRequest, r core.Release) bool {
 	return r.IndexerID == "remix-alko" && core.IsVerifiedFile(r) && r.InfoHash == "" && r.MagnetURL == "" &&
 		r.ReportedTitleIDs().TMDB > 0 && r.ReportedTitleIDs().TMDB == req.IDs.TMDB
+}
+
+// TrustedAlkoNumbering reports the producer methods that establish the episode
+// without the number written in the filename. The absolute group method is
+// left out until playback confirms its numbering.
+func TrustedAlkoNumbering(method string) bool {
+	return method == "unified_tmdb_episode_title" || method == "unified_tmdb_alternate_relative_group"
 }

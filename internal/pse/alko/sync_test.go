@@ -129,6 +129,24 @@ func TestFullReadAgainOnEpochChangeAndPurgesAbsent(t *testing.T) {
 	}
 }
 
+func TestNewColumnMigrationReReadsTheCatalog(t *testing.T) {
+	e := newEnv(t)
+	e.catalog("movie", 42, "Film")
+	e.f.put(movie(1, 42, movieName), "I")
+	e.mustSync()
+	if _, err := e.db.Exec(rereadSQL); err != nil {
+		t.Fatal(err)
+	}
+	if seq, _ := e.svc.st().get(context.Background(), "seq"); seq == "" {
+		t.Fatal("le miroir doit rester tenu pour rempli")
+	}
+	cat := e.f.calls["/api/alko/v1/catalogue"]
+	e.mustSync()
+	if e.f.calls["/api/alko/v1/catalogue"] == cat {
+		t.Fatal("relecture complète attendue après la migration")
+	}
+}
+
 func TestFullReadOnGoneAndOnSeqRegression(t *testing.T) {
 	e := newEnv(t)
 	e.catalog("movie", 42, "Film")
