@@ -13,6 +13,8 @@ export interface MusicPlay {
   album: string;
   duration: number;
   playedAt: number;
+  source?: string;
+  debrid?: string;
 }
 interface MusicPage {
   plays: MusicPlay[];
@@ -29,6 +31,8 @@ export function combineHistory(video: Play[], music: MusicPlay[], viewers: Ether
         viewers.find((v) => v.id === p.viewerId)?.username ||
         `#${p.viewerId}`,
       title: p.title,
+      sourceIndexer: p.source,
+      debrid: p.debrid,
       started: p.playedAt,
       ended: 0,
       device: "",

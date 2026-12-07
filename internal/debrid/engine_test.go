@@ -464,3 +464,11 @@ func TestHTTPSourceOriginNamesService(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectAddonOriginNamesUsedProvider(t *testing.T) {
+	for _, tc := range []struct{ provider, want string }{{"alldebrid", "AllDebrid"}, {"realdebrid", "Real-Debrid"}, {"", "HTTP"}} {
+		if got := payloadOrigin(Payload{Kind: KindHTTP, StreamProvider: tc.provider}); got != tc.want {
+			t.Fatalf("provider %q: %q, want %q", tc.provider, got, tc.want)
+		}
+	}
+}

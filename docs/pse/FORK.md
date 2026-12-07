@@ -122,6 +122,8 @@ The protected `internal/catalog/pse_tier_sources.go` adapter classifies fork tab
 
 ## Music in Activity
 
+Activity > Now playing and History show the selected source (indexer or music provider) and the debrid service used when known. Video uses recorded provenance; music saves the labels of the successfully opened stream, scoped to viewer, client and track. Older listens without provenance show "Unknown source". Stream URLs, tokens and keys are never stored. A start notification without an identified stream cannot establish a source.
+
 Music observations join `/status/sessions`, shared by Activity → Now playing and Overview. Plex timelines and Jellyfin/Emby reports carry playing, paused, position and stopped events; Subsonic reports starts through `scrobble?submission=false`. Sessions are isolated by viewer, protocol and device. Audio URLs and tokens are never retained. Video stop controls are not offered for music observations.
 
 Plex/Jellyfin/Emby sessions expire after two minutes without reports. Subsonic generally has no stop signal, so observations expire after track duration plus thirty seconds (five minutes when unknown). Clients must report playback; downloads and prefetches do not create sessions. In-memory observations reset on restart or music-source reconfiguration.

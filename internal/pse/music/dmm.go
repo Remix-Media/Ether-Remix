@@ -97,7 +97,7 @@ func (f *DMMFinder) albums(ctx context.Context, endpoint string, query url.Value
 			continue
 		}
 		seen[hash] = true
-		hits = append(hits, TorrentHit{Title: a.Artist + " - " + a.Album, InfoHash: hash, Magnet: "magnet:?xt=urn:btih:" + hash, Size: max(0, a.TotalBytes)})
+		hits = append(hits, TorrentHit{Source: "Debrid Media Manager", Title: a.Artist + " - " + a.Album, InfoHash: hash, Magnet: "magnet:?xt=urn:btih:" + hash, Size: max(0, a.TotalBytes)})
 	}
 	return hits, nil
 }

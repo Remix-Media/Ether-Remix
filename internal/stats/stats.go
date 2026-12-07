@@ -631,6 +631,8 @@ func audioCopy(p *core.PlaySession) any {
 }
 
 type Play struct {
+	Origin          string  `json:"origin,omitempty"`
+	SourceIndexer   string  `json:"sourceIndexer,omitempty"`
 	IP              *string `json:"ip"`
 	ID              string  `json:"id"`
 	UserID          int64   `json:"userId"`
@@ -670,7 +672,7 @@ func (s *Service) History(ctx context.Context, since, until time.Time, user int6
 		where += ` AND user_id=?`
 		args = append(args, user)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,rating_key,username,title,channel_id,channel_name,channel_number,live_source_name,live_login_label,live_login_number,platform,device,decision,started,updated,ended,bytes,watched_ms,duration_ms,completed,failovers,error,client_ip FROM stats_plays WHERE `+where+` ORDER BY started DESC LIMIT ?`, append(args, limit)...)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,rating_key,username,title,channel_id,channel_name,channel_number,live_source_name,live_login_label,live_login_number,platform,device,decision,started,updated,ended,bytes,watched_ms,duration_ms,completed,failovers,error,client_ip,origin,source_indexer FROM stats_plays WHERE `+where+` ORDER BY started DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -678,7 +680,7 @@ func (s *Service) History(ctx context.Context, since, until time.Time, user int6
 	out := []Play{}
 	for rows.Next() {
 		var p Play
-		if err := rows.Scan(&p.ID, &p.UserID, &p.Key, &p.Username, &p.Title, &p.ChannelID, &p.ChannelName, &p.ChannelNumber, &p.LiveSourceName, &p.LiveLoginLabel, &p.LiveLoginNumber, &p.Platform, &p.Device, &p.Decision, &p.Started, &p.Updated, &p.Ended, &p.Bytes, &p.WatchedMS, &p.DurationMS, &p.Completed, &p.Failovers, &p.Error, &p.IP); err != nil {
+		if err := rows.Scan(&p.ID, &p.UserID, &p.Key, &p.Username, &p.Title, &p.ChannelID, &p.ChannelName, &p.ChannelNumber, &p.LiveSourceName, &p.LiveLoginLabel, &p.LiveLoginNumber, &p.Platform, &p.Device, &p.Decision, &p.Started, &p.Updated, &p.Ended, &p.Bytes, &p.WatchedMS, &p.DurationMS, &p.Completed, &p.Failovers, &p.Error, &p.IP, &p.Origin, &p.SourceIndexer); err != nil {
 			return nil, err
 		}
 		p.Error = clampTimelineText(p.Error)

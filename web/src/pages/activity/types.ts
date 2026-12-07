@@ -39,6 +39,9 @@ export type Summary = {
 };
 
 export type Play = {
+  sourceIndexer?: string;
+  origin?: string;
+  debrid?: string;
   music?: { artist: string; album: string; duration: number };
   id: string;
   userId: number;

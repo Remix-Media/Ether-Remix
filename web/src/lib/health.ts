@@ -1180,6 +1180,8 @@ export interface NowPlaying {
   release: string;
   /** Where the release streams from: "Usenet" or a debrid service such as "Real-Debrid". */
   origin: string;
+  sourceIndexer?: string;
+  debrid?: string;
   failovers: number;
   /** The client's address, when the server reports it. */
   ip: string;
@@ -1315,6 +1317,8 @@ export function normalizeSessions(v: unknown): NowPlaying[] {
       progress,
       release: str(pick(release, "name", "Name")) || str(pick(s, "release", "Release")),
       origin: str(pick(s, "origin", "Origin")),
+      sourceIndexer: str(pick(s, "sourceIndexer", "SourceIndexer")),
+      debrid: str(pick(s, "debrid", "Debrid")),
       failovers: num(pick(s, "Failovers", "failovers")),
       ip:
         str(pick(s, "ip", "IP", "Ip")) ||

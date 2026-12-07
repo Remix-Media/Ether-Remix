@@ -334,16 +334,30 @@ func TestDebridRelayRefusalFallsBack(t *testing.T) {
 		_, _ = w.Write(audio)
 	}))
 	defer ready.Close()
-	finder := &fakeFinder{hits: []TorrentHit{{Title: "Artist Album FLAC", Magnet: "cached"}}}
+	finder := &fakeFinder{hits: []TorrentHit{{Source: "Music indexer", Title: "Artist Album FLAC", Magnet: "cached"}}}
 	source := debridRelaySource{rs: Resolvers{
 		&DebridResolver{Provider: "Real-Debrid", Finder: finder, Account: fixedDebridAccount{refused.URL}},
 		&DebridResolver{Provider: "TorBox", Finder: finder, Account: fixedDebridAccount{ready.URL}},
 	}}
 	rec := httptest.NewRecorder()
-	if err := NewServer(Options{Source: source}).relayAudio(rec, httptest.NewRequest("GET", "/rest/stream", nil), 1); err != nil {
+	library := newHarness(t, "").srv.o.Library
+	server := NewServer(Options{Source: source, Library: library})
+	request := httptest.NewRequest("GET", "/rest/stream?c=player", nil)
+	request.Form = request.URL.Query()
+	ctx := withMusicRequest(request, 7, "subsonic")
+	request = request.WithContext(ctx)
+	if err := server.relayAudio(rec, request, 1); err != nil {
 		t.Fatal(err)
 	}
 	if rec.Body.String() != string(audio) || rec.Header().Get("X-Accent-Audio-Source") != "TorBox" {
 		t.Fatalf("fallback stream: %s %v", rec.Body.String(), rec.Header())
+	}
+	identity, _ := ctx.Value(musicDeliveryContextKey{}).(string)
+	if got := library.delivery(identity, 1); got.Source != "Music indexer" || got.Debrid != "TorBox" {
+		t.Fatalf("wrong successful source: %+v", got)
+	}
+	var count int
+	if err := library.db.QueryRow("SELECT COUNT(*) FROM pse_music_plays").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("stream created listening history: %d %v", count, err)
 	}
 }

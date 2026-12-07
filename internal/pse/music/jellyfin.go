@@ -125,7 +125,11 @@ func (q *jfReq) result(items []any, total, start int) {
 // viewer vaut 0 pour une requête sans identifiant valide : seules les
 // images y sont servies.
 func (s *Server) ServeJellyfin(w http.ResponseWriter, r *http.Request, viewer int64, j Jellyfin) bool {
-	*r = *r.WithContext(withMusicViewer(r.Context(), viewer))
+	protocol := j.Protocol
+	if protocol == "" {
+		protocol = "jellyfin"
+	}
+	*r = *r.WithContext(withMusicRequest(r, viewer, protocol))
 	segs := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	low := make([]string, len(segs))
 	for i, p := range segs {

@@ -1,3 +1,4 @@
+import { PlaybackSource } from "./PlaybackSource";
 import { configuredUploadBudgetLabel } from "./UploadBudget";
 import { Badge, Switch } from "@braedonsaunders/appkit-ui";
 import {
@@ -601,6 +602,8 @@ export function PlayDrawer({
               <p className="text-xs text-fg-muted">{t("Waiting for playback position")}</p>
             )
           ) : null}
+
+          {!(live?.isLive || p?.channelId) && <PlaybackSource value={live || p || {}} />}
 
           {fallback ? <p className="text-sm text-fg-muted">{qualityFallback(fallback)}</p> : null}
 

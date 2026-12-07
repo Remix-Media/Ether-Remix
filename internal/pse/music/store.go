@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/store"
@@ -52,8 +53,10 @@ type Item struct {
 
 // Library lit et écrit la bibliothèque musicale.
 type Library struct {
-	db  *sql.DB
-	now func() time.Time
+	deliveryMu sync.Mutex
+	deliveries map[deliveryKey]musicDelivery
+	db         *sql.DB
+	now        func() time.Time
 }
 
 // NewLibrary prépare la bibliothèque sur la base d'Ether.

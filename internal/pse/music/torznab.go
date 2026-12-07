@@ -119,6 +119,7 @@ func (f *IndexerFinder) prowlarr(ctx context.Context, cfg IndexerConfig, query s
 	}
 	var rows []struct {
 		Title       string `json:"title"`
+		Indexer     string `json:"indexer"`
 		Protocol    string `json:"protocol"`
 		InfoHash    string `json:"infoHash"`
 		MagnetURL   string `json:"magnetUrl"`
@@ -139,7 +140,12 @@ func (f *IndexerFinder) prowlarr(ctx context.Context, cfg IndexerConfig, query s
 		if magnet == "" && strings.HasPrefix(strings.ToLower(r.GUID), "magnet:") {
 			magnet = r.GUID
 		}
-		out = append(out, newHit(r.Title, r.InfoHash, magnet, r.DownloadURL, r.Seeders, r.Size))
+		hit := newHit(r.Title, r.InfoHash, magnet, r.DownloadURL, r.Seeders, r.Size)
+		hit.Source = r.Indexer
+		if hit.Source == "" {
+			hit.Source = "Prowlarr"
+		}
+		out = append(out, hit)
 	}
 	return out, nil
 }
@@ -200,7 +206,12 @@ func (f *IndexerFinder) torznab(ctx context.Context, ix TorznabIndexer, query st
 		if magnet == "" && strings.HasPrefix(strings.ToLower(dl), "magnet:") {
 			magnet, dl = dl, ""
 		}
-		out = append(out, newHit(it.Title, hash, magnet, dl, seeders, size))
+		hit := newHit(it.Title, hash, magnet, dl, seeders, size)
+		hit.Source = ix.Name
+		if hit.Source == "" {
+			hit.Source = "Torznab"
+		}
+		out = append(out, hit)
 	}
 	return out, nil
 }
@@ -235,7 +246,9 @@ func (f *IndexerFinder) Magnet(ctx context.Context, h TorrentHit) (TorrentHit, e
 	}
 	defer resp.Body.Close()
 	if loc := resp.Header.Get("Location"); strings.HasPrefix(strings.ToLower(loc), "magnet:") {
-		return newHit(h.Title, "", loc, "", h.Seeders, h.Size), nil
+		hit := newHit(h.Title, "", loc, "", h.Seeders, h.Size)
+		hit.Source = h.Source
+		return hit, nil
 	}
 	if resp.StatusCode != http.StatusOK {
 		return h, errors.New("music: torrent indisponible")
@@ -248,5 +261,5 @@ func (f *IndexerFinder) Magnet(ctx context.Context, h TorrentHit) (TorrentHit, e
 	if err != nil {
 		return h, err
 	}
-	return TorrentHit{Title: h.Title, InfoHash: meta.InfoHash, Magnet: newznab.MagnetFor(meta.InfoHash, meta.Name, meta.Trackers), Seeders: h.Seeders, Size: h.Size}, nil
+	return TorrentHit{Source: h.Source, Title: h.Title, InfoHash: meta.InfoHash, Magnet: newznab.MagnetFor(meta.InfoHash, meta.Name, meta.Trackers), Seeders: h.Seeders, Size: h.Size}, nil
 }

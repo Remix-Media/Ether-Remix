@@ -222,7 +222,7 @@ func (q *psemReq) empty() { q.p.Write(q.w, q.r, &model.MediaContainer{}) }
 // ServePlex répond aux requêtes Plex qui concernent la musique et renvoie
 // false pour toutes les autres, qu'Ether traite normalement.
 func (s *Server) ServePlex(w http.ResponseWriter, r *http.Request, viewer int64, p frontend.PSEMusicPlex) bool {
-	r = r.WithContext(withMusicViewer(r.Context(), viewer))
+	r = r.WithContext(withMusicRequest(r, viewer, "plex"))
 	if viewer == 0 || !psemCandidate(r) {
 		return false
 	}

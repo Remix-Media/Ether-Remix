@@ -21,6 +21,8 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 
 > **Remix Média n’embarque aucune source de contenu par défaut. Chaque utilisateur doit ajouter et configurer ses propres sources.** Les intégrations listées ici sont des possibilités de connexion, pas des contenus fournis.
 
+- **Sources des lectures** : Activité > En cours et Historique affichent la source sélectionnée et le débrideur utilisé lorsqu’il est connu, pour la vidéo et la musique. Les anciennes écoutes sans provenance restent signalées comme inconnues.
+
 - **Moteur Ether actualisé** : évolutions amont intégrées aux sources et bibliothèques Remix, avec conservation des collections désactivées, des restrictions par spectateur et du routage réseau par source. Restauration des sauvegardes et arrêt des tâches Remix adaptés au nouveau moteur. [Compatibilité du fork](docs/pse/FORK.fr.md).
 
 - **À la demande** : debrid et Usenet peuvent être lus en flux, sans téléchargement préalable obligatoire, Sonarr/Radarr ou montage à scanner.
