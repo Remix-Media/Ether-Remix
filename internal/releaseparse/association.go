@@ -99,7 +99,12 @@ func TrustedAlkoAssociation(req core.SearchRequest, r core.Release) bool {
 }
 
 // TrustedAlkoNumbering reports an Alkodiques file whose season and episode were
-// established by one of the producer's TMDB matching methods.
+// established by one of the producer's TMDB matching methods. The absolute
+// group method is left out until playback confirms its numbering.
 func TrustedAlkoNumbering(req core.SearchRequest, r core.Release) bool {
-	return strings.HasPrefix(r.AlkoVerifiedBy, "unified_tmdb_") && TrustedAlkoAssociation(req, r)
+	switch r.AlkoVerifiedBy {
+	case "unified_tmdb_episode_title", "unified_tmdb_alternate_relative_group":
+		return TrustedAlkoAssociation(req, r)
+	}
+	return false
 }

@@ -63,6 +63,8 @@ type Element struct {
 	Fingerprint string  `json:"fingerprint"`
 	SyncedAt    string  `json:"synced_at"`
 	SourceURL   string  `json:"source_url"`
+	// VerifiedBy : méthode d'identification ; absente des StreamFusion antérieurs.
+	VerifiedBy string `json:"verified_by"`
 }
 
 // Modification est une ligne du journal.

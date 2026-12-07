@@ -45,7 +45,7 @@ func TestAlkoAssociationUsesVerifiedTMDBAndKeepsContradictions(t *testing.T) {
 func TestAlkoNumberingFollowsTheProducerMethod(t *testing.T) {
 	req := core.SearchRequest{Type: core.TypeEpisode, Title: "Série", Year: 2010, IDs: core.IDs{TMDB: 42}, Season: 1, Episode: 71}
 	r := core.Release{ID: "sfr-alko:test", Name: "Serie.2013.S04E08.mkv", IndexerID: "remix-alko", Size: 1000, Protocol: core.ProtocolHTTP, StreamDebrid: "alldebrid", StreamURL: "https://alldebrid.com/f/test", TitleIDs: core.IDs{TMDB: 42}}
-	for method, want := range map[string]string{"": "year_conflict", "alko_recovered_historical_v1": "year_conflict", "unified_verified_episode": "year_conflict", "unified_tmdb_episode_title": ""} {
+	for method, want := range map[string]string{"": "year_conflict", "alko_recovered_historical_v1": "year_conflict", "unified_verified_episode": "year_conflict", "unified_tmdb_absolute_group": "year_conflict", "unified_tmdb_alternate_relative_group": "", "unified_tmdb_episode_title": ""} {
 		r.AlkoVerifiedBy = method
 		if got := AssociationReason(req, r); got != want {
 			t.Fatalf("%q: got %q want %q", method, got, want)
