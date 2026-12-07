@@ -72,6 +72,8 @@ type AlkoFile struct {
 	ID, Kind, Name, URL string
 	Size, TMDB          int64
 	Season, Episode     int
+	// VerifiedBy : méthode d'identification du producteur, vide si l'API ne la transmet pas.
+	VerifiedBy string
 }
 
 // États de publication d'un fichier.
@@ -120,7 +122,7 @@ func AlkoRelease(f AlkoFile, langFR bool) (core.Release, bool) {
 	id := core.VerifiedFileIDPrefix + f.ID
 	return core.Release{ID: id, GUID: id, Name: f.Name, Size: f.Size, Protocol: core.ProtocolHTTP, Indexer: AlkoIndexerName, IndexerID: AlkoSourceID,
 		TitleIDs: core.IDs{TMDB: f.TMDB}, Info: info, StreamURL: f.URL, StreamDebrid: "alldebrid", StreamOnDemand: true,
-		DebridCached: []string{"alldebrid"}}, true
+		DebridCached: []string{"alldebrid"}, AlkoVerifiedBy: f.VerifiedBy}, true
 }
 
 // AlkoPublisher écrit les fichiers vérifiés dans pse_releases et la

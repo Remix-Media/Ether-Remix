@@ -34,6 +34,11 @@ func AssociationReason(req core.SearchRequest, r core.Release) string {
 	} else if r.Category/1000 == 2 {
 		return "media_type_conflict"
 	}
+	// PSE-HOOK: l'épisode a été retrouvé hors du numéro écrit dans le nom
+	// (titre d'épisode, numéro absolu, autre découpage) : la source fait foi.
+	if req.Type == core.TypeEpisode && TrustedAlkoNumbering(req, r) {
+		return ""
+	}
 	names := append([]string{req.Title, req.OriginalTitle}, req.AlternativeTitles...)
 	titleOK := false
 	for _, name := range names {
@@ -91,4 +96,10 @@ func associationTitleMatches(a, b string) bool {
 func TrustedAlkoAssociation(req core.SearchRequest, r core.Release) bool {
 	return r.IndexerID == "remix-alko" && core.IsVerifiedFile(r) && r.InfoHash == "" && r.MagnetURL == "" &&
 		r.ReportedTitleIDs().TMDB > 0 && r.ReportedTitleIDs().TMDB == req.IDs.TMDB
+}
+
+// TrustedAlkoNumbering reports an Alkodiques file whose season and episode were
+// established by one of the producer's TMDB matching methods.
+func TrustedAlkoNumbering(req core.SearchRequest, r core.Release) bool {
+	return strings.HasPrefix(r.AlkoVerifiedBy, "unified_tmdb_") && TrustedAlkoAssociation(req, r)
 }
