@@ -177,6 +177,8 @@ La recherche appelle les indexeurs configurés, avec vérification du titre/ann�
 
 ## Musique dans Activité
 
+Activité > En cours et Historique affichent la source sélectionnée (indexeur ou fournisseur musical) et le débrideur utilisé lorsqu’il est connu. Les lectures vidéo utilisent la provenance déjà enregistrée ; la musique conserve les libellés du flux effectivement ouvert, associés au spectateur, au client et au morceau. Les anciennes écoutes sans provenance affichent "Source inconnue". Les URL, jetons et clés de lecture ne sont pas conservés. Une notification de début sans flux identifié ne permet pas de déduire une source.
+
 Les observations musicales sont ajoutées à `/status/sessions`, utilisé par Activité → En cours et la Vue d’ensemble. Les timelines Plex et les rapports Jellyfin/Emby transmettent lecture, pause, position et arrêt ; Subsonic transmet le début via `scrobble?submission=false`. Les sessions sont isolées par spectateur, protocole et appareil. Les jetons et URL audio ne sont pas conservés. Aucun bouton d’arrêt vidéo n’est proposé pour ces observations musicales.
 
 Les sessions Plex/Jellyfin/Emby expirent après deux minutes sans rapport. Subsonic n’ayant généralement pas de signal d’arrêt, la session expire après la durée du morceau plus trente secondes (cinq minutes si elle est inconnue). Sans signal de lecture du client, aucune session n’est inventée à partir d’un téléchargement ou d’un préchargement. Les observations en mémoire disparaissent au redémarrage ou à la reconfiguration de la source.

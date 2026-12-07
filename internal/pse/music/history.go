@@ -9,6 +9,8 @@ import (
 )
 
 type HistoryPlay struct {
+	Source   string `json:"source,omitempty"`
+	Debrid   string `json:"debrid,omitempty"`
 	ID       int64  `json:"id"`
 	ViewerID int64  `json:"viewerId"`
 	Title    string `json:"title"`
@@ -41,14 +43,14 @@ func (l *Library) History(ctx context.Context, from, to time.Time, viewer int64,
 		limit = min(500, max(1, limits[0]))
 	}
 	args = append(args, limit, max(0, offset))
-	rows, err := l.db.QueryContext(ctx, "SELECT id,viewer_id,title,artist,album,duration,played_at FROM pse_music_plays"+where+" ORDER BY played_at DESC,id DESC LIMIT ? OFFSET ?", args...)
+	rows, err := l.db.QueryContext(ctx, "SELECT id,viewer_id,title,artist,album,duration,played_at,source,debrid FROM pse_music_plays"+where+" ORDER BY played_at DESC,id DESC LIMIT ? OFFSET ?", args...)
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var p HistoryPlay
-		if err := rows.Scan(&p.ID, &p.ViewerID, &p.Title, &p.Artist, &p.Album, &p.Duration, &p.PlayedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.ViewerID, &p.Title, &p.Artist, &p.Album, &p.Duration, &p.PlayedAt, &p.Source, &p.Debrid); err != nil {
 			return out, err
 		}
 		out.Plays = append(out.Plays, p)

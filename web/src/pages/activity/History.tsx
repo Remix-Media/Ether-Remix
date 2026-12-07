@@ -1,3 +1,4 @@
+import { PlaybackSource } from "./PlaybackSource";
 import { L } from "../../pse/Listening";
 import { Badge, EmptyState, Input, PagedTable, Select } from "@braedonsaunders/appkit-ui";
 import { CheckCircle2, Clock, History as HistoryIcon, PlayCircle, Headphones } from "lucide-react";
@@ -198,6 +199,9 @@ export function PlayHistory({
                   p.username,
                   p.music?.artist,
                   p.music?.album,
+                  p.sourceIndexer,
+                  p.origin,
+                  p.debrid,
                   p.liveSourceName,
                   p.liveLoginLabel,
                 ]
@@ -248,6 +252,7 @@ export function PlayHistory({
                       </p>
                     )}
                     <p className="text-xs text-fg-muted">{p.username || t("Unknown viewer")}</p>
+                    <PlaybackSource value={p} />
                   </>
                 );
               },

@@ -21,6 +21,8 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 > **Remix Média includes no content sources by default. Each user must add and configure their own sources.** The integrations listed here are connection options, not supplied content.
 
+- **Playback sources**: Activity > Now playing and History show the selected source and the debrid service used when known, for video and music. Older listens without provenance remain marked as unknown.
+
 - **Updated Ether engine**: upstream improvements integrated with Remix sources and libraries, preserving disabled collections, viewer restrictions and per-source network routing. Backup restoration and Remix worker shutdown are adapted to the new engine. [Fork compatibility](docs/pse/FORK.fr.md).
 
 - **On demand**: debrid and Usenet can stream without mandatory advance downloads, Sonarr/Radarr or a mount to scan.

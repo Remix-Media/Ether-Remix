@@ -28,6 +28,8 @@ CREATE TABLE pse_music_plays(
 CREATE INDEX pse_music_plays_viewer ON pse_music_plays(viewer_id, played_at);
 CREATE INDEX pse_music_plays_time ON pse_music_plays(played_at);
 `)
+	store.Register("pse_music_plays", 2, `ALTER TABLE pse_music_plays ADD COLUMN source TEXT NOT NULL DEFAULT '';
+ALTER TABLE pse_music_plays ADD COLUMN debrid TEXT NOT NULL DEFAULT '';`)
 	store.RegisterViewerTable("pse_music_plays", "pse_music_plays", "viewer_id", store.ViewerMergeMove, "id")
 }
 
@@ -39,8 +41,10 @@ const (
 )
 
 func (l *Library) recordPlay(ctx context.Context, viewer int64, t Track) error {
-	_, err := l.db.ExecContext(ctx, `INSERT INTO pse_music_plays(viewer_id, track_id, title, artist, album, duration, played_at) VALUES(?,?,?,?,?,?,?)`,
-		viewer, t.ID, t.Title, t.Artist.Name, t.Album.Title, t.Duration, l.now().Unix())
+	identity, _ := ctx.Value(musicDeliveryContextKey{}).(string)
+	delivery := l.delivery(identity, t.ID)
+	_, err := l.db.ExecContext(ctx, `INSERT INTO pse_music_plays(viewer_id, track_id, title, artist, album, duration, played_at, source, debrid) VALUES(?,?,?,?,?,?,?,?,?)`,
+		viewer, t.ID, t.Title, t.Artist.Name, t.Album.Title, t.Duration, l.now().Unix(), delivery.Source, delivery.Debrid)
 	return err
 }
 

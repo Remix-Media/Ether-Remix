@@ -24,6 +24,7 @@ import (
 
 // TorrentHit est un résultat d'indexeur.
 type TorrentHit struct {
+	Source   string
 	Title    string
 	InfoHash string // hex minuscule ; vide si l'indexeur ne le donne pas
 	Magnet   string
@@ -41,6 +42,7 @@ type TorrentFinder interface {
 
 // DebridFile est un fichier d'un torrent ouvert sur le compte debrid.
 type DebridFile struct {
+	Source            string
 	Path              string
 	Size              int64
 	TorrentID, FileID string
@@ -166,6 +168,10 @@ func (r *DebridResolver) Resolve(ctx context.Context, t Track) (Stream, error) {
 	}
 	if s.URL == "" || skipped(ctx, s.URL) {
 		return Stream{}, ErrNotFound
+	}
+	s.Source, s.Debrid = f.Source, r.Provider
+	if s.Source == "" {
+		s.Source = "Torrent"
 	}
 	s.Provider, s.Quality, s.Mime = r.Provider, debridQuality(f.Path), audioExts[strings.ToLower(path.Ext(f.Path))]
 	until := r.now().Add(debridLinkTTL)
@@ -384,6 +390,7 @@ func (r *DebridResolver) extend(ctx context.Context, a debridAlbum) debridAlbum 
 		a.rest, a.tried = a.rest[1:], a.tried+1
 		var audio []DebridFile
 		for _, f := range files {
+			f.Source = h.Source
 			if _, ok := audioExts[strings.ToLower(path.Ext(f.Path))]; ok && (f.Link != "" || (f.TorrentID != "" && f.FileID != "")) {
 				audio = append(audio, f)
 			}

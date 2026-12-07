@@ -2845,6 +2845,9 @@ func (s *httpSource) BufferedAhead() int64 {
 
 func payloadOrigin(p Payload) string {
 	if p.IsDirect() {
+		if label, ok := kindLabel(p.StreamProvider); ok {
+			return label
+		}
 		return "HTTP"
 	}
 	if label, ok := kindLabel(p.Kind); ok {

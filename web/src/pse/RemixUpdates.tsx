@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-07-alko-episode-numbering",
+    id: "2026-12-07-activity-source-provider",
     version: "current",
+    date: "2026-12-07",
+    title: ["Source et débrideur des lectures", "Playback source and debrid service"],
+    items: [
+      [
+        "Activité > En cours et Historique indiquent la source sélectionnée et le débrideur utilisé lorsqu’il est connu, pour les vidéos et les écoutes musicales. La provenance musicale est conservée à partir des flux ouverts avec succès ; les anciennes écoutes sans information affichent une source inconnue.",
+        "Activity > Now playing and History show the selected source and the debrid service used when known, for video and music. Music provenance is saved from successfully opened streams; older listens without this information show an unknown source.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-07-alko-episode-numbering",
+    version: "0.2.37-remix.199.1",
     date: "2026-12-07",
     title: ["Plus d'épisodes Alkodiques retenus", "More Alkodiques episodes retained"],
     items: [

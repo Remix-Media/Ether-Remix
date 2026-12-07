@@ -1,8 +1,6 @@
 package music
 
 import (
-	"crypto/sha256"
-	"fmt"
 	"net"
 	"net/http"
 	"regexp"
@@ -14,18 +12,20 @@ import (
 // MusicSession est une observation du client, pas une session vidéo contrôlable.
 // Les URL et jetons de lecture ne sont jamais conservés.
 type MusicSession struct {
-	ID          string    `json:"id"`
-	ViewerID    int64     `json:"-"`
-	Username    string    `json:"username"`
-	Title       string    `json:"title"`
-	Artist      string    `json:"artist"`
-	Album       string    `json:"album"`
-	IsMusic     bool      `json:"isMusic"`
-	CanStop     bool      `json:"canStop"`
-	ViewerState string    `json:"viewerState"`
-	StartedAt   time.Time `json:"startedAt"`
-	ViewOffset  *int64    `json:"viewOffset,omitempty"`
-	Info        struct {
+	SourceIndexer string    `json:"sourceIndexer,omitempty"`
+	Debrid        string    `json:"debrid,omitempty"`
+	ID            string    `json:"id"`
+	ViewerID      int64     `json:"-"`
+	Username      string    `json:"username"`
+	Title         string    `json:"title"`
+	Artist        string    `json:"artist"`
+	Album         string    `json:"album"`
+	IsMusic       bool      `json:"isMusic"`
+	CanStop       bool      `json:"canStop"`
+	ViewerState   string    `json:"viewerState"`
+	StartedAt     time.Time `json:"startedAt"`
+	ViewOffset    *int64    `json:"viewOffset,omitempty"`
+	Info          struct {
 		Duration time.Duration `json:"duration"`
 	} `json:"info"`
 	Client struct {
@@ -93,7 +93,7 @@ func (s *Server) observeMusic(r *http.Request, viewer int64, protocol string, tr
 		return
 	}
 	client, product, device := musicClient(r, protocol)
-	id := fmt.Sprintf("music-%x", sha256.Sum256([]byte(fmt.Sprintf("%d/%s/%s", viewer, protocol, client))))
+	id := musicIdentity(viewer, protocol, client)
 	now := s.clock()
 	s.nowMu.Lock()
 	if state == "stopped" {
@@ -184,6 +184,8 @@ func (s *Server) NowPlaying() []MusicSession {
 			continue
 		}
 		if v.Title != "" {
+			d := s.o.Library.delivery(id, v.track)
+			v.SourceIndexer, v.Debrid = d.Source, d.Debrid
 			out = append(out, v)
 		}
 	}

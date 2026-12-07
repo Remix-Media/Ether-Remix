@@ -192,7 +192,7 @@ func (s *Server) authenticate(c *call) bool {
 			return false
 		}
 		c.viewer, c.user = viewer, user
-		c.r = c.r.WithContext(withMusicViewer(c.r.Context(), viewer))
+		c.r = c.r.WithContext(withMusicRequest(c.r, viewer, "subsonic"))
 		return true
 	}
 	if c.param("apiKey") != "" {
@@ -221,7 +221,7 @@ func (s *Server) authenticate(c *call) bool {
 		return false
 	}
 	c.viewer, c.user = viewer, user
-	c.r = c.r.WithContext(withMusicViewer(c.r.Context(), viewer))
+	c.r = c.r.WithContext(withMusicRequest(c.r, viewer, "subsonic"))
 	return true
 }
 
@@ -1008,6 +1008,7 @@ func (s *Server) relayAudio(w http.ResponseWriter, r *http.Request, id int64) er
 				ctx = WithSkippedStreams(ctx, st.URL)
 				continue
 			}
+			s.rememberDelivery(ctx, id, st)
 			return nil
 		}
 		if st.Open != nil {
@@ -1026,6 +1027,7 @@ func (s *Server) relayAudio(w http.ResponseWriter, r *http.Request, id int64) er
 				return err
 			}
 			defer f.Close()
+			s.rememberDelivery(ctx, id, st)
 			w.Header().Set("Content-Type", st.Mime)
 			w.Header().Set("X-Accent-Audio-Source", st.Provider)
 			http.ServeContent(w, r, "audio", modified, f)
@@ -1047,6 +1049,7 @@ func (s *Server) relayAudio(w http.ResponseWriter, r *http.Request, id int64) er
 			continue
 		}
 		defer res.Body.Close()
+		s.rememberDelivery(ctx, id, st)
 		s.writeAudio(w, r, st, res)
 		return nil
 	}
