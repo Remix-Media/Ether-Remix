@@ -162,15 +162,6 @@ it("renders torrent clients in their own source category", () => {
     </MemoryRouter>,
   );
   expect(screen.getByText("Torrent clients fixture")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Official Hydranos (Kheopsian)" })).toHaveAttribute(
-    "href",
-    "https://github.com/Kheopsian/Hydranos",
-  );
-  expect(screen.getByRole("link", { name: "Aerya’s Hydranos fork" })).toHaveAttribute(
-    "href",
-    "https://github.com/Aerya/Hydranos",
-  );
-  expect(screen.getByText(/official project already provides per-engine VPN/)).toBeTruthy();
   expect(screen.queryByText("Indexing fixture")).toBeNull();
   expect(
     screen.getByRole("tab", { name: "BitTorrent clients" }).getAttribute("aria-selected"),

@@ -1,7 +1,8 @@
-<p align="center">
-
 **SubSense**: under Playback > Subtitles, add the personal manifest from the [public instance](https://subsense.nepiraw.com/) or your [self-hosted server](https://github.com/NepiRaw/Stremio-SubSense). Searches existing movie and series subtitles, without creation or translation; SubMaker remains independent. [Setup](docs/pse/SUBSENSE.fr.md).
 
+**Hydranos**: under Sources > BitTorrent clients, links to the official project and the fork with options appear below the client description.
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/ether-remix-signature-dark.svg">
     <img src=".github/assets/ether-remix-signature-light.svg" width="560" alt="Ether Remix">
