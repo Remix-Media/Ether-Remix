@@ -31,7 +31,7 @@ func (s *Service) Search(ctx context.Context, req core.SearchRequest) ([]core.Re
 		if err != nil {
 			continue
 		}
-		if rel, ok := releasedb.AlkoRelease(releasedb.AlkoFile{ID: r.ID, Kind: kind, Name: r.Filename, URL: url, Size: r.Size, TMDB: r.TMDB, VerifiedBy: r.VerifiedBy}, s.Settings.LangFR); ok {
+		if rel, ok := releasedb.AlkoRelease(releasedb.AlkoFile{ID: r.ID, Kind: kind, Name: r.Filename, URL: url, Size: r.Size, TMDB: r.TMDB, Season: req.Season, Episode: req.Episode, VerifiedBy: r.VerifiedBy}, s.Settings.LangFR); ok {
 			out = append(out, rel)
 		}
 	}

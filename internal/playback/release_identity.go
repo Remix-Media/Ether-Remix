@@ -24,12 +24,18 @@ func payloadMatchesTitle(nzb []byte, title *core.Title) bool {
 		return true
 	}
 	var p struct {
-		OnDemand bool                `json:"onDemand"`
-		Path     string              `json:"path"`
-		Target   *core.ReleaseTarget `json:"target"`
+		OnDemand bool `json:"onDemand"`
+		// PSE-HOOK: fichier Alkodiques lié à son épisode par la source.
+		AlkoSeason  int                 `json:"alkoSeason"`
+		AlkoEpisode int                 `json:"alkoEpisode"`
+		Path        string              `json:"path"`
+		Target      *core.ReleaseTarget `json:"target"`
 	}
 	if err := json.Unmarshal(nzb[len(debridPayloadPrefix):], &p); err != nil || p.Path == "" {
 		return true
+	}
+	if p.AlkoEpisode > 0 {
+		return p.AlkoSeason == title.Season && p.AlkoEpisode == title.Episode
 	}
 	if p.Target != nil && p.Target.SeasonSplit && title.EpisodeOrder.Source == core.MetadataTVDB {
 		return false
@@ -134,6 +140,10 @@ func releaseMatchesTitle(rel core.Release, title *core.Title) bool {
 	}
 	if title.Type != core.TypeEpisode {
 		return true
+	}
+	// PSE-HOOK: le numéro fourni par la source remplace celui du nom.
+	if rel.AlkoEpisode > 0 {
+		return rel.AlkoSeason == title.Season && rel.AlkoEpisode == title.Episode
 	}
 	if rel.Target != nil && rel.Target.SeasonSplit && title.EpisodeOrder.Source == core.MetadataTVDB {
 		return false

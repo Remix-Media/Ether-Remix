@@ -190,8 +190,10 @@ type Release struct {
 	// (additive). See OpensOnDemand.
 	StreamOnDemand bool `json:"streamOnDemand,omitempty"`
 	StreamUncached bool `json:"streamUncached,omitempty"`
-	// PSE-HOOK: méthode d'identification d'un fichier Alkodiques (additive).
-	AlkoVerifiedBy string `json:"alkoVerifiedBy,omitempty"`
+	// PSE-HOOK: saison et épisode d'un fichier Alkodiques quand ils font foi
+	// contre le nom (additif ; AlkoEpisode 0 : le nom reste contrôlé).
+	AlkoSeason  int `json:"alkoSeason,omitempty"`
+	AlkoEpisode int `json:"alkoEpisode,omitempty"`
 	// AddonSubtitles contains sealed references for sidecars offered with this file.
 	AddonSubtitles []AddonSubtitle `json:"addonSubtitles,omitempty"`
 	// IndexerSubtitles are the subtitle languages the indexer lists for the

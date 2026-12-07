@@ -34,9 +34,12 @@ func AssociationReason(req core.SearchRequest, r core.Release) string {
 	} else if r.Category/1000 == 2 {
 		return "media_type_conflict"
 	}
-	// PSE-HOOK: l'épisode a été retrouvé hors du numéro écrit dans le nom
-	// (titre d'épisode, numéro absolu, autre découpage) : la source fait foi.
-	if req.Type == core.TypeEpisode && TrustedAlkoNumbering(req, r) {
+	// PSE-HOOK: un fichier lié à un numéro par la source ne vaut que pour lui,
+	// quoi que dise son nom.
+	if req.Type == core.TypeEpisode && r.AlkoEpisode > 0 && TrustedAlkoAssociation(req, r) {
+		if r.AlkoSeason != req.Season || r.AlkoEpisode != req.Episode {
+			return "episode_conflict"
+		}
 		return ""
 	}
 	names := append([]string{req.Title, req.OriginalTitle}, req.AlternativeTitles...)
@@ -98,13 +101,9 @@ func TrustedAlkoAssociation(req core.SearchRequest, r core.Release) bool {
 		r.ReportedTitleIDs().TMDB > 0 && r.ReportedTitleIDs().TMDB == req.IDs.TMDB
 }
 
-// TrustedAlkoNumbering reports an Alkodiques file whose season and episode were
-// established by one of the producer's TMDB matching methods. The absolute
-// group method is left out until playback confirms its numbering.
-func TrustedAlkoNumbering(req core.SearchRequest, r core.Release) bool {
-	switch r.AlkoVerifiedBy {
-	case "unified_tmdb_episode_title", "unified_tmdb_alternate_relative_group":
-		return TrustedAlkoAssociation(req, r)
-	}
-	return false
+// TrustedAlkoNumbering reports the producer methods that establish the episode
+// without the number written in the filename. The absolute group method is
+// left out until playback confirms its numbering.
+func TrustedAlkoNumbering(method string) bool {
+	return method == "unified_tmdb_episode_title" || method == "unified_tmdb_alternate_relative_group"
 }

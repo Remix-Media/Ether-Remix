@@ -26,6 +26,11 @@ func (s *Service) acquireFile(ctx context.Context, r core.Release) ([]byte, erro
 	if r.StreamDebrid != "alldebrid" || !core.ValidAllDebridFileURL(r.StreamURL) || r.Size <= 0 {
 		return nil, core.ErrReleaseRejected
 	}
+	// PSE-HOOK: la source a fixé l'épisode ; les indices tirés du nom ne
+	// s'appliquent pas à ce fichier unique.
+	if r.AlkoEpisode > 0 {
+		r.Target = nil
+	}
 	if p, ok := s.reusablePayload(ctx, r); ok && p.VerifiedFile && p.Link == r.StreamURL {
 		p, err := s.Refresh(ctx, p, false)
 		if err != nil {
@@ -42,7 +47,7 @@ func (s *Service) acquireFile(ctx context.Context, r core.Release) ([]byte, erro
 			errs = append(errs, err)
 			continue
 		}
-		p := Payload{VerifiedFile: true, Key: payloadKey(r), ReleaseID: r.ID, Provider: e.config().ID, Kind: e.config().Kind, Path: r.Name, Size: r.Size, Link: r.StreamURL, Release: r.Name, Target: r.Target}
+		p := Payload{VerifiedFile: true, Key: payloadKey(r), ReleaseID: r.ID, Provider: e.config().ID, Kind: e.config().Kind, Path: r.Name, Size: r.Size, Link: r.StreamURL, Release: r.Name, Target: r.Target, AlkoSeason: r.AlkoSeason, AlkoEpisode: r.AlkoEpisode}
 		out, err := s.relink(ctx, e, p)
 		if err == nil {
 			return out.Encode(), nil

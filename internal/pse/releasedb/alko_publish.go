@@ -120,9 +120,13 @@ func AlkoRelease(f AlkoFile, langFR bool) (core.Release, bool) {
 		info.Languages = append(info.Languages, "french")
 	}
 	id := core.VerifiedFileIDPrefix + f.ID
-	return core.Release{ID: id, GUID: id, Name: f.Name, Size: f.Size, Protocol: core.ProtocolHTTP, Indexer: AlkoIndexerName, IndexerID: AlkoSourceID,
+	rel := core.Release{ID: id, GUID: id, Name: f.Name, Size: f.Size, Protocol: core.ProtocolHTTP, Indexer: AlkoIndexerName, IndexerID: AlkoSourceID,
 		TitleIDs: core.IDs{TMDB: f.TMDB}, Info: info, StreamURL: f.URL, StreamDebrid: "alldebrid", StreamOnDemand: true,
-		DebridCached: []string{"alldebrid"}, AlkoVerifiedBy: f.VerifiedBy}, true
+		DebridCached: []string{"alldebrid"}}
+	if f.Kind == "episode" && releaseparse.TrustedAlkoNumbering(f.VerifiedBy) {
+		rel.AlkoSeason, rel.AlkoEpisode = f.Season, f.Episode
+	}
+	return rel, true
 }
 
 // AlkoPublisher écrit les fichiers vérifiés dans pse_releases et la
