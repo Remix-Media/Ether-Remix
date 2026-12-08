@@ -55,4 +55,6 @@ Ces captures montrent les vrais composants avec des **données fictives**, pas d
 
 Les tests Go sans accès externe couvrent l'API, les uploads, l'isolation, la déduplication persistante, le renouvellement et les protections de conservation. Les tests réels facultatifs utilisent le tag `libnup_live` et les chemins privés fournis par l'opérateur. Aucun accès n'est inclus dans le dépôt. Le script [de validation Fish](../../scripts/libnup-validation.fish) exige un proxy explicite et une liste de releases autorisées ; la sélection seule n'envoie aucun fichier. Les suppressions restent sur `keep` pendant ces essais.
 
+Le harnais accepte aussi `LIBNUP_TEST_PROTOCOL=torrent` ou `nzb`, `LIBNUP_TEST_QUERY`, et le couple `LIBNUP_TEST_TORRENT_INDEXER` (identifiant Prowlarr) / `LIBNUP_TEST_TORRENT_SOURCE` (nom). Cela permet de reprendre seulement les essais manquants avec une autre source explicitement autorisée, sans soumettre à nouveau les NZB validés.
+
 Références : [API officielle](https://libnup.com/api), [OpenAPI](https://api.libnup.com/openapi.json), [streaming](https://libnup.com/features/streaming).

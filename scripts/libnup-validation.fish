@@ -1,6 +1,8 @@
 #!/usr/bin/env fish
 # Private values are read from files, never command-line arguments or stdout.
 # Run only on an isolated Garuda test workspace. Never set deletion policies.
+# Optional selection: LIBNUP_TEST_PROTOCOL=torrent|nzb, LIBNUP_TEST_QUERY,
+# LIBNUP_TEST_TORRENT_INDEXER=<Prowlarr ID>, LIBNUP_TEST_TORRENT_SOURCE=<label>.
 set -l root (path resolve (path dirname (status filename))/..)
 cd $root; or exit 1
 for variable in LIBNUP_TEST_ACCESS LIBNUP_TEST_DATA LIBNUP_TEST_REPORT LIBNUP_REQUIRED_PROXY

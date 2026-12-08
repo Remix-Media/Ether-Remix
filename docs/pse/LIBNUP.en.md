@@ -52,4 +52,6 @@ The screenshots use the real components with **fictional data**, rather than cla
 
 Mocked Go tests cover API requests, uploads, account isolation, persistent deduplication, link renewal and retention protections. Optional acceptance tests use the `libnup_live` build tag and operator-supplied private paths. No credentials are included. The [Fish validation script](../../scripts/libnup-validation.fish) requires an explicit proxy and approved release list; search-only mode uploads nothing. Live-test retention stays on `keep`.
 
+The harness also accepts `LIBNUP_TEST_PROTOCOL=torrent` or `nzb`, `LIBNUP_TEST_QUERY`, and the pair `LIBNUP_TEST_TORRENT_INDEXER` (Prowlarr ID) / `LIBNUP_TEST_TORRENT_SOURCE` (name). This lets the operator resume only missing tests with another explicitly authorized source, without resubmitting validated NZBs.
+
 References: [official API](https://libnup.com/api), [OpenAPI](https://api.libnup.com/openapi.json), [streaming](https://libnup.com/features/streaming).

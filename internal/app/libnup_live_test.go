@@ -140,7 +140,7 @@ func TestLibnupLivePlayback(t *testing.T) {
 			svc.UpdateConfig(settings)
 			current, err := svc.Refresh(ctx, payload, true)
 			if err != nil {
-				t.Logf("%s link error: %v", mode, err)
+				t.Logf("%s link resolution failed", mode)
 				row[mode+"Validation"] = "link_failed"
 				save()
 				continue

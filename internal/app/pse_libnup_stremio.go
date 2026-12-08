@@ -33,7 +33,7 @@ func (a *App) libnupStremio(ctx context.Context, cfg config.DebridProvider, r co
 	client := egress.SourceClient(egress.Client(egress.CapStremio, 20*time.Second), cfg.Proxy)
 	streams, err := stremio.LibnupAccountStreams(ctx, client, manifest, item)
 	if err != nil {
-		return debrid.Payload{}, err
+		return debrid.Payload{}, core.ErrNotAvailable
 	}
 	expected := path.Base(strings.ReplaceAll(wanted.Path, "\\", "/"))
 	var matching []stremio.Stream
@@ -56,12 +56,12 @@ func (a *App) libnupStremio(ctx context.Context, cfg config.DebridProvider, r co
 	}
 	base, err := stremio.BaseURL(manifest)
 	if err != nil {
-		return debrid.Payload{}, err
+		return debrid.Payload{}, core.ErrNotAvailable
 	}
 	candidate := core.Release{ID: r.ID, Name: r.Name, FileName: expected, Size: wanted.Size, Protocol: core.ProtocolHTTP, StreamURL: matching[0].URL, StreamOrigin: base.Scheme + "://" + base.Host, Target: r.Target}
 	raw, err := a.debrid.DirectPayload(ctx, candidate)
 	if err != nil {
-		return debrid.Payload{}, err
+		return debrid.Payload{}, core.ErrNotAvailable
 	}
 	p, err := debrid.DecodePayload(raw)
 	if err != nil {

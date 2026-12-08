@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -96,10 +97,20 @@ func TestLibnupLiveAcceptance(t *testing.T) {
 	save := func() { raw, _ := json.MarshalIndent(results, "", "  "); _ = os.WriteFile(report, raw, 0600) }
 	used := map[string]bool{}
 	for _, protocol := range []string{"torrent", "nzb"} {
+		if only := os.Getenv("LIBNUP_TEST_PROTOCOL"); only != "" && only != protocol {
+			continue
+		}
 		for n := 0; n < 2; n++ {
 			row := result{Type: protocol, Mode: "API native"}
 			indexerID := 12
 			row.Source = "YggReborn via Prowlarr"
+			if override := os.Getenv("LIBNUP_TEST_TORRENT_INDEXER"); override != "" {
+				indexerID, err = strconv.Atoi(override)
+				if err != nil || indexerID <= 0 {
+					t.Fatal("invalid torrent indexer id")
+				}
+				row.Source = os.Getenv("LIBNUP_TEST_TORRENT_SOURCE") + " via Prowlarr"
+			}
 			if protocol == "nzb" {
 				indexerID = 31
 				row.Source = "Indx via Prowlarr"
@@ -112,7 +123,11 @@ func TestLibnupLiveAcceptance(t *testing.T) {
 			indexer := NewIndexer(manager, svc)
 			var chosen core.Release
 			var searchErr error
-			for _, query := range []string{"Sintel", "Big Buck Bunny", "Tears of Steel", "Matrix"} {
+			queries := []string{"Sintel", "Big Buck Bunny", "Tears of Steel", "Matrix"}
+			if query := os.Getenv("LIBNUP_TEST_QUERY"); query != "" {
+				queries = []string{query}
+			}
+			for _, query := range queries {
 				releases, e := manager.Search(ctx, core.SearchRequest{Type: core.TypeMovie, Title: query, Fresh: true})
 				if e != nil {
 					searchErr = e
