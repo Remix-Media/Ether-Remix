@@ -29,7 +29,7 @@ export const REMIX_UPDATES = [
     id: "2026-12-08-libnup-native",
     version: "current",
     date: "2026-12-08",
-    title: ["Libnup natif en bêta", "Native Libnup beta"],
+    title: ["Libnup natif", "Native Libnup"],
     items: [
       [
         "Compte Libnup facultatif pour BitTorrent, Usenet et DDL : suivi persistant, stockage, quotas et lecture API native, Stremio ou hybride. Désactivé par défaut.",

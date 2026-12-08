@@ -1,4 +1,4 @@
-# Libnup (beta)
+# Libnup
 
 Libnup is an optional native provider under **Sources > Debrid**, disabled by default. Remote additions require a paid subscription and a Bearer key with `full` scope. Keys use the existing debrid encryption and redaction mechanisms.
 

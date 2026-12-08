@@ -172,7 +172,7 @@ func init() {
 			return newDebridge(cfg.APIKey, opts), nil
 		},
 	})
-	RegisterKind(KindInfo{Kind: config.DebridLibnup, Label: "Libnup · beta", DefaultBaseURL: libnupBase, TokenURL: "https://libnup.com/api", Blurb: "Download and play files on your own Libnup account.", Capabilities: Capabilities{TorrentList: true}, factory: func(cfg config.DebridProvider, opts ProviderOptions) (Provider, error) {
+	RegisterKind(KindInfo{Kind: config.DebridLibnup, Label: "Libnup", DefaultBaseURL: libnupBase, TokenURL: "https://libnup.com/api", Blurb: "Download and play files on your own Libnup account.", Capabilities: Capabilities{TorrentList: true}, factory: func(cfg config.DebridProvider, opts ProviderOptions) (Provider, error) {
 		return newLibnup(cfg, opts), nil
 	}})
 }

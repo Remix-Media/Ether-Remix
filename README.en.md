@@ -1,4 +1,4 @@
-**Libnup (beta)**: optional native BitTorrent, Usenet and DDL provider with persistent jobs, storage, API/Stremio playback and protected retention. Prowlarr, Jackett and NZBHydra2 still supply `.torrent`/`.nzb` files; Remix retrieves and uploads those files to Libnup. [Setup and screenshots](docs/pse/LIBNUP.en.md).
+**Libnup**: optional native BitTorrent, Usenet and DDL provider with persistent jobs, storage, API/Stremio playback and protected retention. Prowlarr, Jackett and NZBHydra2 still supply `.torrent`/`.nzb` files; Remix retrieves and uploads those files to Libnup. [Setup and screenshots](docs/pse/LIBNUP.en.md).
 
 **SubSense**: under Playback > Subtitles, add the personal manifest from the [public instance](https://subsense.nepiraw.com/) or your [self-hosted server](https://github.com/NepiRaw/Stremio-SubSense). Searches existing movie and series subtitles, without creation or translation; SubMaker remains independent. [Setup](docs/pse/SUBSENSE.fr.md).
 

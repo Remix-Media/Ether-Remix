@@ -1,4 +1,4 @@
-# Libnup (bêta)
+# Libnup
 
 Libnup est un fournisseur natif facultatif dans **Sources > Debrid**, désactivé par défaut. Un abonnement payant et une clé API Bearer avec le droit `full` permettent les ajouts. La clé suit le chiffrement et le masquage des autres comptes debrid.
 

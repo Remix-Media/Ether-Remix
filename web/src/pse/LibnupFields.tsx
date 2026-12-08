@@ -93,7 +93,7 @@ export function LibnupFields({
   return (
     <section className="space-y-4 rounded-lg border border-border p-4" aria-label="Libnup">
       <h3 className="font-semibold">
-        Libnup · {L("Bêta · désactivé par défaut", "Beta · disabled by default")}
+        Libnup · {L("Désactivé par défaut", "Disabled by default")}
       </h3>
       <p className="text-sm text-fg-muted">
         {L(

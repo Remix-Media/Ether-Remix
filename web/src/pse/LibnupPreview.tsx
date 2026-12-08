@@ -55,7 +55,7 @@ function Preview() {
         </p>
       </header>
       <div className="grid grid-cols-2 gap-4 text-sm">
-        <p>Fournisseur : Libnup · Bêta</p>
+        <p>Fournisseur : Libnup</p>
         <p>Priorité : 1 · Désactivé</p>
         <p>Clé API Bearer : ••••••••</p>
         <button className="rounded border border-border px-3 py-1" disabled>

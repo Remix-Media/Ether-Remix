@@ -10,7 +10,7 @@ import type { DebridKindInfo } from "../../lib/types";
  * stands in until that answers, or for a server too old to send it.
  */
 export const FALLBACK_DEBRID_KINDS: DebridKindInfo[] = [
-  { kind: "libnup", label: "Libnup · beta", tokenUrl: "https://libnup.com/api", allowed: true },
+  { kind: "libnup", label: "Libnup", tokenUrl: "https://libnup.com/api", allowed: true },
   {
     kind: "realdebrid",
     label: "Real-Debrid",

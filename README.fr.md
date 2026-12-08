@@ -1,6 +1,6 @@
 # Ether-Remix — Documentation française
 
-**Libnup (bêta)** : [configuration et visuels](docs/pse/LIBNUP.fr.md). Prowlarr, Jackett et NZBHydra2 restent les sources des `.torrent` et `.nzb`, récupérés par Remix puis envoyés à Libnup.
+**Libnup** : [configuration et visuels](docs/pse/LIBNUP.fr.md). Prowlarr, Jackett et NZBHydra2 restent les sources des `.torrent` et `.nzb`, récupérés par Remix puis envoyés à Libnup.
 
 **SubSense** : dans Lecture > Sous-titres, ajoutez le manifeste personnel de [l’instance publique](https://subsense.nepiraw.com/) ou de votre [serveur auto-hébergé](https://github.com/NepiRaw/Stremio-SubSense). Recherche de sous-titres existants pour films et séries, sans création ni traduction ; SubMaker reste indépendant. [Configuration](docs/pse/SUBSENSE.fr.md).
 
