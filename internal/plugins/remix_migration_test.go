@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ func TestRemixPluginUpgradePreservesSettings(t *testing.T) {
 	for _, q := range []string{
 		`ALTER TABLE plugins_installed DROP COLUMN replace_libraries`,
 		`ALTER TABLE plugins_calls DROP COLUMN failure_json`,
-		`DELETE FROM schema_migrations WHERE component='plugins' AND version=14`,
+		`DELETE FROM schema_migrations WHERE component='plugins' AND version>=14`,
 		`DELETE FROM schema_migrations WHERE component='plugins' AND version=13`,
 		`INSERT INTO plugins_installed(id,name,version,manifest,installed_at,updated_at,manifest_refresh_hours) VALUES('upgrade','Upgrade','1','{}',1,1,24)`,
 		`INSERT INTO plugins_schedule_runs(plugin,call,last_run) VALUES('upgrade','sync',123000)`,
@@ -63,5 +64,74 @@ func TestRemixPluginUpgradePreservesSettings(t *testing.T) {
 	var value []byte
 	if err := db.QueryRowContext(ctx, `SELECT value FROM plugins_kv WHERE plugin='upgrade' AND kkey='key'`).Scan(&value); err != nil || string(value) != "abc" {
 		t.Fatalf("KV value: %q, %v", value, err)
+	}
+}
+
+// Model the shipped upstream schemas, whose migration numbers overlap Remix.
+func TestEtherPluginUpgradePreservesSettings(t *testing.T) {
+	for _, version := range []int{10, 11, 12, 13} {
+		t.Run(fmt.Sprint(version), func(t *testing.T) {
+			ctx := context.Background()
+			db := store.OpenTest(t)
+			exec := func(q string, args ...any) {
+				t.Helper()
+				if _, err := db.ExecContext(ctx, q, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec(`ALTER TABLE plugins_installed DROP COLUMN manifest_refresh_hours`)
+			exec(`DELETE FROM schema_migrations WHERE component='plugins' AND version>?`, version)
+			if version < 13 {
+				exec(`ALTER TABLE plugins_calls DROP COLUMN failure_json`)
+			}
+			if version < 12 {
+				exec(`ALTER TABLE plugins_installed DROP COLUMN replace_libraries`)
+			}
+			if version < 11 {
+				exec(`DROP TABLE plugins_kv_usage`)
+			}
+			exec(`INSERT INTO plugins_installed(id,name,version,manifest,installed_at,updated_at) VALUES('ether','Ether','1','{}',1,1)`)
+			exec(`INSERT INTO plugins_settings(plugin,settings) VALUES('ether','{"channels":["manual-iptv"]}')`)
+			exec(`INSERT INTO plugins_schedule_runs(plugin,call,last_run) VALUES('ether','sync',987000)`)
+			exec(`INSERT INTO plugins_kv(plugin,kkey,value,size) VALUES('ether','key',X'616263',3)`)
+			exec(`INSERT INTO plugins_calls(plugin,route,method,status,ms,created) VALUES('ether','sync','GET',200,1,123)`)
+			if version >= 11 {
+				exec(`INSERT INTO plugins_kv_usage(plugin,byte_count,key_count) VALUES('ether',3,1)`)
+			}
+			if version >= 12 {
+				exec(`UPDATE plugins_installed SET replace_libraries=1`)
+			}
+			if version >= 13 {
+				exec(`UPDATE plugins_calls SET failure_json='{"kind":"kept"}'`)
+			}
+			for range 2 {
+				if err := store.Migrate(ctx, db); err != nil {
+					t.Fatal(err)
+				}
+			}
+			st := &storage{db: db, now: time.Now}
+			r, err := st.record(ctx, "ether")
+			if err != nil || r.ManifestRefreshHours != 1 || r.ReplaceLibraries != (version >= 12) {
+				t.Fatalf("record: %+v, %v", r, err)
+			}
+			at, err := st.scheduleLastRun(ctx, "ether", "sync")
+			if err != nil || at.UnixMilli() != 987000 {
+				t.Fatalf("schedule: %v, %v", at, err)
+			}
+			var settings, failure string
+			if err := db.QueryRowContext(ctx, `SELECT settings FROM plugins_settings WHERE plugin='ether'`).Scan(&settings); err != nil || settings != `{"channels":["manual-iptv"]}` {
+				t.Fatalf("settings: %q, %v", settings, err)
+			}
+			if err := db.QueryRowContext(ctx, `SELECT failure_json FROM plugins_calls WHERE plugin='ether'`).Scan(&failure); err != nil {
+				t.Fatal(err)
+			}
+			if version >= 13 && failure != `{"kind":"kept"}` {
+				t.Fatalf("failure lost: %q", failure)
+			}
+			usage, err := st.kvUsage(ctx, "ether")
+			if err != nil || usage.Keys != 1 || usage.Bytes != 3+KVKeyChargeBytes {
+				t.Fatalf("usage: %+v, %v", usage, err)
+			}
+		})
 	}
 }

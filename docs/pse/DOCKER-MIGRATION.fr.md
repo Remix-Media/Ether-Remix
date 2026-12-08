@@ -5,3 +5,13 @@ Les installations existantes peuvent conserver `ghcr.io/aerya/ether-remix:latest
 Pour changer volontairement, remplacez seulement la ligne `image:` dans Dockge-Enhanced par `ghcr.io/remix-media/ether-remix:latest`, puis récupérez l’image et recréez le conteneur. Conservez exactement les volumes, variables, ports et chemins actuels ; aucune réinstallation ni suppression de données.
 
 Le transfert GitHub conserve les redirections des anciennes URL du code, mais GHCR ne redirige pas les images. Le miroir copie les manifestes amd64 et arm64 sans reconstruire l’image. Une panne du miroir retarde les mises à jour de l’ancienne adresse, sans retirer l’image existante.
+
+## Migrer depuis Ether
+
+1. Sauvegardez Ether, puis arrêtez son conteneur et copiez le volume `/config` complet (base et fichiers de configuration).
+2. Dans Dockge-Enhanced, remplacez l'image Ether par `ghcr.io/remix-media/ether-remix:latest`, en conservant volumes, variables, ports et chemins.
+3. Démarrez Remix et laissez les migrations se terminer. La configuration existante, notamment les chaînes IPTV saisies manuellement, est conservée ; il n'est pas nécessaire de repartir de zéro.
+
+Les migrations des plugins prennent en charge les numéros différents entre Ether et Remix : les colonnes déjà présentes sont conservées et les réglages propres à Remix sont ajoutés. Cela corrige le blocage `duplicate column name: failure_json` lors du démarrage ou de la restauration d'une sauvegarde Ether. Ne supprimez pas la base et ne modifiez pas manuellement `schema_migrations`.
+
+Pour revenir à Ether, arrêtez Remix et restaurez la copie complète prise avant migration, puis remettez l'image Ether correspondante. Ne démarrez pas Ether sur la base déjà migrée par Remix.
