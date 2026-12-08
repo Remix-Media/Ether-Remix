@@ -226,7 +226,7 @@ var tierUntouchedTables = []string{
 	"resolver_release_titles", "resolver_seadex", "resolver_seadex_keys", "resolver_subtitle_checks", "resolver_verified", "collections_air_dates", "collections_external",
 	"collections_names", "collections_defaults", "collections_meta", "release_observations", "release_probes", "vault_tracks", "availability_",
 	"cachefill_shared", "plex_ultrablur", "plex_shelf_generations", "onair_", "xtream_vod", "xtream_vod_refresh", "experience_row_",
-	"mediabrowser_personal_home", "segcache_", "debrid_", "newznab_", "cardigann_",
+	"mediabrowser_personal_home", "segcache_", "debrid_", "libnup_", "newznab_", "cardigann_",
 	"livetv_programmes", "livetv_guide_", "livetv_group_", "livetv_owner_groups", "livetv_search_", "livetv_numbers", "livetv_sources", "livetv_policies",
 	"livetv_channel_epoch", "livetv_plex_guide_gate", "livetv_source_history", "livetv_login_", "artwork_image_",
 	"subtitles_auto_attempts", "subtitles_auto_provider_pause",

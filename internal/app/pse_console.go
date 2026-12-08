@@ -359,6 +359,7 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 			return a.cfg.Update(func(c *config.Config) error { c.DiscoveryCards = enabled; return nil })
 		}).Handler()
 	}
+	m["libnup"] = a.libnupHandler()
 	m["pse"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/books/") {
 			a.pseBookAcquisitionAPI(w, r)

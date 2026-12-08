@@ -662,6 +662,17 @@ func (m *Manager) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) 
 			r = cl.feedReleases([]core.Release{r})[0]
 		}
 	}
+	if r.Protocol == core.ProtocolTorrent && core.TorrentUpload(ctx) {
+		// Native remote download: use the same guarded/authenticated source fetch.
+		out, _, err := cl.resolveTorrent(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		if len(out.TorrentData) == 0 {
+			return nil, fmt.Errorf("indexer returned no torrent file")
+		}
+		return out.TorrentData, nil
+	}
 	b, _, err := cl.fetchNZBReporting(ctx, r)
 	return b, err
 }

@@ -427,7 +427,7 @@ func (s *Service) directRequest(hc *http.Client, req *http.Request, p Payload) (
 		hc = &client
 	}
 	release := func() {}
-	if p.StreamProvider != "" {
+	if p.StreamProvider != "" && p.LibnupNative == nil {
 		if s.opts.AcquireStreamProvider == nil {
 			return nil, core.ErrSourceUnavailable
 		}

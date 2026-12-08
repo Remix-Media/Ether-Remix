@@ -32,10 +32,11 @@ const (
 	DebridDebridLink = "debridlink"
 	DebridOffcloud   = "offcloud"
 	DebridDebridge   = "debridge"
+	DebridLibnup     = "libnup"
 )
 
 // DebridKinds lists the supported debrid services.
-var DebridKinds = []string{DebridRealDebrid, DebridTorBox, DebridAllDebrid, DebridPremiumize, DebridDebridLink, DebridOffcloud, DebridDebridge}
+var DebridKinds = []string{DebridRealDebrid, DebridTorBox, DebridAllDebrid, DebridPremiumize, DebridDebridLink, DebridOffcloud, DebridDebridge, DebridLibnup}
 
 // debridKindAllowedFn is the operator-policy hook for debrid provider
 // kinds. Nil (the default) allows every registered kind. A policy layer
@@ -111,12 +112,26 @@ type Debrid struct {
 }
 
 // DebridProvider is one debrid account.
+// LibnupOptions are opt-in and isolated per account. Empty policies retain files.
+type LibnupOptions struct {
+	Torrent          bool   `json:"torrent"`
+	Usenet           bool   `json:"usenet"`
+	DDL              bool   `json:"ddl"`
+	AvailableOnly    bool   `json:"availableOnly"`
+	Playback         string `json:"playback,omitempty"`
+	StremioSourceID  string `json:"stremioSourceId,omitempty"`
+	UsenetRetention  string `json:"usenetRetention,omitempty"`
+	TorrentRetention string `json:"torrentRetention,omitempty"`
+	FreeSpaceGB      uint   `json:"freeSpaceGB,omitempty"`
+}
+
 type DebridProvider struct {
-	Proxy  SourceProxy `json:"proxy,omitempty"`
-	ID     string      `json:"id"`
-	Name   string      `json:"name"`
-	Kind   string      `json:"kind"` // a config.DebridKinds value
-	APIKey string      `json:"apiKey"`
+	Libnup LibnupOptions `json:"libnup,omitempty"`
+	Proxy  SourceProxy   `json:"proxy,omitempty"`
+	ID     string        `json:"id"`
+	Name   string        `json:"name"`
+	Kind   string        `json:"kind"` // a config.DebridKinds value
+	APIKey string        `json:"apiKey"`
 	// BaseURL overrides the service endpoint. Only kinds that run against
 	// an operator-chosen endpoint (debridge) read it; other kinds ignore it.
 	BaseURL  string `json:"baseUrl,omitempty"`
@@ -155,6 +170,23 @@ func (d Debrid) ProviderProblems() []DebridProviderProblem {
 			u, err := url.Parse(p.BaseURL)
 			if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 				add("baseUrl", "must be an http(s) URL")
+			}
+		}
+		if p.Kind == DebridLibnup {
+			if p.Libnup.Playback != "" && p.Libnup.Playback != "native" && p.Libnup.Playback != "stremio" && p.Libnup.Playback != "hybrid" {
+				add("libnup.playback", "must be native, stremio or hybrid")
+			}
+			if (p.Libnup.Playback == "stremio" || p.Libnup.Playback == "hybrid") && strings.TrimSpace(p.Libnup.StremioSourceID) == "" {
+				add("libnup.stremioSourceId", "is required for Stremio playback")
+			}
+			if p.Libnup.FreeSpaceGB > 100000 {
+				add("libnup.freeSpaceGB", "must not exceed 100000 GB")
+			}
+			if p.Libnup.UsenetRetention != "" && p.Libnup.UsenetRetention != "keep" && p.Libnup.UsenetRetention != "watched" {
+				add("libnup.usenetRetention", "must be keep or watched")
+			}
+			if p.Libnup.TorrentRetention != "" && p.Libnup.TorrentRetention != "keep" && p.Libnup.TorrentRetention != "watched" && p.Libnup.TorrentRetention != "fifo" {
+				add("libnup.torrentRetention", "must be keep, watched or fifo")
 			}
 		}
 		if p.Enabled && strings.TrimSpace(p.APIKey) == "" {

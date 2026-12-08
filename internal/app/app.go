@@ -911,6 +911,12 @@ func (a *App) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	a.bindRestart(ctx, cancel)
+	if a.debrid != nil {
+		a.debrid.SetLibnupSessions(a.playback.Sessions)
+		a.debrid.SetLibnupStremio(a.libnupStremio)
+		stop := a.debrid.StartLibnup(ctx)
+		defer stop()
+	}
 	servePprof(ctx, a.log.With("component", "pprof"))
 	cfg := a.cfg.Read()
 

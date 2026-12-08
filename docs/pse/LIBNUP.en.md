@@ -1,0 +1,59 @@
+# Libnup
+
+Libnup is an optional native provider under **Sources > Debrid**, disabled by default. Remote additions require a paid subscription and a Bearer key with `full` scope. Keys use the existing debrid encryption and redaction mechanisms.
+
+The Libnup panel is restricted to the Remix owner: storage, quotas, downloads, DDL submissions and file protection. Other accounts cannot access this information or perform these actions.
+
+## Indexer workflow
+
+Prowlarr, Jackett and NZBHydra2 remain the sources of releases, `.torrent` and `.nzb` files. Remix selects a release, retrieves its file from the original instance/source and uploads that **payload** to Libnup using `POST /add`. Libnup downloads and stores the remote content; it does not replace an indexer. Indexer download URLs containing API keys are not forwarded. A private torrent may itself contain tracker credentials, so uploading it is an explicit choice when enabling the Libnup account.
+
+Other debrid providers retain their existing private-torrent cache restrictions. Torrent account priority is preserved. Usenet works through Libnup without a local NNTP provider. Public magnets and DDL links are also supported; DDL submission is available in the account panel.
+
+## Account settings
+
+Enable BitTorrent/Magnet, Usenet/NZB and DDL independently. **Test** checks API access; refresh reads plan, expiration, storage and quotas. An explicit account proxy covers API requests and media reads, with no direct fallback.
+
+**Only use files already available on this account** disables additions. `/check` concerns this account's torrents and supported links, never a global cache. Tracked NZBs are reused by job ID without inventing NZB availability checks.
+
+Torrent uploads are bounded to 2 MiB and NZBs to 32 MiB. Authentication, quotas, HTTP 507 `STORAGE_FULL`, full queues and `Retry-After` delays are classified. An interrupted mutation is never blindly repeated.
+
+## Jobs and playback
+
+The database stores account identity, release, target and job. The panel displays `queued`, `downloading`, `processing`, `completed`, `failed`, progress, speed, available ETA and error code. Restart resumes monitoring; initial job-ID changes are followed. Completion associates the remote file directly with the saved target. Unique reservations prevent concurrent duplicate submissions per account/content. An uncertain POST outcome requires reconciliation instead of automatic resubmission.
+
+Playback modes:
+
+1. **Native API** (default): `/dl` returns the original bytes with a signed URL and expiration. The existing Range/seek engine renews links.
+2. **Stremio**: save the personal manifest as a Stremio indexer, then enter that source ID in the Libnup account. Existing source encryption protects the manifest.
+3. **Hybrid**: native API first, with Stremio fallback when native link generation fails.
+
+The actual manifest must expose `stream`, type `movie` and prefix `libnup:`. Account-item lookups use `libnup:<item ID>` without assuming a general movie/series catalogue. Only an original stream naming the **same file**, with the same size after probing, is accepted. Stremio links are resolved again during renewal. Missing resources or ambiguous files fail safely.
+
+Playback uses the engine shared by Plex, Jellyfin, Emby and Stremio. Activity history and current playback retain the source and show Libnup, protocol and playback mode. Range/seek or FFmpeg decoding alone does not validate every client application.
+
+## Retention
+
+Usenet defaults to **keep**, with optional deletion after confirmed complete viewing. BitTorrent defaults to **keep and seed**, with optional deletion after complete viewing or deletion of the oldest items when a **new torrent** needs space. The latter is FIFO, "first in, first out". The free-space margin uses decimal GB.
+
+Confirmation requires measured duration, at least 98% actual viewing time and progress, without release failover. Opening, seeking, interruption, estimated duration and imported history are insufficient.
+
+Deletion is restricted to **single-file** items identified as added by Remix. Preexisting content, protected/pinned items, active streams/downloads, packs and other accounts are preserved. Cluster deletion remains disabled until atomic distributed exclusion is available. Content added outside Remix is never deleted.
+
+FIFO sorts tracked jobs by addition date, rereads real storage and stops once required space plus the margin is available. Unknown source size never justifies deletion. The account deletion log records date, reason, protocol, media and released size without secrets or signed URLs.
+
+## Visuals and validation
+
+The screenshots use the real components with **fictional data**, rather than claiming successful live downloads:
+
+![Configuration, storage and jobs](visuals/libnup-configuration.png)
+
+![Playback and retention](visuals/libnup-conservation.png)
+
+[Mobile view](visuals/libnup-mobile.png). Run Vite in mock mode and open `/ether/libnup-preview.html` to reproduce them. The production app never imports this documentation entry.
+
+Mocked Go tests cover API requests, uploads, account isolation, persistent deduplication, link renewal and retention protections. Optional acceptance tests use the `libnup_live` build tag and operator-supplied private paths. No credentials are included. The [Fish validation script](../../scripts/libnup-validation.fish) requires an explicit proxy and approved release list; search-only mode uploads nothing. Live-test retention stays on `keep`.
+
+The harness also accepts `LIBNUP_TEST_PROTOCOL=torrent` or `nzb`, `LIBNUP_TEST_QUERY`, and the pair `LIBNUP_TEST_TORRENT_INDEXER` (Prowlarr ID) / `LIBNUP_TEST_TORRENT_SOURCE` (name). This lets the operator resume only missing tests with another explicitly authorized source, without resubmitting validated NZBs.
+
+References: [official API](https://libnup.com/api), [OpenAPI](https://api.libnup.com/openapi.json), [streaming](https://libnup.com/features/streaming).

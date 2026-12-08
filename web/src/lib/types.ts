@@ -284,7 +284,19 @@ export interface DebridKindInfo {
 }
 
 /** One owner-supplied debrid account. `apiKey` is redacted to "••••" when set. */
+export interface LibnupOptions {
+  torrent: boolean;
+  usenet: boolean;
+  ddl: boolean;
+  availableOnly: boolean;
+  playback?: string;
+  stremioSourceId?: string;
+  usenetRetention?: string;
+  torrentRetention?: string;
+  freeSpaceGB?: number;
+}
 export interface DebridProvider {
+  libnup?: LibnupOptions;
   proxy?: SourceProxy;
   id: string;
   name: string;
