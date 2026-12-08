@@ -87,6 +87,7 @@ CREATE INDEX plugins_calls_plugin ON plugins_calls(plugin,id);
 CREATE TABLE plugins_logs(id INTEGER PRIMARY KEY AUTOINCREMENT,plugin TEXT NOT NULL,line TEXT NOT NULL,created INTEGER NOT NULL);
 CREATE INDEX plugins_logs_plugin ON plugins_logs(plugin,id);
 `)
+	registerRemixMigrationCompatibility()
 }
 
 // scheduleLastRun is host-owned state, independent of plugin KV and call retention.

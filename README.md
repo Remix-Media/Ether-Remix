@@ -13,6 +13,8 @@
 
 # Ether-Remix
 
+La migration depuis Ether conserve la configuration, y compris les chaînes IPTV manuelles. Les migrations des plugins reconnaissent les colonnes déjà présentes et ajoutent les réglages propres à Remix, sans réinitialiser la base. Sauvegardez le volume complet avant le changement ; pour revenir à Ether, restaurez cette sauvegarde.
+
 **Films, séries, animés et musique dans vos applications habituelles.**
 
 Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur multimédia à la demande, basé sur [Ether](https://github.com/braedonsaunders/ether). Il ajoute un catalogue orienté français, des bibliothèques personnalisées, la musique et un suivi par spectateur.

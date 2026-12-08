@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-08-libnup-native",
+    id: "2026-12-08-ether-migration",
     version: "current",
+    date: "2026-12-08",
+    title: ["Migration depuis Ether", "Migration from Ether"],
+    items: [
+      [
+        "Correction du blocage failure_json lors de la migration depuis Ether. Les réglages des plugins et les chaînes IPTV sont conservés ; les champs propres à Remix sont ajoutés sans réinitialiser la base.",
+        "Fix failure_json blocking migration from Ether. Plugin settings and IPTV channels are preserved; Remix fields are added without resetting the database.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-08-libnup-native",
+    version: "0.2.37-remix.202.1",
     date: "2026-12-08",
     title: ["Libnup natif", "Native Libnup"],
     items: [
