@@ -6,7 +6,17 @@ import (
 	"strings"
 
 	"github.com/braedonsaunders/ether/internal/admin"
+	"github.com/braedonsaunders/ether/internal/frontend/kit/route"
 )
+
+// libnupHandler exposes explicit identities to the console route inventory.
+func (a *App) libnupHandler() http.Handler {
+	mux := &route.Mux{}
+	mux.HandleFunc("GET /{provider}/status", a.libnupAPI)
+	mux.HandleFunc("POST /{provider}/protect", a.libnupAPI)
+	mux.HandleFunc("POST /{provider}/add-link", a.libnupAPI)
+	return mux
+}
 
 // Mounted in the authenticated console extensions, with an explicit owner
 // check because job snapshots and quotas belong to a private account.
@@ -24,7 +34,7 @@ func (a *App) libnupAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	id, action := path[0], path[1]
 	switch {
-	case r.Method == http.MethodGet && action == "status":
+	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && action == "status":
 		jobs, err := a.debrid.LibnupDownloads(r.Context(), id)
 		if err != nil {
 			writePSEJSON(w, 400, map[string]any{"error": "Libnup account unavailable"})

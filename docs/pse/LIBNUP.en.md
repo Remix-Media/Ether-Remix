@@ -2,6 +2,8 @@
 
 Libnup is an optional native provider under **Sources > Debrid**, disabled by default. Remote additions require a paid subscription and a Bearer key with `full` scope. Keys use the existing debrid encryption and redaction mechanisms.
 
+The Libnup panel is restricted to the Remix owner: storage, quotas, downloads, DDL submissions and file protection. Other accounts cannot access this information or perform these actions.
+
 ## Indexer workflow
 
 Prowlarr, Jackett and NZBHydra2 remain the sources of releases, `.torrent` and `.nzb` files. Remix selects a release, retrieves its file from the original instance/source and uploads that **payload** to Libnup using `POST /add`. Libnup downloads and stores the remote content; it does not replace an indexer. Indexer download URLs containing API keys are not forwarded. A private torrent may itself contain tracker credentials, so uploading it is an explicit choice when enabling the Libnup account.

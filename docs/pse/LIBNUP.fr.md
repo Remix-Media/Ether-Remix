@@ -2,6 +2,8 @@
 
 Libnup est un fournisseur natif facultatif dans **Sources > Debrid**, désactivé par défaut. Un abonnement payant et une clé API Bearer avec le droit `full` permettent les ajouts. La clé suit le chiffrement et le masquage des autres comptes debrid.
 
+Le panneau Libnup est réservé au propriétaire de Remix : stockage, quotas, téléchargements, envoi DDL et protection des fichiers. Les autres comptes ne peuvent pas accéder à ces informations ni effectuer ces actions.
+
 ## Le rôle des indexeurs
 
 Prowlarr, Jackett et NZBHydra2 restent les sources des releases, `.torrent` et `.nzb`. Remix sélectionne une release, récupère son fichier auprès de l'instance ou de la source d'origine, puis envoie ce **payload** à Libnup avec `POST /add`. Libnup télécharge et conserve les fichiers distants ; il ne remplace aucun indexeur. Les URL d'indexeurs contenant leurs clés ne sont pas envoyées à Libnup. Un torrent privé peut néanmoins contenir des identifiants de tracker : son upload est un choix explicite du compte Libnup activé.

@@ -33,3 +33,35 @@ func TestLibnupStremioMasksPersonalManifestFailure(t *testing.T) {
 		t.Fatalf("expected sanitized availability error, got %v", err)
 	}
 }
+
+func TestLibnupRoutesRejectUnauthenticated(t *testing.T) {
+	a := &App{}
+	handler := a.libnupHandler()
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/account/status"}, {"HEAD", "/account/status"},
+		{"POST", "/account/protect"}, {"POST", "/account/add-link"},
+	} {
+		t.Run(tc.method+tc.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("status=%d, expected owner-only denial", w.Code)
+			}
+		})
+	}
+}
+
+func TestLibnupOwnerRoutesReachAccountHandler(t *testing.T) {
+	a := setupTestAppOwner(t)
+	for _, tc := range []struct{ method, path, body string }{
+		{"GET", "/api/libnup/missing/status", ""},
+		{"HEAD", "/api/libnup/missing/status", ""},
+		{"POST", "/api/libnup/missing/protect", `{}`},
+		{"POST", "/api/libnup/missing/add-link", `{"name":"Test","link":"https://example.invalid/test"}`},
+	} {
+		w := doAdminAPI(t, a, tc.method, tc.path, tc.body)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s %s: %d %s", tc.method, tc.path, w.Code, w.Body)
+		}
+	}
+}

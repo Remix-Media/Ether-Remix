@@ -395,3 +395,5 @@ app/build_integrations.go buildIntegrations * /api/integrations/seerrcatalog/v1/
 app/libraries_console.go handler GET /catalogue-sync | read
 app/pse_console.go pseHandlers mount "pse" | mount
 app/pse_music.go mountPSEMusic * /rest/ | protocol
+app/pse_console.go pseHandlers mount "libnup" | mount
+app/pse_libnup.go libnupHandler GET /{provider}/status | read
