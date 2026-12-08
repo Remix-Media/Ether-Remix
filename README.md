@@ -1,3 +1,5 @@
+**Libnup (bêta)** : fournisseur natif facultatif pour BitTorrent, Usenet et DDL, avec suivi des jobs, stockage, lecture API/Stremio et conservation protégée. Prowlarr, Jackett et NZBHydra2 fournissent toujours les `.torrent`/`.nzb` ; Remix récupère puis envoie ces fichiers à Libnup. [Configuration et visuels](docs/pse/LIBNUP.fr.md).
+
 **SubSense** : dans Lecture > Sous-titres, ajoutez le manifeste personnel de [l’instance publique](https://subsense.nepiraw.com/) ou de votre [serveur auto-hébergé](https://github.com/NepiRaw/Stremio-SubSense). Recherche de sous-titres existants pour films et séries, sans création ni traduction ; SubMaker reste indépendant. [Configuration](docs/pse/SUBSENSE.fr.md).
 
 **Hydranos** : dans Sources > Clients BitTorrent, les liens vers le projet officiel et le fork avec options figurent sous la description des clients.

@@ -226,6 +226,33 @@ func (c capKeyTransport) CloseIdleConnections() { c.t.CloseIdleConnections() }
 func NewEngine(svc *Service, opts EngineOptions) *Engine {
 	e := &Engine{svc: svc, inner: opts.Inner, inHC: opts.Health, cache: opts.Cache, hc: opts.HTTPClient, hedge: opts.HedgeClient,
 		log: opts.Logger, now: opts.Now, delay: opts.HedgeDelay, block: opts.BlockSize, stall: bodyStallTimeout, files: map[string]*remoteFile{}}
+	if svc != nil {
+		svc.libnupIdle = func(provider, id string, remove func() error) error {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			for _, f := range e.files {
+				f.mu.Lock()
+				matches := f.pl.Provider == provider && f.pl.TorrentID == id
+				f.mu.Unlock()
+				if matches && f.refs > 0 {
+					return ErrUnsupported
+				}
+			}
+			err := remove()
+			if err == nil {
+				for key, f := range e.files {
+					f.mu.Lock()
+					matches := f.pl.Provider == provider && f.pl.TorrentID == id
+					f.mu.Unlock()
+					if matches && f.refs == 0 {
+						f.cancel()
+						delete(e.files, key)
+					}
+				}
+			}
+			return err
+		}
+	}
 	if e.inHC == nil {
 		e.inHC, _ = opts.Inner.(core.HealthChecker)
 	}
@@ -2844,6 +2871,20 @@ func (s *httpSource) BufferedAhead() int64 {
 }
 
 func payloadOrigin(p Payload) string {
+	if p.Kind == "libnup" || p.StreamProvider == "libnup" {
+		mode := "API"
+		if p.PlaybackMode == "stremio" {
+			mode = "Stremio"
+		}
+		protocol := p.SourceProtocol
+		if protocol == "nzb" {
+			protocol = "Usenet"
+		}
+		if protocol == "link" {
+			protocol = "DDL"
+		}
+		return "Libnup · " + mode + " · " + protocol
+	}
 	if p.IsDirect() {
 		if label, ok := kindLabel(p.StreamProvider); ok {
 			return label

@@ -1,0 +1,385 @@
+package debrid
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/braedonsaunders/ether/internal/config"
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/store"
+)
+
+func libnupConfig() config.DebridProvider {
+	return config.DebridProvider{ID: "ln", Kind: "libnup", APIKey: "private-key", Enabled: true, Libnup: config.LibnupOptions{Torrent: true, Usenet: true, DDL: true}}
+}
+func TestLibnupBearerUploadAndLimits(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Header.Get("Authorization") != "Bearer private-key" {
+			t.Error("missing bearer")
+		}
+		if r.URL.Query().Get("apikey") != "" {
+			t.Error("key in URL")
+		}
+		if r.URL.Path == "/add" {
+			raw, _ := io.ReadAll(r.Body)
+			if string(raw) != "nzb-file" || r.Header.Get("Content-Type") != "application/x-nzb" || r.URL.Query().Get("type") != "nzb" {
+				t.Error("wrong file upload")
+			}
+			fmt.Fprint(w, `{"job":{"id":"job","status":"queued"}}`)
+			return
+		}
+		http.Error(w, "unexpected", 400)
+	}))
+	defer server.Close()
+	p := newLibnup(libnupConfig(), ProviderOptions{BaseURL: server.URL})
+	if _, err := p.add(context.Background(), "nzb", []byte("nzb-file"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.add(context.Background(), "torrent", make([]byte, (2<<20)+1), ""); !errors.Is(err, ErrTooLarge) {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 {
+		t.Fatal("oversize was sent")
+	}
+	if _, err := p.CheckCached(context.Background(), []string{"hash"}); !errors.Is(err, ErrUnsupported) {
+		t.Fatal("account availability reported as global cache")
+	}
+}
+func TestLibnupErrorClassificationAndRetryAfter(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		code   string
+		want   error
+	}{{401, "INVALID_KEY", ErrAuth}, {403, "SCOPE_INSUFFICIENT", ErrAuth}, {507, "STORAGE_FULL", ErrQuotaExceeded}, {429, "RATE_LIMITED", ErrRateLimited}, {413, "FILE_TOO_LARGE", ErrTooLarge}, {429, "RATE_LIMITED", ErrRateLimited}} {
+		t.Run(tc.code+fmt.Sprint(tc.status), func(t *testing.T) {
+			var calls atomic.Int32
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Retry-After", "30")
+				w.WriteHeader(tc.status)
+				fmt.Fprintf(w, `{"error":{"code":%q,"message":"private-key https://indexer/?apikey=secret"}}`, tc.code)
+			}))
+			defer s.Close()
+			p := newLibnup(libnupConfig(), ProviderOptions{BaseURL: s.URL})
+			_, err := p.user(context.Background())
+			if !errors.Is(err, tc.want) {
+				t.Fatal(err)
+			}
+			if strings.Contains(err.Error(), "private-key") || strings.Contains(err.Error(), "secret") {
+				t.Fatal("secret in error")
+			}
+			if tc.status == 429 {
+				var rate *rateLimitError
+				if !errors.As(err, &rate) || rate.retryAfter != 30*time.Second {
+					t.Fatal(err)
+				}
+				_, _ = p.user(context.Background())
+				if calls.Load() != 1 {
+					t.Fatal("ignored retry-after")
+				}
+			}
+		})
+	}
+}
+func TestLibnupDoesNotRedirectBearer(t *testing.T) {
+	var leaked atomic.Bool
+	foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { leaked.Store(true) }))
+	defer foreign.Close()
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, foreign.URL, 302) }))
+	defer origin.Close()
+	p := newLibnup(libnupConfig(), ProviderOptions{BaseURL: origin.URL})
+	if _, err := p.user(context.Background()); err == nil {
+		t.Fatal("redirect accepted")
+	}
+	if leaked.Load() {
+		t.Fatal("followed foreign redirect")
+	}
+}
+func TestLibnupSignedLinkRenewal(t *testing.T) {
+	var count atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := count.Add(1)
+		fmt.Fprintf(w, `{"url":"https://cdn.libnup.com/file?signature=%d","expires_at":%q,"size":100}`, n, time.Now().Add(24*time.Hour).UTC().Format(time.RFC3339))
+	}))
+	defer s.Close()
+	p := newLibnup(libnupConfig(), ProviderOptions{BaseURL: s.URL})
+	a, e := p.Link(context.Background(), Handle{FileID: "f"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	b, e := p.Link(context.Background(), Handle{FileID: "f"})
+	if e != nil || a.URL == b.URL || a.Expires.IsZero() {
+		t.Fatal("link was not renewed")
+	}
+}
+func TestLibnupPersistentQueueConcurrentAndRestart(t *testing.T) {
+	db := store.OpenTest(t)
+	ctx := context.Background()
+	cfg := libnupConfig()
+	var adds atomic.Int32
+	var completed atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/jobs":
+			fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+		case "/add":
+			adds.Add(1)
+			fmt.Fprint(w, `{"job":{"id":"initial","type":"nzb","status":"queued"}}`)
+		case "/jobs/initial", "/jobs/final":
+			if !completed.Load() {
+				fmt.Fprint(w, `{"job":{"id":"final","type":"nzb","status":"downloading","progress":35,"speed":1000,"eta":20}}`)
+			} else {
+				fmt.Fprint(w, `{"job":{"id":"final","type":"nzb","status":"completed","size":1000000000,"files":[{"id":"f1","name":"Movie.mkv","path":"Movie.mkv","size":1000000000}]}}`)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	opts := Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: server.URL}}
+	svc := NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, opts)
+	release := core.Release{ID: "r", Name: "Movie.2024", Indexer: "Prowlarr", IndexerID: "idx", NZBURL: "https://indexer/?apikey=source-secret", Protocol: core.ProtocolUsenet}
+	fetch := func(context.Context, core.Release) ([]byte, error) { return []byte("nzb"), nil }
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() { _, _ = svc.acquireLibnup(ctx, release, fetch) })
+	}
+	wg.Wait()
+	if adds.Load() != 1 {
+		t.Fatalf("adds %d", adds.Load())
+	}
+	completed.Store(true)
+	restarted := NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, opts)
+	restarted.pollLibnup(ctx)
+	raw, err := restarted.acquireLibnup(ctx, release, fetch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := DecodePayload(raw)
+	if err != nil || payload.TorrentID != "final" || payload.FileID != "f1" {
+		t.Fatalf("payload %+v: %v", payload, err)
+	}
+	var metadata, snapshot string
+	if err = db.QueryRow(`SELECT metadata,snapshot FROM libnup_jobs`).Scan(&metadata, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(metadata+snapshot, "source-secret") {
+		t.Fatal("indexer credential persisted")
+	}
+	jobs, err := restarted.LibnupDownloads(ctx, cfg.ID)
+	if err != nil || len(jobs) != 1 || jobs[0].Job.Status != "completed" || jobs[0].File != payload.Path || jobs[0].PlaybackMode != "native" {
+		t.Fatalf("jobs %+v %v", jobs, err)
+	}
+	if err = restarted.ProtectLibnup(ctx, cfg.ID, jobs[0].Key, true); err != nil {
+		t.Fatal(err)
+	}
+	cfg.APIKey = "other-account"
+	other := NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, opts)
+	jobs, err = other.LibnupDownloads(ctx, cfg.ID)
+	if err != nil || len(jobs) != 0 {
+		t.Fatal("cross-account jobs exposed")
+	}
+}
+func TestLibnupAmbiguousAddNeverResubmitted(t *testing.T) {
+	var adds atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/jobs" {
+			fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+			return
+		}
+		if r.URL.Path == "/add" {
+			adds.Add(1)
+			fmt.Fprint(w, `{`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer s.Close()
+	db := store.OpenTest(t)
+	cfg := libnupConfig()
+	opts := Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: s.URL}}
+	r := core.Release{ID: "r", Name: "Release", NZBURL: "https://indexer/file", Protocol: core.ProtocolUsenet}
+	fetch := func(context.Context, core.Release) ([]byte, error) { return []byte("nzb"), nil }
+	for range 2 {
+		svc := NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, opts)
+		if _, err := svc.acquireLibnup(context.Background(), r, fetch); err == nil {
+			t.Fatal("expected ambiguous failure")
+		}
+	}
+	if adds.Load() != 1 {
+		t.Fatal("ambiguous job added twice")
+	}
+}
+func TestLibnupCompletionRequiresActualViewing(t *testing.T) {
+	p := &core.PlaySession{Resolution: &core.Resolution{}, Info: core.MediaInfo{Duration: time.Hour}, Watched: 59 * time.Minute, PlayedTo: 59 * time.Minute}
+	if !completeLibnupViewing(p) {
+		t.Fatal("full viewing rejected")
+	}
+	p.Watched = time.Minute
+	if completeLibnupViewing(p) {
+		t.Fatal("seek accepted")
+	}
+	p.Watched = time.Hour
+	p.Info.Estimated = true
+	if completeLibnupViewing(p) {
+		t.Fatal("estimated duration accepted")
+	}
+	p.Info.Estimated = false
+	p.Failovers = 1
+	if completeLibnupViewing(p) {
+		t.Fatal("ambiguous source accepted")
+	}
+}
+func TestLibnupRetentionProtectsPacksAndPins(t *testing.T) {
+	db := store.OpenTest(t)
+	cfg := libnupConfig()
+	var deletes atomic.Int32
+	var pack atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "DELETE" {
+			deletes.Add(1)
+			fmt.Fprint(w, `{"deleted":true}`)
+			return
+		}
+		j := LibnupJob{ID: "job", Status: "completed", Files: []libnupFile{{ID: "f", Path: "Movie.mkv", Size: 100}}}
+		if pack.Load() {
+			j.Files = append(j.Files, libnupFile{ID: "f2", Path: "Episode2.mkv", Size: 100})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"job": j})
+	}))
+	defer server.Close()
+	svc := NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: server.URL}})
+	p := svc.entryByID("ln").p.(*libnup)
+	account := libnupAccount(p)
+	svc.libnupIdle = func(_, _ string, fn func() error) error { return fn() }
+	_, err := db.Exec(`INSERT INTO libnup_jobs(account,release_key,remote_id,metadata,snapshot,protected,created_at) VALUES(?,'k','job','{}','{}',1,1)`, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := libnupCandidate{id: "job", protocol: "torrent"}
+	if svc.libnupDelete(context.Background(), p, c, "storage_fifo") == nil {
+		t.Fatal("pin deleted")
+	}
+	_, _ = db.Exec(`UPDATE libnup_jobs SET protected=0,owned=1`)
+	pack.Store(true)
+	if svc.libnupDelete(context.Background(), p, c, "storage_fifo") == nil {
+		t.Fatal("pack deleted")
+	}
+	pack.Store(false)
+	if svc.libnupDelete(context.Background(), p, c, "watched") == nil {
+		t.Fatal("unwatched deleted")
+	}
+	svc.libnupIdle = func(_, _ string, fn func() error) error { return ErrUnsupported }
+	if svc.libnupDelete(context.Background(), p, c, "storage_fifo") == nil {
+		t.Fatal("active deleted")
+	}
+	if deletes.Load() != 0 {
+		t.Fatal("unsafe deletion sent")
+	}
+	svc.libnupIdle = func(_, _ string, fn func() error) error { return fn() }
+	_, _ = db.Exec(`UPDATE libnup_jobs SET owned=0`)
+	if svc.libnupDelete(context.Background(), p, c, "storage_fifo") == nil {
+		t.Fatal("preexisting item deleted")
+	}
+	_, _ = db.Exec(`UPDATE libnup_jobs SET owned=1`)
+	_, _ = db.Exec(`INSERT INTO libnup_watched(account,remote_id,file_id) VALUES(?,'job','f')`, account)
+	if err = svc.libnupDelete(context.Background(), p, c, "watched"); err != nil {
+		t.Fatal(err)
+	}
+	if deletes.Load() != 1 {
+		t.Fatal("confirmed watched file was not deleted")
+	}
+	var logged int
+	if err = db.QueryRow(`SELECT COUNT(*) FROM libnup_deletions WHERE reason='watched'`).Scan(&logged); err != nil || logged != 1 {
+		t.Fatal("deletion not audited")
+	}
+}
+
+func TestLibnupFIFODeletesStrictMinimumInAgeOrder(t *testing.T) {
+	db := store.OpenTest(t)
+	cfg := libnupConfig()
+	cfg.Libnup.TorrentRetention = "fifo"
+	used := int64(300)
+	var deleted []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/user" {
+			fmt.Fprintf(w, `{"storage":{"used":%d,"total":350}}`, used)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/jobs/") {
+			id := strings.TrimPrefix(r.URL.Path, "/jobs/")
+			fmt.Fprintf(w, `{"job":{"id":%q,"status":"completed","files":[{"id":"f","path":"Movie.mkv","size":100}]}}`, id)
+			return
+		}
+		if r.Method == "DELETE" {
+			deleted = append(deleted, strings.TrimPrefix(r.URL.Path, "/files/"))
+			used -= 100
+			fmt.Fprint(w, `{"deleted":true}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	svc := NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: server.URL}})
+	p := svc.entryByID("ln").p.(*libnup)
+	svc.libnupIdle = func(_, _ string, fn func() error) error { return fn() }
+	for i, id := range []string{"oldest", "middle", "newest"} {
+		meta, _ := json.Marshal(core.Release{ID: id, Name: id, Protocol: core.ProtocolTorrent})
+		snap, _ := json.Marshal(LibnupJob{ID: id, Status: "completed", Size: 100})
+		_, err := db.Exec(`INSERT INTO libnup_jobs(account,release_key,remote_id,metadata,snapshot,owned,created_at) VALUES(?,?,?,?,?,1,?)`, libnupAccount(p), id, id, string(meta), string(snap), i+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := svc.libnupSpace(context.Background(), p, 180); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(deleted, ",") != "oldest,middle" {
+		t.Fatalf("FIFO removed %v", deleted)
+	}
+	if err := svc.libnupSpace(context.Background(), p, 0); err != nil || len(deleted) != 2 {
+		t.Fatal("unknown size caused deletion")
+	}
+}
+func TestLibnupTorrentAndMagnetUploads(t *testing.T) {
+	for _, file := range []bool{false, true} {
+		t.Run(fmt.Sprint(file), func(t *testing.T) {
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				if file {
+					if r.Header.Get("Content-Type") != "application/x-bittorrent" || string(raw) != "torrent" {
+						t.Error("torrent not uploaded")
+					}
+				} else {
+					var v map[string]string
+					_ = json.Unmarshal(raw, &v)
+					if !strings.HasPrefix(v["link"], "magnet:") || v["type"] != "torrent" {
+						t.Error("invalid magnet submission")
+					}
+				}
+				fmt.Fprint(w, `{"job":{"id":"j","status":"queued"}}`)
+			}))
+			defer s.Close()
+			p := newLibnup(libnupConfig(), ProviderOptions{BaseURL: s.URL})
+			var data []byte
+			if file {
+				data = []byte("torrent")
+			}
+			if _, err := p.add(context.Background(), "torrent", data, "magnet:?xt=urn:btih:0123456789012345678901234567890123456789"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

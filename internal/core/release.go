@@ -145,6 +145,7 @@ type Release struct {
 	// TorrentFiles holds the file list parsed from a .torrent metainfo
 	// document during ResolveTorrent, when available. In-memory only.
 	TorrentFiles []ReleaseFile `json:"-"`
+	TorrentData  []byte        `json:"-"` // ephemeral metainfo for explicit native remote downloads; never persisted
 	// FileCount hints how many files a torrent contains when TorrentFiles has
 	// not been parsed (from indexer metadata or a plugin release hint). Debrid
 	// providers that zip high-file-count torrents use it to avoid trusting a

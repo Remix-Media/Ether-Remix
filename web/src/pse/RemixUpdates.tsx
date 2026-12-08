@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-07-eclipse-http-compatibility",
+    id: "2026-12-08-libnup-native",
     version: "current",
+    date: "2026-12-08",
+    title: ["Libnup natif en bêta", "Native Libnup beta"],
+    items: [
+      [
+        "Compte Libnup facultatif pour BitTorrent, Usenet et DDL : suivi persistant, stockage, quotas et lecture API native, Stremio ou hybride. Désactivé par défaut.",
+        "Optional Libnup account for BitTorrent, Usenet and DDL: persistent jobs, storage, quotas and native API, Stremio or hybrid playback. Disabled by default.",
+      ],
+      [
+        "Prowlarr, Jackett et NZBHydra2 restent les indexeurs. Remix récupère le fichier sélectionné avant son envoi à Libnup. Conservation par défaut, protections et journal des suppressions.",
+        "Prowlarr, Jackett and NZBHydra2 remain the indexers. Remix retrieves the selected file before uploading it to Libnup. Keep by default, protections and deletion log.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-07-eclipse-http-compatibility",
+    version: "0.2.37-remix.201.1",
     date: "2026-12-07",
     title: ["Compatibilité HTTP des addons Eclipse", "Eclipse addon HTTP compatibility"],
     items: [

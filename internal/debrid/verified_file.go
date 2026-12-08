@@ -6,6 +6,9 @@ import (
 )
 
 func (s *Service) hasFileProvider(kind string) bool {
+	if kind == "libnup" {
+		return s.hasLibnup("link")
+	}
 	if kind != "alldebrid" {
 		return false
 	}

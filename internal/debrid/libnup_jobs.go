@@ -1,0 +1,648 @@
+package debrid
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/braedonsaunders/ether/internal/config"
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/egress"
+	"github.com/braedonsaunders/ether/internal/newznab"
+	"github.com/braedonsaunders/ether/internal/store"
+)
+
+func init() {
+	store.Register("debrid", 8, `
+CREATE TABLE libnup_jobs (
+ account TEXT NOT NULL,
+ release_key TEXT NOT NULL,
+ remote_id TEXT NOT NULL DEFAULT '',
+ metadata TEXT NOT NULL,
+ snapshot TEXT NOT NULL,
+ protected INTEGER NOT NULL DEFAULT 0,
+ created_at INTEGER NOT NULL,
+ PRIMARY KEY(account, release_key)
+);
+CREATE TABLE libnup_submissions(account TEXT NOT NULL,source_key TEXT NOT NULL,remote_id TEXT NOT NULL DEFAULT '',PRIMARY KEY(account,source_key));
+CREATE TABLE libnup_watched(account TEXT NOT NULL,remote_id TEXT NOT NULL,file_id TEXT NOT NULL,PRIMARY KEY(account,remote_id,file_id));
+CREATE TABLE libnup_deletions(account TEXT NOT NULL,remote_id TEXT NOT NULL,reason TEXT NOT NULL,protocol TEXT NOT NULL,media TEXT NOT NULL,bytes INTEGER NOT NULL,deleted_at INTEGER NOT NULL);
+`)
+	store.Register("debrid", 9, `ALTER TABLE libnup_jobs ADD COLUMN file_id TEXT NOT NULL DEFAULT ''; ALTER TABLE libnup_jobs ADD COLUMN source_key TEXT NOT NULL DEFAULT '';`)
+	store.Register("debrid", 10, `ALTER TABLE libnup_jobs ADD COLUMN owned INTEGER NOT NULL DEFAULT 0;`)
+}
+
+type LibnupDownload struct {
+	Key          string    `json:"key"`
+	Release      string    `json:"release"`
+	Source       string    `json:"source"`
+	Protocol     string    `json:"protocol"`
+	Job          LibnupJob `json:"job"`
+	Protected    bool      `json:"protected"`
+	File         string    `json:"file,omitempty"`
+	PlaybackMode string    `json:"playbackMode,omitempty"`
+}
+
+func libnupAccount(p *libnup) string {
+	sum := sha256.Sum256([]byte(p.cfg.ID + "\x00" + p.cfg.APIKey))
+	return hex.EncodeToString(sum[:])
+}
+func libnupProtocol(r core.Release) string {
+	switch r.Protocol {
+	case core.ProtocolTorrent:
+		return "torrent"
+	case core.ProtocolUsenet:
+		return "nzb"
+	default:
+		return "link"
+	}
+}
+func (s *Service) libnupEntries(protocol string) []*entry {
+	var out []*entry
+	for _, e := range s.active() {
+		if p, ok := e.p.(*libnup); ok && ((protocol == "torrent" && p.cfg.Libnup.Torrent) || (protocol == "nzb" && p.cfg.Libnup.Usenet) || (protocol == "link" && p.cfg.Libnup.DDL)) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+func (s *Service) hasLibnup(protocol string) bool {
+	return s != nil && len(s.libnupEntries(protocol)) > 0
+}
+
+// Native submissions fetch the selected descriptor from its original indexer,
+// never send indexer URLs to Libnup, and never run during background search.
+func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(context.Context, core.Release) ([]byte, error)) ([]byte, error) {
+	if core.IsBackgroundCheck(ctx) {
+		return nil, core.ErrNotCached
+	}
+	if s.db == nil {
+		return nil, errors.New("libnup: persistent database required")
+	}
+	protocol := libnupProtocol(r)
+	entries := s.libnupEntries(protocol)
+	if len(entries) == 0 {
+		return nil, ErrNoProvider
+	}
+	var errs []error
+	for _, e := range entries {
+		if id, _ := ctx.Value(libnupSelectedAccount{}).(string); id != "" && e.config().ID != id {
+			continue
+		}
+		if err := e.blocked(s.now()); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		p := e.p.(*libnup)
+		account := libnupAccount(p)
+		key := payloadKey(r)
+		var remote, meta, snap string
+		err := s.db.QueryRowContext(ctx, `SELECT remote_id,metadata,snapshot FROM libnup_jobs WHERE account=? AND release_key=?`, account, key).Scan(&remote, &meta, &snap)
+		if err == nil {
+			if remote == "" {
+				_ = s.db.QueryRowContext(ctx, `SELECT s.remote_id FROM libnup_submissions s JOIN libnup_jobs j ON j.account=s.account AND j.source_key=s.source_key WHERE j.account=? AND j.release_key=?`, account, key).Scan(&remote)
+			}
+			if remote == "" {
+				return nil, errors.New("libnup: submission outcome uncertain; inspect account before retrying")
+			}
+			var saved core.Release
+			if err = json.Unmarshal([]byte(meta), &saved); err != nil {
+				return nil, err
+			}
+			j, jerr := p.job(ctx, remote)
+			if jerr != nil {
+				return nil, jerr
+			}
+			return s.finishLibnup(ctx, p, key, saved, j)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		// Available-only never submits; /check supports torrents and links, not NZBs.
+		if p.cfg.Libnup.AvailableOnly {
+			if protocol != "torrent" || normalizeBareHash(r.InfoHash) == "" {
+				errs = append(errs, core.ErrNotCached)
+				continue
+			}
+			id, err := p.Find(ctx, r.InfoHash)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if id == "" {
+				errs = append(errs, core.ErrNotCached)
+				continue
+			}
+			j, err := p.job(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if j.Status != "completed" {
+				return nil, core.ErrNotCached
+			}
+			// Track reused account items for renewal, without claiming ownership.
+			saved := core.Release{ID: r.ID, Name: r.Name, Indexer: r.Indexer, IndexerID: r.IndexerID, Protocol: r.Protocol, InfoHash: r.InfoHash, Target: r.Target, Info: r.Info, Size: r.Size, FileCount: r.FileCount, TitleIDs: r.TitleIDs}
+			metadata, _ := json.Marshal(saved)
+			snapshot, _ := json.Marshal(libnupSnapshot(j, saved))
+			if _, err = s.db.ExecContext(ctx, `INSERT INTO libnup_jobs(account,release_key,remote_id,metadata,snapshot,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(account,release_key) DO NOTHING`, account, key, j.ID, string(metadata), string(snapshot), time.Now().Unix()); err != nil {
+				return nil, err
+			}
+			return s.finishLibnup(ctx, p, key, saved, j)
+		}
+		var payload []byte
+		link := ""
+		if protocol == "link" {
+			link = r.StreamURL
+		} else if protocol == "torrent" && r.NZBURL == "" {
+			link = r.MagnetURL
+			if r.Private {
+				return nil, core.ErrPrivateUncached
+			}
+		} else {
+			payload, err = fetch(core.WithTorrentUpload(ctx), r)
+			if err != nil {
+				return nil, err
+			}
+			if protocol == "torrent" {
+				meta, err := newznab.ParseTorrent(payload)
+				if err != nil {
+					return nil, err
+				}
+				if r.InfoHash != "" && !strings.EqualFold(r.InfoHash, meta.InfoHash) {
+					return nil, core.ErrWrongContent
+				}
+				r.InfoHash = meta.InfoHash
+			}
+		}
+		saved := core.Release{ID: r.ID, Name: r.Name, Indexer: r.Indexer, IndexerID: r.IndexerID, Protocol: r.Protocol, InfoHash: r.InfoHash, Target: r.Target, Info: r.Info, Size: r.Size, FileCount: r.FileCount, TitleIDs: r.TitleIDs}
+		saved.NZBURL = ""
+		saved.MagnetURL = ""
+		saved.StreamURL = ""
+		saved.StreamHeaders = nil
+		saved.StreamOrigin = ""
+		saved.TorrentData = nil
+		saved.TorrentFiles = nil
+		raw, _ := json.Marshal(saved)
+		// Reserve before POST. A crash or transport failure stays ambiguous rather
+		// than resubmitting a billable add. The unique key also fences other nodes.
+		result, err := s.db.ExecContext(ctx, `INSERT INTO libnup_jobs(account,release_key,metadata,snapshot,created_at) VALUES(?,?,?,'{"status":"submitting"}',?) ON CONFLICT(account,release_key) DO NOTHING`, account, key, string(raw), s.now().Unix())
+		if err != nil {
+			return nil, err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			return nil, core.ErrDownloadQueued
+		}
+		source := r.InfoHash
+		if source == "" {
+			source = r.IndexerID + "\x00" + r.ID + "\x00" + r.NZBURL + "\x00" + link
+		}
+		sum := sha256.Sum256([]byte(source))
+		sourceKey := hex.EncodeToString(sum[:])
+		_, err = s.db.ExecContext(ctx, `UPDATE libnup_jobs SET source_key=? WHERE account=? AND release_key=?`, sourceKey, account, key)
+		if err != nil {
+			return nil, err
+		}
+		reservation, err := s.db.ExecContext(ctx, `INSERT INTO libnup_submissions(account,source_key) VALUES(?,?) ON CONFLICT(account,source_key) DO NOTHING`, account, sourceKey)
+		if err != nil {
+			return nil, err
+		}
+		reserved, err := reservation.RowsAffected()
+		if err != nil {
+			return nil, err
+		}
+		if reserved == 0 {
+			var id string
+			if err = s.db.QueryRowContext(ctx, `SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=?`, account, sourceKey).Scan(&id); err != nil {
+				return nil, err
+			}
+			if id == "" {
+				return nil, core.ErrDownloadQueued
+			}
+			j, err := p.job(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			return s.finishLibnup(ctx, p, key, saved, j)
+		}
+		required := int64(0)
+		if protocol == "torrent" {
+			required = r.Size
+		}
+		if err = s.libnupSpace(ctx, p, required); err != nil {
+			_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_submissions WHERE account=? AND source_key=? AND remote_id=''`, account, sourceKey)
+			_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_jobs WHERE account=? AND release_key=? AND remote_id=''`, account, key)
+			return nil, err
+		}
+		existing, err := p.jobInventory(ctx)
+		if err != nil {
+			_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_submissions WHERE account=? AND source_key=? AND remote_id=''`, account, sourceKey)
+			_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_jobs WHERE account=? AND release_key=? AND remote_id=''`, account, key)
+			return nil, err
+		}
+		j, err := p.add(ctx, protocol, payload, link)
+		if err != nil {
+			// A definite HTTP refusal is safe to retry later. Network/invalid-response
+			// failures might have accepted the add and keep the reservation intact.
+			if errors.Is(err, ErrAuth) || errors.Is(err, ErrQuotaExceeded) || errors.Is(err, ErrTooLarge) || errors.Is(err, ErrRateLimited) || errors.Is(err, ErrDownloadLimit) {
+				_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_jobs WHERE account=? AND release_key=? AND remote_id=''`, account, key)
+			}
+			if errors.Is(err, ErrAuth) || errors.Is(err, ErrQuotaExceeded) || errors.Is(err, ErrTooLarge) || errors.Is(err, ErrRateLimited) || errors.Is(err, ErrDownloadLimit) {
+				_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_submissions WHERE account=? AND source_key=? AND remote_id=''`, account, sourceKey)
+			}
+			s.observe(e, err)
+			return nil, err
+		}
+		owned := 0
+		if !existing[j.ID] {
+			owned = 1
+		}
+		_, err = s.db.ExecContext(ctx, `UPDATE libnup_jobs SET owned=? WHERE account=? AND source_key=?`, owned, account, sourceKey)
+		if err != nil {
+			return nil, err
+		}
+		_, err = s.db.ExecContext(ctx, `UPDATE libnup_submissions SET remote_id=? WHERE account=? AND source_key=?`, j.ID, account, sourceKey)
+		if err != nil {
+			return nil, err
+		}
+		return s.finishLibnup(ctx, p, key, saved, j)
+	}
+	return nil, errors.Join(errs...)
+}
+func libnupSnapshot(j LibnupJob, r core.Release) LibnupJob {
+	j.Name = r.Name
+	j.CreatedAt = ""
+	j.Files = nil
+	if j.Error != nil {
+		j.Error.Message = ""
+	}
+	return j
+}
+func (s *Service) finishLibnup(ctx context.Context, p *libnup, key string, r core.Release, j LibnupJob) ([]byte, error) {
+	if j.ID == "" || j.Status == "" {
+		return nil, errors.New("libnup: incomplete job snapshot")
+	}
+	_, _ = s.db.ExecContext(ctx, `UPDATE libnup_jobs SET owned=1 WHERE account=? AND release_key=? AND source_key IN (SELECT source_key FROM libnup_jobs WHERE account=? AND owned=1)`, libnupAccount(p), key, libnupAccount(p))
+	snapshot, _ := json.Marshal(libnupSnapshot(j, r))
+	_, err := s.db.ExecContext(ctx, `UPDATE libnup_jobs SET remote_id=?,snapshot=? WHERE account=? AND release_key=?`, j.ID, string(snapshot), libnupAccount(p), key)
+	if err != nil {
+		return nil, err
+	}
+	acq, err := p.fromJob(j, func(files []File) (File, error) { return chooseReleaseFile(files, r) })
+	if err != nil {
+		if pendingTorrent(err) != "" {
+			return nil, core.ErrDownloadQueued
+		}
+		return nil, err
+	}
+	hash := r.InfoHash
+	if hash == "" {
+		sum := sha256.Sum256([]byte(key))
+		hash = hex.EncodeToString(sum[:])
+	}
+	payload := Payload{PlaybackMode: "native", SourceProtocol: libnupProtocol(r), Key: key, Provider: p.cfg.ID, Kind: config.DebridLibnup, ReleaseID: r.ID, InfoHash: hash, TorrentID: acq.TorrentID, FileID: acq.File.ID, Path: acq.File.Path, Size: acq.File.Size, Target: r.Target, Release: r.Name}
+	if payload.Size <= 0 {
+		return nil, core.ErrNotAvailable
+	}
+	if p.cfg.Libnup.Playback == "stremio" || p.cfg.Libnup.Playback == "hybrid" {
+		var nativeErr error
+		if p.cfg.Libnup.Playback == "hybrid" {
+			dl, err := p.Link(ctx, payload.handle())
+			nativeErr = err
+			if err == nil {
+				payload.URL = dl.URL
+				payload.Expires = dl.Expires
+			}
+		}
+		if p.cfg.Libnup.Playback == "stremio" || nativeErr != nil {
+			if s.libnupFallback == nil {
+				return nil, ErrUnsupported
+			}
+			fallback, err := s.libnupFallback(egress.WithSourceProxy(ctx, p.cfg.Proxy), p.cfg, r, acq.File)
+			if err != nil {
+				return nil, err
+			}
+			if fallback.Size != acq.File.Size {
+				return nil, core.ErrWrongContent
+			}
+			native := payload.handle()
+			fallback.LibnupNative = &native
+			fallback.Provider = p.cfg.ID
+			fallback.TorrentID = acq.TorrentID
+			fallback.FileID = acq.File.ID
+			fallback.SourceProtocol = libnupProtocol(r)
+			fallback.Path = acq.File.Path
+			fallback.Key = key
+			fallback.ReleaseID = r.ID
+			fallback.Release = r.Name
+			payload = fallback
+		}
+	}
+	s.savePayload(ctx, payload)
+	_, err = s.db.ExecContext(ctx, `UPDATE libnup_jobs SET file_id=? WHERE account=? AND release_key=?`, acq.File.ID, libnupAccount(p), key)
+	if err != nil {
+		return nil, err
+	}
+	return payload.Encode(), nil
+}
+
+// StartLibnup follows durable jobs after a restart. No source payloads or keys
+// are written to the queue. A completed job directly updates its saved target.
+func (s *Service) StartLibnup(ctx context.Context) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(10 * time.Second)
+		defer tick.Stop()
+		for {
+			s.observeLibnupViewing(ctx)
+			s.pollLibnup(ctx)
+			s.maintainLibnup(ctx)
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
+}
+func (s *Service) pollLibnup(ctx context.Context) {
+	if s == nil || s.db == nil {
+		return
+	}
+	for _, e := range s.active() {
+		p, ok := e.p.(*libnup)
+		if !ok {
+			continue
+		}
+		rows, err := s.db.QueryContext(ctx, `SELECT j.release_key,COALESCE(NULLIF(j.remote_id,''),s.remote_id,''),j.metadata,j.snapshot,j.file_id FROM libnup_jobs j LEFT JOIN libnup_submissions s ON j.account=s.account AND j.source_key=s.source_key WHERE j.account=?`, libnupAccount(p))
+		if err != nil {
+			continue
+		}
+		type item struct{ key, id, meta, snap, file string }
+		var items []item
+		for rows.Next() {
+			var v item
+			if rows.Scan(&v.key, &v.id, &v.meta, &v.snap, &v.file) == nil {
+				items = append(items, v)
+			}
+		}
+		_ = rows.Close()
+		for _, v := range items {
+			if ctx.Err() != nil {
+				return
+			}
+			var old LibnupJob
+			_ = json.Unmarshal([]byte(v.snap), &old)
+			if v.id == "" || old.Status == "failed" || old.Status == "completed" && v.file != "" {
+				continue
+			}
+			c, cancel := context.WithTimeout(ctx, 20*time.Second)
+			j, err := p.job(c, v.id)
+			if err == nil {
+				var r core.Release
+				if json.Unmarshal([]byte(v.meta), &r) == nil {
+					_, _ = s.finishLibnup(c, p, v.key, r, j)
+				}
+			}
+			cancel()
+		}
+	}
+}
+func (s *Service) LibnupDownloads(ctx context.Context, id string) ([]LibnupDownload, error) {
+	e := s.entryByID(id)
+	if e == nil {
+		return nil, ErrGone
+	}
+	p, ok := e.p.(*libnup)
+	if !ok {
+		return nil, ErrUnsupported
+	}
+	out := []LibnupDownload{}
+	if s.db == nil {
+		return out, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT j.release_key,j.metadata,j.snapshot,j.protected,COALESCE(p.payload,'') FROM libnup_jobs j LEFT JOIN debrid_payloads p ON p.release_key=j.release_key WHERE j.account=? ORDER BY j.created_at DESC`, libnupAccount(p))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key, meta, snap, raw string
+		var protected int
+		if err = rows.Scan(&key, &meta, &snap, &protected, &raw); err != nil {
+			return nil, err
+		}
+		var r core.Release
+		var j LibnupJob
+		if json.Unmarshal([]byte(meta), &r) != nil || json.Unmarshal([]byte(snap), &j) != nil {
+			continue
+		}
+		item := LibnupDownload{Key: key, Release: r.Name, Source: r.Indexer, Protocol: libnupProtocol(r), Job: j, Protected: protected != 0}
+		if payload, err := DecodePayload([]byte(raw)); err == nil && payload.Provider == id {
+			item.File, item.PlaybackMode = payload.Path, payload.PlaybackMode
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+func (s *Service) LibnupAccount(ctx context.Context, id string) (LibnupUser, error) {
+	e := s.entryByID(id)
+	if e == nil {
+		return LibnupUser{}, ErrGone
+	}
+	p, ok := e.p.(*libnup)
+	if !ok {
+		return LibnupUser{}, ErrUnsupported
+	}
+	return p.user(ctx)
+}
+func (s *Service) ProtectLibnup(ctx context.Context, id, key string, protect bool) error {
+	s.libnupMaintenance.Lock()
+	defer s.libnupMaintenance.Unlock()
+	e := s.entryByID(id)
+	if e == nil {
+		return ErrGone
+	}
+	p, ok := e.p.(*libnup)
+	if !ok || s.db == nil {
+		return ErrUnsupported
+	}
+	v := 0
+	if protect {
+		v = 1
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE libnup_jobs SET protected=? WHERE account=? AND release_key=?`, v, libnupAccount(p), key)
+	if err != nil {
+		return err
+	}
+	n, _ := result.RowsAffected()
+	if n != 1 {
+		return fmt.Errorf("libnup: job not found")
+	}
+	return nil
+}
+
+// SetLibnupStremio supplies the existing addon resolver before workers start.
+func (s *Service) SetLibnupStremio(resolve func(context.Context, config.DebridProvider, core.Release, File) (Payload, error)) {
+	s.libnupFallback = resolve
+}
+
+func (s *Service) prefersLibnup() bool {
+	for _, e := range s.active() {
+		if e.config().Kind == "libnup" {
+			p, ok := e.p.(*libnup)
+			if ok && p.cfg.Libnup.Torrent {
+				return true
+			}
+			continue
+		}
+		return false
+	}
+	return false
+}
+
+// LibnupAddLink is an owner-initiated DDL submission. The original URL only
+// exists during POST; neither the queue nor its snapshots retain it.
+func (s *Service) LibnupAddLink(ctx context.Context, id, link, name string) error {
+	e := s.entryByID(id)
+	if e == nil {
+		return ErrGone
+	}
+	p, ok := e.p.(*libnup)
+	if !ok || !p.cfg.Libnup.DDL {
+		return ErrUnsupported
+	}
+	u, err := url.Parse(link)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+		return core.ErrReleaseRejected
+	}
+	if name == "" || len(name) > 160 {
+		return core.ErrReleaseRejected
+	}
+	sum := sha256.Sum256([]byte(link))
+	r := core.Release{ID: "libnup-ddl-" + hex.EncodeToString(sum[:]), Name: name, Protocol: core.ProtocolHTTP, StreamURL: link, Indexer: "DDL"}
+	ctx = context.WithValue(ctx, libnupSelectedAccount{}, id)
+	_, err = s.acquireLibnup(ctx, r, nil)
+	if errors.Is(err, core.ErrDownloadQueued) {
+		return nil
+	}
+	return err
+}
+
+type libnupSelectedAccount struct{}
+
+func (s *Service) refreshLibnup(ctx context.Context, old Payload) (Payload, error) {
+	e := s.entryByID(old.Provider)
+	if e == nil || !e.config().Enabled {
+		return old, ErrGone
+	}
+	p, ok := e.p.(*libnup)
+	if !ok {
+		return old, ErrGone
+	}
+	handle := old.handle()
+	if old.LibnupNative != nil {
+		handle = *old.LibnupNative
+	}
+	if p.cfg.Libnup.Playback != "stremio" {
+		dl, err := p.Link(ctx, handle)
+		if err == nil {
+			native := old
+			native.Kind = "libnup"
+			native.StreamProvider = ""
+			native.PlaybackMode = "native"
+			native.LibnupNative = nil
+			native.TorrentID = handle.TorrentID
+			native.FileID = handle.FileID
+			native.Link = ""
+			native.Headers = nil
+			native.Origin = ""
+			native.URL = dl.URL
+			native.Expires = dl.Expires
+			if dl.Size > 0 && dl.Size != old.Size {
+				return old, core.ErrWrongContent
+			}
+			s.savePayload(ctx, native)
+			return native, nil
+		}
+		if p.cfg.Libnup.Playback != "hybrid" {
+			return old, err
+		}
+	}
+	if s.db == nil || s.libnupFallback == nil {
+		return old, ErrUnsupported
+	}
+	var meta string
+	if err := s.db.QueryRowContext(ctx, `SELECT metadata FROM libnup_jobs WHERE account=? AND release_key=?`, libnupAccount(p), old.Key).Scan(&meta); err != nil {
+		return old, err
+	}
+	var r core.Release
+	if err := json.Unmarshal([]byte(meta), &r); err != nil {
+		return old, err
+	}
+	fallback, err := s.libnupFallback(egress.WithSourceProxy(ctx, p.cfg.Proxy), p.cfg, r, File{ID: handle.FileID, Path: old.Path, Size: old.Size})
+	if err != nil {
+		return old, err
+	}
+	if fallback.Size != old.Size {
+		return old, core.ErrWrongContent
+	}
+	fallback.LibnupNative = &handle
+	fallback.Provider = p.cfg.ID
+	fallback.TorrentID = handle.TorrentID
+	fallback.FileID = handle.FileID
+	fallback.Key = old.Key
+	fallback.ReleaseID = old.ReleaseID
+	fallback.Path = old.Path
+	fallback.Release = old.Release
+	fallback.SourceProtocol = old.SourceProtocol
+	fallback.PlaybackMode = "stremio"
+	s.savePayload(ctx, fallback)
+	return fallback, nil
+}
+
+type LibnupDeletion struct {
+	Media    string `json:"media"`
+	Reason   string `json:"reason"`
+	Protocol string `json:"protocol"`
+	Bytes    int64  `json:"bytes"`
+	At       int64  `json:"at"`
+}
+
+func (s *Service) LibnupDeletions(ctx context.Context, id string) ([]LibnupDeletion, error) {
+	e := s.entryByID(id)
+	if e == nil {
+		return nil, ErrGone
+	}
+	p, ok := e.p.(*libnup)
+	if !ok || s.db == nil {
+		return nil, ErrUnsupported
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT media,reason,protocol,bytes,deleted_at FROM libnup_deletions WHERE account=? ORDER BY deleted_at DESC LIMIT 100`, libnupAccount(p))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []LibnupDeletion{}
+	for rows.Next() {
+		var v LibnupDeletion
+		if err = rows.Scan(&v.Media, &v.Reason, &v.Protocol, &v.Bytes, &v.At); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}

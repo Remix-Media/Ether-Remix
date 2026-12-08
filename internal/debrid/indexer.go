@@ -537,7 +537,7 @@ func (x *Indexer) playable(r core.Release) (core.Release, bool) {
 		}
 		return r, true
 	case core.ProtocolUsenet:
-		if x.usenetReady == nil || x.usenetReady() {
+		if x.svc.hasLibnup("nzb") || x.usenetReady == nil || x.usenetReady() {
 			return r, true
 		}
 		// An add-on Usenet stream that also gave its own play link plays
@@ -718,7 +718,13 @@ func WithOriginalUsenetCheck(ctx context.Context, check func(context.Context, co
 // payload of the release's main video file (or the wanted episode of a
 // season pack); for anything else, the inner indexer's NZB.
 func (x *Indexer) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) {
+	if r.Protocol == core.ProtocolUsenet && x.svc.hasLibnup("nzb") {
+		return x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
+	}
 	if r.Protocol == core.ProtocolHTTP {
+		if r.StreamDebrid == "libnup" && x.svc.hasLibnup("link") {
+			return x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
+		}
 		if r.StreamDebrid != "" {
 			return x.flights.Do(ctx, "file\x00"+payloadKey(r)+"\x00"+r.StreamURL, func(ctx context.Context) ([]byte, error) { return x.svc.acquireFile(ctx, r) })
 		}
@@ -775,6 +781,9 @@ func (x *Indexer) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) 
 }
 
 func (x *Indexer) fetchTorrentOnce(ctx context.Context, r core.Release) (data []byte, err error) {
+	if core.QuickSource(ctx) != "torrent" && x.svc.prefersLibnup() {
+		return x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
+	}
 	started := time.Now()
 	var descriptor, provider time.Duration
 	reused := false
@@ -804,6 +813,9 @@ func (x *Indexer) fetchTorrentOnce(ctx context.Context, r core.Release) (data []
 	}
 	phase := time.Now()
 	data, err = x.svc.Acquire(ctx, r)
+	if err != nil && core.QuickSource(ctx) != "torrent" && x.svc.hasLibnup("torrent") {
+		data, err = x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
+	}
 	provider = time.Since(phase)
 	return data, err
 }

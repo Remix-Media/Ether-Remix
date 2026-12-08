@@ -47,6 +47,9 @@ type ZipMember struct {
 // fresh link can be generated after the last one expires. It never holds
 // an API key.
 type Payload struct {
+	LibnupNative      *Handle   `json:"libnupNative,omitempty"`
+	SourceProtocol    string    `json:"sourceProtocol,omitempty"`
+	PlaybackMode      string    `json:"playbackMode,omitempty"`
 	NativeTorrentOnly bool      `json:"nativeTorrentOnly,omitempty"` // quick mode: fail through resolver, never through another debrid account
 	VerifiedFile      bool      `json:"verifiedFile,omitempty"`      // standalone file: never add a magnet
 	AddonID           string    `json:"addonId,omitempty"`

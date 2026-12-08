@@ -92,14 +92,18 @@ type Options struct {
 // Service holds the configured debrid providers and applies priority,
 // backoff, bounded concurrency and caching to every provider call.
 type Service struct {
-	vault          vault.Store
-	analysisTotals analysisCounters
-	analysisMu     sync.Mutex
-	analysis       map[string]*analysisAccount
-	opts           Options
-	log            *slog.Logger
-	db             *sql.DB
-	now            func() time.Time
+	libnupFallback    func(context.Context, config.DebridProvider, core.Release, File) (Payload, error)
+	libnupSessions    func() []*core.PlaySession
+	libnupIdle        func(string, string, func() error) error
+	libnupMaintenance sync.Mutex
+	vault             vault.Store
+	analysisTotals    analysisCounters
+	analysisMu        sync.Mutex
+	analysis          map[string]*analysisAccount
+	opts              Options
+	log               *slog.Logger
+	db                *sql.DB
+	now               func() time.Time
 
 	mu      sync.RWMutex
 	cfg     config.Debrid
@@ -382,7 +386,7 @@ func (s *Service) UpdateConfig(cfg config.Debrid) {
 		if pc.ID == "" {
 			pc.ID = fmt.Sprintf("%s-%d", pc.Kind, i)
 		}
-		if e, ok := old[[4]string{pc.ID, pc.Kind, pc.APIKey, pc.BaseURL}]; ok && e.config().Proxy == pc.Proxy && (!pc.Enabled || e.p != nil) {
+		if e, ok := old[[4]string{pc.ID, pc.Kind, pc.APIKey, pc.BaseURL}]; ok && e.config().Proxy == pc.Proxy && e.config().Libnup == pc.Libnup && (!pc.Enabled || e.p != nil) {
 			e.mu.Lock()
 			e.cfg.Store(&pc)
 			e.mu.Unlock()
@@ -2669,6 +2673,12 @@ func shortLinkRefresh(expires time.Time, ttl time.Duration) time.Time {
 // file takes over. ErrOriginalLost means every eligible account confirmed
 // the loss. A missing torrent member also carries ErrArticleMissing.
 func (s *Service) Refresh(ctx context.Context, p Payload, force bool) (Payload, error) {
+	if p.Kind == "libnup" || p.LibnupNative != nil {
+		if !force && s.fresh(p) {
+			return p, nil
+		}
+		return s.refreshLibnup(ctx, p)
+	}
 	if p.IsDirect() {
 		// An addon's link resolves itself on every request: a failed
 		// redirect target is replaced by asking the link again.

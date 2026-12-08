@@ -1,4 +1,5 @@
 import { AllDebridMediaFlow } from "../../pse/AllDebridMediaFlow";
+import { LibnupFields } from "../../pse/LibnupFields";
 import { SourceProxyFields } from "../../pse/SourceProxyFields";
 import { DebridKeyField } from "../../pse/DebridKeyField";
 import { SourceConnection } from "../../components/ProxyRules";
@@ -93,7 +94,7 @@ function blankProvider(priority: number, kind: DebridKind): DebridProvider {
     kind,
     apiKey: "",
     priority,
-    enabled: true,
+    enabled: kind !== "libnup",
   };
 }
 
@@ -829,6 +830,13 @@ export function DebridSources({
                 onChange={(v) => set({ apiKey: v })}
               />
             </SettingsRow>
+            {draft.kind === "libnup" ? (
+              <LibnupFields
+                provider={draft}
+                onChange={(libnup) => set({ libnup })}
+                saved={!isNew}
+              />
+            ) : null}
             <SourceProxyFields
               title={
                 getLocale().startsWith("fr")
