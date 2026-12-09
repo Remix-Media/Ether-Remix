@@ -31,3 +31,5 @@ Mock tests cover the HTTP contract, failures, response bounds and viewer isolati
 Contract reference: [AudioMuse similarity API](https://github.com/NeptuneHub/AudioMuse-AI/blob/main/app_ivf.py).
 
 For artist and album recommendations from an external service, see the [Digarr connector](DIGARR.en.md).
+
+[Internet radio and Sonic extension for Subsonic clients](SUBSONIC-RADIO-SONIC.en.md).

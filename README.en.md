@@ -96,6 +96,7 @@ Screenshots from a real installation with its configured sources and libraries.
 - **Subsonic access**: multiple named credentials per viewer, revealable passwords and individual revocation from Apps or Content → Music. Existing credentials remain valid.
 - **Listening habits**: favourites, history, Last.fm scrobbling and statistics; Plexamp, Jellyfin clients and Subsonic apps.
 - **Song lyrics**: plain or synchronized lyrics from LRCLIB, on demand in Feishin and compatible OpenSubsonic/Jellyfin clients.
+- **Internet radio and Sonic**: persistent Subsonic stations per viewer; OpenSubsonic audio similarity and paths through AudioMuse for accessible, analysed local tracks. [Configuration and limits](docs/pse/SUBSONIC-RADIO-SONIC.en.md).
 
 ### <img src="docs/assets/icons/plug.svg" width="24" height="24" alt=""> Connect sources and prepare playback
 

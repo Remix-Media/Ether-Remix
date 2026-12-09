@@ -180,11 +180,6 @@ func plainLyrics(l core.Lyrics) string {
 	}
 	return strings.Join(lines, "\n")
 }
-func (s *Server) lyricsExtensions(c *call) {
-	e := node("openSubsonicExtensions", "name", "songLyrics").numbers("versions", 1)
-	e.list = true
-	c.ok(e)
-}
 
 func (s *Server) getLyrics(c *call) {
 	t := Track{Title: c.param("title"), Artist: Artist{Name: c.param("artist")}}
