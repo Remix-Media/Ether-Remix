@@ -32,6 +32,8 @@ func init() {
 
 // sealedTables are the database columns that hold sealed values.
 var sealedTables = []struct{ table, column string }{
+	{"pse_music_access", "secret"},
+	{"pse_music_credentials", "secret"},
 	{"simkl_devices", "device_code"},
 	{"simkl_tokens", "access_token"},
 	{"simkl_tokens", "refresh_token"},

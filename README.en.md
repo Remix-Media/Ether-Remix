@@ -93,6 +93,7 @@ Screenshots from a real installation with its configured sources and libraries.
 - **Your music together**: the Deezer catalogue, local files and iBroadcast accounts, depending on configured sources.
 - **Discovery**: genres, country charts, new releases and similar artists; optional AudioMuse and Digarr recommendations.
 - **Personal playlists**: Deezer, Spotify, ListenBrainz and CSV/XSPF imports; scheduled syncs and mixes per viewer.
+- **Subsonic access**: multiple named credentials per viewer, revealable passwords and individual revocation from Apps or Content → Music. Existing credentials remain valid.
 - **Listening habits**: favourites, history, Last.fm scrobbling and statistics; Plexamp, Jellyfin clients and Subsonic apps.
 - **Song lyrics**: plain or synchronized lyrics from LRCLIB, on demand in Feishin and compatible OpenSubsonic/Jellyfin clients.
 
@@ -246,7 +247,7 @@ Enable access under **Console → Apps**. Each viewer finds their links in **You
 2. Open `http://<host>:32400/ether/` and follow the wizard. Change the port with `ETHER_PORT` if needed.
 3. Add accounts and providers under **Remix → Sources**; set language, quality and priorities under **Playback**.
 4. Optionally enable **Automatically search for releases** under **Indexing**, then browse **Releases**. Turning it off retains the index and its use at playback.
-5. Enable apps and connect viewers. For token-based Subsonic clients: **Content → Music → Music clients**. **Expert** mode exposes additional settings; **Diagnostics** helps explain playback failures.
+5. Enable apps and connect viewers. For token-based Subsonic clients: **Apps → Subsonic / OpenSubsonic** or **Content → Music → Music clients**. **Expert** mode exposes additional settings; **Diagnostics** helps explain playback failures.
 
 To migrate from Ether, back up `/config`, stop the old server and reuse its volumes. Use HTTPS for remote access. The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mirror: existing installations can keep it. [Docker migration](docs/pse/DOCKER-MIGRATION.en.md).
 

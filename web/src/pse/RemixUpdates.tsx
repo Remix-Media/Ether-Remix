@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-08-ether-migration",
+    id: "2026-12-09-multiple-music-access",
     version: "current",
+    date: "2026-12-09",
+    title: ["Vos accès musicaux", "Your music credentials"],
+    items: [
+      [
+        "Plusieurs identifiants Subsonic nommés par spectateur, mots de passe consultables et copiables par l’administrateur, révocation individuelle. Même gestion dans Applications et Contenus > Musique ; les accès existants sont conservés.",
+        "Multiple named Subsonic credentials per viewer, passwords the administrator can reveal and copy, and individual revocation. Shared management in Apps and Content > Music; existing credentials are preserved.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-08-ether-migration",
+    version: "0.2.37-remix.203.1",
     date: "2026-12-08",
     title: ["Migration depuis Ether", "Migration from Ether"],
     items: [
