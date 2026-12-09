@@ -93,6 +93,7 @@ Captures d’une installation réelle, avec ses sources et bibliothèques config
 - **Votre musique au même endroit** : catalogue Deezer, fichiers locaux et comptes iBroadcast, selon les sources configurées.
 - **Découvertes** : genres, tops par pays, nouveautés et artistes similaires ; recommandations AudioMuse et Digarr facultatives.
 - **Playlists personnelles** : imports Deezer, Spotify, ListenBrainz, CSV/XSPF ; synchronisations et mixes programmés par spectateur.
+- **Accès Subsonic** : plusieurs identifiants nommés par spectateur, mots de passe consultables et révocation individuelle depuis Applications ou Contenus → Musique. Les accès existants restent valides.
 - **Vos habitudes d’écoute** : favoris, historique, scrobbling Last.fm et statistiques ; Plexamp, clients Jellyfin et applications Subsonic.
 - **Paroles musicales** : simples ou synchronisées via LRCLIB, à la demande dans Feishin et les clients OpenSubsonic/Jellyfin compatibles.
 
@@ -246,7 +247,7 @@ Activez les accès dans **Console → Applications**. Chaque spectateur retrouve
 2. Ouvrez `http://<hôte>:32400/ether/` et suivez l’assistant. Le port est configurable avec `ETHER_PORT`.
 3. Dans **Remix → Sources**, ajoutez vos comptes et fournisseurs ; réglez langues, qualité et priorités dans **Lecture**.
 4. Si souhaité, activez **Rechercher automatiquement des releases** dans **Indexation**, puis consultez **Releases**. Sa désactivation conserve l’index et son usage à la lecture.
-5. Activez les applications et connectez vos spectateurs. Pour Subsonic à jeton : **Contenus → Musique → Clients musicaux**. Le mode **Expert** affiche les réglages supplémentaires ; **Diagnostic** aide à comprendre une lecture impossible.
+5. Activez les applications et connectez vos spectateurs. Pour Subsonic à jeton : **Applications → Subsonic / OpenSubsonic** ou **Contenus → Musique → Clients musicaux**. Le mode **Expert** affiche les réglages supplémentaires ; **Diagnostic** aide à comprendre une lecture impossible.
 
 Pour migrer depuis Ether, sauvegardez `/config`, arrêtez l’ancien serveur et réutilisez ses volumes. Utilisez HTTPS pour les accès distants. L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un miroir : les installations existantes peuvent la conserver. [Migration Docker](docs/pse/DOCKER-MIGRATION.fr.md).
 

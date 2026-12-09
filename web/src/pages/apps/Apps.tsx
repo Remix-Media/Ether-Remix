@@ -1,3 +1,4 @@
+import { MusicAccess } from "../../pse/MusicAccess";
 import { JellyfinWebClient } from "./JellyfinWebClient";
 import { VelaDistribution } from "./VelaDistribution";
 import { VelaSkins } from "./VelaSkins";
@@ -1320,6 +1321,9 @@ export default function Apps() {
                   />
                 ))}
               </div>
+            </SettingsSection>
+            <SettingsSection title="Subsonic / OpenSubsonic">
+              <MusicAccess />
             </SettingsSection>
             <AwayFromHome />
           </div>

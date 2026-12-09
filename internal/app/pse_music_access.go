@@ -19,6 +19,16 @@ import (
 
 func init() {
 	store.Register("pse_music_access", 1, `CREATE TABLE pse_music_access(viewer_id INTEGER PRIMARY KEY, secret TEXT NOT NULL);`)
+	store.Register("pse_music_credentials", 1, `CREATE TABLE pse_music_credentials(username TEXT PRIMARY KEY, viewer_id INTEGER NOT NULL, label TEXT NOT NULL, secret TEXT NOT NULL);
+CREATE INDEX pse_music_credentials_viewer ON pse_music_credentials(viewer_id);`)
+	store.RegisterViewerPurge("pse_music_credentials", []string{"pse_music_credentials"}, func(ctx context.Context, tx *sql.Tx, viewer int64) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM pse_music_credentials WHERE viewer_id=?", viewer)
+		return err
+	})
+	store.RegisterViewerMerge("pse_music_credentials", []string{"pse_music_credentials"}, func(ctx context.Context, tx *sql.Tx, from, to int64) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM pse_music_credentials WHERE viewer_id=?", from)
+		return err
+	})
 	store.RegisterViewerPurge("pse_music_access", []string{"pse_music_access"}, func(ctx context.Context, tx *sql.Tx, viewer int64) error {
 		_, err := tx.ExecContext(ctx, "DELETE FROM pse_music_access WHERE viewer_id=?", viewer)
 		return err
@@ -40,8 +50,9 @@ func (a *App) pseMusicTokenAuth(ctx context.Context, user, token, salt string) (
 	if len(user) > 64 || len(token) != 32 || len(salt) == 0 || len(salt) > 256 {
 		return 0, errMusicAccess
 	}
-	id, err := strconv.ParseInt(strings.TrimPrefix(user, "music-"), 10, 64)
-	if err != nil || id <= 0 || user != musicUsername(id) {
+	parts := strings.Split(strings.TrimPrefix(user, "music-"), "-")
+	id, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || id <= 0 || (user != musicUsername(id) && (len(parts) != 2 || len(parts[1]) != 32 || user != musicUsername(id)+"-"+parts[1])) {
 		return 0, errMusicAccess
 	}
 	got, err := hex.DecodeString(token)
@@ -54,13 +65,8 @@ func (a *App) pseMusicTokenAuth(ctx context.Context, user, token, salt string) (
 	if _, err := a.users.PolicyUser(ctx, id); err != nil {
 		return 0, errMusicAccess
 	}
-	var sealed string
-	err = a.db.QueryRowContext(ctx, "SELECT secret FROM pse_music_access WHERE viewer_id=?", id).Scan(&sealed)
-	if err != nil || a.cfg == nil {
-		return 0, errMusicAccess
-	}
-	secret, legacy, err := a.cfg.OpenField(sealed, "pse_music_access", "secret", strconv.FormatInt(id, 10))
-	if err != nil || legacy || secret == "" {
+	secret, err := a.openMusicAccess(ctx, id, user)
+	if err != nil {
 		return 0, errMusicAccess
 	}
 	want := md5.Sum([]byte(secret + salt))
@@ -107,10 +113,11 @@ func (a *App) pseMusicAccess(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		type access struct {
-			ID       int64  `json:"id"`
-			Name     string `json:"name"`
-			Username string `json:"username"`
-			Enabled  bool   `json:"enabled"`
+			ID       int64              `json:"id"`
+			Name     string             `json:"name"`
+			Username string             `json:"username"`
+			Enabled  bool               `json:"enabled"`
+			Accesses []musicAccessEntry `json:"accesses"`
 		}
 		result := []access{}
 		for _, v := range viewers {
@@ -124,7 +131,31 @@ func (a *App) pseMusicAccess(w http.ResponseWriter, r *http.Request) {
 			if name == "" {
 				name = "Spectateur"
 			}
-			result = append(result, access{v.ID, name, musicUsername(v.ID), configured[v.ID]})
+			entries := []musicAccessEntry{}
+			if configured[v.ID] {
+				entries = append(entries, musicAccessEntry{Username: musicUsername(v.ID), Label: ""})
+			}
+			rows, err := a.db.QueryContext(r.Context(), "SELECT username,label FROM pse_music_credentials WHERE viewer_id=? ORDER BY label,username", v.ID)
+			if err != nil {
+				http.Error(w, "Accès musicaux indisponibles", 503)
+				return
+			}
+			for rows.Next() {
+				var entry musicAccessEntry
+				if err := rows.Scan(&entry.Username, &entry.Label); err != nil {
+					rows.Close()
+					http.Error(w, "Accès musicaux indisponibles", 503)
+					return
+				}
+				entries = append(entries, entry)
+			}
+			err = rows.Err()
+			rows.Close()
+			if err != nil {
+				http.Error(w, "Accès musicaux indisponibles", 503)
+				return
+			}
+			result = append(result, access{v.ID, name, musicUsername(v.ID), len(entries) > 0, entries})
 		}
 		_ = json.NewEncoder(w).Encode(result)
 		return
@@ -135,7 +166,10 @@ func (a *App) pseMusicAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Viewer int64 `json:"viewer"`
+		Viewer   int64  `json:"viewer"`
+		Username string `json:"username"`
+		Label    string `json:"label"`
+		Action   string `json:"action"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body) != nil || body.Viewer <= 0 {
 		http.Error(w, "Spectateur invalide", 400)
@@ -154,6 +188,12 @@ func (a *App) pseMusicAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil || !eligible {
 		http.Error(w, "Spectateur indisponible", 404)
+		return
+	}
+	// New clients target a single named credential. The original viewer-only
+	// requests retain their legacy behavior for existing integrations.
+	if body.Action != "" || body.Username != "" {
+		a.pseNamedMusicAccess(w, r, body.Viewer, body.Username, body.Label, body.Action)
 		return
 	}
 	if r.Method == http.MethodDelete {
@@ -185,4 +225,115 @@ func (a *App) pseMusicAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]string{"username": musicUsername(body.Viewer), "password": secret})
+}
+
+// Metadata listings never include secrets. Reveal is an explicit owner-only
+// POST through the console's existing authentication and CSRF middleware.
+type musicAccessEntry struct {
+	Username string `json:"username"`
+	Label    string `json:"label"`
+}
+
+func (a *App) openMusicAccess(ctx context.Context, viewer int64, username string) (string, error) {
+	if a.cfg == nil {
+		return "", errMusicAccess
+	}
+	var sealed string
+	var err error
+	context := strconv.FormatInt(viewer, 10)
+	table := "pse_music_access"
+	if username == musicUsername(viewer) {
+		err = a.db.QueryRowContext(ctx, "SELECT secret FROM pse_music_access WHERE viewer_id=?", viewer).Scan(&sealed)
+	} else {
+		table = "pse_music_credentials"
+		context = username
+		err = a.db.QueryRowContext(ctx, "SELECT secret FROM pse_music_credentials WHERE viewer_id=? AND username=?", viewer, username).Scan(&sealed)
+	}
+	if err != nil {
+		return "", err
+	}
+	secret, legacy, err := a.cfg.OpenField(sealed, table, "secret", context)
+	if err != nil || legacy || secret == "" {
+		return "", errMusicAccess
+	}
+	return secret, nil
+}
+
+func (a *App) pseNamedMusicAccess(w http.ResponseWriter, r *http.Request, viewer int64, username, label, action string) {
+	label = strings.TrimSpace(label)
+	if len([]rune(label)) > 80 {
+		http.Error(w, "Nom trop long (80 caractères maximum)", 400)
+		return
+	}
+	if r.Method == http.MethodDelete {
+		if action != "" || username == "" {
+			http.Error(w, "Accès invalide", 400)
+			return
+		}
+		var result sql.Result
+		var err error
+		if username == musicUsername(viewer) {
+			result, err = a.db.ExecContext(r.Context(), "DELETE FROM pse_music_access WHERE viewer_id=?", viewer)
+		} else {
+			result, err = a.db.ExecContext(r.Context(), "DELETE FROM pse_music_credentials WHERE viewer_id=? AND username=?", viewer, username)
+		}
+		if err != nil {
+			http.Error(w, "Révocation impossible", 503)
+			return
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			http.Error(w, "Accès introuvable", 404)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+		return
+	}
+	if action == "reveal" {
+		if username == "" {
+			http.Error(w, "Accès invalide", 400)
+			return
+		}
+		secret, err := a.openMusicAccess(r.Context(), viewer, username)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Accès introuvable", 404)
+			return
+		}
+		if err != nil {
+			http.Error(w, "Lecture du mot de passe impossible", 503)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"username": username, "password": secret})
+		return
+	}
+	if action != "create" || username != "" || label == "" {
+		http.Error(w, "Nom et action de création requis", 400)
+		return
+	}
+	var raw [32]byte
+	var ident [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		http.Error(w, "Création impossible", 503)
+		return
+	}
+	if _, err := rand.Read(ident[:]); err != nil {
+		http.Error(w, "Création impossible", 503)
+		return
+	}
+	username = musicUsername(viewer) + "-" + hex.EncodeToString(ident[:])
+	secret := hex.EncodeToString(raw[:])
+	if a.cfg == nil {
+		http.Error(w, "Chiffrement indisponible", 503)
+		return
+	}
+	sealed, err := a.cfg.SealField(secret, "pse_music_credentials", "secret", username)
+	if err != nil {
+		http.Error(w, "Chiffrement indisponible", 503)
+		return
+	}
+	_, err = a.db.ExecContext(r.Context(), "INSERT INTO pse_music_credentials(username,viewer_id,label,secret) VALUES(?,?,?,?)", username, viewer, label, sealed)
+	if err != nil {
+		http.Error(w, "Création impossible", 503)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]string{"username": username, "password": secret})
 }

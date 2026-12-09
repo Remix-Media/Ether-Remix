@@ -170,6 +170,22 @@ describe("Apps connection hub", () => {
     vi.restoreAllMocks();
   });
 
+  it("exposes Subsonic credentials on the Apps overview", async () => {
+    apiFetch.mockImplementation(async (path: string) => {
+      if (path === "/frontends") return [row("plex", "Plex", true)];
+      if (path === "/config") return defaultConfig();
+      if (path === "/pse/music/access")
+        return [{ id: 7, name: "Alice", accesses: [{ username: "music-7", label: "" }] }];
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    renderApps("/apps");
+    const summary = await screen.findByText("Music clients · Arpeggi / Subsonic");
+    fireEvent.click(summary);
+    expect(await screen.findByLabelText("Server address")).toHaveValue(window.location.origin);
+    expect(screen.getByDisplayValue("music-7")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show password" })).toBeVisible();
+  });
+
   function mockPlexLANSettings(viewerId?: number) {
     apiFetch.mockImplementation(async (path: string) => {
       if (path === "/frontends") return [row("plex", "Plex", true)];

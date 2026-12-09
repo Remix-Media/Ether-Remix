@@ -1,59 +1,92 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Input } from "@braedonsaunders/appkit-ui";
 import { apiFetch } from "../lib/api";
 import { getLocale } from "../i18n";
 
 const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
+interface Credential {
+  username: string;
+  label: string;
+}
 interface Access {
   id: number;
   name: string;
-  username: string;
-  enabled: boolean;
+  accesses: Credential[];
 }
 const endpoint = "/pse/music/access";
 
 export function MusicAccess() {
   const [access, setAccess] = useState<Access[]>([]);
-  const [secrets, setSecrets] = useState<Record<number, string>>({});
+  const [secrets, setSecrets] = useState<Record<string, string>>({});
+  const [labels, setLabels] = useState<Record<number, string>>({});
+  const [revoke, setRevoke] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const refresh = () => apiFetch<Access[]>(endpoint).then(setAccess);
+  const panel = useRef<HTMLDetailsElement>(null);
+  const refresh = () =>
+    apiFetch<Access[]>(endpoint).then((data) => {
+      if (!Array.isArray(data)) throw new Error("Invalid music access response");
+      setAccess(data);
+    });
   useEffect(() => {
     void refresh().catch(() =>
       setError(L("Accès musicaux indisponibles", "Music access unavailable")),
     );
   }, []);
-  async function change(id: number, method: "POST" | "DELETE") {
+  function hide(username: string) {
+    setSecrets((previous) => {
+      const next = { ...previous };
+      delete next[username];
+      return next;
+    });
+  }
+  async function change(viewer: number, action: "create" | "reveal" | "revoke", username?: string) {
     setBusy(true);
     setError("");
     try {
       const result = await apiFetch<{ password?: string }>(endpoint, {
-        method,
-        body: JSON.stringify({ viewer: id }),
+        method: action === "revoke" ? "DELETE" : "POST",
+        body: JSON.stringify({
+          viewer,
+          ...(username ? { username } : {}),
+          ...(action !== "revoke" ? { action } : {}),
+          ...(action === "create" ? { label: (labels[viewer] ?? "").trim() } : {}),
+        }),
       });
-      setSecrets((previous) => {
-        const next = { ...previous };
-        delete next[id];
-        if (result.password) next[id] = result.password;
-        return next;
-      });
-      await refresh();
+      if (action === "reveal" && username && result.password && panel.current?.open) {
+        setSecrets((previous) => ({ ...previous, [username]: result.password! }));
+      } else if (action === "revoke" && username) {
+        hide(username);
+        setRevoke(undefined);
+      } else if (action === "create") {
+        setLabels((previous) => ({ ...previous, [viewer]: "" }));
+      }
+      if (action !== "reveal") await refresh();
     } catch {
-      setError(L("Impossible de modifier cet accès musical", "Could not change music access"));
+      setError(L("Impossible de gérer cet accès musical", "Could not manage music access"));
     } finally {
       setBusy(false);
     }
   }
   return (
-    <details className="border-t border-border px-4 py-3">
+    <details
+      ref={panel}
+      className="border-t border-border px-4 py-3"
+      onToggle={(event) => {
+        if (!event.currentTarget.open) {
+          setSecrets({});
+          setRevoke(undefined);
+        }
+      }}
+    >
       <summary className="cursor-pointer text-sm font-medium">
         {L("Clients musicaux · Arpeggi / Subsonic", "Music clients · Arpeggi / Subsonic")}
       </summary>
       <div className="mt-3 space-y-3 text-sm">
         <p className="text-fg-muted">
           {L(
-            "Activez la musique, puis générez un accès pour le spectateur concerné. Dans Arpeggi, choisissez Subsonic et recopiez l’adresse du serveur, l’identifiant musical et le mot de passe généré. Cet accès est réservé à l’API musicale et conserve les droits du spectateur.",
-            "Enable music, then generate access for the relevant viewer. In Arpeggi, select Subsonic and copy the server address, music username and generated password. This access is limited to the music API and retains the viewer’s permissions.",
+            "Activez la musique dans Sources → Streaming musical. Dans Arpeggi, Symfonium, Feishin ou un autre client, choisissez Subsonic / OpenSubsonic et recopiez l’adresse du serveur, l’identifiant musical et son mot de passe.",
+            "Enable music in Sources → Music streaming. In Arpeggi, Symfonium, Feishin or another client, select Subsonic / OpenSubsonic and copy the server address, music username and its password.",
           )}
         </p>
         <label className="block">
@@ -62,8 +95,8 @@ export function MusicAccess() {
         </label>
         <p className="text-fg-muted">
           {L(
-            "Un accès par spectateur, utilisable sur plusieurs clients avec authentification par jeton. Remplacer ou révoquer l’accès déconnecte ces clients. Le mot de passe est affiché uniquement après sa création ; il ne remplace pas celui de la console ou de Plex.",
-            "One access per viewer, usable on multiple token-authenticated clients. Replacing or revoking it disconnects those clients. The password is shown only after creation; it does not replace the console or Plex password.",
+            "Créez plusieurs accès nommés par spectateur, par exemple un par appareil. Chaque accès conserve les droits du spectateur. L’administrateur peut revoir et copier son mot de passe ; révoquer un accès déconnecte seulement les clients qui l’utilisent. Les accès existants sont conservés.",
+            "Create multiple named credentials per viewer, for example one per device. Each retains the viewer’s permissions. The administrator can reveal and copy its password; revoking one disconnects only clients using it. Existing credentials are preserved.",
           )}
         </p>
         {error && (
@@ -72,62 +105,126 @@ export function MusicAccess() {
           </p>
         )}
         {access.map((v) => (
-          <div key={v.id} className="space-y-2 rounded-lg border border-border p-3">
-            <div className="font-medium">
-              {v.name} · {v.enabled ? L("Actif", "Active") : L("Non configuré", "Not configured")}
-            </div>
+          <section
+            key={v.id}
+            aria-label={v.name}
+            className="space-y-3 rounded-lg border border-border p-3"
+          >
+            <div className="font-medium">{v.name}</div>
+            {v.accesses.map((entry) => (
+              <div key={entry.username} className="space-y-2 rounded-lg border border-border p-3">
+                <div className="font-medium">
+                  {entry.label || L("Accès existant", "Existing access")}
+                </div>
+                <label className="block">
+                  {L("Identifiant musical", "Music username")}
+                  <Input readOnly value={entry.username} />
+                </label>
+                {secrets[entry.username] && (
+                  <label className="block">
+                    {L("Mot de passe musical", "Music password")}
+                    <Input
+                      readOnly
+                      type="text"
+                      autoComplete="off"
+                      value={secrets[entry.username]}
+                      onFocus={(event) => event.currentTarget.select()}
+                    />
+                  </label>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    disabled={busy}
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      secrets[entry.username]
+                        ? hide(entry.username)
+                        : void change(v.id, "reveal", entry.username)
+                    }
+                  >
+                    {secrets[entry.username]
+                      ? L("Masquer le mot de passe", "Hide password")
+                      : L("Afficher le mot de passe", "Show password")}
+                  </Button>
+                  {secrets[entry.username] && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(secrets[entry.username]!);
+                        } catch {
+                          setError(
+                            L(
+                              "Copie impossible : sélectionnez et copiez le champ manuellement",
+                              "Copy failed: select and copy the field manually",
+                            ),
+                          );
+                        }
+                      }}
+                    >
+                      {L("Copier le mot de passe", "Copy password")}
+                    </Button>
+                  )}
+                  <Button
+                    disabled={busy}
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setRevoke(entry.username)}
+                  >
+                    {L("Révoquer", "Revoke")}
+                  </Button>
+                </div>
+                {revoke === entry.username && (
+                  <div className="space-y-2">
+                    <p>
+                      {L(
+                        "Les clients utilisant cet accès seront déconnectés. Confirmer la révocation ?",
+                        "Clients using this access will be disconnected. Confirm revocation?",
+                      )}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        disabled={busy}
+                        size="sm"
+                        onClick={() => void change(v.id, "revoke", entry.username)}
+                      >
+                        {L("Confirmer la révocation", "Confirm revocation")}
+                      </Button>
+                      <Button
+                        disabled={busy}
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setRevoke(undefined)}
+                      >
+                        {L("Annuler", "Cancel")}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
             <label className="block">
-              {L("Identifiant musical", "Music username")}
-              <Input readOnly value={v.username} />
+              {L("Nom du nouvel accès", "New access name")}
+              <Input
+                maxLength={80}
+                placeholder={L("Ex. : téléphone, Feishin du PC", "E.g. phone, desktop Feishin")}
+                value={labels[v.id] ?? ""}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setLabels((previous) => ({ ...previous, [v.id]: value }));
+                }}
+              />
             </label>
-            {secrets[v.id] && (
-              <label className="block">
-                {L("Mot de passe musical — à conserver maintenant", "Music password — save it now")}
-                <Input
-                  readOnly
-                  type="password"
-                  autoComplete="off"
-                  value={secrets[v.id]}
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    void navigator.clipboard
-                      .writeText(secrets[v.id]!)
-                      .catch(() =>
-                        setError(
-                          L(
-                            "Copie impossible : sélectionnez le champ et copiez-le manuellement",
-                            "Copy failed: select the field and copy it manually",
-                          ),
-                        ),
-                      );
-                  }}
-                >
-                  {L("Copier le mot de passe", "Copy password")}
-                </Button>
-              </label>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button disabled={busy} size="sm" onClick={() => void change(v.id, "POST")}>
-                {v.enabled
-                  ? L("Remplacer l’accès", "Replace access")
-                  : L("Créer l’accès", "Create access")}
-              </Button>
-              {v.enabled && (
-                <Button
-                  disabled={busy}
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void change(v.id, "DELETE")}
-                >
-                  {L("Révoquer", "Revoke")}
-                </Button>
-              )}
-            </div>
-          </div>
+            <Button
+              disabled={busy || !(labels[v.id] ?? "").trim()}
+              size="sm"
+              onClick={() => void change(v.id, "create")}
+            >
+              {L("Créer un accès", "Create access")}
+            </Button>
+          </section>
         ))}
       </div>
     </details>
