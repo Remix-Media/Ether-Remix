@@ -92,9 +92,7 @@ export function LibnupFields({
   }
   return (
     <section className="space-y-4 rounded-lg border border-border p-4" aria-label="Libnup">
-      <h3 className="font-semibold">
-        Libnup · {L("Désactivé par défaut", "Disabled by default")}
-      </h3>
+      <h3 className="font-semibold">Libnup · {L("Désactivé par défaut", "Disabled by default")}</h3>
       <p className="text-sm text-fg-muted">
         {L(
           "Prowlarr, Jackett et NZBHydra2 fournissent les releases et les fichiers. Remix envoie le fichier sélectionné à Libnup pour téléchargement distant.",
@@ -326,7 +324,8 @@ export function LibnupFields({
                 <article key={j.key} className="space-y-2 rounded border border-border p-3 text-sm">
                   <p className="font-medium">{j.release}</p>
                   <p className="text-fg-muted">
-                    {j.source} · {j.protocol} · Libnup · {j.playbackMode === "stremio" ? "Stremio" : "API"}
+                    {j.source} · {j.protocol} · Libnup ·{" "}
+                    {j.playbackMode === "stremio" ? "Stremio" : "API"}
                   </p>
                   <p>
                     {j.job.status} · {j.job.progress ?? "?"}% ·{" "}

@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-09-multiple-music-access",
+    id: "2026-12-09-subsonic-radio-sonic",
     version: "current",
+    date: "2026-12-09",
+    title: ["Radio Internet et Sonic", "Internet radio and Sonic"],
+    items: [
+      [
+        "Les clients Subsonic peuvent gérer des stations radio persistantes, séparées par spectateur. Les flux sont ouverts directement par le client.",
+        "Subsonic clients can manage persistent radio stations isolated per viewer. Streams are opened directly by the client.",
+      ],
+      [
+        "Similarité sonore et chemins OpenSubsonic via AudioMuse pour les morceaux locaux analysés et autorisés. Extension annoncée après vérification ; aucune analyse ni installation automatique.",
+        "OpenSubsonic audio similarity and paths through AudioMuse for analysed, accessible local tracks. Capability is advertised after verification; no automatic analysis or installation.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-09-multiple-music-access",
+    version: "0.2.37-remix.204.1",
     date: "2026-12-09",
     title: ["Vos accès musicaux", "Your music credentials"],
     items: [

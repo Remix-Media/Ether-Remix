@@ -96,6 +96,7 @@ Captures d’une installation réelle, avec ses sources et bibliothèques config
 - **Accès Subsonic** : plusieurs identifiants nommés par spectateur, mots de passe consultables et révocation individuelle depuis Applications ou Contenus → Musique. Les accès existants restent valides.
 - **Vos habitudes d’écoute** : favoris, historique, scrobbling Last.fm et statistiques ; Plexamp, clients Jellyfin et applications Subsonic.
 - **Paroles musicales** : simples ou synchronisées via LRCLIB, à la demande dans Feishin et les clients OpenSubsonic/Jellyfin compatibles.
+- **Radio Internet et Sonic** : stations Subsonic persistantes par spectateur ; similarité sonore et chemins OpenSubsonic via AudioMuse, uniquement pour les morceaux locaux analysés et accessibles. [Configuration et limites](docs/pse/SUBSONIC-RADIO-SONIC.fr.md).
 
 ### <img src="docs/assets/icons/plug.svg" width="24" height="24" alt=""> Réunir vos sources et préparer la lecture
 

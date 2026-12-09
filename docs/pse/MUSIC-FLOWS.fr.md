@@ -31,3 +31,5 @@ Le contrat HTTP, les refus, les limites de réponse et l'isolation entre spectat
 Référence du contrat : [API de similarité AudioMuse](https://github.com/NeptuneHub/AudioMuse-AI/blob/main/app_ivf.py).
 
 Pour les recommandations d’artistes et d’albums d’un service externe, consultez le [connecteur Digarr](DIGARR.fr.md).
+
+[Radio Internet et extension Sonic pour les clients Subsonic](SUBSONIC-RADIO-SONIC.fr.md).
