@@ -1330,7 +1330,10 @@ export function ConnectedServices({
                   ? "/releases/profiles"
                   : s.tab === "introdb"
                     ? "/playback/extras"
-                    : s.tab === "opensubtitles" || s.tab === "subdl" || s.tab === "subsource" || s.tab === "addic7ed"
+                    : s.tab === "opensubtitles" ||
+                        s.tab === "subdl" ||
+                        s.tab === "subsource" ||
+                        s.tab === "addic7ed"
                       ? "/playback/subtitles"
                       : s.tab === "llm"
                         ? "/recommendations"
@@ -1345,7 +1348,10 @@ export function ConnectedServices({
                   ? t("Choose offered versions in Releases › Profiles.")
                   : s.tab === "introdb"
                     ? t("Choose intro lookups in Playback › Extras.")
-                    : s.tab === "opensubtitles" || s.tab === "subdl" || s.tab === "subsource" || s.tab === "addic7ed"
+                    : s.tab === "opensubtitles" ||
+                        s.tab === "subdl" ||
+                        s.tab === "subsource" ||
+                        s.tab === "addic7ed"
                       ? t("Supplies subtitles during playback.")
                       : s.tab === "llm"
                         ? t("Powers search, collections and Home recommendations.")
