@@ -186,6 +186,7 @@ var tierUntouchedTables = []string{
 	"pse_book_acquisition_requests",  // Remote request IDs, no film/series catalogue references.
 	"pse_alko_titles",                // Derived availability snapshot, not viewer intent.
 	"pse_music_flows",                // Musical schedules reference tracks, not film/series catalogue titles.
+	"pse_music_radio",                // Internet station URLs, no film/series catalogue references.
 	"pse_reference_backfill",         // Automatic reference recovery, no viewer intent.
 	"pse_release_library",            // Automatically observed source references; no viewer intent.
 	"pse_local_destinations",         // Folder routing marker only; memberships carry title references.
