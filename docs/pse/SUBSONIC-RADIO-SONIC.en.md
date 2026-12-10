@@ -28,3 +28,7 @@ Only AudioMuse read APIs `/api/similar_tracks`, `/api/max_distance` and `/api/fi
 JSON/XML contracts, limits, rejection paths and viewer isolation are tested against a simulated AudioMuse service. Recommendation quality depends on actual AudioMuse analysis and library coverage. Native Navidrome smart playlist editing is separate and is not added by these endpoints.
 
 References: [Sonic extension](https://opensubsonic.github.io/docs/extensions/sonicsimilarity/), [AudioMuse similarity](https://github.com/NeptuneHub/AudioMuse-AI/blob/main/app_ivf.py), [AudioMuse paths](https://github.com/NeptuneHub/AudioMuse-AI/blob/main/app_path.py).
+
+## Portraits in Subsonic clients
+
+Remix preserves artist `id`, `coverArt` and `artistImageUrl` fields. `getCoverArt` accepts both the portrait ID (`p-...`) and the artist ID (`ar-...`), used by clients including Naviamp. Both forms return the same portrait at the requested size. Missing, inaccessible or portraitless artists return HTTP 404; access is checked on every artist-ID lookup. No special client setting is required.

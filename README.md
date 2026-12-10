@@ -94,6 +94,7 @@ Captures d’une installation réelle, avec ses sources et bibliothèques config
 - **Découvertes** : genres, tops par pays, nouveautés et artistes similaires ; recommandations AudioMuse et Digarr facultatives.
 - **Playlists personnelles** : imports Deezer, Spotify, ListenBrainz, CSV/XSPF ; synchronisations et mixes programmés par spectateur.
 - **Accès Subsonic** : plusieurs identifiants nommés par spectateur, mots de passe consultables et révocation individuelle depuis Applications ou Contenus → Musique. Les accès existants restent valides.
+- **Portraits Subsonic** : les identifiants de portrait et les identifiants d’artiste sont acceptés pour les images, notamment dans Naviamp, sans changer les métadonnées des autres clients.
 - **Vos habitudes d’écoute** : favoris, historique, scrobbling Last.fm et statistiques ; Plexamp, clients Jellyfin et applications Subsonic.
 - **Paroles musicales** : simples ou synchronisées via LRCLIB, à la demande dans Feishin et les clients OpenSubsonic/Jellyfin compatibles.
 - **Radio Internet et Sonic** : stations Subsonic persistantes par spectateur ; similarité sonore et chemins OpenSubsonic via AudioMuse, uniquement pour les morceaux locaux analysés et accessibles. [Configuration et limites](docs/pse/SUBSONIC-RADIO-SONIC.fr.md).

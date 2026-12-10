@@ -94,6 +94,7 @@ Screenshots from a real installation with its configured sources and libraries.
 - **Discovery**: genres, country charts, new releases and similar artists; optional AudioMuse and Digarr recommendations.
 - **Personal playlists**: Deezer, Spotify, ListenBrainz and CSV/XSPF imports; scheduled syncs and mixes per viewer.
 - **Subsonic access**: multiple named credentials per viewer, revealable passwords and individual revocation from Apps or Content → Music. Existing credentials remain valid.
+- **Subsonic portraits**: both portrait IDs and artist IDs can retrieve artist images, including in Naviamp, without changing metadata for other clients.
 - **Listening habits**: favourites, history, Last.fm scrobbling and statistics; Plexamp, Jellyfin clients and Subsonic apps.
 - **Song lyrics**: plain or synchronized lyrics from LRCLIB, on demand in Feishin and compatible OpenSubsonic/Jellyfin clients.
 - **Internet radio and Sonic**: persistent Subsonic stations per viewer; OpenSubsonic audio similarity and paths through AudioMuse for accessible, analysed local tracks. [Configuration and limits](docs/pse/SUBSONIC-RADIO-SONIC.en.md).
