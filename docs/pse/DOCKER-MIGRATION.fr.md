@@ -14,4 +14,8 @@ Le transfert GitHub conserve les redirections des anciennes URL du code, mais GH
 
 Les migrations des plugins prennent en charge les numéros différents entre Ether et Remix : les colonnes déjà présentes sont conservées et les réglages propres à Remix sont ajoutés. Cela corrige le blocage `duplicate column name: failure_json` lors du démarrage ou de la restauration d'une sauvegarde Ether. Ne supprimez pas la base et ne modifiez pas manuellement `schema_migrations`.
 
+Une migration propre à Remix vérifie également `collections_members.origins_json`, même si Ether a déjà enregistré les numéros de migration des collections. Si la colonne manque, elle est ajoutée automatiquement et les empreintes de construction sont invalidées pour permettre une reconstruction normale. Les membres, leur ordre, leurs droits et les réglages des collections sont conservés. Les collections déjà compatibles ne sont pas modifiées. Les provenances locales inconnues restent protégées jusqu’à la reconstruction.
+
+Les erreurs de personnalisation indiquent désormais l’étape en échec, la durée écoulée et le délai maximal. Un timeout de personnalisation reste à diagnostiquer séparément avec ces logs ; la réparation du schéma ne garantit pas sa résolution.
+
 Pour revenir à Ether, arrêtez Remix et restaurez la copie complète prise avant migration, puis remettez l'image Ether correspondante. Ne démarrez pas Ether sur la base déjà migrée par Remix.

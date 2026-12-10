@@ -127,6 +127,7 @@ func (e *Engine) worker(ctx context.Context) {
 // buildAndStore builds a model and installs it unless a newer one landed
 // meanwhile.
 func (e *Engine) buildAndStore(ctx context.Context, userID int64) (*userModel, error) {
+	started := time.Now()
 	bctx, cancel := context.WithTimeout(ctx, e.opts.BuildTimeout)
 	defer cancel()
 	e.mu.Lock()
@@ -141,7 +142,8 @@ func (e *Engine) buildAndStore(ctx context.Context, userID int64) (*userModel, e
 	m, err := e.buildModel(bctx, u, userID == genericID)
 	if err != nil {
 		if ctx.Err() == nil {
-			e.log.Warn("personalize: model build failed", "user", userID, "err", err)
+			e.log.Warn("personalize: model build failed", "user", userID, "err", err,
+				"took", time.Since(started), "timeout", e.opts.BuildTimeout)
 		}
 		return nil, err
 	}
@@ -571,7 +573,7 @@ func (e *Engine) buildModel(ctx context.Context, user core.User, generic bool) (
 	} else {
 		in, touched, err := e.gatherTaste(ctx, user)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("taste evidence: %w", err)
 		}
 		b.taste = buildTaste(in)
 		preferenceRevision = in.preferenceRevision
@@ -586,12 +588,18 @@ func (e *Engine) buildModel(ctx context.Context, user core.User, generic bool) (
 	var rows []*candRow
 	for _, g := range generators {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, fmt.Errorf("before generator %s: %w", g.kind, ctx.Err())
 		}
 		rows = append(rows, e.runGenerator(g, b)...)
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("generator %s: %w", g.kind, ctx.Err())
+		}
 	}
 	m := &userModel{catalogRulesRevision: ruleRevision, user: user, generic: generic, taste: b.taste, rows: rows, fatigue: fatigue, builtAt: start, preferenceRevision: preferenceRevision, preferenceSignature: preferenceSignature,
 		crowd: b.crowd().features(), buzz: b.buzz().scores()}
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("model statistics: %w", ctx.Err())
+	}
 	m.took = e.now().Sub(start)
 	return m, nil
 }
