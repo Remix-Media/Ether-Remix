@@ -29,8 +29,12 @@ export const REMIX_UPDATES = [
     id: "2026-12-10-collection-migration-origins",
     version: "current",
     date: "2026-12-10",
-    title: ["Collections après migration Ether", "Collections after migrating from Ether"],
+    title: ["Portraits musicaux et collections", "Music portraits and collections"],
     items: [
+      [
+        "Les portraits d’artistes s’affichent dans les clients Subsonic qui demandent l’image avec l’identifiant de l’artiste, notamment Naviamp. Les identifiants de portrait existants et les droits d’accès sont conservés.",
+        "Artist portraits work in Subsonic clients that request images using artist IDs, including Naviamp. Existing portrait IDs and access controls are preserved.",
+      ],
       [
         "Réparation automatique de la colonne origins_json manquante après migration depuis Ether. Les membres et leurs droits sont conservés ; la reconstruction des collections peut reprendre.",
         "Automatically repair a missing origins_json column after migrating from Ether. Existing members and access flags are preserved so collection rebuilds can resume.",

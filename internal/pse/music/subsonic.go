@@ -1145,6 +1145,22 @@ func (s *Server) writeAudio(w http.ResponseWriter, r *http.Request, st Stream, r
 func (s *Server) cover(c *call) {
 	raw := c.param("id")
 	prefix, ref, _ := strings.Cut(raw, "-")
+	// Certains clients Subsonic, dont Naviamp, demandent le portrait avec
+	// l'identifiant de l'artiste plutôt qu'avec son coverArt. Garder les deux
+	// formes et résoudre l'alias dans le contexte du spectateur à chaque accès.
+	if prefix == "ar" {
+		kind, id, ok := parseID(raw)
+		if !ok || kind != KindArtist {
+			c.w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		a, _, err := s.o.Source.Artist(c.r.Context(), id)
+		if err != nil || a.Picture == "" {
+			c.w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		prefix, ref = "p", a.Picture
+	}
 	if prefix != "c" && prefix != "p" {
 		c.w.WriteHeader(http.StatusNotFound)
 		return

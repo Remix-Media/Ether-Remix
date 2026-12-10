@@ -28,3 +28,7 @@ L'adaptateur appelle uniquement les API de lecture AudioMuse `/api/similar_track
 Les contrats JSON/XML, les limites, les refus et l'isolation sont vérifiés par des tests avec un service AudioMuse simulé. Le résultat musical dépend de l'analyse AudioMuse et de sa couverture réelle. L'édition de listes intelligentes natives Navidrome est indépendante et n'est pas ajoutée par ces méthodes.
 
 Références : [extension Sonic](https://opensubsonic.github.io/docs/extensions/sonicsimilarity/), [similarité AudioMuse](https://github.com/NeptuneHub/AudioMuse-AI/blob/main/app_ivf.py), [chemins AudioMuse](https://github.com/NeptuneHub/AudioMuse-AI/blob/main/app_path.py).
+
+## Portraits dans les clients Subsonic
+
+Remix conserve les champs `id`, `coverArt` et `artistImageUrl` des artistes. `getCoverArt` accepte aussi bien l’identifiant du portrait (`p-...`) que l’identifiant de l’artiste (`ar-...`), utilisé notamment par Naviamp. Les deux formes renvoient le même portrait à la taille demandée. Un artiste absent, inaccessible ou sans portrait renvoie une erreur 404 ; les droits sont revérifiés pour chaque résolution d’un identifiant d’artiste. Aucun réglage particulier du client n’est nécessaire.
