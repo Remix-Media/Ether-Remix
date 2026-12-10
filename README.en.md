@@ -13,7 +13,7 @@
 
 # Ether-Remix
 
-Migration from Ether preserves configuration, including manually configured IPTV channels. Plugin migrations recognize existing columns and add Remix settings without resetting the database. Back up the entire volume before switching; restore that backup to roll back to Ether.
+Migration from Ether preserves configuration, including manually configured IPTV channels. Plugin migrations recognize existing columns and add Remix settings without resetting the database. A dedicated repair also adds `collections_members.origins_json` when missing after migration and requests collection rebuilds without deleting existing members. Back up the entire volume before switching; restore that backup to roll back to Ether.
 
 **Movies, shows, anime and music in the applications you already use.**
 

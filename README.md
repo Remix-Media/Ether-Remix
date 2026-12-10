@@ -13,7 +13,7 @@
 
 # Ether-Remix
 
-La migration depuis Ether conserve la configuration, y compris les chaînes IPTV manuelles. Les migrations des plugins reconnaissent les colonnes déjà présentes et ajoutent les réglages propres à Remix, sans réinitialiser la base. Sauvegardez le volume complet avant le changement ; pour revenir à Ether, restaurez cette sauvegarde.
+La migration depuis Ether conserve la configuration, y compris les chaînes IPTV manuelles. Les migrations des plugins reconnaissent les colonnes déjà présentes et ajoutent les réglages propres à Remix, sans réinitialiser la base. Une réparation dédiée ajoute aussi `collections_members.origins_json` si cette colonne manque après migration et demande la reconstruction des collections, sans supprimer leurs membres. Sauvegardez le volume complet avant le changement ; pour revenir à Ether, restaurez cette sauvegarde.
 
 **Films, séries, animés et musique dans vos applications habituelles.**
 

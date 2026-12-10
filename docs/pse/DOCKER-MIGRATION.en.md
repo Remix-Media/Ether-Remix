@@ -14,4 +14,8 @@ GitHub redirects old repository URLs, but GHCR does not redirect images. The mir
 
 Plugin migrations handle the different version numbers used by Ether and Remix: existing columns are preserved and Remix settings are added. This fixes `duplicate column name: failure_json` during startup or restoration of an Ether backup. Do not delete the database or manually edit `schema_migrations`.
 
+A Remix-owned migration also checks `collections_members.origins_json`, even when Ether has already recorded the collection migration numbers. If missing, the column is added automatically and build hashes are invalidated to allow a normal rebuild. Members, ordering, access flags and collection settings are preserved. Already compatible collections are unchanged. Unknown local provenance remains protected until the rebuild.
+
+Personalization build failures now identify the failing stage, elapsed time and timeout budget. A personalization timeout still requires separate diagnosis using these logs; the schema repair does not guarantee its resolution.
+
 To return to Ether, stop Remix and restore the complete pre-migration copy before restoring the matching Ether image. Do not run Ether against the database already migrated by Remix.

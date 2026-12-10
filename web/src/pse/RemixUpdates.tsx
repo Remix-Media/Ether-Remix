@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-09-subsonic-radio-sonic",
+    id: "2026-12-10-collection-migration-origins",
     version: "current",
+    date: "2026-12-10",
+    title: ["Collections après migration Ether", "Collections after migrating from Ether"],
+    items: [
+      [
+        "Réparation automatique de la colonne origins_json manquante après migration depuis Ether. Les membres et leurs droits sont conservés ; la reconstruction des collections peut reprendre.",
+        "Automatically repair a missing origins_json column after migrating from Ether. Existing members and access flags are preserved so collection rebuilds can resume.",
+      ],
+      [
+        "Les erreurs de personnalisation précisent l’étape en échec et la durée du calcul pour faciliter le diagnostic des timeouts.",
+        "Personalization failures identify the failing stage and build duration to help diagnose timeouts.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-09-subsonic-radio-sonic",
+    version: "0.2.37-remix.205.1",
     date: "2026-12-09",
     title: ["Radio Internet et Sonic", "Internet radio and Sonic"],
     items: [
