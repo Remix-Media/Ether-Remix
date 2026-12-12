@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-12-audiobook-paths-activity",
+    id: "2026-12-12-ether-imported-rows-timeouts",
     version: "current",
+    date: "2026-12-12",
+    title: ["Migration des rangées et tendances", "Imported rows and trends"],
+    items: [
+      [
+        "Les rangées automatiques importées depuis Ether 0.3.32 sont adaptées aux sources de Remix pour débloquer le Jukebox et les modifications de pages. Les identifiants, la visibilité et les variantes utilisateur sont conservés.",
+        "Automatic rows imported from Ether 0.3.32 are adapted to Remix sources to unblock Jukebox creation and page edits. IDs, visibility and viewer overrides are preserved.",
+      ],
+      [
+        "Chaque liste de tendances dispose d'un délai limité. Une source en échec n'est pas réessayée pendant la même reconstruction, afin de laisser la personnalisation utiliser les candidats locaux.",
+        "Each trend list has a bounded timeout. A failed source is not retried during the same rebuild, allowing personalization to use local candidates.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-12-audiobook-paths-activity",
+    version: "0.2.37-remix.210.2",
     date: "2026-12-12",
     title: ["Parcours et suivi des livres audio", "Audiobook paths and activity"],
     items: [

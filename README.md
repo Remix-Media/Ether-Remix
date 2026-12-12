@@ -33,6 +33,8 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 
 Sauvegardez le volume `/config` complet, arrêtez Ether, puis réutilisez ses volumes avec Remix. La configuration et les chaînes IPTV manuelles sont conservées. Pour revenir à Ether, restaurez la sauvegarde prise avant migration.
 
+Les rangées de recommandations importées depuis Ether 0.3.32 sont adaptées automatiquement pour débloquer le Jukebox. Les listes de tendances disposent d’un délai par source et une source en échec n’est pas réessayée pendant la même reconstruction.
+
 L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un miroir. Utilisez HTTPS pour les accès distants. [Guide de migration et réparations automatiques](docs/pse/DOCKER-MIGRATION.fr.md).
 
 <a id="nav-fonctionnalites-remix"></a>

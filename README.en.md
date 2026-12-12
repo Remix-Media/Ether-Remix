@@ -32,6 +32,8 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 Back up the complete `/config` volume, stop Ether, then reuse its volumes with Remix. Configuration and manually configured IPTV channels are preserved. To return to Ether, restore the pre-migration backup.
 
+Recommendation rows imported from Ether 0.3.32 are adapted automatically to unblock Jukebox creation. Trend lists have a per-source timeout and a failed source is not retried during the same rebuild.
+
 The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mirror. Use HTTPS for remote access. [Migration guide and automatic repairs](docs/pse/DOCKER-MIGRATION.en.md).
 
 <a id="nav-remix-features"></a>

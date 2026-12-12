@@ -170,7 +170,7 @@ type Options struct {
 	Ready          <-chan struct{}
 	ColdWait       time.Duration // how long a request may wait for the first-ever model (default 1.5s)
 	OwnerRowsWait  time.Duration // how long a request may wait for owner rows it has never fetched (default 1.5s)
-	SourceTimeout  time.Duration // Trakt and owner collection calls (default 16s)
+	SourceTimeout  time.Duration // Catalogue lists, Trakt and owner collections (default 10s)
 	LLMTimeout     time.Duration // LLM themed rows during a build (default 60s)
 	BuildTimeout   time.Duration // one model build (default 3m)
 	MaxHomeRows    int           // default 20 across the complete composed page

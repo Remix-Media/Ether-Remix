@@ -166,8 +166,24 @@ func (b *builder) similar(k core.RatingKey, n int) []core.Title {
 }
 
 func (b *builder) list(name string, t core.MediaType, n int) []core.Title {
+	// A failed source is unavailable for this build, regardless of the window
+	// requested by later generators. Retrying it for each size spends the
+	// entire model deadline on the same unavailable remote list.
+	failed := fmt.Sprintf("list-failed:%s:%s", name, t)
+	if _, ok := b.memo[failed]; ok {
+		return nil
+	}
 	return b.memoized(fmt.Sprintf("list:%s:%s:%d", name, t, n), func() ([]core.Title, error) {
-		return b.e.catalog.List(b.ctx, name, t, n)
+		ctx, cancel := context.WithTimeout(b.ctx, b.e.opts.SourceTimeout)
+		defer cancel()
+		items, err := b.e.catalog.List(ctx, name, t, n)
+		if err != nil {
+			b.memo[failed] = nil
+			if ctx.Err() != nil && b.ctx.Err() == nil {
+				b.e.log.Warn("personalize: catalogue list timed out", "list", name, "type", t, "timeout", b.e.opts.SourceTimeout)
+			}
+		}
+		return items, err
 	})
 }
 
