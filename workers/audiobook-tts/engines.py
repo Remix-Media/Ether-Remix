@@ -76,7 +76,7 @@ class Engines:
 
             key = (engine, voice[0])
             if self.key != key:
-                self.loaded = KPipeline(lang_code=voice[0], device="cpu")
+                self.loaded = KPipeline(lang_code=voice[0], device="cpu", repo_id="hexgrad/Kokoro-82M")
                 self.key = key
             audio = [a for _, _, a in self.loaded(text, voice=voice) if a is not None]
             if not audio:

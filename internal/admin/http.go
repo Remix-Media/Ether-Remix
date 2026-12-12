@@ -159,6 +159,9 @@ func csrfOK(r *http.Request) bool {
 			return true
 		}
 		if r.Method == http.MethodPost && sameOrigin(r) {
+			if r.URL.Path == "/api/pse/audiobook-tts/jobs" && strings.EqualFold(ct, "application/epub+zip") {
+				return true
+			}
 			if binaryUpload(r.URL.Path) && strings.EqualFold(ct, "application/octet-stream") {
 				return true
 			}

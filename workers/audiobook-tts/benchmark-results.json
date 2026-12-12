@@ -1,0 +1,106 @@
+{
+  "cpuLimit": 2,
+  "memoryLimitGiB": 3,
+  "samples": [
+    {
+      "engine": "piper",
+      "voice": "fr_FR-siwis-medium",
+      "language": "fr",
+      "machine": "x86_64",
+      "python": "3.12.16",
+      "samples": [
+        {
+          "trial": "cold",
+          "wallSeconds": 3.654325040999538,
+          "cpuSeconds": 7.153955986,
+          "audioSeconds": 13.444353741496599,
+          "audioSecondsPerWallSecond": 3.6790251525680575,
+          "peakRSSKiB": 247248
+        },
+        {
+          "trial": "warm",
+          "wallSeconds": 2.6973853500021505,
+          "cpuSeconds": 5.364220309,
+          "audioSeconds": 13.56045351473923,
+          "audioSecondsPerWallSecond": 5.027258531944062,
+          "peakRSSKiB": 256272
+        }
+      ]
+    },
+    {
+      "engine": "piper",
+      "voice": "en_US-lessac-medium",
+      "language": "en",
+      "machine": "x86_64",
+      "python": "3.12.16",
+      "samples": [
+        {
+          "trial": "cold",
+          "wallSeconds": 3.310341360000166,
+          "cpuSeconds": 6.5288816149999995,
+          "audioSeconds": 11.435827664399094,
+          "audioSecondsPerWallSecond": 3.4545765589559987,
+          "peakRSSKiB": 236480
+        },
+        {
+          "trial": "warm",
+          "wallSeconds": 2.402388078000513,
+          "cpuSeconds": 4.840961474999999,
+          "audioSeconds": 10.901768707482994,
+          "audioSecondsPerWallSecond": 4.537888281795189,
+          "peakRSSKiB": 259064
+        }
+      ]
+    },
+    {
+      "engine": "kokoro",
+      "voice": "ff_siwis",
+      "language": "fr",
+      "machine": "x86_64",
+      "python": "3.12.16",
+      "samples": [
+        {
+          "trial": "cold",
+          "wallSeconds": 13.806594437999593,
+          "cpuSeconds": 17.13129159,
+          "audioSeconds": 12.975,
+          "audioSecondsPerWallSecond": 0.9397683156600288,
+          "peakRSSKiB": 1708980
+        },
+        {
+          "trial": "warm",
+          "wallSeconds": 6.076564866001718,
+          "cpuSeconds": 11.917235898999998,
+          "audioSeconds": 12.975,
+          "audioSecondsPerWallSecond": 2.1352524470848513,
+          "peakRSSKiB": 1897772
+        }
+      ]
+    },
+    {
+      "engine": "kokoro",
+      "voice": "af_heart",
+      "language": "en",
+      "machine": "x86_64",
+      "python": "3.12.16",
+      "samples": [
+        {
+          "trial": "cold",
+          "wallSeconds": 12.533988882001722,
+          "cpuSeconds": 17.112792896,
+          "audioSeconds": 13.125,
+          "audioSecondsPerWallSecond": 1.0471526761003391,
+          "peakRSSKiB": 1619988
+        },
+        {
+          "trial": "warm",
+          "wallSeconds": 6.551212411999586,
+          "cpuSeconds": 12.800305470999998,
+          "audioSeconds": 13.125,
+          "audioSecondsPerWallSecond": 2.003445953906101,
+          "peakRSSKiB": 1795336
+        }
+      ]
+    }
+  ]
+}

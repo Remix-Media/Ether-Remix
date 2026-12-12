@@ -3,6 +3,14 @@ import { Button } from "@braedonsaunders/appkit-ui";
 import { API_BASE, apiFetch, getToken, SESSION_HEADER } from "../lib/api";
 import { getLocale } from "../i18n";
 const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
+const jobStatus = (status: string) =>
+  ({
+    queued: L("En attente", "Queued"),
+    running: L("En cours", "Running"),
+    paused: L("En pause", "Paused"),
+    complete: L("Terminé", "Complete"),
+    error: L("Erreur", "Error"),
+  })[status] ?? status;
 const base = "/pse/audiobook-tts";
 const field = "w-full rounded border border-border bg-surface p-2";
 type Settings = { enabled: boolean; url: string; hasToken: boolean };
@@ -346,7 +354,7 @@ export function AudiobookTTS({ settingsOnly = false }: { settingsOnly?: boolean 
                     void run(() => refresh(j.id));
                   }}
                 >
-                  {j.title} · {j.status} · {j.engine}/{j.voice}
+                  {j.title} · {jobStatus(j.status)} · {j.engine}/{j.voice}
                 </button>
               </li>
             ))}
@@ -357,10 +365,12 @@ export function AudiobookTTS({ settingsOnly = false }: { settingsOnly?: boolean 
                 {job.title} · {job.ready}/{job.total}
               </h4>
               {job.error && <p role="alert">{job.error}</p>}
-              <p className="text-sm">
-                {L("Réservation estimative API", "Estimated API reservation")}:{" "}
-                {job.spent.toFixed(5)} / {job.budget}
-              </p>
+              {job.engine === "compatible" && (
+                <p className="text-sm">
+                  {L("Réservation estimative API", "Estimated API reservation")}:{" "}
+                  {job.spent.toFixed(5)} / {job.budget}
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 <Button disabled={busy} onClick={() => void run(() => action("pause"))}>
                   {L("Pause", "Pause")}

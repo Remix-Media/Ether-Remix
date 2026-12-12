@@ -70,3 +70,16 @@ Les tests utilisent une synthèse simulée et FFmpeg réel pour l'export. Ils v�
 Benchmark local, à exécuter dans le conteneur déployé : `python benchmark.py piper fr_FR-siwis-medium fr`, puis `python benchmark.py kokoro ff_siwis fr` (et les voix EN). La sortie JSON distingue chargement à froid et seconde synthèse, temps CPU, temps réel, durée audio, facteur de génération et pic RSS du processus. Notez aussi les limites Docker et le CPU hôte ; le pic RSS cumulatif ne mesure pas toute la mémoire du conteneur.
 
 Le consentement est lié à l’URL du fournisseur et au modèle : si la configuration change, les segments distants restants sont bloqués. Créez une nouvelle version avec consentement pour poursuivre sur le nouveau fournisseur.
+
+Kokoro nécessite environ 3 GiB de mémoire disponible pour le worker. Le modèle linguistique anglais spaCy est installé lors de la construction, afin de garder le conteneur en lecture seule. Le tmpfs `/tmp` autorise le chargement de la copie temporaire de la bibliothèque eSpeak par phonemizer ; il reste borné à 64 MiB.
+
+## Mesures CPU sur Garuda
+
+Mesurées le 12 décembre 2026 dans le worker Docker, limité à 2 CPU et 3 GiB, textes synthétiques originaux d’environ 200 caractères. Le premier passage inclut le chargement du moteur ; les poids déjà téléchargés restent en cache. Ces petits échantillons ne prédisent pas tous les livres.
+
+| Engine | Voice | Cold s | Warm s | Audio / wall (warm) | Peak MiB |
+|---|---|---:|---:|---:|---:|
+| piper | fr_FR-siwis-medium | 3.65 | 2.70 | 5.03× | 250 |
+| piper | en_US-lessac-medium | 3.31 | 2.40 | 4.54× | 253 |
+| kokoro | ff_siwis | 13.81 | 6.08 | 2.14× | 1853 |
+| kokoro | af_heart | 12.53 | 6.55 | 2.00× | 1753 |
