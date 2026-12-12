@@ -1133,6 +1133,7 @@ export function computeHealth(
 
 export interface NowPlaying {
   // PSE-HOOK: observations musicales — voir docs/pse/FORK.fr.md
+  mediaClass?: string;
   isMusic?: boolean;
   artist?: string;
   album?: string;
@@ -1277,6 +1278,7 @@ export function normalizeSessions(v: unknown): NowPlaying[] {
     const viewerState = str(pick(s, "viewerState", "ViewerState"));
     const paused = liveness === "paused" || (!liveness && viewerState === "paused");
     return {
+      mediaClass: str(pick(s, "mediaClass", "MediaClass")),
       isMusic: s.isMusic === true,
       artist: str(s.artist),
       album: str(s.album),

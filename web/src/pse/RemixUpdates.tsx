@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-12-local-audiobook-metadata",
+    id: "2026-12-12-audiobook-paths-activity",
     version: "current",
+    date: "2026-12-12",
+    title: ["Parcours et suivi des livres audio", "Audiobook paths and activity"],
+    items: [
+      [
+        "Contenus > Livres audio réunit vos bibliothèques et trois choix indépendants : streaming, demandes de téléchargement et dossiers locaux. La recherche en bibliothèque peut compléter les fiches via le plugin. Les parcours désactivés sont bloqués côté serveur, sans supprimer les fichiers ni les reprises.",
+        "Content > Audiobooks brings together your libraries and three independent choices: streaming, download requests and local folders. Library search can discover more metadata through the plugin. Disabled paths are blocked server-side without deleting files or resume positions.",
+      ],
+      [
+        "Les nouvelles lectures portent la mention Livre audio dans En cours et Historique. Écoutes ajoute les compteurs et le classement des livres / chapitres, avec les filtres par période et utilisateur. Les anciennes lignes sans type de média ne sont pas reclassées.",
+        "New plays are labelled Audiobook in Now Playing and History. Listening adds book / chapter counts and rankings with period and viewer filters. Older rows without a media class are not reclassified.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-12-local-audiobook-metadata",
+    version: "0.2.37-remix.209.1",
     date: "2026-12-12",
     title: ["Métadonnées des livres audio locaux", "Local audiobook metadata"],
     items: [

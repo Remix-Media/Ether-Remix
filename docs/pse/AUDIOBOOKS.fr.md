@@ -1,5 +1,25 @@
 # Livres audio
 
+## Activité et écoutes
+
+Les sessions audio affichent "Livre audio" dans `/ether/activity/now` et les nouvelles lectures conservent ce type dans `/ether/activity/history`, même si le catalogue est ensuite retiré. `/ether/activity/listening` réunit les écoutes musicales et les sessions audio ayant livré du contenu, avec compteurs et classement distincts pour les livres / chapitres. Les filtres de période, utilisateur et fuseau sont conservés. Une partie peut compter séparément ; le compteur ne signifie pas un livre terminé. Les anciennes lignes sans type de média ne sont pas reclassées automatiquement. La reprise et le temps réellement écouté dépendent des remontées du client.
+
+Le choix d'un parcours ne configure pas son réseau. Si les indexeurs doivent rester derrière un VPN, vérifiez le routage de Prowlarr/Jackett ou le proxy sortant des indexeurs avant toute recherche. Le reverse proxy HTTPS d'accès à Remix est indépendant de cette sortie réseau.
+
+
+## Choisir le parcours
+
+Dans **Remix > Contenus > Livres audio**, enregistrez indépendamment **Streaming**, **Demandes de téléchargement** et **Lecture des dossiers locaux**. Pour le streaming seul, activez le premier et désactivez les deux autres. Les bibliothèques audio installées sont listées avec un accès à leur recherche et aux réglages de présentation dans les clients.
+
+La désactivation est appliquée côté serveur aux nouvelles ouvertures audio distantes ou locales et aux nouvelles demandes ReadMeABook/Shelfmark. Elle ne supprime pas les fichiers, les fiches ou les reprises, ne change pas les droits de partage et n'annule pas une demande déjà envoyée. Les installations existantes conservent leurs parcours tant qu'ils ne sont pas explicitement désactivés.
+
+Le plugin [Ether Books français](https://github.com/Remix-Media/ether-plugin-books) utilise Audible France pour les métadonnées et LibriVox pour les fichiers directement lisibles. Configurez la langue française puis synchronisez. Ses recherches de versions passent par les indexeurs Newznab/Torznab configurés, dont Prowlarr/Jackett, en catégorie audiobook `3030`. BitTorrent requiert une source de lecture compatible (par exemple un débrideur) et Usenet un moteur/fournisseur configuré. Un résultat d'indexeur n'est pas à lui seul un flux ; la disponibilité et la langue FR restent à vérifier. Dans la bibliothèque, une recherche d'au moins trois caractères peut enrichir le catalogue avec les métadonnées du plugin (Audible France / LibriVox pour Ether Books). Les résultats arrivent en arrière-plan et la liste se rafraîchit ; cette découverte ne résout pas de fichier audio et ne crée pas de demande de téléchargement.
+
+Le streaming à la demande peut utiliser un cache local et préparer un fichier chez un débrideur. Il se distingue des demandes d'acquisition persistante à ReadMeABook/Shelfmark : désactiver ces demandes ne désactive pas la préparation nécessaire à la lecture.
+
+**Stremio et Seedstrem :** le résolveur Ether Books n'appelle pas les addons vidéo. Leur présence dans Sources ne prouve pas une compatibilité audiobook ; il faudrait un addon capable de traiter les identifiants audio et un pont explicite. Aucun support automatique n'est annoncé pour ces addons dans ce parcours.
+
+
 Installez un plugin de catalogue déclarant le média `audiobook`, par exemple [Ether Books français](https://github.com/Remix-Media/ether-plugin-books). Dans ses réglages, choisissez le français puis synchronisez le catalogue. Le catalogue et les sources de lecture sont deux éléments distincts : une fiche ne garantit pas une version disponible.
 
 La bibliothèque du plugin reste séparée des films et de la musique. Dans ses réglages de présentation, activez Plex et/ou Jellyfin/Emby. Une désactivation explicite antérieure reste respectée et doit être changée manuellement.

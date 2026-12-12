@@ -2,6 +2,7 @@ package bookacquisition
 
 import (
 	"encoding/json"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -152,5 +153,15 @@ func TestRedirectCannotForwardToken(t *testing.T) {
 	s, _ := testService(t, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, target.URL, 302) })
 	if err := s.Test(t.Context()); err == nil || calls.Load() != 0 {
 		t.Fatal("followed redirect with secret")
+	}
+}
+
+func TestDisabledDownloadsRejectBeforeProviderOrDatabase(t *testing.T) {
+	restore := pseenv.Replace(map[string]string{"PSE_AUDIOBOOK_DOWNLOADS": "off"})
+	defer restore()
+	// A nil DB/provider proves no request or external side effect is attempted.
+	_, err := (&Service{}).Submit(t.Context(), "previously-issued-ticket", 1)
+	if err == nil || !strings.Contains(err.Error(), "désactivées") {
+		t.Fatalf("got %v", err)
 	}
 }

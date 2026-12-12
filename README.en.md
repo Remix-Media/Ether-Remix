@@ -80,6 +80,8 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 
 ### <img src="docs/assets/icons/books.svg" width="24" height="24" alt=""> Listen to audiobooks
 
+- **Audio activity**: new audiobook plays are identified in Now Playing and History; Listening includes separate book / chapter counts and rankings with period and viewer filters.
+- **Dedicated paths**: under Content > Audiobooks, combine streaming, download requests and local playback, with library shortcuts and server enforcement of disabled paths.
 - **Your libraries**: dedicated plugins or local M4B and multipart books, with sharing controls and resume support.
 - **Your applications**: albums and tracks in Plex, audiobook type in Jellyfin.
 - **Optional local metadata**: French Audnexus editions, targeted ASIN/evidence matching and manual correction without modifying files. [Guide](docs/pse/AUDIOBOOKS.en.md#local-metadata).

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/pse/audiobookpath"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -199,6 +200,9 @@ func (s *Service) Search(ctx context.Context, q string) ([]Book, error) {
 	return out, nil
 }
 func (s *Service) Submit(ctx context.Context, ticket string, actor int64) (Request, error) {
+	if !audiobookpath.Downloads() {
+		return Request{}, errors.New("les demandes de téléchargement sont désactivées dans Contenus > Livres audio")
+	}
 	if actor <= 0 {
 		return Request{}, errors.New("administrateur authentifié requis")
 	}

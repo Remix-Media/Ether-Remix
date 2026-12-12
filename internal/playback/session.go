@@ -614,6 +614,10 @@ func (s *session) snapshot(now time.Time) *core.PlaySession {
 	defer s.mu.Unlock()
 	caps := s.caps
 	caps.NoVideoTranscode = s.noVideoTranscodeActive()
+	var mediaClass core.MediaClass
+	if s.title != nil {
+		mediaClass = s.title.MediaClass
+	}
 	ps := &core.PlaySession{
 		PreparedOnly:      s.preparedOnly,
 		OriginalRevision:  s.originalRevision,
@@ -624,6 +628,7 @@ func (s *session) snapshot(now time.Time) *core.PlaySession {
 		Key:               s.ident.key,
 		StartedAt:         s.startedAt,
 		TitleName:         s.titleName,
+		MediaClass:        mediaClass,
 		Username:          s.user.ActivityName(),
 		Client:            caps,
 		Decision:          s.decision,

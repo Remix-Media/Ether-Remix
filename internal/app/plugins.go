@@ -41,6 +41,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/plugins/remote"
 	"github.com/braedonsaunders/ether/internal/plugins/studio"
 	"github.com/braedonsaunders/ether/internal/plugins/wasm"
+	"github.com/braedonsaunders/ether/internal/pse/audiobookpath"
 	"github.com/braedonsaunders/ether/internal/screens"
 	"github.com/braedonsaunders/ether/internal/state"
 )
@@ -924,6 +925,9 @@ func (a *App) pluginPlayableTitle(ctx context.Context, kindCatalog *adapters.Kin
 	piv, err := kindCatalog.Item(ctx, key)
 	if err != nil {
 		return nil, core.ErrNotFound
+	}
+	if piv.Title.MediaClass == core.MediaClassAudiobook && !audiobookpath.PlaybackAllowed(piv.Library.PluginID) {
+		return nil, core.ErrNotAvailable
 	}
 	if piv.Library.Hidden || !u.AllowsLibrary(piv.Library.ID) || !kindCatalog.IsPluginLibraryActive(ctx, piv.Library) {
 		return nil, core.ErrNotFound

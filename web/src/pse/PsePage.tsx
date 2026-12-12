@@ -1,4 +1,5 @@
 import { AnimeMetadata } from "./AnimeMetadata";
+import { AudiobookPaths } from "./AudiobookPaths";
 import { AudiobookMetadata } from "./AudiobookMetadata";
 import { Subsense } from "./Subsense";
 import { HydranosHelp } from "./HydranosHelp";
@@ -534,6 +535,14 @@ function PseSettings() {
               )}
               {content === "livres-audio" ? (
                 <>
+                  {current.features
+                    .filter((f) => f.id === "audiobookpath")
+                    .map((f) => renderFeature(f))}
+                  <AudiobookPaths
+                    streaming={saved?.PSE_AUDIOBOOK_STREAMING !== "off"}
+                    downloads={saved?.PSE_AUDIOBOOK_DOWNLOADS !== "off"}
+                    local={saved?.PSE_AUDIOBOOK_LOCAL !== "off"}
+                  />
                   {current.features
                     .filter((f) => f.id === "audiobookmetadata")
                     .map((f) => renderFeature(f))}

@@ -39,6 +39,7 @@ export type Summary = {
 };
 
 export type Play = {
+  mediaClass?: string;
   sourceIndexer?: string;
   origin?: string;
   debrid?: string;
