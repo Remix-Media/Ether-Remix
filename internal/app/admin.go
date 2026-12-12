@@ -45,6 +45,11 @@ func (a *App) buildAdmin() http.Handler {
 	a.wireIdentityLimiter(pollLimiter, "poll")
 	a.wireIdentityQuickConnect(quick)
 	a.wireIdentityInvite(invites)
+	publicExtensions := a.publicExtensionHandlers()
+	if publicExtensions == nil {
+		publicExtensions = map[string]http.Handler{}
+	}
+	publicExtensions["audiobook-reader"] = a.audiobookReaderHandler(grants)
 	deps := admin.Deps{
 		EventBus:         a.eventBus,
 		Flows:            a.flowsAdminDeps(),
@@ -83,7 +88,7 @@ func (a *App) buildAdmin() http.Handler {
 		VelaSkins:        a.velaSkinsAdmin(),
 		Extensions:       a.extensionHandlers(),
 		OwnedMedia:       a.ownedMediaAPI(),
-		PublicExtensions: a.publicExtensionHandlers(),
+		PublicExtensions: publicExtensions,
 		ValidateExtra:    a.validateExtraScoped,
 		ValidateSaved:    playbackConfigProblems,
 		Logger:           a.log.With("component", "admin"),

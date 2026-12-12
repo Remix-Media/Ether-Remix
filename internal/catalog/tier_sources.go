@@ -178,6 +178,7 @@ var tierTouchSources = []touchSource{
 // the titles behind them would keep every title an Xtream client ever
 // listed, which is the whole mirror.
 var tierUntouchedTables = []string{
+	"audiobook_state",                // Plugin audiobook references, never film/series catalogue title keys.
 	"pse_association_audit",          // Audit counters, no viewer title references.
 	"pse_release_library_quarantine", // Rejected automatic associations, not viewer intent.
 	"pse_releases_quarantine",        // Rejected automatic associations, not viewer intent.

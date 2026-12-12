@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-12-audiobook-paths-activity",
+    id: "2026-12-12-native-audiobook-reader",
     version: "current",
+    date: "2026-12-12",
+    title: ["Lecteur de livres audio", "Audiobook player"],
+    items: [
+      [
+        "Les fiches de livres audio disposent d'un lecteur web avec reprise par livre et utilisateur, parties, marque-pages, vitesse mémorisée, minuterie et recul à la reprise. Les chapitres M4B sont proposés après analyse du fichier.",
+        "Audiobook entries offer a web player with per-book and viewer resume, parts, bookmarks, remembered speed, sleep timer and resume rewind. M4B chapters are offered after probing the file.",
+      ],
+      [
+        "Sources > Livres audio explique les sources facultatives du plugin et le passage des indexeurs par Jackett/Prowlarr. Les suggestions utilisent auteurs, narrateurs, genres et historique du lecteur.",
+        "Sources > Audiobooks explains optional plugin sources and indexer access through Jackett/Prowlarr. Suggestions use authors, narrators, genres and player history.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-12-audiobook-paths-activity",
+    version: "0.2.37-remix.210.2",
     date: "2026-12-12",
     title: ["Parcours et suivi des livres audio", "Audiobook paths and activity"],
     items: [

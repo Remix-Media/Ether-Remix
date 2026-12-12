@@ -48,8 +48,8 @@ export function AudiobookPaths({
           <h4 className="font-medium">{L("Streaming à la demande", "On-demand streaming")}</h4>
           <p>
             {L(
-              "Ether Books français utilise Audible France pour les fiches et LibriVox pour les lectures directes. Installez le fork Remix-Media, choisissez Français dans ses réglages et synchronisez sa bibliothèque. Recherchez ensuite un titre ou un auteur dans cette bibliothèque : le plugin peut ajouter de nouvelles fiches, au-delà de la sélection initiale.",
-              "French Ether Books uses Audible France for metadata and LibriVox for direct playback. Install the Remix-Media fork, select French in its settings and sync its library. Then search for a title or author in that library: the plugin can discover entries beyond its initial selection.",
+              "Ether Books Remix conserve Audible France pour les fiches et LibriVox pour les lectures directes, avec des sources supplémentaires facultatives. Installez le fork Remix-Media, choisissez Français dans ses réglages et synchronisez sa bibliothèque. Recherchez ensuite un titre ou un auteur dans cette bibliothèque : le plugin peut ajouter de nouvelles fiches, au-delà de la sélection initiale.",
+              "Ether Books Remix retains Audible France for metadata and LibriVox for direct playback, with optional additional sources. Install the Remix-Media fork, select French in its settings and sync its library. Then search for a title or author in that library: the plugin can discover entries beyond its initial selection.",
             )}
           </p>
           <p>
@@ -80,6 +80,12 @@ export function AudiobookPaths({
           </div>
         </div>
       )}
+      <p>
+        {L(
+          "Ouvrez une fiche de livre audio dans la bibliothèque puis son lecteur : reprise par livre, parties, marque-pages, vitesse et minuterie. Les chapitres M4B apparaissent lorsque le fichier permet leur analyse.",
+          "Open an audiobook entry in its library, then its player: per-book resume, parts, bookmarks, speed and sleep timer. M4B chapters appear when the file can be probed.",
+        )}
+      </p>
       {local && (
         <div className="space-y-2">
           <h4 className="font-medium">{L("Vos fichiers", "Your files")}</h4>
