@@ -14,6 +14,7 @@ import (
 )
 
 func init() {
+	store.RegisterViewerTable("audiobook", "audiobook_state", "user_id", store.ViewerMergeMove, "book")
 	store.Register("audiobook", 1, `CREATE TABLE audiobook_state(user_id INTEGER NOT NULL, book TEXT NOT NULL, revision INTEGER NOT NULL, state TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(user_id,book));`)
 }
 

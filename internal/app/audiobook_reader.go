@@ -234,7 +234,7 @@ func (a *App) audiobookReaderHandler(grants *identity.Grants) http.Handler {
 					media.Close()
 				}
 			}
-			url, err := a.pluginsRT.adapterTickets.StreamURL(frontendadapter.StreamGrant{ViewerID: viewer.ID, ItemID: streamRef, Adapter: "remix-audiobook", PartIndex: idx})
+			url, err := a.pluginsRT.adapterTickets.StreamURL(frontendadapter.StreamGrant{ViewerID: viewer.ID, ItemID: streamRef, Adapter: ref.Plugin(), PartIndex: idx})
 			if err != nil {
 				libError(w, 503, "Cannot prepare stream")
 				return

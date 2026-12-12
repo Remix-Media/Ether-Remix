@@ -122,6 +122,22 @@ func TestAudiobookReaderMultipartStateAndTicket(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"url":`) {
 		t.Fatalf("ticket: %d %s", w.Code, w.Body)
 	}
+	var prepared struct {
+		URL string `json:"url"`
+	}
+	if err = json.Unmarshal(w.Body.Bytes(), &prepared); err != nil {
+		t.Fatal(err)
+	}
+	grant, err := a.pluginsRT.adapterTickets.Redeem(strings.TrimPrefix(prepared.URL, "/ether/v1/kind-media/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err = a.adapterItemAccess(ctx, grant.Adapter, grant.ViewerID, grant.ItemID, grant.PartIndex); err != nil {
+		t.Fatalf("ticket cannot access its own media: %v", err)
+	}
+	if grant.PartIndex == nil || *grant.PartIndex != 1 {
+		t.Fatal("ticket lost part scope")
+	}
 	if err = a.libraries.Delete(ctx, lib.ID); err != nil {
 		t.Fatal(err)
 	}

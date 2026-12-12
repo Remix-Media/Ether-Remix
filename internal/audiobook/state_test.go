@@ -64,3 +64,58 @@ func TestAudiobookGlobalPosition(t *testing.T) {
 		t.Fatal("invalid part accepted")
 	}
 }
+
+func TestAudiobookViewerLifecycle(t *testing.T) {
+	ctx := context.Background()
+	db := store.OpenTest(t)
+	s := Store{db}
+	for _, row := range []struct {
+		user int64
+		book string
+		pos  float64
+	}{{1, "shared", 10}, {1, "unique", 20}, {2, "shared", 30}, {3, "other", 40}} {
+		if _, err := s.Save(ctx, row.user, row.book, State{Speed: 1, Position: row.pos}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.MergeViewer(ctx, tx, 1, 2); err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	for book, pos := range map[string]float64{"shared": 30, "unique": 20} {
+		got, err := s.Get(ctx, 2, book)
+		if err != nil || got.Position != pos {
+			t.Fatalf("merged %s: %+v %v", book, got, err)
+		}
+	}
+	old, _ := s.Recent(ctx, 1)
+	if len(old) != 0 {
+		t.Fatal("source viewer state remained")
+	}
+	tx, err = db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.PurgeViewer(ctx, tx, 2); err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	remaining, _ := s.Recent(ctx, 2)
+	if len(remaining) != 0 {
+		t.Fatal("purged viewer state remained")
+	}
+	other, _ := s.Get(ctx, 3, "other")
+	if other.Position != 40 {
+		t.Fatal("unrelated viewer changed")
+	}
+}
