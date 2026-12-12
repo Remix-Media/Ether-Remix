@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-10-collection-migration-origins",
+    id: "2026-12-12-anime-explicit-mappings",
     version: "current",
+    date: "2026-12-12",
+    title: ["Correspondances détaillées des animés", "Detailed anime episode mappings"],
+    items: [
+      [
+        "Une option dans Contenus > Animes exploite les règles par épisode du cache Anime-Lists existant. Les correspondances ambiguës ou regroupant plusieurs épisodes sont refusées. Un diagnostic ciblé est disponible en mode Expert.",
+        "An option in Content > Anime uses per-episode rules from the existing Anime-Lists cache. Ambiguous and combined episodes are rejected. Expert mode provides targeted diagnostics.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-10-collection-migration-origins",
+    version: "0.2.37-remix.207.1",
     date: "2026-12-10",
     title: ["Portraits musicaux et collections", "Music portraits and collections"],
     items: [

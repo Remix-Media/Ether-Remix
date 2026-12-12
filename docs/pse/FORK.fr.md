@@ -25,6 +25,7 @@ Les fichiers d'Ether ne sont modifiés que pour des **points d'accroche** : quel
 
 | Fichier d'Ether | Ajout |
 | --- | --- |
+| `internal/animemap/animemap.go`, `internal/app/build_sources.go`, `internal/resolver/resolver.go` | Correspondances explicites Anime-Lists facultatives (`pse_episodes.go`), branchement du service et épisode initial ; aucun changement d’identité canonique. |
 | `internal/notify/notify.go` (`deliver`) | notifications FR (`internal/notify/pse_localize.go`) |
 | `internal/app/build_integrations.go` | indexeur de releases (`internal/app/pse_indexer.go`), API Subsonic (`internal/app/pse_music.go`) |
 | `internal/catalog/browse.go` (`browseWhere`) | catalogue lisible uniquement et en français (`internal/catalog/pse_hooks.go`) |

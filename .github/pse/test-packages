@@ -21,3 +21,5 @@
 
 ./internal/artwork
 ./internal/frontend/kit/images
+
+./internal/animemap

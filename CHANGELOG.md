@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix — 2026-12-12
+
+- Animés : correspondances explicites Anime-Lists facultatives, désactivées par défaut, et diagnostic par épisode dans Contenus → Animes. Cache partagé et identifiants canoniques conservés ; rapprochements ambigus exclus. [Guide FR](docs/pse/ANIME.fr.md) · [English guide](docs/pse/ANIME.en.md).
+
 ## 0.3.8
 
 - **Memory:** Ether now sets an automatic soft memory limit at startup (90% of the container/cgroup limit when one exists, otherwise half of physical RAM, floor 1 GiB; logged with its source), so memory no longer climbs unbounded on small machines; set `GOMEMLIMIT` to override — it always wins.

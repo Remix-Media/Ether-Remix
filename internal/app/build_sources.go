@@ -117,7 +117,9 @@ func (a *App) buildSources(ctx context.Context, cfg config.Config) error {
 	if dataDir != "" {
 		animeCacheDir = filepath.Join(dataDir, "cache", "animemap")
 	}
-	animeMap := animemap.New(animemap.Options{CacheDir: animeCacheDir, Logger: log.With("component", "animemap")})
+	// PSE-HOOK: optional exact anime episode mappings, see docs/pse/FORK.fr.md.
+	animeMap := animemap.New(a.pseAnimeOptions(animeCacheDir, log))
+	pseRuntimeOf(a).animeMap.Store(animeMap)
 	specials := stremio.NewSpecialMapper(egress.Client(egress.CapStremio, 3*time.Second), stremio.EffectiveCinemetaURL())
 	a.addons = stremio.NewServiceWithOptions(stremio.Options{
 		Anime:          animeMap,

@@ -351,6 +351,7 @@ var Features = communityFields([]Feature{
 			{Key: "PSE_SEERRCATALOG_SEARCH_TOKEN", Kind: KindKey, Secret: true, Label: tx("Clé dédiée aux recherches", "Dedicated search token"), Help: tx("Copiez la clé du bloc Recherche via Remix dans SeerrCatalog (32 caractères minimum). Enregistrez ici, puis testez depuis SeerrCatalog.", "Copy the token from Search via Remix in SeerrCatalog (at least 32 characters). Save here, then test from SeerrCatalog.")},
 		},
 	},
+	{ID: "animemetadata", Title: tx("Métadonnées et correspondances des animés", "Anime metadata and episode mappings"), Description: tx("Complète les correspondances Ether avec les règles explicites Anime-Lists. Les épisodes ambigus restent exclus. Aucun changement de catalogue ou de langue.", "Complements Ether mappings with explicit Anime-Lists rules. Ambiguous episodes remain excluded. No catalogue or language changes."), Fields: []Field{{Key: "PSE_ANIME_EPISODE_MAPPINGS", Kind: KindToggle, Default: "off", Label: tx("Correspondances détaillées", "Detailed episode mappings"), Help: tx("Réutilise le cache quotidien existant. Les anciennes données seront complétées à leur expiration habituelle.", "Reuses the existing daily cache. Older data gains detailed rules on its normal expiry.")}}},
 })
 
 func communityFields(features []Feature) []Feature {

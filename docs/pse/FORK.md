@@ -25,6 +25,7 @@ Ether files are only changed for **hook points**: a few lines calling PSE code (
 
 | Ether file | Addition |
 | --- | --- |
+| `internal/animemap/animemap.go`, `internal/app/build_sources.go`, `internal/resolver/resolver.go` | Optional explicit Anime-Lists mappings (`pse_episodes.go`), service wiring and first-episode conversion; no canonical identity changes. |
 | `internal/notify/notify.go` (`deliver`) | French notifications (`internal/notify/pse_localize.go`) |
 | `internal/app/build_integrations.go` | release indexer (`internal/app/pse_indexer.go`), Subsonic API (`internal/app/pse_music.go`) |
 | `internal/catalog/browse.go` (`browseWhere`) | playable-only and French-language catalogue (`internal/catalog/pse_hooks.go`) |
