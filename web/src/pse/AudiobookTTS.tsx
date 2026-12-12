@@ -7,7 +7,13 @@ const base = "/pse/audiobook-tts";
 const field = "w-full rounded border border-border bg-surface p-2";
 type Settings = { enabled: boolean; url: string; hasToken: boolean };
 type Voice = { engine: string; voice: string; language: string; remote?: boolean };
-type Health = { voices: Voice[]; storageBytes: number; storageLimitBytes: number };
+type Health = {
+  remoteProvider?: string;
+  remoteModel?: string;
+  voices: Voice[];
+  storageBytes: number;
+  storageLimitBytes: number;
+};
 type Segment = {
   idx: number;
   chapter: number;
@@ -258,6 +264,9 @@ export function AudiobookTTS({ settingsOnly = false }: { settingsOnly?: boolean 
           </div>
           {voice?.remote && (
             <div className="space-y-2">
+              <p>
+                {health.remoteProvider} · {health.remoteModel}
+              </p>
               <label className="flex gap-2">
                 <input
                   type="checkbox"

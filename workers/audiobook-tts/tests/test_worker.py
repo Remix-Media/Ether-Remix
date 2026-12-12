@@ -140,6 +140,24 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.jobs.get(job["id"])["status"], "error")
         self.assertFalse(self.jobs.process_one())
 
+    def test_remote_consent_is_bound_to_provider(self):
+        with patch.dict(
+            os.environ,
+            {
+                "TTS_REMOTE_URL": "https://first.example/v1",
+                "TTS_REMOTE_MODEL": "speech",
+                "TTS_REMOTE_COST_PER_MILLION_CHARS": "1",
+                "TTS_REMOTE_TOTAL_BUDGET": "10",
+            },
+        ):
+            job = self.jobs.create(fixture(), "compatible", "voice", True, 1)
+            with patch.dict(
+                os.environ, {"TTS_REMOTE_URL": "https://second.example/v1"}
+            ):
+                self.jobs.process_one()
+            self.assertEqual(self.jobs.get(job["id"])["status"], "error")
+            self.assertEqual(self.engine.calls, [])
+
     def test_pause_storage_and_cleanup(self):
         job = self.jobs.create(fixture(), "piper", "test")
         self.jobs.action(job["id"], "pause")

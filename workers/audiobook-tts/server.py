@@ -2,6 +2,7 @@ import asyncio
 import hmac
 import os
 import threading
+from urllib.parse import urlsplit
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException, Depends
 from fastapi.responses import FileResponse, JSONResponse
@@ -68,6 +69,8 @@ def health():
         "storageBytes": JOBS.usage(),
         "storageLimitBytes": JOBS.max_bytes,
         "remoteEnabled": os.getenv("TTS_REMOTE_ENABLED") == "true",
+        "remoteProvider": urlsplit(os.getenv("TTS_REMOTE_URL", "")).hostname or "",
+        "remoteModel": os.getenv("TTS_REMOTE_MODEL", ""),
     }
 
 

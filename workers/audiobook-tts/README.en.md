@@ -68,3 +68,5 @@ Tests use simulated synthesis and real FFmpeg export to cover archive limits, HT
 [Current Piper, OHF-Voice/piper1-gpl](https://github.com/OHF-Voice/piper1-gpl) (GPL-3.0), [Kokoro](https://github.com/hexgrad/kokoro), its weights/voices, FFmpeg and Python dependencies remain separate projects. Review model/voice licenses. Redistributing the Piper image requires complying with GPL obligations, preserving notices and providing corresponding source access. Books have their own rights. No direct Plex, Jellyfin, Stremio, Vox or VyseTV compatibility is claimed.
 
 Run local benchmarks inside the deployed container: `python benchmark.py piper fr_FR-siwis-medium fr`, then `python benchmark.py kokoro ff_siwis fr` (and EN voices). JSON separates cold loading and warm synthesis, CPU/wall time, audio duration, generation speed and process peak RSS. Record Docker limits and host CPU too; cumulative process RSS is not total container memory.
+
+Consent is bound to the provider URL and model. Configuration changes block remaining remote segments; create a newly consented voice version to use the new provider.

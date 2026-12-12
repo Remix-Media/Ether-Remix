@@ -1,6 +1,7 @@
 """One synthesis lane, durable segments and conservative remote reservations."""
 
 import json
+import hashlib
 import math
 import os
 import shutil
@@ -13,6 +14,15 @@ import wave
 from pathlib import Path
 from epub import parse, segments
 from engines import Engines
+
+
+def remote_fingerprint():
+    value = (
+        os.getenv("TTS_REMOTE_URL", "").rstrip("/")
+        + "\n"
+        + os.getenv("TTS_REMOTE_MODEL", "")
+    )
+    return hashlib.sha256(value.encode()).hexdigest()
 
 
 class Jobs:
@@ -28,11 +38,17 @@ class Jobs:
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
         PRAGMA journal_mode=WAL;
-        CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,title TEXT,author TEXT,language TEXT,engine TEXT,voice TEXT,consent INTEGER,status TEXT,created REAL,updated REAL,budget REAL,spent REAL DEFAULT 0,error TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,title TEXT,author TEXT,language TEXT,engine TEXT,voice TEXT,consent INTEGER,status TEXT,created REAL,updated REAL,budget REAL,spent REAL DEFAULT 0,error TEXT DEFAULT '',remote_fingerprint TEXT NOT NULL DEFAULT '');
         CREATE TABLE IF NOT EXISTS segments(job TEXT,idx INTEGER,chapter INTEGER,title TEXT,text TEXT,start INTEGER,end INTEGER,status TEXT,duration REAL DEFAULT 0,priority INTEGER DEFAULT 0,PRIMARY KEY(job,idx));
         CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY CHECK(id=1),reserved REAL NOT NULL);
         INSERT OR IGNORE INTO ledger VALUES(1,0);
         """)
+        if "remote_fingerprint" not in {
+            r[1] for r in self.db.execute("PRAGMA table_info(jobs)")
+        }:
+            self.db.execute(
+                "ALTER TABLE jobs ADD COLUMN remote_fingerprint TEXT NOT NULL DEFAULT ''"
+            )
         # An interrupted remote request may have been billed. Do not retry it silently.
         self.db.execute(
             "UPDATE jobs SET status='error',error='Remote request interrupted; inspect billing before retry' WHERE engine='compatible' AND id IN (SELECT job FROM segments WHERE status='running')"
@@ -77,7 +93,7 @@ class Jobs:
             now = time.time()
             with self.db:
                 self.db.execute(
-                    "INSERT INTO jobs(id,title,author,language,engine,voice,consent,status,created,updated,budget) VALUES(?,?,?,?,?,?,?,'queued',?,?,?)",
+                    "INSERT INTO jobs(id,title,author,language,engine,voice,consent,status,created,updated,budget,remote_fingerprint) VALUES(?,?,?,?,?,?,?,'queued',?,?,?,?)",
                     (
                         ident,
                         book["title"],
@@ -89,6 +105,7 @@ class Jobs:
                         now,
                         now,
                         budget,
+                        remote_fingerprint() if engine == "compatible" else "",
                     ),
                 )
                 idx = 0
@@ -169,7 +186,7 @@ class Jobs:
     def process_one(self):
         with self.lock:
             row = self.db.execute(
-                "SELECT s.*,j.engine,j.voice,j.consent,j.spent,j.budget FROM segments s JOIN jobs j ON s.job=j.id WHERE s.status='pending' AND j.status IN ('queued','running') ORDER BY s.priority DESC,j.created,s.idx LIMIT 1"
+                "SELECT s.*,j.engine,j.voice,j.consent,j.spent,j.budget,j.remote_fingerprint FROM segments s JOIN jobs j ON s.job=j.id WHERE s.status='pending' AND j.status IN ('queued','running') ORDER BY s.priority DESC,j.created,s.idx LIMIT 1"
             ).fetchone()
             if row is None:
                 with self.db:
@@ -181,6 +198,13 @@ class Jobs:
             r = dict(row)
             ident, idx = r["job"], r["idx"]
             try:
+                if (
+                    r["engine"] == "compatible"
+                    and r["remote_fingerprint"] != remote_fingerprint()
+                ):
+                    raise ValueError(
+                        "Remote provider/model changed; create a new consented voice version"
+                    )
                 self.capacity()
                 self.engines.validate(r["engine"], r["voice"], bool(r["consent"]))
                 charge = (
