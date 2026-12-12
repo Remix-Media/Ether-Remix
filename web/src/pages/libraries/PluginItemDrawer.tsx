@@ -1,3 +1,4 @@
+import { AudiobookReader } from "../../pse/audiobook/AudiobookReader";
 import { Button, toast } from "@braedonsaunders/appkit-ui";
 import { useState } from "react";
 import { Drawer } from "../../components/Drawer";
@@ -118,6 +119,10 @@ export function PluginItemDrawer({
               {item.summary ? <p className="mt-1 text-sm">{item.summary}</p> : null}
             </div>
           </div>
+
+          {kind?.media === "audiobook" && !item.parentId && !item.unavailable ? (
+            <AudiobookReader itemRef={item.ref} onOpenItem={onOpenItem} />
+          ) : null}
 
           {kind?.fields?.length ? (
             <section aria-label={t("Details")}>

@@ -81,6 +81,7 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 
 ### <img src="docs/assets/icons/books.svg" width="24" height="24" alt=""> Écouter des livres audio
 
+- **Lecteur web dédié** : depuis une fiche de livre audio, parties, chapitres M4B reconnus, reprise par livre/utilisateur, marque-pages, vitesse, minuterie et recul intelligent ; suggestions par auteurs, voix, genres et historique. [Fonctionnement et limites](docs/pse/AUDIOBOOKS.fr.md#lecteur-web-natif).
 - **Suivi audio** : identification des nouvelles lectures dans Activité > En cours et Historique ; compteurs et classement des livres / chapitres dans Écoutes, avec les filtres par période et utilisateur.
 - **Parcours dédiés** : dans Contenus > Livres audio, combinez streaming, demandes de téléchargement et lecture locale ; accès direct aux bibliothèques et contrôle côté serveur des parcours désactivés.
 - **Vos bibliothèques** : plugins dédiés ou fichiers locaux M4B et livres en plusieurs parties, avec partage et reprise d’écoute.

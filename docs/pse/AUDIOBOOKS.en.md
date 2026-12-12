@@ -101,3 +101,17 @@ Missing or older tags can prevent automatic identification; use manual correctio
 Audnexus can be self-hosted with MongoDB; Redis and Audible device credentials serve some server features. Remix uses only the public API here and deploys none of those dependencies. Project source licenses do not provide a blanket license for publisher artwork and text; service terms still apply.
 
 Console screenshots: [options](../assets/screenshots/audiobook-options.jpg) and [manual correction](../assets/screenshots/audiobook-correction.jpg). The latter uses a synthetic silent file to verify the mechanism; it does not demonstrate identification of actual book content.
+
+## Native web player
+
+Open a book in an audiobook library, then choose "Open player". The player runs on demand in the console, with no background task while closed. Plugin libraries and local books grouped into parts share this path. Native browser controls remain available on smartphones.
+
+Server-side resume is scoped by viewer and book, retaining part and position, speed (0.5–3×), and up to 200 bookmarks. Global position is shown only when preceding part durations are known. Stale writes from another device are rejected instead of silently overwriting progress. Network failures report unsaved resume and offer retry or server-state reload. Abruptly closing the browser can lose recent unsent seconds; saves occur every ten seconds during playback and on pause.
+
+The local sleep timer offers 5–120 minutes. Smart rewind removes ten seconds after a pause exceeding thirty seconds, or thirty seconds after an hour; it can be disabled. M4B embedded chapters are read on part preparation using Ether's bounded native MP4 probe. Unsupported chapter layouts do not prevent playback and do not produce invented chapter markers. Part changes preserve book-level progress.
+
+Suggestions use a bounded sample of the accessible library, combining authors, narrators, genres and twelve recent books from this player, without remote searches. Rights are rechecked for metadata, state and media. Audio uses existing short-lived tickets, never provider credentials. `/ether/api/audiobook-reader/` accepts console and viewer-portal sessions in headers; the current UI is integrated into the console. Specialized player resume is not claimed to synchronize with Vox, VyseTV or other clients; general Ether progress is also updated when durations are known.
+
+Sources > Audiobooks links to Ether Books Remix 1.2 settings: Littérature Audio, Archive/LibriVox, Audiocité/Radio France feeds, Audiobookshelf and direct audiobook addons. All remain optional; provider capabilities and terms are documented in the [plugin](https://github.com/Remix-Media/ether-plugin-books). AudioBookBay and Knaben exclusively use your Jackett/Prowlarr indexers and category 3030.
+
+Thanks to [Ether](https://github.com/braedonsaunders/ether) for the reused resolver, access control and stream tickets, and [Vox](https://github.com/fspecii/vox-audiobooks) for the functional player reference. No client code is copied and no Vox/VyseTV fork is required.

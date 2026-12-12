@@ -1,3 +1,4 @@
+import { AudiobookSourceGuide } from "./audiobook/SourceGuide";
 import { BookAcquisition } from "./BookAcquisition";
 import { IndexerGroups } from "./IndexerGroups";
 import { LocalMediaHealth } from "./LocalMediaHealth";
@@ -354,7 +355,12 @@ export function RemixSources({
         {category === "ftp" ? ftp : null}
         {category === "alko" ? alko : null}
         {category === "musique" ? <>{music}</> : null}
-        {category === "books" ? <BookAcquisition /> : null}
+        {category === "books" ? (
+          <>
+            <AudiobookSourceGuide />
+            <BookAcquisition />
+          </>
+        ) : null}
         {category === "local" ? (
           <>
             <CollapsibleBlock title={L("Fichiers locaux", "Local files")}>
