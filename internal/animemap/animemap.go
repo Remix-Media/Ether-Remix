@@ -66,6 +66,9 @@ var ErrUnavailable = errors.New("animemap: anime id mapping unavailable")
 
 // Options configure a Service.
 type Options struct {
+	// PSE-HOOK: optional exact episode mappings; see docs/pse/FORK.fr.md.
+	PSEEpisodeMappings func() bool
+
 	URL                string       // "" = DefaultURL
 	AnimeListsURL      string       // "" = DefaultAnimeListsURL when URL is ""
 	OfflineDatabaseURL string       // "" = DefaultOfflineDatabaseURL when URL is ""
@@ -135,6 +138,10 @@ type entry struct {
 }
 
 type index struct {
+	pseEpisodes []pseAnimeRecord
+	pseByTMDB   map[int64][]pseAnimeRecord
+	pseByTVDB   map[int64][]pseAnimeRecord
+
 	shows      map[int64][]entry  // TMDB tv id
 	movies     map[int64][]entry  // TMDB movie id
 	tvdbShows  map[int64][]entry  // TVDB show id (Season/Offset hold TVDB numbering)
@@ -142,6 +149,8 @@ type index struct {
 }
 
 type persistedIndex struct {
+	PSEEpisodes []pseAnimeRecord `json:"pseEpisodes,omitempty"`
+
 	Version    int                `json:"version"`
 	SavedAt    int64              `json:"savedAt"`
 	Shows      map[int64][]entry  `json:"shows,omitempty"`
@@ -152,6 +161,8 @@ type persistedIndex struct {
 
 // rawRecord is an intermediate dataset entry prior to multi-source merging.
 type rawRecord struct {
+	pseEpisodes *pseAnimeRecord
+
 	ids           map[string]int64
 	kind          string
 	tmdbTV        []int64
@@ -332,17 +343,21 @@ func parseAnimeListsRecords(r io.Reader) ([]*rawRecord, error) {
 				imdbStr = attr.Value
 			}
 		}
-		if err := dec.Skip(); err != nil {
+		var detail pseAnimeRecord
+		// PSE-HOOK: retain explicit episode rules from the already downloaded XML.
+		if err := dec.DecodeElement(&detail, &se); err != nil {
 			return nil, fmt.Errorf("animemap: bad anime-lists XML anime entry: %w", err)
 		}
 		anidb, err := strconv.ParseInt(strings.TrimSpace(anidbStr), 10, 64)
 		if err != nil || anidb <= 0 {
 			continue
 		}
+		detail.AniDB = anidb
 		rec := &rawRecord{
-			ids:        map[string]int64{AniDB: anidb},
-			season:     -1,
-			tvdbSeason: -1,
+			pseEpisodes: &detail,
+			ids:         map[string]int64{AniDB: anidb},
+			season:      -1,
+			tvdbSeason:  -1,
 		}
 		rec.tmdbTV = csvPositiveInts(tmdbTVStr)
 		for _, m := range csvPositiveInts(tmdbMovieStr) {
@@ -713,6 +728,10 @@ func buildIndex(fribb, xmlList, aodb []*rawRecord) *index {
 		addRecord(f, true, true, true)
 	}
 	for _, x := range xmlList {
+		// PSE-HOOK: exact rules are independent of Fribb season-level precedence.
+		if x.pseEpisodes != nil {
+			idx.pseAdd(*x.pseEpisodes)
+		}
 		enrichFromAODB(x)
 		if x.kind == "" || x.kind == "UNKNOWN" {
 			switch {
@@ -823,6 +842,11 @@ func (s *Service) Lookup(ctx context.Context, req core.SearchRequest, db string)
 	if err != nil {
 		return 0, 0, false, err
 	}
+	if s.pseEnabled() {
+		if id, episode, ok, covered := idx.pseLookup(req, db); covered {
+			return id, episode, ok, nil
+		}
+	}
 	id, episode, ok = idx.lookup(req, db)
 	return id, episode, ok, nil
 }
@@ -843,6 +867,11 @@ func (s *Service) LookupCached(req core.SearchRequest, db string) (id int64, epi
 	if idx == nil {
 		return 0, 0, false
 	}
+	if s.pseEnabled() {
+		if id, episode, ok, covered := idx.pseLookup(req, db); covered {
+			return id, episode, ok
+		}
+	}
 	return idx.lookup(req, db)
 }
 
@@ -853,6 +882,11 @@ func (s *Service) LookupCour(ctx context.Context, req core.SearchRequest) (core.
 	idx, err := s.load(ctx)
 	if err != nil {
 		return core.CourMapping{}, false, err
+	}
+	if s.pseEnabled() {
+		if m, ok, covered := idx.pseCour(req); covered {
+			return m, ok, nil
+		}
 	}
 	m, ok := idx.lookupCour(req)
 	return m, ok, nil
@@ -1320,12 +1354,16 @@ func (s *Service) readDiskCache() (*index, time.Time, error) {
 	if snap.IMDBMovies == nil {
 		snap.IMDBMovies = map[string][]entry{}
 	}
-	return &index{
+	idx := &index{
 		shows:      snap.Shows,
 		movies:     snap.Movies,
 		tvdbShows:  snap.TVDBShows,
 		imdbMovies: snap.IMDBMovies,
-	}, time.Unix(snap.SavedAt, 0), nil
+	}
+	for _, record := range snap.PSEEpisodes {
+		idx.pseAdd(record)
+	}
+	return idx, time.Unix(snap.SavedAt, 0), nil
 }
 
 func (s *Service) writeDiskCache(idx *index, savedAt time.Time) error {
@@ -1333,12 +1371,13 @@ func (s *Service) writeDiskCache(idx *index, savedAt time.Time) error {
 		return err
 	}
 	snap := persistedIndex{
-		Version:    cacheFileVersion,
-		SavedAt:    savedAt.Unix(),
-		Shows:      idx.shows,
-		Movies:     idx.movies,
-		TVDBShows:  idx.tvdbShows,
-		IMDBMovies: idx.imdbMovies,
+		PSEEpisodes: idx.pseEpisodes,
+		Version:     cacheFileVersion,
+		SavedAt:     savedAt.Unix(),
+		Shows:       idx.shows,
+		Movies:      idx.movies,
+		TVDBShows:   idx.tvdbShows,
+		IMDBMovies:  idx.imdbMovies,
 	}
 	data, err := json.Marshal(snap)
 	if err != nil {

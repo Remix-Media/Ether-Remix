@@ -166,7 +166,7 @@ describe("calendar page", () => {
     await user.click(trigger);
     const drawer = await screen.findByRole("dialog", { name: formatDay.long(day) }, WAIT);
     expect(grid).not.toContainElement(drawer);
-    expect(within(drawer).getByText("1 release")).toBeInTheDocument();
+    expect(within(drawer).getByText(/^(?:Today · )?1 release$/)).toBeInTheDocument();
     const entry = within(drawer).getByRole("button", { name: /^Little Engines, S02E01/ });
     expect(entry).toHaveTextContent("First Journey");
     expect(entry.querySelector("time")).toHaveAttribute("datetime", `${day}T20:00:00Z`);
