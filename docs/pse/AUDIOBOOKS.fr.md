@@ -41,3 +41,45 @@ Le bouton envoie une demande de niveau livre, avec `content_type=audiobook`. Il 
 L'actualisation suit les demandes créées depuis Remix. Si l'historique distant dépasse la limite de lecture (2 000 demandes sans retrouver les identifiants suivis), Remix signale la limite au lieu d'inventer un statut. Un statut `fulfilled` n'est pas une preuve d'import local. Le dossier final doit être monté dans Remix et analysé comme source locale "Livres audio", de la même façon qu'avec ReadMeABook.
 
 Changer de service invalide les sélections en cours et exige sa clé ; les demandes déjà envoyées restent affichées avec leur service d'origine. Le filtre anti-doublons est propre à l'instance et à l'identifiant du fournisseur de métadonnées : deux fournisseurs ne sont pas assimilés arbitrairement au même livre. Il n'y a pas de rapprochement automatique entre les anciennes demandes ReadMeABook et Shelfmark.
+
+<a id="metadonnees-locales"></a>
+## Métadonnées des fichiers locaux
+
+Dans **Contenus → Livres audio**, activez puis enregistrez **Audnexus** (désactivé par défaut, `PSE_AUDIOBOOK_METADATA=off`). Ce fournisseur facultatif complète les fichiers locaux M4B/MP3 déjà analysés. Ether Books conserve son propre catalogue Audible français ; ReadMeABook et Shelfmark conservent leurs demandes et téléchargements. Aucune installation Plex ni conteneur supplémentaire.
+
+1. Choisissez un livre local. "Identifier automatiquement ce livre" tente un ASIN explicite ou une recherche titre/auteur. Sans ASIN, le titre, l'auteur, le narrateur et la durée doivent concorder et désigner un seul résultat. Une durée connue contradictoire, des tags contradictoires ou plusieurs éditions empêchent l'association automatique. La tolérance de durée est d'une minute ou 1 %, au maximum des deux.
+2. En cas d'incertitude, recherchez une édition ou vérifiez son ASIN. Contrôlez auteur, narrateur, durée, éditeur et date. Cochez la confirmation, puis appliquez l'édition au livre sélectionné. Une édition papier/numérique ou une langue inconnue/étrangère n'est pas acceptée comme édition audio française.
+3. En mode Expert, "Actualiser cette fiche" renouvelle uniquement l'ASIN saisi, sans contourner le délai de reprise du fournisseur. "Retirer la correspondance" restaure la description issue des fichiers locaux.
+
+L'enrichissement ajoute titre, résumé, couverture, auteurs, narrateurs, langue, genres, éditeur, date et série/tome lorsque fournis. La durée de lecture reste celle des fichiers. Les identifiants du livre, des parties et de la bibliothèque ne changent pas : reprise de lecture, partage et accès Plex/Jellyfin utilisent les mécanismes existants. La correction est propre au dossier racine et au livre ; deux copies situées dans des bibliothèques différentes ne sont pas fusionnées.
+
+Les champs supplémentaires du scanner lisent `album_artist`/`artist`, `composer`/`narrator`, `asin`/`audible_asin` et `language`. Les anciens résultats du scan acquièrent ces tags lors de la prochaine analyse locale habituelle. L'activation n'exécute pas de scan ni de requête distante globale. Les recherches et identifications sont ciblées par l'administrateur ; un affichage ou un scan normal n'interroge pas Audnexus. Aucun fichier n'est réécrit, renommé ou téléchargé. Désactiver le fournisseur bloque les nouvelles interrogations, mais conserve les correspondances enregistrées jusqu'à leur retrait explicite.
+
+### Cache, réseau et indisponibilité
+
+La région demandée est `fr` et seules les fiches audio déclarées françaises sont retenues. L'API `/books/search` sert à la recherche et à la vérification exacte d'un ASIN. Lors de l'audit, `/books/{ASIN}?region=fr` pouvait retourner une fiche mise en cache sous `us` ; le chemin régional de recherche a été vérifié séparément. La couverture française dépend d'Audible et d'Audnexus, sans garantie d'exhaustivité.
+
+Le cache SQLite/PostgreSQL du fournisseur est persistant, dure sept jours et conserve au plus 1 000 requêtes après une réponse réussie. Une seule requête réseau à la fois, espacée d'au moins une seconde ; les requêtes identiques utilisent le même cache. Les appels expirent après 20 secondes et les réponses sont bornées à 2 Mio. Les erreurs imposent un délai de reprise de cinq minutes ; un HTTP 429 impose aussi un délai partagé entre recherches, persisté au redémarrage. `Retry-After` numérique ou sous forme de date HTTP est respecté, avec une pause minimale d'une minute. Les métadonnées déjà enregistrées restent disponibles. Un résultat périmé peut être affiché comme cache de secours, mais ne sert pas à une nouvelle association.
+
+Les requêtes transmettent titre/auteur ou ASIN au fournisseur public, jamais les chemins ou fichiers audio. Le client réutilise le routage `CapMetadata`, le proxy et les protections `safefetch` d'Ether. Aucune clé API n'est nécessaire. Les couvertures autorisées proviennent de `m.media-amazon.com` et passent par les mécanismes habituels d'illustrations des bibliothèques. Le compteur est un état du cache, pas une preuve de disponibilité du livre.
+
+### Chapitres et limites
+
+Les chapitres externes ne sont pas importés ni substitués aux chapitres intégrés. L'audit réel de l'ASIN `B00YN5VOVM` a obtenu 27 chapitres, mais la réponse portait la région `us` malgré la demande `fr`. Cette réponse ne suffit pas à valider l'édition d'un fichier local. Les fichiers multipistes restent des parties locales ordonnées, avec reprise par fichier.
+
+Les tags absents ou anciens peuvent empêcher l'identification automatique : utilisez alors la correction manuelle. L'ASIN n'est jamais utilisé comme nouvelle clé canonique. Les résultats d'un fournisseur ne prouvent ni la langue réelle du fichier ni son contenu. Les métadonnées étrangères ne sont pas proposées par ce complément ; le catalogue et les fichiers existants restent utilisables.
+
+### Solutions étudiées
+
+| Solution | Rôle et décision |
+| --- | --- |
+| [Audnexus](https://github.com/laxamentumtech/audnexus) / [API](https://audnex.us/) | Retenu pour cette interface locale : recherche régionale, ASIN, narrateurs, durée et métadonnées audio. Projet GPL-3.0 ; client HTTP Remix écrit séparément, sans reprise de code. Le code serveur limite par défaut à 100 requêtes/minute, valeur configurable côté hébergeur ; Remix reste à 60/minute maximum. |
+| [Audnexus.bundle](https://github.com/laxamentumtech/Audnexus.bundle) et [Docker Mod](https://github.com/linuxserver/docker-mods/tree/plex-audnexus) | Agents Plex historiques, étudiés mais non installés. L'ancien lien djdembeck redirige vers laxamentumtech. |
+| [Incipit](https://github.com/Healzangels/incipit-api) | Ancien fork Audnexus retrouvé dans l'index Web, mais dépôt inaccessible via Git et API GitHub lors de l'audit du 12 décembre 2026. Aucune dépendance à un service non vérifié. |
+| [Ether Books français](https://github.com/Remix-Media/ether-plugin-books) | Catalogue Audible France déjà présent, notamment ASIN et narrateurs ; pas de second catalogue ni fusion automatique avec les fichiers locaux. |
+| [Audiobookshelf](https://github.com/advplyr/audiobookshelf) | Référence pour lecture des tags et identification par édition ; ses fonctions de bibliothèque et de lecteur ne sont pas réimplémentées. |
+| [ReadMeABook](https://github.com/kikootwo/ReadMeABook), [Shelfmark](https://github.com/calibrain/shelfmark) | Acquisition déjà intégrée. Leurs fonctions de demandes, renommage ou écriture de tags ne sont pas appelées par l'enrichissement. |
+
+Audnexus peut être auto-hébergé avec MongoDB ; Redis et des identifiants de périphérique Audible concernent certaines fonctions serveur. Remix utilise uniquement l'API publique dans cette intégration, sans déployer ces dépendances. Les licences du code des projets ne constituent pas une licence générale sur les couvertures et textes des éditeurs ; leurs conditions de service restent applicables.
+
+Captures de la console : [options](../assets/screenshots/audiobook-options.jpg) et [correction manuelle](../assets/screenshots/audiobook-correction.jpg). Cette dernière utilise un fichier de silence synthétique pour vérifier le mécanisme ; elle ne prouve pas l'identification du contenu réel.

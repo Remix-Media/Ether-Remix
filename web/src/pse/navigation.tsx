@@ -38,7 +38,7 @@ export const REMIX_TABS = [
     key: "contenus",
     fr: "Contenus",
     en: "Content",
-    features: ["music", "librarysort", "jellyfinlatest", "animemetadata"],
+    features: ["music", "librarysort", "jellyfinlatest", "animemetadata", "audiobookmetadata"],
   },
   { key: "visuels", fr: "Visuels", en: "Visuals", features: ["posters"] },
   { key: "suivi", fr: "Suivi", en: "Tracking", features: ["notify", "scrob", "nuvio"] },

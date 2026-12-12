@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-12-anime-explicit-mappings",
+    id: "2026-12-12-local-audiobook-metadata",
     version: "current",
+    date: "2026-12-12",
+    title: ["Métadonnées des livres audio locaux", "Local audiobook metadata"],
+    items: [
+      [
+        "Audnexus peut identifier une édition française et compléter les fichiers locaux depuis Contenus > Livres audio. L'option est désactivée par défaut. Les correspondances incertaines demandent une vérification manuelle ; les fichiers et reprises restent inchangés.",
+        "Audnexus can identify a French edition and enrich local files from Content > Audiobooks. Off by default. Uncertain matches require manual verification; files and resume positions remain unchanged.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-12-anime-explicit-mappings",
+    version: "0.2.37-remix.208.1",
     date: "2026-12-12",
     title: ["Correspondances détaillées des animés", "Detailed anime episode mappings"],
     items: [

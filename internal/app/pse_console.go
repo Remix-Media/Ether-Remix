@@ -19,6 +19,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/scrobview"
 	"github.com/braedonsaunders/ether/internal/identity"
+	"github.com/braedonsaunders/ether/internal/pse/audiobookmetadata"
 	"github.com/braedonsaunders/ether/internal/pse/console"
 	"github.com/braedonsaunders/ether/internal/pse/discovery"
 	"github.com/braedonsaunders/ether/internal/pse/frenchcat"
@@ -42,6 +43,8 @@ import (
 // ajouter de champ à la structure d'Ether.
 type pseRuntime struct {
 	animeMap           atomic.Pointer[animemap.Service]
+	bookMetadataOnce   sync.Once
+	bookMetadata       *audiobookmetadata.Service
 	associationPending atomic.Bool
 	associationFailed  atomic.Bool
 
@@ -363,6 +366,10 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 	}
 	m["libnup"] = a.libnupHandler()
 	m["pse"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/audiobook-metadata/") {
+			a.pseAudiobookMetadataAPI(w, r)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/anime-metadata/") {
 			a.pseAnimeMetadataAPI(w, r)
 			return
