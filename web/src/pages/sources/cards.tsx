@@ -3,7 +3,7 @@ import { Eye, Pencil } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { DragHandle, type DragHandleProps } from "../../components/Sortable";
 import { Drawer } from "../../components/Drawer";
-import { t } from "../../i18n";
+import { getLocale, t } from "../../i18n";
 import { usenetProblem } from "../../lib/health";
 import type { DebridKind, DebridKindInfo } from "../../lib/types";
 import { addableKinds, debridBlurb, useDebridKinds } from "./debrid-kinds";
@@ -152,7 +152,7 @@ export type GalleryChoice =
   | { type: "debrid"; kind: DebridKind }
   | { type: "usenet" }
   | { type: "site" }
-  | { type: "newznab" }
+  | { type: "newznab"; protocol?: "torrent" | "usenet" }
   | { type: "stremio" }
   | { type: "prowlarr" };
 
@@ -216,6 +216,7 @@ interface GallerySection {
 }
 
 function gallerySections(debridKinds: DebridKindInfo[]): GallerySection[] {
+  const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
   return [
     {
       title: t("Debrid services"),
@@ -281,6 +282,22 @@ function gallerySections(debridKinds: DebridKindInfo[]): GallerySection[] {
             "A site Ether already knows how to sign in to. Its settings come from the site's definition.",
           ),
           choice: { type: "site" },
+        },
+        {
+          name: "Jackett (Torznab)",
+          description: L(
+            "Ajoutez un tracker avec son URL Torznab et la clé API Jackett. Répétez pour chaque tracker ; aucun import automatique.",
+            "Add a tracker using its Torznab URL and Jackett API key. Repeat for each tracker; no automatic import.",
+          ),
+          choice: { type: "newznab", protocol: "torrent" },
+        },
+        {
+          name: "NZBHydra2 (Newznab)",
+          description: L(
+            "Ajoutez l'URL API et la clé de votre instance NZBHydra2 pour rechercher sur Usenet.",
+            "Add your NZBHydra2 instance API URL and key to search Usenet.",
+          ),
+          choice: { type: "newznab", protocol: "usenet" },
         },
         {
           name: t("Newznab or Torznab"),

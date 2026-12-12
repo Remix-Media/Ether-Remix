@@ -229,6 +229,46 @@ describe("Sources › Debrid", () => {
 });
 
 describe("Sources › Indexers protocol", () => {
+  it.each([
+    ["Jackett", "Torrent (Torznab)"],
+    ["NZBHydra2", "Usenet (Newznab)"],
+  ])(
+    "finds %s in global search and opens its gallery form with the correct protocol",
+    async (service, protocol) => {
+      renderApp("/remix/sources?source=indexeurs");
+      const input = await screen.findByLabelText("Search Ether");
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: service.toLowerCase() } });
+      const listbox = await screen.findByRole("listbox");
+      const destination = await within(listbox).findByRole("option", { name: /^Indexers/ });
+      fireEvent.click(destination);
+      expect(await screen.findByRole("tab", { name: /Indexers.*Jackett/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      fireEvent.click(screen.getByRole("button", { name: /^Add a source$/ }));
+      const gallery = await screen.findByRole("dialog", { name: "Add a source" });
+      fireEvent.change(within(gallery).getByLabelText("Search sources"), {
+        target: { value: service },
+      });
+      fireEvent.click(within(gallery).getByRole("button", { name: new RegExp("^" + service) }));
+      const selected = await screen.findByRole("radio", { name: protocol });
+      expect(selected).toBeChecked();
+    },
+  );
+
+  it.each([
+    ["Add a Jackett tracker", "Torrent (Torznab)"],
+    ["Add NZBHydra2", "Usenet (Newznab)"],
+  ])("opens %s directly from the indexer category", async (label, protocol) => {
+    renderApp(
+      "/remix/sources?source=indexeurs&protocol=" +
+        (protocol.startsWith("Torrent") ? "usenet" : "torrent"),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+    expect(await screen.findByRole("radio", { name: protocol })).toBeChecked();
+  });
+
   it("badges torrent indexers and saves the protocol from the drawer", async () => {
     const { fake } = renderApp("/sources/indexers");
     fireEvent.click(await screen.findByRole("button", { name: "Edit Indexer Two" }, WAIT));

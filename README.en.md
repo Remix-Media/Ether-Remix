@@ -144,6 +144,8 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 
 ## Sources and integrations
 
+**Jackett and NZBHydra2**: in Expert mode, open Sources > Indexers. Use **Add a Jackett tracker** with its Torznab URL and Jackett API key (one entry per tracker, no automatic import), or **Add NZBHydra2** with its API URL and key. Protocols are preselected. These choices also appear in **Add a source**; settings search finds these services by name. Prowlarr keeps its dedicated import.
+
 Catalogue sources describe content; playback sources provide access to it. Choose only the integrations your setup needs.
 
 | Source or service | Purpose and requirements |

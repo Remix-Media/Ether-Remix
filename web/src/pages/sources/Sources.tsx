@@ -32,7 +32,11 @@ const TABS = localized(
 );
 
 type AddDebrid = { nonce: number; kind: DebridKind };
-type AddIndexer = { nonce: number; type: "site" | "newznab" | "stremio" };
+type AddIndexer = {
+  nonce: number;
+  type: "site" | "newznab" | "stremio";
+  protocol?: "torrent" | "usenet";
+};
 
 /**
  * Where playback comes from: one tab per source type, plus Statistics and Usage.
@@ -72,7 +76,7 @@ export default function Sources() {
       setImporting(true);
     } else {
       navigate("/sources/indexers");
-      setIndexerAdd({ nonce, type: choice.type });
+      setIndexerAdd({ nonce, ...choice });
     }
   }
 

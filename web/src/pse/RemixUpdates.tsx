@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-12-audiobook-paths-activity",
+    id: "2026-12-12-jackett-source-discovery",
     version: "current",
+    date: "2026-12-12",
+    title: ["Retrouver et ajouter Jackett ou NZBHydra2", "Find and add Jackett or NZBHydra2"],
+    items: [
+      [
+        "La recherche de réglages retrouve les indexeurs par Jackett, NZBHydra2 ou Prowlarr. Sources > Indexeurs propose des boutons dédiés : un tracker Jackett en Torznab, une instance NZBHydra2 en Newznab ou l'import Prowlarr. Les mêmes choix sont visibles dans Ajouter une source. Jackett reste un ajout par tracker avec URL et clé API, sans import automatique.",
+        "Settings search finds indexers by Jackett, NZBHydra2 or Prowlarr. Sources > Indexers offers dedicated buttons: a Jackett tracker using Torznab, a NZBHydra2 instance using Newznab or Prowlarr import. The same choices appear in Add a source. Jackett still requires each tracker's URL and API key, without automatic import.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-12-audiobook-paths-activity",
+    version: "0.2.37-remix.210.2",
     date: "2026-12-12",
     title: ["Parcours et suivi des livres audio", "Audiobook paths and activity"],
     items: [

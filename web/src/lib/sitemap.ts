@@ -206,7 +206,7 @@ const PAGES = localized<PageDef[]>(() => [
         title: t("Indexers"),
         keywords: searchTerms(
           msg(
-            "newznab torznab torrent built-in sites definitions cardigann flaresolverr prowlarr stremio addon budget api",
+            "newznab torznab torrent built-in sites definitions cardigann flaresolverr prowlarr jackett nzbhydra2 hydra stremio addon budget api",
           ),
         ),
       },
