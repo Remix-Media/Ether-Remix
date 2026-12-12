@@ -1,3 +1,4 @@
+import { AudiobookTTS } from "./AudiobookTTS";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getLocale } from "../i18n";
@@ -132,6 +133,7 @@ export function AudiobookPaths({
           )}
         </p>
       )}
+      <AudiobookTTS />
     </section>
   );
 }

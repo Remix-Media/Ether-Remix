@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-12-audiobook-paths-activity",
+    id: "2026-12-12-epub-tts-worker",
     version: "current",
+    date: "2026-12-12",
+    title: ["Conversion EPUB en audio", "EPUB to audio conversion"],
+    items: [
+      [
+        "Un worker Docker facultatif convertit les EPUB par segments, avec reprise, priorité par chapitre, préécoute, nouvelle version par voix et export M4B. Connectez-le dans Sources > Livres audio ; le panneau de conversion est aussi accessible dans Contenus, Lecture et Activité.",
+        "An optional Docker worker converts EPUBs in segments with resume, chapter priority, voice preview, per-voice versions and M4B export. Connect it under Sources > Audiobooks; the conversion panel is also available in Content, Playback and Activity.",
+      ],
+      [
+        "Piper fonctionne sur CPU ; Kokoro est optionnel. Les API distantes exigent l'activation dans la stack, un consentement pour le texte et des plafonds estimatifs configurés. La synchronisation du texte suit les segments, pas chaque mot.",
+        "Piper runs on CPU; Kokoro is optional. Remote APIs require stack activation, text consent and configured estimated budgets. Text synchronization follows segments, not individual words.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-12-audiobook-paths-activity",
+    version: "0.2.37-remix.210.2",
     date: "2026-12-12",
     title: ["Parcours et suivi des livres audio", "Audiobook paths and activity"],
     items: [

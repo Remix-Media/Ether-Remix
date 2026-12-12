@@ -1,0 +1,70 @@
+# EPUB → audio worker for Ether-Remix
+
+[Français](README.md) · [Ether-Remix](https://github.com/Remix-Media/Ether-Remix) · [Ether upstream](https://github.com/braedonsaunders/ether)
+
+Optional Docker worker, independent from Ether. Convert only EPUBs you are authorized to process. Piper runs on CPU without an LLM or GPU. Connect it under Sources > Audiobooks; open conversion under Content > Audiobooks, Playback > Audio or Activity > Listening. Jobs and generated files are administrator-only and are not automatically shared as a viewer library.
+
+## Deployment
+
+Deploy `compose.yaml` through your stack manager (Dockge-Enhanced where required). Check listening, published and reserved ports before publishing one. No host port is published by default: attach Remix and the worker to a common private network. Use authenticated HTTPS for a remote machine; keep certificate validation enabled.
+
+1. Set `TTS_TOKEN` to a random secret of at least 32 characters outside Git.
+2. Put Piper `.onnx` models and matching `.onnx.json` files in the read-only `voices/` mount. Obtain them from the official [Piper voices catalogue](https://huggingface.co/rhasspy/piper-voices) and check each model card/license. Examples: `fr_FR-siwis-medium`, `en_US-lessac-medium`. Piper voices are not downloaded automatically.
+3. Enable the worker in Sources > Audiobooks, enter its URL (`http://audiobook-tts:8080` on a private Docker network) and token, save, then test. Remix seals the token in its secret store and never returns it to the browser. Changing the endpoint requires a new token.
+4. Open conversion, load the worker, choose a voice and upload an EPUB (maximum 25 MiB). Voice preview creates a small job with fixed French/English text.
+
+For Kokoro, build with `KOKORO: "true"` and set `TTS_KOKORO: "true"`. CPU dependencies and models are larger. On first use, Kokoro downloads its official models into `/data/models` using Hugging Face; warm this cache before offline operation. Available voices: `ff_siwis`, `af_heart`, `bf_emma`. Book text remains local. Size RAM limits after measuring your machine.
+
+## Jobs, playback and export
+
+The worker reads EPUB spine order without extracting files or following external links. Encrypted EPUBs, XML entities, unsafe paths and oversized archives are rejected: at most 4,000 entries, 100 MiB expanded, 8 MiB per entry, 2 million text characters and 500 chapters. Normalized text is split into segments of at most 600 characters.
+
+One synthesis lane runs at a time. SQLite persists jobs, priorities and completed segments; WAV files become available through atomic rename. Chapter priority takes effect after the current segment and precedes other pending work. Pause lets the current segment finish. Restart regenerates unfinished local segments and preserves completed audio. Changing voices creates a separate job and retains the old version.
+
+Playback starts with a ready segment and advances if the next one is ready. Highlighting follows the active text segment, not individual words. Conversion-panel playback has its own lifecycle, separate from library resume. Export the M4B and add it to a local library for normal library playback tracking; no automatic import occurs.
+
+Once all segments are ready, export produces AAC M4B with chapters, title, author and an AI-generated narration notice. Downloads require administrator authentication. Browser downloads buffer the exported file in memory; for very long books, use an authenticated direct worker download.
+
+## Resources and cleanup
+
+Compose limits: 2 CPUs, 2 GiB RAM, 128 processes, non-root user, read-only root filesystem, no Docker socket. Synthesis concurrency is fixed at one; never start multiple Uvicorn processes against the same data. `TTS_MAX_STORAGE_MB=4096` gates new work, including model cache. Each segment requires a 20 MiB reserve, and export reserves the WAV total size. This application quota is not a strict filesystem quota: use a volume/filesystem quota when a physical ceiling is required.
+
+`TTS_CACHE_DAYS=30` removes completed jobs and files after that many days without updates; `0` disables automatic cleanup. Paused/failed jobs remain. `DELETE /jobs/{id}` explicitly removes jobs except during active synthesis. At most 100 jobs may be stored. Cleanup never resets the cumulative API reservation ledger. Back up `/data` with a consistent SQLite backup.
+
+Ether never starts the worker. Closed panels do not poll it. A five-second refresh runs only for active conversions in an explicitly connected panel.
+
+## OpenAI-compatible remote speech
+
+Disabled by default. Configure these worker environment variables explicitly:
+
+```yaml
+TTS_REMOTE_ENABLED: "true"
+TTS_REMOTE_URL: "https://your-provider.example/v1"
+TTS_REMOTE_MODEL: "your-speech-model"
+TTS_REMOTE_VOICES: "your-voice"
+TTS_REMOTE_KEY: "${TTS_REMOTE_KEY}"
+TTS_REMOTE_COST_PER_MILLION_CHARS: "20"
+TTS_REMOTE_TOTAL_BUDGET: "5"
+```
+
+Prices above are examples, not provider rates. Configure a conservative character price including margin in the intended currency. Each remote conversion or preview additionally requires explicit text consent and a per-job budget. Before sending a segment, its estimated cost is durably reserved against both job and worker budgets. Failed/interrupted calls retain reservations because billing may already have occurred. Interrupted remote synthesis becomes an error after restart and requires explicit retry.
+
+Caps apply to **character-based estimates**, not the provider invoice. For duration/token billing, configure a conservative upper rate and enforce a provider-side spending limit too. Minimum charges, taxes and price changes are not calculated. Application logs contain neither credentials nor book text.
+
+The supported contract is `POST /audio/speech` returning binary MP3; redirects are refused. [OpenAI documents this API](https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create), but announces [legacy Speech model shutdown on January 6, 2027](https://developers.openai.com/api/docs/guides/text-to-speech). No OpenAI model is selected by default; the replacement Realtime workflow is not implemented. [OpenRouter has a real TTS API](https://openrouter.ai/docs/guides/overview/multimodal/tts): select an MP3-capable speech model and supported voice, not a chat model. Validate your actual provider configuration separately; automated tests transmit no book to remote providers.
+
+## API and verification
+
+Every route, including health and files, requires `Authorization: Bearer ...`. No query-string credentials or public CORS. Routes: `GET /health`, `GET/POST /jobs` (raw EPUB body), `GET/DELETE /jobs/{id}`, `POST /jobs/{id}/action` (`pause`, `resume`, `priority` with `chapter`), `POST /jobs/{id}/voice`, `POST /preview`, `GET /jobs/{id}/segments/{idx}`, `POST/GET /jobs/{id}/export`.
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+Tests use simulated synthesis and real FFmpeg export to cover archive limits, HTTP authorization, consent, restart, priority, voice versions and budgets. They are not Piper/Kokoro performance measurements.
+
+## Credits and licenses
+
+[Current Piper, OHF-Voice/piper1-gpl](https://github.com/OHF-Voice/piper1-gpl) (GPL-3.0), [Kokoro](https://github.com/hexgrad/kokoro), its weights/voices, FFmpeg and Python dependencies remain separate projects. Review model/voice licenses. Redistributing the Piper image requires complying with GPL obligations, preserving notices and providing corresponding source access. Books have their own rights. No direct Plex, Jellyfin, Stremio, Vox or VyseTV compatibility is claimed.
+
+Run local benchmarks inside the deployed container: `python benchmark.py piper fr_FR-siwis-medium fr`, then `python benchmark.py kokoro ff_siwis fr` (and EN voices). JSON separates cold loading and warm synthesis, CPU/wall time, audio duration, generation speed and process peak RSS. Record Docker limits and host CPU too; cumulative process RSS is not total container memory.

@@ -103,3 +103,7 @@ Les tags absents ou anciens peuvent empêcher l'identification automatique : uti
 Audnexus peut être auto-hébergé avec MongoDB ; Redis et des identifiants de périphérique Audible concernent certaines fonctions serveur. Remix utilise uniquement l'API publique dans cette intégration, sans déployer ces dépendances. Les licences du code des projets ne constituent pas une licence générale sur les couvertures et textes des éditeurs ; leurs conditions de service restent applicables.
 
 Captures de la console : [options](../assets/screenshots/audiobook-options.jpg) et [correction manuelle](../assets/screenshots/audiobook-correction.jpg). Cette dernière utilise un fichier de silence synthétique pour vérifier le mécanisme ; elle ne prouve pas l'identification du contenu réel.
+
+## Conversion EPUB en audio
+
+Le worker Docker facultatif se configure dans Sources > Livres audio. Le panneau de conversion est accessible dans Contenus > Livres audio, Lecture > Audio et Activité > Écoute. [Guide du worker](../../workers/audiobook-tts/README.md) : installation, voix FR/EN, reprise, export, ressources, consentement distant et budgets estimatifs.

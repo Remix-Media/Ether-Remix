@@ -1,4 +1,6 @@
 <p align="center">
+
+- **Optional EPUB to audio conversion**: independent Docker worker, CPU Piper, optional Kokoro, persistent segments and M4B export. [Setup, limits and remote APIs](workers/audiobook-tts/README.en.md).
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/ether-remix-signature-dark.svg">
     <img src=".github/assets/ether-remix-signature-light.svg" width="560" alt="Ether Remix">

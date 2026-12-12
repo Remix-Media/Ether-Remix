@@ -101,3 +101,7 @@ Missing or older tags can prevent automatic identification; use manual correctio
 Audnexus can be self-hosted with MongoDB; Redis and Audible device credentials serve some server features. Remix uses only the public API here and deploys none of those dependencies. Project source licenses do not provide a blanket license for publisher artwork and text; service terms still apply.
 
 Console screenshots: [options](../assets/screenshots/audiobook-options.jpg) and [manual correction](../assets/screenshots/audiobook-correction.jpg). The latter uses a synthetic silent file to verify the mechanism; it does not demonstrate identification of actual book content.
+
+## EPUB to audio conversion
+
+Configure the optional Docker worker under Sources > Audiobooks. Conversion is available in Content > Audiobooks, Playback > Audio and Activity > Listening. [Worker guide](../../workers/audiobook-tts/README.en.md): setup, FR/EN voices, resume, export, resources, remote consent and estimated budgets.
