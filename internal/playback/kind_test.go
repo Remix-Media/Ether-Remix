@@ -333,3 +333,12 @@ func TestDisplayTitleForPluginMedia(t *testing.T) {
 		})
 	}
 }
+
+func TestAudiobookSessionSnapshotKeepsMediaClass(t *testing.T) {
+	now := time.Now()
+	s := newSession("audiobook", identity{userID: 7, key: core.RatingKey(core.PluginKeyOffset + 1)}, &core.User{ID: 7}, core.ClientCaps{}, &core.Title{MediaClass: core.MediaClassAudiobook, Title: "Livre français"}, "", now)
+	p := s.snapshot(now)
+	if p.MediaClass != core.MediaClassAudiobook || p.TitleName != "Livre français" {
+		t.Fatalf("snapshot: %+v", p)
+	}
+}

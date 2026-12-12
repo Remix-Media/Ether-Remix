@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -174,4 +175,39 @@ func TestPrivateLocalFileRejectsOtherViewers(t *testing.T) {
 	if !Known(owner, db, key) {
 		t.Fatal("owner denied")
 	}
+}
+
+func TestAudiobookLocalPathCanBeDisabledWithoutRemovingFiles(t *testing.T) {
+	db := store.OpenTest(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "book.mp3"), []byte("audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	l := &Library{DB: db, Probe: func(context.Context, *os.File, string) (File, error) { return File{Duration: 60}, nil }}
+	ctx := core.WithCatalogViewer(t.Context(), &core.User{ID: 1})
+	if err := l.Add(ctx, Root{Name: "Audio", Path: dir, Kind: "audiobook"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	files, err := l.Files(ctx, "audiobook")
+	if err != nil || len(files) != 1 {
+		t.Fatalf("files %v %v", files, err)
+	}
+	restore := pseenv.Replace(map[string]string{"PSE_AUDIOBOOK_LOCAL": "off"})
+	defer restore()
+	if f, _, err := l.Open(ctx, files[0].ID); err == nil {
+		f.Close()
+		t.Fatal("disabled audiobook opened")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "book.mp3")); err != nil {
+		t.Fatal(err)
+	}
+	restore()
+	f, _, err := l.Open(ctx, files[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
 }

@@ -244,6 +244,9 @@ export function PlayHistory({
                   <>
                     <p className="font-medium text-fg">
                       {p.title}{" "}
+                      {p.mediaClass === "audiobook" && (
+                        <Badge variant="secondary">{L("Livre audio", "Audiobook")}</Badge>
+                      )}
                       {p.music && <Badge variant="secondary">{L("Musique", "Music")}</Badge>}
                     </p>
                     {p.music && (

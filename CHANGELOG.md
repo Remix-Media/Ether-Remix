@@ -3,6 +3,8 @@
 ## Ether-Remix — 2026-12-12
 
 - Animés : correspondances explicites Anime-Lists facultatives, désactivées par défaut, et diagnostic par épisode dans Contenus → Animes. Cache partagé et identifiants canoniques conservés ; rapprochements ambigus exclus. [Guide FR](docs/pse/ANIME.fr.md) · [English guide](docs/pse/ANIME.en.md).
+- Livres audio : parcours streaming, acquisition et dossiers locaux indépendants dans Contenus ; suivi des nouvelles lectures dans En cours, Historique et Écoutes, avec classement distinct des livres / chapitres.
+
 - Livres audio locaux : métadonnées Audnexus françaises facultatives, identification ciblée, correction manuelle et cache persistant. Fichiers, identifiants et reprise conservés. [Guide FR](docs/pse/AUDIOBOOKS.fr.md#metadonnees-locales) · [English guide](docs/pse/AUDIOBOOKS.en.md#local-metadata).
 
 ## 0.3.8

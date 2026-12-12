@@ -11,6 +11,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/identity"
 	"github.com/braedonsaunders/ether/internal/pse/audiobookmetadata"
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 func TestLocalAudiobookCataloguePlaybackAndPrivacy(t *testing.T) {
@@ -74,6 +75,15 @@ func TestLocalAudiobookCataloguePlaybackAndPrivacy(t *testing.T) {
 	}
 	if !a.pluginsRT.kindCatalog.IsPluginLibraryActive(ctx, item.Library) {
 		t.Fatal("owner library hidden")
+	}
+	restorePath := pseenv.Replace(map[string]string{"PSE_AUDIOBOOK_LOCAL": "off"})
+	if _, err := a.pluginPlayableTitle(ctx, a.pluginsRT.kindCatalog, viewer, leaf.Key); err == nil {
+		restorePath()
+		t.Fatal("disabled local path authorized through plugin playback")
+	}
+	restorePath()
+	if _, err := a.pluginPlayableTitle(ctx, a.pluginsRT.kindCatalog, viewer, leaf.Key); err != nil {
+		t.Fatalf("reenabled local path: %v", err)
 	}
 	denied := core.WithCatalogViewer(t.Context(), &core.User{ID: other})
 	if a.pluginsRT.kindCatalog.IsPluginLibraryActive(denied, item.Library) {

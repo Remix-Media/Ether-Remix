@@ -1,3 +1,4 @@
+import { L } from "../../pse/Listening";
 import { PlaybackSource } from "./PlaybackSource";
 import { configuredUploadBudgetLabel } from "./UploadBudget";
 import { formatBitrate } from "../../lib/format";
@@ -100,13 +101,16 @@ function StreamCard({
   const networkReason = networkReasonLabel(s.networkReason);
   const elapsed = s.progress !== null && s.durationMs ? s.progress * s.durationMs : null;
   const displayTitle = title?.title || s.title;
-  const subtitle = s.isMusic
-    ? [s.artist, s.album].filter(Boolean).join(" · ")
-    : title?.type === "episode" && title.showTitle
-      ? `${title.showTitle} · ${t("S{season} E{episode}", { season: title.season ?? 0, episode: title.episode ?? 0 })}`
-      : title?.year
-        ? String(title.year)
-        : "";
+  const subtitle =
+    s.mediaClass === "audiobook"
+      ? L("Livre audio", "Audiobook")
+      : s.isMusic
+        ? [s.artist, s.album].filter(Boolean).join(" · ")
+        : title?.type === "episode" && title.showTitle
+          ? `${title.showTitle} · ${t("S{season} E{episode}", { season: title.season ?? 0, episode: title.episode ?? 0 })}`
+          : title?.year
+            ? String(title.year)
+            : "";
   const rate = mbpsOf((s.bitrateKbps ?? 0) * 1000);
   return (
     <article
@@ -300,13 +304,16 @@ function StreamRow({
   const networkReason = networkReasonLabel(s.networkReason);
   const elapsed = s.progress !== null && s.durationMs ? s.progress * s.durationMs : null;
   const displayTitle = title?.title || s.title;
-  const subtitle = s.isMusic
-    ? [s.artist, s.album].filter(Boolean).join(" · ")
-    : title?.type === "episode" && title.showTitle
-      ? `${title.showTitle} · ${t("S{season} E{episode}", { season: title.season ?? 0, episode: title.episode ?? 0 })}`
-      : title?.year
-        ? String(title.year)
-        : "";
+  const subtitle =
+    s.mediaClass === "audiobook"
+      ? L("Livre audio", "Audiobook")
+      : s.isMusic
+        ? [s.artist, s.album].filter(Boolean).join(" · ")
+        : title?.type === "episode" && title.showTitle
+          ? `${title.showTitle} · ${t("S{season} E{episode}", { season: title.season ?? 0, episode: title.episode ?? 0 })}`
+          : title?.year
+            ? String(title.year)
+            : "";
   return (
     <li
       onClick={(e) => {

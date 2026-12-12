@@ -285,6 +285,7 @@ type PlaySession struct {
 
 	// Status for the admin dashboard and /status/sessions, filled on the
 	// snapshots Playback returns.
+	MediaClass       MediaClass   `json:"mediaClass,omitempty"`
 	TitleName        string       // "Movie (2024)" or "Show - S01E02 - Episode"
 	LiveChannel      *LiveChannel `json:"liveChannel,omitempty"` // selected channel, including when programme metadata is available
 	Username         string       // user display name

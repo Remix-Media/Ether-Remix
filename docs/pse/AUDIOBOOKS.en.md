@@ -1,5 +1,25 @@
 # Audiobooks
 
+## Activity and listening
+
+Audio sessions show "Audiobook" in `/ether/activity/now`, and new plays retain this type in `/ether/activity/history` even after the catalogue is removed. `/ether/activity/listening` combines reported music listens and audiobook sessions that delivered content, with separate book / chapter counts and rankings. Period, viewer and timezone filters remain available. A part can count separately; a listen does not mean a completed book. Older records without a media class are not automatically reclassified. Resume and actual listening time depend on client progress reports.
+
+Selecting a path does not configure its network. If indexers must use a VPN, verify Prowlarr/Jackett routing or the outbound indexer proxy before searching. The HTTPS reverse proxy used to access Remix is independent of this outbound route.
+
+
+## Choose a path
+
+Under **Remix > Content > Audiobooks**, independently save **Streaming**, **Download requests** and **Local folder playback**. For streaming only, enable the first and disable the other two. Installed audiobook libraries link directly to browsing/search and client presentation settings.
+
+The server enforces disabled paths for new remote/local audiobook opens and new ReadMeABook/Shelfmark requests. Files, catalog entries, resume positions and sharing permissions are preserved; previously submitted requests are not cancelled. Existing installations retain their paths until explicitly disabled.
+
+[French Ether Books](https://github.com/Remix-Media/ether-plugin-books) uses Audible France for metadata and LibriVox for directly playable audio. Select French and sync. Release searches use the configured Newznab/Torznab indexers, including Prowlarr/Jackett, with audiobook category `3030`. BitTorrent needs a compatible playback source (such as debrid); Usenet needs a configured engine/provider. An indexer result alone is not a playable stream; availability and French language must still be verified.
+
+On-demand streaming may use local buffering/cache and prepare a file at a debrid provider. This differs from persistent acquisition requests to ReadMeABook/Shelfmark: disabling those requests does not disable preparation required for playback.
+
+**Stremio and Seedstrem:** Ether Books does not query video addons. Being installed in Sources does not establish audiobook compatibility; an addon supporting audio identifiers and an explicit bridge would be required. This path does not claim automatic support for those addons.
+
+
 Install a catalogue plugin declaring the `audiobook` media class, such as [French Ether Books](https://github.com/Remix-Media/ether-plugin-books). Select French in its settings and sync. Catalogue entries and playable sources are separate: an entry does not guarantee availability.
 
 The plugin library stays separate from movies and music. Enable Plex and/or Jellyfin/Emby in its presentation settings. Existing explicit opt-outs remain respected and must be changed manually.

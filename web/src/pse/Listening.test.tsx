@@ -11,7 +11,10 @@ vi.mock("../lib/api", async (original) => ({
 describe("Listening", () => {
   it("requests the full filtered summary, shows rankings and no invented listening hours", async () => {
     vi.mocked(apiFetch).mockResolvedValue({
-      plays: 105,
+      audiobookPlays: 2,
+      audiobooks: 1,
+      audiobookTitles: [{ key: "book", label: "Livre français", plays: 2 }],
+      plays: 107,
       tracks: 1,
       artists: 1,
       listeners: 1,
@@ -24,6 +27,8 @@ describe("Listening", () => {
     });
     render(<Listening query="?days=30&user=7&year=2026&tz=60" viewers={[]} />);
     expect(await screen.findByText("Song · Artist")).toBeInTheDocument();
+    expect(screen.getByText("Livre français")).toBeInTheDocument();
+    expect(screen.getByText("Audiobook listens")).toBeInTheDocument();
     expect(apiFetch).toHaveBeenCalledWith(
       "/pse/music/listening?days=30&user=7&year=2026&tz=60",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),

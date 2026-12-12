@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/audiobookpath"
 	"github.com/braedonsaunders/ether/internal/pse/mediaaccess"
 	"github.com/braedonsaunders/ether/internal/store"
 )
@@ -425,6 +426,9 @@ func (l *Library) Open(ctx context.Context, id int64) (*os.File, File, error) {
 	}
 	var meta File
 	if json.Unmarshal([]byte(raw), &meta) != nil {
+		return nil, meta, core.ErrNotAvailable
+	}
+	if meta.Kind == "audiobook" && !audiobookpath.Local() {
 		return nil, meta, core.ErrNotAvailable
 	}
 	root, err := os.OpenRoot(dir)

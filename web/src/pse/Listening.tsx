@@ -14,6 +14,9 @@ export interface ListeningBucket {
   plays: number;
 }
 export interface ListeningSummary {
+  audiobookPlays?: number;
+  audiobooks?: number;
+  audiobookTitles?: ListeningBucket[];
   plays: number;
   tracks: number;
   artists: number;
@@ -47,6 +50,16 @@ export function Listening({ query, viewers }: { query: string; viewers: EtherUse
   return (
     <>
       <KpiRow>
+        <Kpi
+          label={L("Écoutes de livres audio", "Audiobook listens")}
+          value={count(s.audiobookPlays ?? 0)}
+          icon={<Headphones size={18} />}
+        />
+        <Kpi
+          label={L("Livres / chapitres écoutés", "Books / chapters heard")}
+          value={count(s.audiobooks ?? 0)}
+          icon={<Headphones size={18} />}
+        />
         <Kpi
           label={L("Écoutes", "Listens")}
           value={count(s.plays)}
@@ -89,6 +102,11 @@ export function Listening({ query, viewers }: { query: string; viewers: EtherUse
       <div className="grid gap-6 lg:grid-cols-2">
         {[
           {
+            title: L("Livres audio les plus écoutés", "Top audiobooks"),
+            items: s.audiobookTitles ?? [],
+            color: "viz-4" as const,
+          },
+          {
             title: L("Morceaux les plus écoutés", "Top tracks"),
             items: s.titles,
             color: "viz-1" as const,
@@ -127,8 +145,8 @@ export function Listening({ query, viewers }: { query: string; viewers: EtherUse
       </div>
       <p className="text-xs text-fg-muted">
         {L(
-          "Écoutes déclarées par les clients, sur toute la période sélectionnée. Les jours et heures utilisent le fuseau du navigateur. La durée réelle d’écoute n’est pas mesurée.",
-          "Client-reported listens across the entire selected period. Days and hours use the browser time zone. Actual listening time is not measured.",
+          "Musique déclarée par les clients et sessions de livres audio ayant livré du contenu, sur toute la période sélectionnée. Un chapitre peut constituer une écoute distincte. Les jours et heures utilisent le fuseau du navigateur. La durée réelle d’écoute n’est pas mesurée.",
+          "Client-reported music listens and audiobook sessions with delivered content across the entire selected period. A chapter may count as a separate listen. Days and hours use the browser time zone. Actual listening time is not measured.",
         )}
       </p>
     </>
