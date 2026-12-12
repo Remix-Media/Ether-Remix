@@ -2,8 +2,9 @@
 package audiobookpath
 
 import (
-	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"strings"
+
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 // Existing installations retain their paths until the owner explicitly disables one.

@@ -48,8 +48,8 @@ export function AudiobookPaths({
           <h4 className="font-medium">{L("Streaming à la demande", "On-demand streaming")}</h4>
           <p>
             {L(
-              "Ether Books français utilise Audible France pour les fiches et LibriVox pour les lectures directes. Installez le fork Remix-Media, choisissez Français dans ses réglages et synchronisez sa bibliothèque.",
-              "French Ether Books uses Audible France for metadata and LibriVox for direct playback. Install the Remix-Media fork, select French in its settings and sync its library.",
+              "Ether Books français utilise Audible France pour les fiches et LibriVox pour les lectures directes. Installez le fork Remix-Media, choisissez Français dans ses réglages et synchronisez sa bibliothèque. Recherchez ensuite un titre ou un auteur dans cette bibliothèque : le plugin peut ajouter de nouvelles fiches, au-delà de la sélection initiale.",
+              "French Ether Books uses Audible France for metadata and LibriVox for direct playback. Install the Remix-Media fork, select French in its settings and sync its library. Then search for a title or author in that library: the plugin can discover entries beyond its initial selection.",
             )}
           </p>
           <p>

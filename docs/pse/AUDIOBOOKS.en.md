@@ -1,5 +1,7 @@
 # Audiobooks
 
+Library searches of at least three characters can discover additional metadata through a live-search audiobook plugin (Audible France / LibriVox for Ether Books). Results arrive in the background and the list refreshes. Discovery does not resolve audio files or create download requests.
+
 ## Activity and listening
 
 Audio sessions show "Audiobook" in `/ether/activity/now`, and new plays retain this type in `/ether/activity/history` even after the catalogue is removed. `/ether/activity/listening` combines reported music listens and audiobook sessions that delivered content, with separate book / chapter counts and rankings. Period, viewer and timezone filters remain available. A part can count separately; a listen does not mean a completed book. Older records without a media class are not automatically reclassified. Resume and actual listening time depend on client progress reports.

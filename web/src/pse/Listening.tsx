@@ -145,8 +145,8 @@ export function Listening({ query, viewers }: { query: string; viewers: EtherUse
       </div>
       <p className="text-xs text-fg-muted">
         {L(
-          "Musique déclarée par les clients et sessions de livres audio ayant livré du contenu, sur toute la période sélectionnée. Un chapitre peut constituer une écoute distincte. Les jours et heures utilisent le fuseau du navigateur. La durée réelle d’écoute n’est pas mesurée.",
-          "Client-reported music listens and audiobook sessions with delivered content across the entire selected period. A chapter may count as a separate listen. Days and hours use the browser time zone. Actual listening time is not measured.",
+          "Musique déclarée par les clients et sessions de livres audio ayant livré du contenu, sur toute la période sélectionnée. Un chapitre peut constituer une écoute distincte. Les anciennes lectures sans type de média ne sont pas reclassées. Les jours et heures utilisent le fuseau du navigateur. La durée réelle d’écoute n’est pas mesurée.",
+          "Client-reported music listens and audiobook sessions with delivered content across the entire selected period. A chapter may count as a separate listen. Older plays without a media class are not reclassified. Days and hours use the browser time zone. Actual listening time is not measured.",
         )}
       </p>
     </>

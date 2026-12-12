@@ -1021,6 +1021,12 @@ func (c *librariesConsole) handleItems(w http.ResponseWriter, r *http.Request) {
 		facets := parseFacets(r)
 		if q := strings.TrimSpace(p.Get("q")); q != "" {
 			if p.Get("ruleVisibility") == "" {
+				pending, searchErr := c.prepareAudiobookSearch(r.Context(), items, lib, q)
+				if searchErr != nil {
+					libError(w, http.StatusServiceUnavailable, "Audiobook search unavailable")
+					return
+				}
+				catalogueLoading = catalogueLoading || pending
 				policy = policy.ForSearch()
 			}
 			page, err := items.Search(r.Context(), pluginitems.SearchQuery{

@@ -45,12 +45,14 @@ func (l *Library) Listening(ctx context.Context, from, to time.Time, viewer int6
 		where += " AND viewer_id=?"
 		args = append(args, viewer)
 	}
-	rows, err := l.db.QueryContext(ctx, `SELECT viewer_id,title,artist,album,played_at,'music',0 FROM pse_music_plays`+where+` UNION ALL SELECT user_id,title,'','',started,'audiobook',rating_key FROM stats_plays WHERE media_class='audiobook' AND attempt_ms IS NULL AND (bytes>0 OR watched_ms>0 OR completed=1) AND started>=? AND started<?`+func() string {
-		if viewer > 0 {
-			return " AND user_id=?"
-		}
-		return ""
-	}(), append(args, args...)...)
+	audioWhere := " WHERE media_class='audiobook' AND attempt_ms IS NULL AND (bytes>0 OR watched_ms>0 OR completed=1) AND started>=? AND started<?"
+	if viewer > 0 {
+		audioWhere += " AND user_id=?"
+	}
+	rows, err := l.db.QueryContext(ctx,
+		`SELECT viewer_id,title,artist,album,played_at,'music',0 FROM pse_music_plays`+where+
+			` UNION ALL SELECT user_id,title,'','',started,'audiobook',rating_key FROM stats_plays`+audioWhere,
+		append(args, args...)...)
 	if err != nil {
 		return out, err
 	}
