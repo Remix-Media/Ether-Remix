@@ -1,3 +1,4 @@
+import { AudiobookTTS } from "../../pse/AudiobookTTS";
 import * as S from "../settings/schema";
 import { useMemo } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -251,6 +252,7 @@ export default function Playback() {
         )}
       />
       {tab === "subtitles" && subtitlesPart === "timing" ? <SubtitleTiming /> : null}
+      {tab === "audio" && <AudiobookTTS />}
     </DomainPage>
   );
 }

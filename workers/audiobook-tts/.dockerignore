@@ -1,0 +1,5 @@
+voices
+__pycache__
+tests
+*.sqlite*
+.env

@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+voices/
+.env
+*.sqlite*
+
+!README.md
+!README.en.md

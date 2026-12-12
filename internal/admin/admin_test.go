@@ -1324,3 +1324,38 @@ func TestLiveTVOfferToAppsConfig(t *testing.T) {
 		t.Fatalf("invalid value changed config: %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestCSRFAudiobookEPUBUpload(t *testing.T) {
+	st := newStore(t, seededConfig)
+	h := admin.NewHandler(admin.Deps{Config: st, IsOwnerToken: storedOwner(st)})
+	for _, tc := range []struct {
+		name, method, path, origin, contentType string
+		header                                  bool
+		blocked                                 bool
+	}{
+		{"same origin", "POST", "/ether/api/pse/audiobook-tts/jobs", "http://example.test", "application/epub+zip", true, false},
+		{"cross origin", "POST", "/ether/api/pse/audiobook-tts/jobs", "http://evil.test", "application/epub+zip", true, true},
+		{"header client without origin", "POST", "/ether/api/pse/audiobook-tts/jobs", "", "application/epub+zip", true, false},
+		{"no header", "POST", "/ether/api/pse/audiobook-tts/jobs", "http://example.test", "application/epub+zip", false, true},
+		{"wrong route", "POST", "/ether/api/pse/audiobook-tts/settings", "http://example.test", "application/epub+zip", true, true},
+		{"wrong method", "PUT", "/ether/api/pse/audiobook-tts/jobs", "http://example.test", "application/epub+zip", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader("EPUB"))
+			req.Host = "example.test"
+			req.Header.Set("Origin", tc.origin)
+			req.Header.Set("Content-Type", tc.contentType)
+			req.Header.Set("X-Plex-Token", ownerToken)
+			if tc.header {
+				req.Header.Set("X-Ether-Request", "1")
+			}
+			code := serve(h, req).Code
+			if tc.blocked && code != http.StatusForbidden {
+				t.Fatalf("unsafe upload: %d", code)
+			}
+			if !tc.blocked && code == http.StatusForbidden {
+				t.Fatalf("authorized same-origin EPUB rejected: %d", code)
+			}
+		})
+	}
+}

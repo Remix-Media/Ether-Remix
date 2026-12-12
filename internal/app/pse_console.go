@@ -374,6 +374,10 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 			a.pseAnimeMetadataAPI(w, r)
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/audiobook-tts/") {
+			a.pseAudiobookTTSAPI(w, r)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/books/") {
 			a.pseBookAcquisitionAPI(w, r)
 			return

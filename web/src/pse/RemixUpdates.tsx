@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-12-audiobook-paths-activity",
+    id: "2026-12-12-epub-tts-worker",
     version: "current",
+    date: "2026-12-12",
+    title: ["Conversion EPUB en audio", "EPUB to audio conversion"],
+    items: [
+      [
+        "Installez et activez Piper local depuis Sources > Livres audio : moteur privé et voix téléchargés par Remix, sans Docker supplémentaire. Le mode serveur externe reste disponible avec un Compose prêt à adapter. Conversion progressive, reprise, priorité par chapitre, préécoute et export M4B dans Contenus, Lecture et Activité.",
+        "Install and enable local Piper under Sources > Audiobooks: Remix downloads the private engine and voices without another Docker container. External server mode remains available with a Compose template. Progressive conversion, resume, chapter priority, preview and M4B export are available in Content, Playback and Activity.",
+      ],
+      [
+        "Piper fonctionne sur CPU ; Kokoro est optionnel. Les API distantes exigent l'activation dans la stack, un consentement pour le texte et des plafonds estimatifs configurés. La synchronisation du texte suit les segments, pas chaque mot.",
+        "Piper runs on CPU; Kokoro is optional. Remote APIs require stack activation, text consent and configured estimated budgets. Text synchronization follows segments, not individual words.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-12-audiobook-paths-activity",
+    version: "0.2.37-remix.210.2",
     date: "2026-12-12",
     title: ["Parcours et suivi des livres audio", "Audiobook paths and activity"],
     items: [

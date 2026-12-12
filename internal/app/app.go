@@ -67,6 +67,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/plexwatch"
 	"github.com/braedonsaunders/ether/internal/prefetch"
 	"github.com/braedonsaunders/ether/internal/prerolls"
+	"github.com/braedonsaunders/ether/internal/pse/audiobooktts"
 	"github.com/braedonsaunders/ether/internal/ratings"
 	"github.com/braedonsaunders/ether/internal/recommend"
 	"github.com/braedonsaunders/ether/internal/releasehealth"
@@ -356,6 +357,8 @@ type App struct {
 	front             atomic.Pointer[frontDoor]
 	instanceLock      *instanceLock
 	closers           []func()
+	audiobookLocal    *audiobooktts.Local
+	audiobookLocalMu  sync.Mutex
 	closeOnce         sync.Once
 	stopPrewarm       context.CancelFunc
 	prewarmDone       chan struct{}
@@ -616,6 +619,8 @@ func New(ctx context.Context, opts Options) (_ *App, err error) {
 		phaseStart = time.Now()
 	}
 	a.closers = append(a.closers, func() { a.db.Close() })
+	a.audiobookLocal = audiobooktts.NewLocal(opts.DataDir)
+	a.closers = append(a.closers, a.audiobookLocal.Close)
 	a.closers = append(a.closers, identity.TrackBackgroundWrites(a.db))
 	// The rest of construction writes through the gate in startup steps
 	// (restored-dump import, credential sealing, seeding). Hold the gate
