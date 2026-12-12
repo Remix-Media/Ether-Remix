@@ -115,3 +115,7 @@ Suggestions use a bounded sample of the accessible library, combining authors, n
 Sources > Audiobooks links to Ether Books Remix 1.2 settings: Littérature Audio, Archive/LibriVox, Audiocité/Radio France feeds, Audiobookshelf and direct audiobook addons. All remain optional; provider capabilities and terms are documented in the [plugin](https://github.com/Remix-Media/ether-plugin-books). AudioBookBay and Knaben exclusively use your Jackett/Prowlarr indexers and category 3030.
 
 Thanks to [Ether](https://github.com/braedonsaunders/ether) for the reused resolver, access control and stream tickets, and [Vox](https://github.com/fspecii/vox-audiobooks) for the functional player reference. No client code is copied and no Vox/VyseTV fork is required.
+
+Audio-only M4B files with Nero chapter tables (`udta/chpl`, including the worker's FFmpeg exports) use the bounded native parser. Files containing only a QuickTime chapter track without that table remain playable, but their chapters are not extracted. Opening a local part shares resume state with the whole book.
+
+![Actual navigation within a synthetic two-chapter M4B](../assets/screenshots/audiobook-m4b-chapters.png)

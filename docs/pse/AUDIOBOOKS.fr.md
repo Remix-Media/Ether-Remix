@@ -117,3 +117,7 @@ Les suggestions portent sur un échantillon borné de la bibliothèque accessibl
 Dans Sources > Livres audio, le guide mène aux réglages d'Ether Books Remix 1.2 : Littérature Audio, Archive/LibriVox, flux Audiocité/Radio France, Audiobookshelf et addons audiobook directs. Ces ajouts restent facultatifs. Les capacités et conditions de chaque source sont documentées dans le [plugin](https://github.com/Remix-Media/ether-plugin-books). AudioBookBay et Knaben utilisent exclusivement vos indexeurs Jackett/Prowlarr et la catégorie 3030.
 
 Merci à [Ether](https://github.com/braedonsaunders/ether) pour la résolution, les droits et les tickets de streaming réutilisés, et à [Vox](https://github.com/fspecii/vox-audiobooks) pour la référence fonctionnelle du lecteur. Aucun code client n'est copié et aucun fork de Vox ou VyseTV n'est nécessaire.
+
+Les M4B audio seuls avec table de chapitres Nero (`udta/chpl`, notamment les exports FFmpeg du worker) sont lus par le parseur natif borné. Les fichiers ne contenant qu’une piste de chapitres QuickTime, sans cette table, restent lisibles mais leurs chapitres ne sont pas extraits. Les livres locaux ouverts depuis une partie partagent la reprise du livre entier.
+
+![Navigation réelle dans un M4B synthétique à deux chapitres](../assets/screenshots/audiobook-m4b-chapters.png)

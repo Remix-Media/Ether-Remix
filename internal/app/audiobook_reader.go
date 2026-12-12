@@ -59,6 +59,7 @@ func (a *App) audiobookReaderHandler(grants *identity.Grants) http.Handler {
 			libError(w, 401, "Sign in required")
 			return
 		}
+		r = r.WithContext(core.WithCatalogViewer(r.Context(), viewer))
 		if r.Method != "GET" && r.Header.Get("X-Ether-Request") != "1" {
 			libError(w, 403, "Request header required")
 			return
@@ -76,6 +77,16 @@ func (a *App) audiobookReaderHandler(grants *identity.Grants) http.Handler {
 		if err != nil {
 			libError(w, 404, "Book not found")
 			return
+		}
+		// Local book containers open their children in the library browser. A
+		// leaf drawer still reads and saves the whole book's multipart state.
+		if strings.HasPrefix(ref.Plugin(), "remix.localbooks.") && item.ParentID != "" {
+			ref = core.NewItemRef(ref.Plugin(), ref.Kind(), item.ParentID)
+			item, lib, err = a.pluginsRT.pluginitems.GetByRef(r.Context(), ref)
+			if err != nil {
+				libError(w, 404, "Book not found")
+				return
+			}
 		}
 		piv, mediaErr := a.pluginsRT.kindCatalog.Item(r.Context(), item.Key)
 		if mediaErr != nil || piv.Title.MediaClass != core.MediaClassAudiobook {
@@ -219,13 +230,15 @@ func (a *App) audiobookReaderHandler(grants *identity.Grants) http.Handler {
 				defer cancel()
 				var media *frontend.KindMedia
 				var e error
-				if idx == nil {
+				if idx == nil && a.isLocalAudiobook(probeCtx, streamKey) {
+					media, e = a.openLocalAudiobook(probeCtx, viewer, streamKey)
+				} else if idx == nil {
 					media, e = a.pluginsRT.kindResolver.OpenKind(probeCtx, viewer, streamKey, nil)
 				} else {
 					media, e = a.pluginsRT.kindResolver.OpenKindPart(probeCtx, viewer, streamKey, part, nil)
 				}
 				if e == nil {
-					info, probeErr := transcode.ProbeHeader(probeCtx, media, media.Size, kindstream.DefaultDurationProbeBudget)
+					info, probeErr := transcode.ProbeAudioHeader(probeCtx, media, media.Size, kindstream.DefaultDurationProbeBudget)
 					if probeErr == nil && info != nil {
 						for _, ch := range info.Chapters {
 							chapters = append(chapters, audiobookChapter{ch.Title, ch.Start.Seconds(), ch.End.Seconds()})

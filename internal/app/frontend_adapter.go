@@ -634,6 +634,7 @@ func (a *App) adapterMediaHandler() *frontendadapter.MediaHandler {
 			return a.users.PolicyUser(ctx, id)
 		},
 		Open: func(ctx context.Context, viewer *core.Viewer, itemRef string, accept []string) (*frontend.KindMedia, error) {
+			ctx = core.WithCatalogViewer(ctx, viewer)
 			ref, err := core.ParseItemRef(itemRef)
 			if err != nil {
 				return nil, err
@@ -641,6 +642,9 @@ func (a *App) adapterMediaHandler() *frontendadapter.MediaHandler {
 			item, _, err := items.GetByRef(ctx, ref)
 			if err != nil {
 				return nil, err
+			}
+			if a.isLocalAudiobook(ctx, item.Key) {
+				return a.openLocalAudiobook(ctx, viewer, item.Key)
 			}
 			return resolver.OpenKind(ctx, viewer, item.Key, accept)
 		},
@@ -674,6 +678,7 @@ var errAdapterUnknownSize = errors.New("adapter ticket source has unknown size")
 // prepareAdapterTicket shares playback's source generations and range recovery
 // for playable media. The ticket remains the credential on every request.
 func (a *App) prepareAdapterTicket(ctx context.Context, viewer *core.Viewer, grant frontendadapter.StreamGrant, token string, accept []string) (http.Handler, error) {
+	ctx = core.WithCatalogViewer(ctx, viewer)
 	if a.playback == nil || a.pluginsRT.kindCatalog == nil {
 		return nil, nil
 	}
@@ -684,6 +689,10 @@ func (a *App) prepareAdapterTicket(ctx context.Context, viewer *core.Viewer, gra
 	item, _, err := a.pluginsRT.pluginitems.GetByRef(ctx, ref)
 	if err != nil {
 		return nil, err
+	}
+	if a.isLocalAudiobook(ctx, item.Key) && grant.PartIndex == nil && grant.Source == "" {
+		// The native local opener rechecks ownership and serves the existing file.
+		return nil, nil
 	}
 	if !item.Playable {
 		// Container tickets can address a sequence or a leaf by index.

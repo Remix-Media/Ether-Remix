@@ -120,7 +120,9 @@ export function PluginItemDrawer({
             </div>
           </div>
 
-          {kind?.media === "audiobook" && !item.parentId && !item.unavailable ? (
+          {kind?.media === "audiobook" &&
+          (!item.parentId || item.ref.startsWith("pk:remix.localbooks.")) &&
+          !item.unavailable ? (
             <AudiobookReader itemRef={item.ref} onOpenItem={onOpenItem} />
           ) : null}
 
