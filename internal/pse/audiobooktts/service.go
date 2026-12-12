@@ -13,6 +13,7 @@ import (
 
 func init() {
 	store.Register("pse_audiobook_tts", 1, `CREATE TABLE pse_audiobook_tts_config(id INTEGER PRIMARY KEY,enabled INTEGER NOT NULL,url TEXT NOT NULL,secret TEXT NOT NULL);`)
+	store.Register("pse_audiobook_tts", 2, `ALTER TABLE pse_audiobook_tts_config ADD COLUMN mode TEXT NOT NULL DEFAULT 'external'; ALTER TABLE pse_audiobook_tts_config ADD COLUMN voice TEXT NOT NULL DEFAULT 'fr_FR-siwis-medium';`)
 }
 
 type Sealer interface {
@@ -25,6 +26,8 @@ type Service struct {
 	HTTP   *http.Client
 }
 type Settings struct {
+	Mode     string `json:"mode"`
+	Voice    string `json:"voice"`
 	Enabled  bool   `json:"enabled"`
 	URL      string `json:"url"`
 	Token    string `json:"token,omitempty"`
@@ -34,8 +37,10 @@ type Settings struct {
 func (s *Service) settings(ctx context.Context, secrets bool) (Settings, error) {
 	var c Settings
 	var sealed string
-	err := s.DB.QueryRowContext(ctx, "SELECT enabled,url,secret FROM pse_audiobook_tts_config WHERE id=1").Scan(&c.Enabled, &c.URL, &sealed)
+	err := s.DB.QueryRowContext(ctx, "SELECT enabled,url,secret,mode,voice FROM pse_audiobook_tts_config WHERE id=1").Scan(&c.Enabled, &c.URL, &sealed, &c.Mode, &c.Voice)
 	if err == sql.ErrNoRows {
+		c.Mode = "local"
+		c.Voice = "fr_FR-siwis-medium"
 		return c, nil
 	}
 	if err != nil {
@@ -56,6 +61,16 @@ func (s *Service) Save(ctx context.Context, c Settings) error {
 	if !c.Enabled {
 		_, err := s.DB.ExecContext(ctx, "DELETE FROM pse_audiobook_tts_config WHERE id=1")
 		return err
+	}
+	if c.Mode == "local" {
+		if !ValidVoice(c.Voice) {
+			return errors.New("voix locale invalide")
+		}
+		_, err := s.DB.ExecContext(ctx, "INSERT INTO pse_audiobook_tts_config(id,enabled,url,secret,mode,voice) VALUES(1,1,'','','local',?) ON CONFLICT(id) DO UPDATE SET enabled=1,url='',secret='',mode='local',voice=excluded.voice", c.Voice)
+		return err
+	}
+	if c.Mode != "" && c.Mode != "external" {
+		return errors.New("mode invalide")
 	}
 	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(c.URL), "/"))
 	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -79,7 +94,7 @@ func (s *Service) Save(ctx context.Context, c Settings) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.ExecContext(ctx, "INSERT INTO pse_audiobook_tts_config(id,enabled,url,secret) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,url=excluded.url,secret=excluded.secret", c.Enabled, c.URL, sealed)
+	_, err = s.DB.ExecContext(ctx, "INSERT INTO pse_audiobook_tts_config(id,enabled,url,secret) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,url=excluded.url,secret=excluded.secret,mode='external'", c.Enabled, c.URL, sealed)
 	return err
 }
 

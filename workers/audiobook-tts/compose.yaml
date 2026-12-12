@@ -10,11 +10,12 @@ services:
       TTS_TOKEN: ${TTS_TOKEN:?Set a random secret of at least 32 characters}
       TTS_REMOTE_ENABLED: "false"
       TTS_KOKORO: "false"
+      TTS_INSTALL_VOICES: ${TTS_INSTALL_VOICES:-fr_FR-siwis-medium,en_US-lessac-medium}
       TTS_MAX_STORAGE_MB: "4096"
       TTS_CACHE_DAYS: "30"
     volumes:
       - tts-data:/data
-      - ./voices:/voices:ro
+      - tts-voices:/voices
     # No published host port by default. Put Remix on the same private network,
     # or explicitly publish behind authenticated HTTPS for a remote worker.
     expose: ["8080"]
@@ -32,3 +33,4 @@ services:
       retries: 3
 volumes:
   tts-data:
+  tts-voices:

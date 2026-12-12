@@ -4,12 +4,32 @@
 
 Optional Docker worker, independent from Ether. Convert only EPUBs you are authorized to process. Piper runs on CPU without an LLM or GPU. Connect it under Sources > Audiobooks; open conversion under Content > Audiobooks, Playback > Audio or Activity > Listening. Jobs and generated files are administrator-only and are not automatically shared as a viewer library.
 
+## Local Piper: install from Remix
+
+Under **Sources > Audiobooks**, choose **Local Piper — managed by Remix**, select a voice, review its model card and click **Install and enable Piper**. Progress separates engine installation from voice download. **Test and prepare conversion** then starts the engine. No Dockge, Docker socket, root privilege or extra container is required.
+
+Remix Docker images include Python 3, venv and required system libraries. Piper and its Python dependencies are installed on demand from PyPI into a private environment. Voice size and SHA-256 are verified; model cards are preserved. Files live under `audiobook-tts/` in Remix's data directory: `runtime/`, `voices/`, `app/` and `data/`. Allow space for the engine, about 61 MiB per voice, and up to 4 GiB for conversions.
+
+Native binaries require **Linux with Python 3, venv and FFmpeg** (Remix's adjacent bundled FFmpeg is used). Missing prerequisites or unavailable binary wheels produce a retryable error; the installer never uses sudo to install system packages. Windows and macOS currently use an external worker. Local mode does not include Kokoro or paid APIs.
+
+The child uses a Unix socket in a temporary 0700 directory, an ephemeral secret and no TCP port. It has two compute threads, one synthesis lane, reduced scheduling priority and a 3 GiB virtual address-space ceiling; these are not independent cgroup limits. The loaded model is released after 60 seconds without synthesis. Disabling stops the process and cancels installation, preserving voices and conversions; interrupted local work resumes when the engine starts again. Disable before installing another voice.
+
+Disabled means no download or child process. Voice downloads follow Remix routing; PyPI and `files.pythonhosted.org` must use the same route for Python installation, otherwise setup fails explicitly. Personal pip settings are not imported and network protections are preserved.
+
+## External server: Remix-compatible Compose
+
+A Piper CLI or Wyoming server alone does not expose the expected EPUB API. This worker provides that API, authentication, durable segments and export. Arbitrary Piper servers are not claimed compatible. Speech-compatible endpoints are configured **inside this worker**, not entered as Wyoming URLs in Remix.
+
+Check out the repository, open `workers/audiobook-tts/`, copy `.env.example` to `.env`, generate a secret (`openssl rand -hex 32`), then deploy [compose.yaml](compose.yaml), for example with `docker compose up -d --build`. Dockge is an option, not a product requirement. The build uses this folder's Dockerfile and sources.
+
+The Compose persists voices in `tts-voices` and installs French Siwis and English Lessac on first start, verifying SHA-256 and preserving model cards. Review voice terms: [Siwis](https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD), [Lessac](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/lessac/medium/MODEL_CARD). Set `TTS_INSTALL_VOICES` to select downloads. For your own models, set `TTS_INSTALL_VOICES: ""` and replace `/voices` with a read-only bind mount.
+
+
 ## Deployment
 
 Deploy `compose.yaml` through your stack manager (Dockge-Enhanced where required). Check listening, published and reserved ports before publishing one. No host port is published by default: attach Remix and the worker to a common private network. Use authenticated HTTPS for a remote machine; keep certificate validation enabled.
 
 1. Set `TTS_TOKEN` to a random secret of at least 32 characters outside Git.
-2. Put Piper `.onnx` models and matching `.onnx.json` files in the read-only `voices/` mount. Obtain them from the official [Piper voices catalogue](https://huggingface.co/rhasspy/piper-voices) and check each model card/license. Examples: `fr_FR-siwis-medium`, `en_US-lessac-medium`. Piper voices are not downloaded automatically.
 3. Enable the worker in Sources > Audiobooks, enter its URL (`http://audiobook-tts:8080` on a private Docker network) and token, save, then test. Remix seals the token in its secret store and never returns it to the browser. Changing the endpoint requires a new token.
 4. Open conversion, load the worker, choose a voice and upload an EPUB (maximum 25 MiB). Voice preview creates a small job with fixed French/English text.
 
@@ -31,7 +51,7 @@ Compose limits: 2 CPUs, 2 GiB RAM, 128 processes, non-root user, read-only root 
 
 `TTS_CACHE_DAYS=30` removes completed jobs and files after that many days without updates; `0` disables automatic cleanup. Paused/failed jobs remain. `DELETE /jobs/{id}` explicitly removes jobs except during active synthesis. At most 100 jobs may be stored. Cleanup never resets the cumulative API reservation ledger. Back up `/data` with a consistent SQLite backup.
 
-Ether never starts the worker. Closed panels do not poll it. A five-second refresh runs only for active conversions in an explicitly connected panel.
+Remix starts only its managed local process; the external worker is started by its own deployment. Closed panels do not poll it. A five-second refresh runs only for active conversions in an explicitly connected panel.
 
 ## OpenAI-compatible remote speech
 
@@ -83,3 +103,7 @@ Measured on 12 December 2026 in the Docker worker, capped at 2 CPUs and 3 GiB, u
 | piper | en_US-lessac-medium | 3.31 | 2.40 | 4.54× | 253 |
 | kokoro | ff_siwis | 13.81 | 6.08 | 2.14× | 1853 |
 | kokoro | af_heart | 12.53 | 6.55 | 2.00× | 1753 |
+
+Local and external modes keep separate queues. Switching modes does not move or delete conversions. After an embedded worker code update, use the install button again to refresh private files; verified voices and conversions are preserved.
+
+![Local installation](../../docs/assets/screenshots/piper-local-install-en.png)

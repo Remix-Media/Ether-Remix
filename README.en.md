@@ -1,10 +1,10 @@
-<p align="center">
-
-- **Optional EPUB to audio conversion**: independent Docker worker, CPU Piper, optional Kokoro, persistent segments and M4B export. [Setup, limits and remote APIs](workers/audiobook-tts/README.en.md).
+- **Optional EPUB to audio conversion**: install local Piper from the WebUI, or connect an external worker using the provided Compose. FR/EN voices, persistent segments and M4B export; Kokoro is available on the external worker. [Setup and limits](workers/audiobook-tts/README.en.md).
+![Install local Piper from Remix](docs/assets/screenshots/piper-local-install-en.png)
 ![Actual EPUB conversion: voices, progress, text and M4B export](docs/assets/screenshots/audiobook-tts-en.png)
 
 Piper and Kokoro were benchmarked on CPU in French and English; see the [worker guide](workers/audiobook-tts/README.en.md#cpu-measurements-on-garuda) for results and limits.
 
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/ether-remix-signature-dark.svg">
     <img src=".github/assets/ether-remix-signature-light.svg" width="560" alt="Ether Remix">

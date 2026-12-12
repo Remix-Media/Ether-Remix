@@ -13,7 +13,25 @@ const jobStatus = (status: string) =>
   })[status] ?? status;
 const base = "/pse/audiobook-tts";
 const field = "w-full rounded border border-border bg-surface p-2";
-type Settings = { enabled: boolean; url: string; hasToken: boolean };
+type Settings = {
+  enabled: boolean;
+  url: string;
+  hasToken: boolean;
+  mode?: "local" | "external";
+  voice?: string;
+};
+type LocalStatus = { supported: boolean; phase: string; message?: string; running?: boolean };
+const localPhase = (phase: string) =>
+  ({
+    not_installed: L("Non installé", "Not installed"),
+    runtime: L("Installation du moteur Piper…", "Installing Piper engine…"),
+    voice: L("Téléchargement et vérification de la voix…", "Downloading and verifying voice…"),
+    ready: L("Piper local est prêt", "Local Piper is ready"),
+    error: L(
+      "Installation interrompue ; vous pouvez réessayer",
+      "Installation interrupted; you can retry",
+    ),
+  })[phase] ?? phase;
 type Voice = { engine: string; voice: string; language: string; remote?: boolean };
 type Health = {
   remoteProvider?: string;
@@ -56,7 +74,15 @@ async function binary(path: string, init: RequestInit = {}) {
   return response;
 }
 export function AudiobookTTS({ settingsOnly = false }: { settingsOnly?: boolean }) {
-  const [settings, setSettings] = useState<Settings>({ enabled: false, url: "", hasToken: false });
+  const [settings, setSettings] = useState<Settings>({
+    enabled: false,
+    url: "",
+    hasToken: false,
+    mode: "local",
+    voice: "fr_FR-siwis-medium",
+  });
+  const [local, setLocal] = useState<LocalStatus>();
+  const installing = local?.phase === "runtime" || local?.phase === "voice";
   const [token, setToken] = useState("");
   const [open, setOpen] = useState(settingsOnly);
   const [health, setHealth] = useState<Health>();
@@ -84,7 +110,8 @@ export function AudiobookTTS({ settingsOnly = false }: { settingsOnly?: boolean 
     let live = true;
     apiFetch<Settings>(base + "/settings")
       .then((s) => {
-        if (live) setSettings(s);
+        if (live)
+          setSettings({ ...s, mode: s.mode ?? "external", voice: s.voice ?? "fr_FR-siwis-medium" });
       })
       .catch((e) => {
         if (live) setError(String(e));
@@ -93,6 +120,24 @@ export function AudiobookTTS({ settingsOnly = false }: { settingsOnly?: boolean 
       live = false;
     };
   }, [open]);
+  useEffect(() => {
+    if (!open || !settingsOnly) return;
+    let live = true;
+    const load = () =>
+      apiFetch<LocalStatus>(base + "/local")
+        .then((value) => {
+          if (live) setLocal(value);
+        })
+        .catch((e) => {
+          if (live) setError(String(e));
+        });
+    void load();
+    const timer = installing ? setInterval(() => void load(), 2000) : undefined;
+    return () => {
+      live = false;
+      if (timer) clearInterval(timer);
+    };
+  }, [open, settingsOnly, installing]);
   useEffect(
     () => () => {
       if (objectURL.current) URL.revokeObjectURL(objectURL.current);
@@ -126,6 +171,8 @@ export function AudiobookTTS({ settingsOnly = false }: { settingsOnly?: boolean 
           : "",
     );
     await refresh();
+    if (settingsOnly && settings.mode === "local")
+      setLocal(await apiFetch<LocalStatus>(base + "/local"));
   }
   // Poll only an opened, explicitly connected panel while a job is active.
   useEffect(() => {
@@ -162,8 +209,8 @@ export function AudiobookTTS({ settingsOnly = false }: { settingsOnly?: boolean 
       <h3 className="font-semibold">{L("Conversion EPUB en audio", "EPUB to audio conversion")}</h3>
       <p className="text-sm text-fg-muted">
         {L(
-          "Worker facultatif. Importez uniquement des EPUB que vous êtes autorisé à convertir. Les voix produites sont synthétiques.",
-          "Optional worker. Import only EPUBs you are authorized to convert. Generated voices are synthetic.",
+          "Piper local ou serveur externe facultatif. Importez uniquement des EPUB que vous êtes autorisé à convertir. Les voix produites sont synthétiques.",
+          "Optional local Piper or external server. Import only EPUBs you are authorized to convert. Generated voices are synthetic.",
         )}
       </p>
       {settingsOnly && (
@@ -172,6 +219,17 @@ export function AudiobookTTS({ settingsOnly = false }: { settingsOnly?: boolean 
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
+              if (settings.mode === "local") {
+                setLocal(
+                  await apiFetch<LocalStatus>(base + "/local", {
+                    method: "POST",
+                    body: JSON.stringify({ voice: settings.voice }),
+                  }),
+                );
+                setSettings(await apiFetch<Settings>(base + "/settings"));
+                setHealth(undefined);
+                return;
+              }
               setSettings(
                 await apiFetch<Settings>(base + "/settings", {
                   method: "PUT",
@@ -183,47 +241,168 @@ export function AudiobookTTS({ settingsOnly = false }: { settingsOnly?: boolean 
             });
           }}
         >
-          <label className="flex gap-2">
-            <input
-              type="checkbox"
-              checked={settings.enabled}
-              onChange={(e) => setSettings({ ...settings, enabled: e.target.checked })}
-            />
-            {L("Activer le worker", "Enable worker")}
-          </label>
           <label className="block">
-            URL
-            <input
+            {L("Emplacement du moteur", "Engine location")}
+            <select
               className={field}
-              value={settings.url}
-              placeholder="http://audiobook-tts:8080"
-              onChange={(e) => setSettings({ ...settings, url: e.target.value })}
-            />
+              value={settings.mode ?? "external"}
+              disabled={busy || installing}
+              onChange={(e) => {
+                setSettings({ ...settings, mode: e.target.value as "local" | "external" });
+                setHealth(undefined);
+              }}
+            >
+              <option value="local">
+                {L("Piper local — géré par Remix", "Local Piper — managed by Remix")}
+              </option>
+              <option value="external">{L("Serveur externe", "External server")}</option>
+            </select>
           </label>
-          <label className="block">
-            {L("Jeton du worker", "Worker token")}
-            <input
-              className={field}
-              type="password"
-              autoComplete="new-password"
-              value={token}
-              placeholder={settings.hasToken ? L("Déjà enregistré", "Already saved") : ""}
-              onChange={(e) => setToken(e.target.value)}
-            />
-          </label>
-          <Button type="submit" disabled={busy}>
-            {L("Enregistrer", "Save")}
-          </Button>
-          <p className="text-sm text-fg-muted">
-            {L(
-              "Le jeton reste côté serveur. Pour une machine distante, utilisez HTTPS. Les moteurs, voix, quotas et autorisations d'API distante se configurent dans la stack du worker.",
-              "The token stays server-side. Use HTTPS for a remote machine. Engines, voices, quotas and remote API permission are configured in the worker stack.",
-            )}
-          </p>
+          {settings.mode === "local" ? (
+            <>
+              <p className="text-sm text-fg-muted">
+                {L(
+                  "Remix installe Piper et la voix dans son stockage. Aucun conteneur supplémentaire ni accès Docker requis. Téléchargement initial nécessaire ; les textes restent sur ce serveur. Une voix occupe environ 61 Mio, auxquels s'ajoute le moteur.",
+                  "Remix installs Piper and the voice in its storage. No extra container or Docker access required. An initial download is needed; text stays on this server. Each voice uses about 61 MiB, plus the engine.",
+                )}
+              </p>
+              <label className="block">
+                {L("Voix à installer", "Voice to install")}
+                <select
+                  className={field}
+                  value={settings.voice ?? "fr_FR-siwis-medium"}
+                  disabled={busy || installing}
+                  onChange={(e) => setSettings({ ...settings, voice: e.target.value })}
+                >
+                  <option value="fr_FR-siwis-medium">Français — Siwis</option>
+                  <option value="en_US-lessac-medium">English — Lessac</option>
+                </select>
+              </label>
+              <p className="text-sm">
+                {L(
+                  "Vérifiez les conditions de la voix choisie. Sa fiche est téléchargée avec le modèle.",
+                  "Review the chosen voice terms. Its model card is downloaded with the model.",
+                )}
+              </p>
+              <a
+                className="text-sm underline"
+                href={`https://huggingface.co/rhasspy/piper-voices/blob/main/${settings.voice === "en_US-lessac-medium" ? "en/en_US/lessac/medium" : "fr/fr_FR/siwis/medium"}/MODEL_CARD`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {L("Fiche et licence de la voix", "Voice model card and license")}
+              </a>
+              {local && (
+                <p role="status">
+                  {localPhase(local.phase)}
+                  {local.message ? ` : ${local.message}` : ""}
+                </p>
+              )}
+              {local && !local.supported && (
+                <p>
+                  {L(
+                    "Le mode local nécessite Linux. Utilisez le serveur externe sur cette plateforme.",
+                    "Local mode requires Linux. Use an external server on this platform.",
+                  )}
+                </p>
+              )}
+              <Button
+                className="mr-2"
+                type="submit"
+                disabled={
+                  busy || installing || local?.supported === false || local?.running === true
+                }
+              >
+                {L("Installer et activer Piper", "Install and enable Piper")}
+              </Button>
+              {local?.running && (
+                <p className="text-sm">
+                  {L(
+                    "Désactivez le moteur avant d'installer une autre voix. Les conversions sont conservées.",
+                    "Disable the engine before installing another voice. Conversions are preserved.",
+                  )}
+                </p>
+              )}
+              {settings.enabled && (
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      setSettings(
+                        await apiFetch<Settings>(base + "/settings", {
+                          method: "PUT",
+                          body: JSON.stringify({ enabled: false }),
+                        }),
+                      );
+                      setLocal(await apiFetch<LocalStatus>(base + "/local"));
+                      setHealth(undefined);
+                    })
+                  }
+                >
+                  {L("Désactiver et arrêter", "Disable and stop")}
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <label className="flex gap-2">
+                <input
+                  type="checkbox"
+                  checked={settings.enabled}
+                  onChange={(e) => setSettings({ ...settings, enabled: e.target.checked })}
+                />
+                {L("Activer le worker", "Enable worker")}
+              </label>
+              <label className="block">
+                URL
+                <input
+                  className={field}
+                  value={settings.url}
+                  placeholder="http://audiobook-tts:8080"
+                  onChange={(e) => setSettings({ ...settings, url: e.target.value })}
+                />
+              </label>
+              <label className="block">
+                {L("Jeton du worker", "Worker token")}
+                <input
+                  className={field}
+                  type="password"
+                  autoComplete="new-password"
+                  value={token}
+                  placeholder={settings.hasToken ? L("Déjà enregistré", "Already saved") : ""}
+                  onChange={(e) => setToken(e.target.value)}
+                />
+              </label>
+              <Button type="submit" disabled={busy}>
+                {L("Enregistrer", "Save")}
+              </Button>
+              <p className="text-sm text-fg-muted">
+                {L(
+                  "Le jeton reste côté serveur. Pour une machine distante, utilisez HTTPS. Les moteurs, voix, quotas et autorisations d'API distante se configurent dans la stack du worker.",
+                  "The token stays server-side. Use HTTPS for a remote machine. Engines, voices, quotas and remote API permission are configured in the worker stack.",
+                )}
+              </p>
+              <p className="text-sm">
+                {L(
+                  "Utilisez le worker compatible Remix fourni sur GitHub. Un serveur Piper brut ou Wyoming n'expose pas cette API EPUB.",
+                  "Use the Remix-compatible worker provided on GitHub. A raw Piper or Wyoming server does not expose this EPUB API.",
+                )}{" "}
+                <a
+                  className="underline"
+                  href="https://github.com/Remix-Media/Ether-Remix/tree/main/workers/audiobook-tts"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {L("Compose et documentation", "Compose and documentation")}
+                </a>
+              </p>
+            </>
+          )}
         </form>
       )}
-      <Button disabled={busy || !settings.enabled} onClick={() => void run(connect)}>
-        {L("Tester et charger le worker enregistré", "Test and load saved worker")}
+      <Button disabled={busy || !settings.enabled || installing} onClick={() => void run(connect)}>
+        {L("Tester et préparer la conversion", "Test and prepare conversion")}
       </Button>
       {!settings.enabled && (
         <p>

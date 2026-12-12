@@ -32,8 +32,8 @@ export const REMIX_UPDATES = [
     title: ["Conversion EPUB en audio", "EPUB to audio conversion"],
     items: [
       [
-        "Un worker Docker facultatif convertit les EPUB par segments, avec reprise, priorité par chapitre, préécoute, nouvelle version par voix et export M4B. Connectez-le dans Sources > Livres audio ; le panneau de conversion est aussi accessible dans Contenus, Lecture et Activité.",
-        "An optional Docker worker converts EPUBs in segments with resume, chapter priority, voice preview, per-voice versions and M4B export. Connect it under Sources > Audiobooks; the conversion panel is also available in Content, Playback and Activity.",
+        "Installez et activez Piper local depuis Sources > Livres audio : moteur privé et voix téléchargés par Remix, sans Docker supplémentaire. Le mode serveur externe reste disponible avec un Compose prêt à adapter. Conversion progressive, reprise, priorité par chapitre, préécoute et export M4B dans Contenus, Lecture et Activité.",
+        "Install and enable local Piper under Sources > Audiobooks: Remix downloads the private engine and voices without another Docker container. External server mode remains available with a Compose template. Progressive conversion, resume, chapter priority, preview and M4B export are available in Content, Playback and Activity.",
       ],
       [
         "Piper fonctionne sur CPU ; Kokoro est optionnel. Les API distantes exigent l'activation dans la stack, un consentement pour le texte et des plafonds estimatifs configurés. La synchronisation du texte suit les segments, pas chaque mot.",

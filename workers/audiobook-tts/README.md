@@ -4,12 +4,33 @@
 
 Worker Docker facultatif, indépendant du serveur Ether, réservé aux EPUB que vous êtes autorisé à convertir. Piper fonctionne sur CPU ; aucun LLM ni GPU n'est nécessaire. L'interface d'administration se trouve dans Sources > Livres audio, puis Contenus > Livres audio, Lecture > Audio et Activité > Écoute. Les conversions et fichiers sont réservés aux administrateurs de Remix. Ils ne constituent pas une bibliothèque partagée automatiquement avec les utilisateurs.
 
+## Piper local : installation depuis Remix
+
+Dans **Sources > Livres audio**, choisissez **Piper local — géré par Remix**, sélectionnez une voix, consultez sa fiche et cliquez sur **Installer et activer Piper**. La progression distingue l'installation du moteur et le téléchargement de la voix. Le bouton **Tester et préparer la conversion** démarre ensuite le moteur ; les conversions se pilotent dans les panneaux habituels. Aucun Dockge, socket Docker, privilège root ou conteneur supplémentaire n'est nécessaire.
+
+Les images Docker Remix incluent Python 3, venv et les bibliothèques système nécessaires. Le moteur Piper et ses dépendances Python sont installés à la demande depuis PyPI dans un environnement privé ; les voix proviennent du catalogue Piper et leur taille et SHA-256 sont vérifiés. Les fiches des voix restent à côté des modèles. Les fichiers sont conservés dans `audiobook-tts/` sous le répertoire de données Remix : `runtime/`, `voices/`, `app/` et `data/`. Prévoir de l'espace pour le moteur, environ 61 Mio par voix et jusqu'à 4 Gio pour les conversions.
+
+Pour le binaire natif, ce mode nécessite **Linux avec Python 3, le module venv et FFmpeg** (le FFmpeg livré à côté du binaire Remix est utilisé). Si ce prérequis manque ou si aucun paquet binaire Piper n'existe pour la plateforme, l'installation affiche une erreur et reste réessayable ; elle n'installe aucun paquet système avec sudo. Windows et macOS utilisent actuellement le worker externe. Le mode local ne fournit pas Kokoro ni les API payantes.
+
+Le processus privé utilise un socket Unix dans un dossier temporaire 0700, un secret éphémère et aucun port TCP. Deux threads de calcul sont configurés, une synthèse s'exécute à la fois, le processus a une priorité réduite et un plafond d'espace mémoire virtuel de 3 Gio ; ce ne sont pas des limites cgroup indépendantes du serveur. Le modèle est libéré après 60 secondes sans synthèse. Désactiver le mode arrête le processus et annule une installation en cours sans effacer les voix ou conversions ; le travail local interrompu reprend au prochain démarrage du moteur. Pour ajouter une autre voix, désactivez d'abord le moteur puis relancez l'installation avec cette voix.
+
+Aucun téléchargement ni processus ne démarre lorsque la fonction est désactivée. Le routage Remix est utilisé pour les modèles ; PyPI et `files.pythonhosted.org` doivent partager le même routage pour l'installation Python, faute de quoi elle échoue explicitement. Les réglages pip personnels ne sont pas importés et les protections réseau ne sont pas désactivées.
+
+## Serveur externe : Compose compatible Remix
+
+Un Piper CLI ou serveur Wyoming seul n'expose pas l'API EPUB attendue. Le worker fourni ajoute cette API, l'authentification, les segments persistants et l'export ; ce n'est pas une compatibilité universelle avec tous les serveurs Piper. Le mode API Speech compatible concerne les moteurs distants configurés **dans ce worker**, pas une URL Wyoming saisie directement dans Remix.
+
+Récupérez le dépôt, ouvrez `workers/audiobook-tts/`, copiez `.env.example` vers `.env`, renseignez un secret aléatoire (`openssl rand -hex 32`), puis utilisez [compose.yaml](compose.yaml). Par exemple, avec Docker Compose : `docker compose up -d --build`. Dockge est une possibilité, pas une dépendance du produit. Le build utilise le Dockerfile et les sources de ce dossier.
+
+Le Compose conserve les voix dans le volume `tts-voices` et télécharge FR Siwis et EN Lessac au premier démarrage, avec contrôle SHA-256 et conservation des fiches. Consultez leurs conditions avant de les utiliser : [Siwis](https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD), [Lessac](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/lessac/medium/MODEL_CARD). Ajustez `TTS_INSTALL_VOICES` pour limiter les téléchargements. Pour vos propres modèles, utilisez `TTS_INSTALL_VOICES: ""` et remplacez le volume `/voices` par votre dossier monté en lecture seule.
+
+
 ## Installation
 
 Déployez `compose.yaml` par votre gestionnaire de stacks (Dockge-Enhanced sur l'infrastructure concernée). Vérifiez les ports déjà écoutés, publiés et réservés avant toute publication. Par défaut, aucun port hôte n'est publié : reliez Remix et le worker à un réseau privé commun. Pour une machine distante, utilisez un reverse proxy HTTPS et conservez l'authentification Bearer ; ne désactivez pas la validation TLS.
 
 1. Définissez `TTS_TOKEN` avec un secret aléatoire d'au moins 32 caractères, hors Git.
-2. Placez les modèles Piper `.onnx` et leur `.onnx.json` dans `voices/`, monté en lecture seule. Téléchargez-les depuis le catalogue officiel [Piper voices](https://huggingface.co/rhasspy/piper-voices), après vérification de leur fiche et licence. Exemples FR/EN : `fr_FR-siwis-medium`, `en_US-lessac-medium`. Le worker ne télécharge pas de voix Piper automatiquement.
+2. Le Compose prépare les voix automatiquement ; consultez la section ci-dessus pour vos propres modèles.
 3. Dans Sources > Livres audio, activez le worker, saisissez son URL (`http://audiobook-tts:8080` sur un réseau Docker privé) et son jeton, puis enregistrez et testez. Le jeton est chiffré par le magasin de secrets de Remix et n'est pas retourné au navigateur. Un changement d'URL exige un nouveau jeton.
 4. Ouvrez le panneau de conversion, chargez le worker, choisissez une voix et importez un EPUB (25 MiB maximum). La préécoute crée une petite tâche avec un texte fixe FR/EN.
 
@@ -31,7 +52,7 @@ Le Compose borne le worker à 2 CPU, 2 GiB de RAM et 128 processus. Il fonctionn
 
 `TTS_CACHE_DAYS=30` supprime les tâches terminées et leurs fichiers après ce délai sans mise à jour ; `0` désactive le nettoyage automatique. Les tâches en erreur ou en pause restent conservées. L'API `DELETE /jobs/{id}` permet leur suppression explicite, sauf pendant une synthèse. Le plafond de 100 tâches évite une file illimitée. La réservation cumulative des API n'est jamais effacée par le nettoyage. Sauvegardez le volume `/data` avec une sauvegarde cohérente SQLite.
 
-Aucun worker n'est lancé dans Ether. Aucun appel périodique distant n'est effectué tant que le panneau n'a pas été connecté explicitement ; le rafraîchissement de 5 secondes ne concerne que les conversions actives du panneau ouvert.
+Remix démarre uniquement le processus local géré ; le déploiement externe démarre son propre worker. Aucun appel périodique distant n'est effectué tant que le panneau n'a pas été connecté explicitement ; le rafraîchissement de 5 secondes ne concerne que les conversions actives du panneau ouvert.
 
 ## API distante compatible OpenAI
 
@@ -83,3 +104,8 @@ Mesurées le 12 décembre 2026 dans le worker Docker, limité à 2 CPU et 3 GiB,
 | piper | en_US-lessac-medium | 3.31 | 2.40 | 4.54× | 253 |
 | kokoro | ff_siwis | 13.81 | 6.08 | 2.14× | 1853 |
 | kokoro | af_heart | 12.53 | 6.55 | 2.00× | 1753 |
+
+Le mode local et le mode externe conservent des files indépendantes. Changer de mode ne déplace ni ne supprime les conversions. Après une évolution du code du moteur embarqué, réutilisez le bouton d'installation pour actualiser les fichiers privés ; les voix vérifiées et conversions sont conservées.
+
+![Piper local](../../docs/assets/screenshots/piper-local-fr.png)
+![Serveur externe et Compose](../../docs/assets/screenshots/piper-external-fr.png)

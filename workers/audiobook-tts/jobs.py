@@ -1,5 +1,6 @@
 """One synthesis lane, durable segments and conservative remote reservations."""
 
+import gc
 import json
 import hashlib
 import math
@@ -282,13 +283,20 @@ class Jobs:
 
     def run(self):
         cleaned = 0
+        last_work = time.monotonic()
         while not self.stop.is_set():
             if time.time() - cleaned > 3600:
                 self.cleanup()
                 cleaned = time.time()
             if not self.process_one():
+                if time.monotonic() - last_work > 60 and self.engines.loaded is not None:
+                    self.engines.loaded = None
+                    self.engines.key = None
+                    gc.collect()
                 self.wake.wait(2)
                 self.wake.clear()
+            else:
+                last_work = time.monotonic()
 
     def cleanup(self):
         days = int(os.getenv("TTS_CACHE_DAYS", "30"))

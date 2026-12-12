@@ -27,12 +27,54 @@ func (a *App) pseAudiobookTTSAPI(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "audiobook_tts", "message": message}})
 	}
+	if (path == "/local" && r.Method == "POST") || (path == "/settings" && r.Method == "PUT") {
+		a.audiobookLocalMu.Lock()
+		defer a.audiobookLocalMu.Unlock()
+	}
+	if path == "/local" {
+		w.Header().Set("Content-Type", "application/json")
+		if a.audiobookLocal == nil {
+			fail(503, "moteur local indisponible")
+			return
+		}
+		if r.Method == "POST" {
+			var input struct {
+				Voice string `json:"voice"`
+			}
+			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&input) != nil {
+				fail(400, "voix invalide")
+				return
+			}
+			if err := a.audiobookLocal.Install(input.Voice); err != nil {
+				fail(409, err.Error())
+				return
+			}
+			if err := s.Save(ctx, audiobooktts.Settings{Enabled: true, Mode: "local", Voice: input.Voice}); err != nil {
+				a.audiobookLocal.Stop()
+				fail(500, "configuration non enregistrée")
+				return
+			}
+			w.WriteHeader(http.StatusAccepted)
+		} else if r.Method != "GET" {
+			w.WriteHeader(405)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(a.audiobookLocal.Status())
+		return
+	}
 	if path == "/settings" {
 		if r.Method == "PUT" {
 			var c audiobooktts.Settings
 			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&c) != nil {
 				fail(400, "configuration invalide")
 				return
+			}
+			if c.Enabled && c.Mode == "local" {
+				fail(400, "utilisez Installer et activer Piper")
+				return
+			}
+			if a.audiobookLocal != nil {
+				a.audiobookLocal.Stop()
 			}
 			if err := s.Save(ctx, c); err != nil {
 				fail(400, err.Error())
@@ -61,6 +103,19 @@ func (a *App) pseAudiobookTTSAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client := *egress.Client(egress.CapMetadata, 35*time.Second)
+	if c.Mode == "local" {
+		if a.audiobookLocal == nil {
+			fail(503, "moteur local indisponible")
+			return
+		}
+		var transport *http.Transport
+		c, transport, err = a.audiobookLocal.Ensure(ctx)
+		if err != nil {
+			fail(409, err.Error())
+			return
+		}
+		client.Transport = transport
+	}
 	if strings.HasSuffix(path, "/export") {
 		client.Timeout = 31 * time.Minute
 	}
