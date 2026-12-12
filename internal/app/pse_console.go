@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/animemap"
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
@@ -41,6 +42,7 @@ import (
 // pseRuntime regroupe l'état des ajouts PSE d'une instance d'App, sans
 // ajouter de champ à la structure d'Ether.
 type pseRuntime struct {
+	animeMap           atomic.Pointer[animemap.Service]
 	bookMetadataOnce   sync.Once
 	bookMetadata       *audiobookmetadata.Service
 	associationPending atomic.Bool
@@ -366,6 +368,10 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 	m["pse"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/audiobook-metadata/") {
 			a.pseAudiobookMetadataAPI(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/anime-metadata/") {
+			a.pseAnimeMetadataAPI(w, r)
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/books/") {

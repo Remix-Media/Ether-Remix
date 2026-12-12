@@ -57,6 +57,7 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 ### <img src="docs/assets/icons/movie.svg" width="24" height="24" alt=""> Regarder selon vos préférences
 
 - **Films, séries, animés, concerts et spectacles** : un catalogue commun dans vos applications habituelles.
+- **Animés** : correspondances détaillées Anime-Lists facultatives et diagnostic par épisode. [Guide](docs/pse/ANIME.fr.md).
 - **Langues et qualité** : VF, VFF, VFQ, MULTi, exceptions VOSTFR ; profils par bibliothèque ou collection, résolution, codecs, HDR et taille.
 - **Catalogue filtré** : mode "lisible uniquement", bibliothèques Alkodiques et règles de visibilité propres à chaque bibliothèque.
 - **Sous-titres** : recherche de fichiers existants avec [SubSense](docs/pse/SUBSENSE.fr.md) ou [Addic7ed](docs/pse/ADDIC7ED.fr.md), sources externes et traduction française facultative avec [SubMaker](docs/pse/SUBMAKER.fr.md).

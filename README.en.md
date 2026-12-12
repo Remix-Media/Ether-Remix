@@ -56,6 +56,7 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 ### <img src="docs/assets/icons/movie.svg" width="24" height="24" alt=""> Watch your way
 
 - **Movies, shows, anime, concerts and stage performances**: one catalogue in the applications you already use.
+- **Anime**: optional detailed Anime-Lists mappings and per-episode diagnostics. [Guide](docs/pse/ANIME.en.md).
 - **Languages and quality**: VF, VFF, VFQ, MULTi and VOSTFR exceptions; profiles per library or collection, resolution, codecs, HDR and size.
 - **Filtered catalogues**: "playable only" mode, Alkodiques libraries and visibility rules for each library.
 - **Subtitles**: search existing files with [SubSense (FR)](docs/pse/SUBSENSE.fr.md) or [Addic7ed](docs/pse/ADDIC7ED.en.md), external providers and optional French translation with [SubMaker](docs/pse/SUBMAKER.en.md).

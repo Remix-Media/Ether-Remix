@@ -38,6 +38,18 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-12-anime-explicit-mappings",
+    version: "0.2.37-remix.208.1",
+    date: "2026-12-12",
+    title: ["Correspondances détaillées des animés", "Detailed anime episode mappings"],
+    items: [
+      [
+        "Une option dans Contenus > Animes exploite les règles par épisode du cache Anime-Lists existant. Les correspondances ambiguës ou regroupant plusieurs épisodes sont refusées. Un diagnostic ciblé est disponible en mode Expert.",
+        "An option in Content > Anime uses per-episode rules from the existing Anime-Lists cache. Ambiguous and combined episodes are rejected. Expert mode provides targeted diagnostics.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-10-collection-migration-origins",
     version: "0.2.37-remix.207.1",
     date: "2026-12-10",

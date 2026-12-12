@@ -1,3 +1,4 @@
+import { AnimeMetadata } from "./AnimeMetadata";
 import { AudiobookMetadata } from "./AudiobookMetadata";
 import { Subsense } from "./Subsense";
 import { HydranosHelp } from "./HydranosHelp";
@@ -543,15 +544,21 @@ function PseSettings() {
                 </>
               ) : null}
               {content === "animes" ? (
-                <p className="text-sm text-fg-muted">
-                  {L(
-                    "Les animés utilisent vos critères de langue habituels. Les addons Stremio se configurent dans Sources.",
-                    "Anime uses your usual language criteria. Configure Stremio addons in Sources.",
-                  )}{" "}
-                  <Link className="underline" to="/remix/sources?source=stremio">
-                    {L("Gérer les sources Stremio", "Manage Stremio sources")}
-                  </Link>
-                </p>
+                <>
+                  {current.features
+                    .filter((f) => f.id === "animemetadata")
+                    .map((f) => renderFeature(f))}
+                  <AnimeMetadata expert={mode === "expert"} />
+                  <p className="text-sm text-fg-muted">
+                    {L(
+                      "Les animés utilisent vos critères de langue habituels. Les addons Stremio se configurent dans Sources.",
+                      "Anime uses your usual language criteria. Configure Stremio addons in Sources.",
+                    )}{" "}
+                    <Link className="underline" to="/remix/sources?source=stremio">
+                      {L("Gérer les sources Stremio", "Manage Stremio sources")}
+                    </Link>
+                  </p>
+                </>
               ) : null}
               {content !== "musique" && content !== "livres-audio" ? <JukeboxQuickSetup /> : null}
               {content !== "musique" && content !== "livres-audio"
