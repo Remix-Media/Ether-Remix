@@ -28,7 +28,7 @@ func (a *App) localAudiobookLibraryAllowed(ctx context.Context, lib core.Library
 // only the host can bind scanned files to playable item keys.
 func localAudiobookManifest(root localmedia.Root) []byte {
 	raw, _ := json.Marshal(map[string]any{
-		"id": localmedia.AudiobookPluginID(root.ID), "version": "1.0.0", "name": root.Name,
+		"id": localmedia.AudiobookPluginID(root.ID), "version": "1.1.0", "name": root.Name,
 		"ether": map[string]any{"protocol": 1, "kind": "content", "summary": "Livres audio locaux",
 			"runtime":      map[string]any{"kind": "hosted", "entry": "dist/plugin.js"},
 			"capabilities": []string{"catalog_provider", "kind_resolver"},
@@ -36,7 +36,7 @@ func localAudiobookManifest(root localmedia.Root) []byte {
 				"key": "audiobooks", "label": "Livres audio", "media": "audiobook",
 				"library": map[string]any{"name": root.Name},
 				"levels":  []any{map[string]any{"key": "book", "label": "Livre", "role": "audiobook", "container": true}, map[string]any{"key": "part", "label": "Partie", "role": "track", "playable": true}},
-				"fields":  []any{map[string]any{"key": "durationSec", "type": "duration", "label": "Durée"}},
+				"fields":  pseAudiobookFields(),
 				"sync":    map[string]any{"mode": "push"},
 			}}},
 		},
@@ -50,7 +50,7 @@ func (a *App) publishLocalAudiobooks(ctx context.Context, root localmedia.Root, 
 		return errors.New("catalogue de plugins indisponible")
 	}
 	id := localmedia.AudiobookPluginID(root.ID)
-	if _, err := rt.mgr.Get(ctx, id); errors.Is(err, plugins.ErrNotFound) {
+	if record, err := rt.mgr.Get(ctx, id); errors.Is(err, plugins.ErrNotFound) || (err == nil && record.Version == "1.0.0") {
 		preview, err := rt.mgr.PreviewInstall(ctx, plugins.Source{Kind: "studio", Manifest: localAudiobookManifest(root), Files: map[string][]byte{"dist/plugin.js": []byte(`globalThis.handle = function(req) { return {status:200,headers:{"Content-Type":"application/json"},body:req.path.includes("resolve") ? {sources:[]} : {items:[],status:"ok"}}; };`)}})
 		if err != nil {
 			return err
@@ -62,6 +62,9 @@ func (a *App) publishLocalAudiobooks(ctx context.Context, root localmedia.Root, 
 		return err
 	}
 	items := localmedia.AudiobookItems(files)
+	if err := a.pseEnrichLocalBooks(ctx, root.ID, items); err != nil {
+		return err
+	}
 	for start := 0; start < len(items); start += 100 {
 		end := min(start+100, len(items))
 		if _, err := rt.pluginitems.KindUpsert(ctx, id, "audiobooks", items[start:end]); err != nil {
@@ -105,4 +108,12 @@ func (a *App) openLocalAudiobook(ctx context.Context, viewer *core.Viewer, key c
 	}
 	source := &localmedia.Source{File: file, Meta: meta, ID: "remix-local-book:" + strconv.FormatInt(id, 10)}
 	return &frontend.KindMedia{ReaderAt: source, Closer: source, MediaSource: source, Size: meta.Size, MIME: meta.MIME, Name: meta.Name, Duration: time.Duration(meta.Duration) * time.Second, Release: core.Release{ID: source.ID, Name: meta.Name, Size: meta.Size, Indexer: "Livres audio locaux"}}, nil
+}
+
+func pseAudiobookFields() []any {
+	fields := []any{map[string]any{"key": "durationSec", "type": "duration", "label": "Durée"}}
+	for _, f := range []struct{ key, kind, label string }{{"asin", "string", "ASIN"}, {"authors", "people", "Auteurs"}, {"narrators", "people", "Narrateurs"}, {"language", "string", "Langue"}, {"publisher", "string", "Éditeur"}, {"genres", "strings", "Genres"}, {"series", "string", "Série"}, {"series_position", "string", "Tome"}} {
+		fields = append(fields, map[string]any{"key": f.key, "type": f.kind, "label": f.label})
+	}
+	return fields
 }

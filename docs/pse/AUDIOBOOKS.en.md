@@ -37,3 +37,45 @@ The button sends a book-level audiobook request. It does not choose a torrent/NZ
 Status refresh follows requests sent from Remix. If the remote history exceeds the read limit (2,000 entries without finding the tracked IDs), Remix reports the limit instead of inventing a status. `fulfilled` does not prove a local import. Mount the output directory in Remix and scan it as a local Audiobooks source.
 
 Switching services invalidates current selections and requires the new key; previous requests keep their originating service label. Deduplication is scoped to the instance and metadata provider identity. Requests are not automatically matched between ReadMeABook and Shelfmark.
+
+<a id="local-metadata"></a>
+## Local file metadata
+
+In **Content → Audiobooks**, enable and save **Audnexus** (off by default, `PSE_AUDIOBOOK_METADATA=off`). This optional provider enriches already scanned local M4B/MP3 files. Ether Books keeps its French Audible catalogue; ReadMeABook and Shelfmark keep their acquisition workflows. No Plex installation or extra container is required.
+
+1. Select a local book. "Automatically identify this book" uses an explicit ASIN or a title/author search. Without an ASIN, title, author, narrator and duration must agree with one unique result. Conflicting tags or known duration, and ambiguous editions prevent automatic assignment. Duration tolerance is the greater of one minute or 1%.
+2. When uncertain, search an edition or check its ASIN. Review author, narrator, duration, publisher and date. Check the confirmation and apply it to the selected local book. Print/ebook editions and unknown/foreign languages are not accepted as French audio editions.
+3. Expert mode can "Refresh this record" for the entered ASIN without bypassing provider backoff. "Remove match" restores descriptions derived from local files.
+
+Enrichment adds title, summary, cover, authors, narrators, language, genres, publisher, release date and series/order when available. Playback duration remains local. Book, part and library IDs do not change; resume, sharing and Plex/Jellyfin permissions retain their existing mechanisms. Matches belong to a root folder and a book; copies in different libraries are never merged.
+
+Additional scanner fields read `album_artist`/`artist`, `composer`/`narrator`, `asin`/`audible_asin` and `language`. Older scan results gain these tags on the next normal local scan. Enabling triggers no scan or global remote lookup. Identification and searches are targeted administrator actions; opening a page or running a normal scan never queries Audnexus. Files are never rewritten, renamed or downloaded. Disabling blocks new remote requests but preserves saved matches until explicitly removed.
+
+### Cache, network and outages
+
+Requests use region `fr` and retain only explicitly French audio records. `/books/search` provides searches and exact ASIN verification. During the audit, `/books/{ASIN}?region=fr` could return a cached `us` record; the regional search path was checked independently. Coverage depends on Audible and Audnexus and is not guaranteed complete.
+
+The persistent SQLite/PostgreSQL provider cache lasts seven days and retains at most 1,000 queries after a successful response. Only one network request runs at a time, at least one second apart; identical requests reuse cached results. Requests time out after 20 seconds; responses are limited to 2 MiB. Failures back off for five minutes. HTTP 429 also establishes a shared, persistent provider backoff across searches. Numeric and HTTP-date `Retry-After` values are honored, with a minimum one-minute pause. Saved metadata remains usable. Stale fallback results can be displayed but cannot create new matches.
+
+Queries transmit title/author or ASIN to the public provider, never local paths or audio. The client follows Ether `CapMetadata` routing, proxy and `safefetch` protections. No API key is required. Allowed covers come from `m.media-amazon.com` through normal library artwork mechanisms. Cache statistics do not prove audio availability.
+
+### Chapters and limitations
+
+External chapters are not imported or substituted for embedded chapters. The real audit of ASIN `B00YN5VOVM` returned 27 chapters labeled `us` despite a `fr` request. This does not verify the edition of a local file. Multipart audio remains ordered local parts with resume per file.
+
+Missing or older tags can prevent automatic identification; use manual correction. ASIN never replaces a canonical key. Provider metadata cannot prove actual file language or content. This extension does not offer foreign-language metadata; existing catalogue entries and files remain usable.
+
+### Alternatives studied
+
+| Solution | Role and decision |
+| --- | --- |
+| [Audnexus](https://github.com/laxamentumtech/audnexus) / [API](https://audnex.us/) | Selected for regional searches, ASIN, narrators, duration and audio metadata. GPL-3.0 server; separately written Remix HTTP client with no copied code. Server defaults to 100 requests/minute, configurable by its operator; Remix stays at 60/minute maximum. |
+| [Audnexus.bundle](https://github.com/laxamentumtech/Audnexus.bundle) and [Docker Mod](https://github.com/linuxserver/docker-mods/tree/plex-audnexus) | Legacy Plex agents studied, not installed. The old djdembeck URL redirects to laxamentumtech. |
+| [Incipit](https://github.com/Healzangels/incipit-api) | Historical Audnexus fork visible in the web index, but inaccessible through Git and GitHub API on 12 December 2026. No dependency on an unverified service. |
+| [French Ether Books](https://github.com/Remix-Media/ether-plugin-books) | Already supplies Audible France catalogue metadata including ASIN and narrators; no duplicated catalogue or automatic merging with local files. |
+| [Audiobookshelf](https://github.com/advplyr/audiobookshelf) | Reference for tags and edition matching; its library/player functions are not duplicated. |
+| [ReadMeABook](https://github.com/kikootwo/ReadMeABook), [Shelfmark](https://github.com/calibrain/shelfmark) | Existing acquisition integrations. Enrichment does not invoke their requests, renaming or tag-writing operations. |
+
+Audnexus can be self-hosted with MongoDB; Redis and Audible device credentials serve some server features. Remix uses only the public API here and deploys none of those dependencies. Project source licenses do not provide a blanket license for publisher artwork and text; service terms still apply.
+
+Console screenshots: [options](../assets/screenshots/audiobook-options.jpg) and [manual correction](../assets/screenshots/audiobook-correction.jpg). The latter uses a synthetic silent file to verify the mechanism; it does not demonstrate identification of actual book content.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix — 2026-12-12
+
+- Livres audio locaux : métadonnées Audnexus françaises facultatives, identification ciblée, correction manuelle et cache persistant. Fichiers, identifiants et reprise conservés. [Guide FR](docs/pse/AUDIOBOOKS.fr.md#metadonnees-locales) · [English guide](docs/pse/AUDIOBOOKS.en.md#local-metadata).
+
 ## 0.3.8
 
 - **Memory:** Ether now sets an automatic soft memory limit at startup (90% of the container/cgroup limit when one exists, otherwise half of physical RAM, floor 1 GiB; logged with its source), so memory no longer climbs unbounded on small machines; set `GOMEMLIMIT` to override — it always wins.

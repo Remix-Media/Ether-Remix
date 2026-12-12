@@ -351,6 +351,7 @@ var Features = communityFields([]Feature{
 			{Key: "PSE_SEERRCATALOG_SEARCH_TOKEN", Kind: KindKey, Secret: true, Label: tx("Clé dédiée aux recherches", "Dedicated search token"), Help: tx("Copiez la clé du bloc Recherche via Remix dans SeerrCatalog (32 caractères minimum). Enregistrez ici, puis testez depuis SeerrCatalog.", "Copy the token from Search via Remix in SeerrCatalog (at least 32 characters). Save here, then test from SeerrCatalog.")},
 		},
 	},
+	{ID: "audiobookmetadata", Title: tx("Métadonnées des livres audio", "Audiobook metadata"), Description: tx("Audnexus : éditions françaises pour les livres audio locaux. L'identification reste ciblée ; aucune acquisition ni modification des fichiers.", "Audnexus: French editions for local audiobooks. Targeted identification; no acquisition or file changes."), Fields: []Field{{Key: "PSE_AUDIOBOOK_METADATA", Kind: KindToggle, Default: "off", Label: tx("Activer Audnexus", "Enable Audnexus"), Help: tx("Les recherches transmettent le titre/auteur ou l'ASIN au fournisseur public. Le cache dure sept jours.", "Searches send title/author or ASIN to the public provider. Results are cached for seven days.")}}},
 })
 
 func communityFields(features []Feature) []Feature {

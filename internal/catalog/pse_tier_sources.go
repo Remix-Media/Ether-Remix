@@ -7,6 +7,8 @@ package catalog
 func init() {
 	tierTouchSources = append(tierTouchSources, touchSource{table: "pse_local_files", column: "title_key", tierA: true}, touchSource{table: "pse_lang_exempt", column: "title_key", tierA: true})
 	tierUntouchedTables = append(tierUntouchedTables,
+		// Métadonnées audio : identifiants locaux/plugin, aucune clé de film ou série.
+		"pse_audiobook_metadata_cache", "pse_audiobook_metadata_matches",
 		"pse_music_access", "pse_music_credentials", "pse_ib_accounts", "pse_media_sources", "pse_media_shares", "pse_ibroadcast", "pse_ibroadcast_tracks", "pse_local_roots", "pse_music_owned",
 		// réglages par bibliothèque, sans clé de titre
 		"pse_library_options",

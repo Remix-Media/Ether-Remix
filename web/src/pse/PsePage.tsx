@@ -1,3 +1,4 @@
+import { AudiobookMetadata } from "./AudiobookMetadata";
 import { Subsense } from "./Subsense";
 import { HydranosHelp } from "./HydranosHelp";
 import { PeerStatus } from "./PeerStatus";
@@ -523,12 +524,24 @@ function PseSettings() {
                   { key: "series", fr: "Séries", en: "Shows" },
                   { key: "animes", fr: "Animes", en: "Anime" },
                   { key: "musique", fr: "Musique", en: "Music" },
+                  { key: "livres-audio", fr: "Livres audio", en: "Audiobooks" },
                   { key: "bibliotheques", fr: "Toutes les bibliothèques", en: "All libraries" },
                 ],
                 content,
                 "content",
                 L("Types de contenus", "Content types"),
               )}
+              {content === "livres-audio" ? (
+                <>
+                  {current.features
+                    .filter((f) => f.id === "audiobookmetadata")
+                    .map((f) => renderFeature(f))}
+                  <AudiobookMetadata
+                    enabled={saved?.PSE_AUDIOBOOK_METADATA === "on"}
+                    expert={mode === "expert"}
+                  />
+                </>
+              ) : null}
               {content === "animes" ? (
                 <p className="text-sm text-fg-muted">
                   {L(
@@ -540,13 +553,15 @@ function PseSettings() {
                   </Link>
                 </p>
               ) : null}
-              {content !== "musique" ? <JukeboxQuickSetup /> : null}
-              {content !== "musique"
+              {content !== "musique" && content !== "livres-audio" ? <JukeboxQuickSetup /> : null}
+              {content !== "musique" && content !== "livres-audio"
                 ? current.features
                     .filter((f) => f.id === "librarysort" || f.id === "jellyfinlatest")
                     .map((f) => renderFeature(f))
                 : null}
-              {content !== "musique" && mode === "expert" ? <XperienceImport /> : null}
+              {content !== "musique" && content !== "livres-audio" && mode === "expert" ? (
+                <XperienceImport />
+              ) : null}
               {content === "musique" ? (
                 <>
                   {viewNav(
@@ -567,7 +582,7 @@ function PseSettings() {
                     <MusicExplorer />
                   )}
                 </>
-              ) : (
+              ) : content !== "livres-audio" ? (
                 <ThemeLibraries
                   key={content}
                   preset={content === "animes" ? "anime" : undefined}
@@ -575,7 +590,7 @@ function PseSettings() {
                     content === "films" ? "movie" : content === "series" ? "show" : undefined
                   }
                 />
-              )}
+              ) : null}
             </>
           ) : null}
           {tab === "lecture" && view === "vostfr" ? <VostfrTitles /> : null}

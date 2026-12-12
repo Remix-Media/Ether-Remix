@@ -9,6 +9,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/identity"
+	"github.com/braedonsaunders/ether/internal/pse/audiobookmetadata"
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
 )
 
@@ -133,8 +134,38 @@ func TestLocalAudiobookCataloguePlaybackAndPrivacy(t *testing.T) {
 	if a.pluginsRT.kindCatalog.SkipResume(ctx, leaf.Key) {
 		t.Fatal("spoken audio lost resume")
 	}
+	var book core.KindItem
+	for _, it := range page.Items {
+		if it.Level == "book" {
+			book = it
+		}
+	}
+	metadata := audiobookmetadata.Book{ASIN: "B00YN5VOVM", Title: "Titre enrichi", Authors: []audiobookmetadata.Person{{Name: "Auteur"}}, Narrators: []audiobookmetadata.Person{{Name: "Narrateur"}}, Language: "french", Region: "fr", Duration: 6, Format: "unabridged"}
+	if err = a.audiobookMetadata().Save(ctx, audiobookmetadata.Seed{Root: roots[0].ID, ID: book.ID}, metadata); err != nil {
+		t.Fatal(err)
+	}
 	if err = l.Scan(ctx); err != nil {
 		t.Fatal(err)
+	}
+	enriched, _, err := a.pluginsRT.pluginitems.GetByExternal(ctx, plugin, "audiobooks", book.ID)
+	if err != nil || enriched.Key != book.Key || enriched.Title != "Titre enrichi" {
+		t.Fatal("enrichment changed identity or failed", err)
+	}
+	if _, err = a.openLocalAudiobook(denied, &core.User{ID: other}, leaf.Key); err == nil {
+		t.Fatal("enrichment changed sharing")
+	}
+	if err = a.audiobookMetadata().Remove(ctx, roots[0].ID, book.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = l.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	restored, _, err := a.pluginsRT.pluginitems.GetByExternal(ctx, plugin, "audiobooks", book.ID)
+	if err != nil || restored.Key != book.Key || restored.Title != book.Title {
+		t.Fatal("manual reset did not restore local metadata", err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, "Un livre", "chapitre 1.m4b")); err != nil || string(raw) != "spoken audio" {
+		t.Fatal("file changed")
 	}
 	again, _, err := a.pluginsRT.pluginitems.GetByExternal(ctx, plugin, "audiobooks", leaf.ID)
 	if err != nil || again.Key != leaf.Key {

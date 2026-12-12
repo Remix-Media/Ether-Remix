@@ -82,6 +82,7 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 
 - **Vos bibliothèques** : plugins dédiés ou fichiers locaux M4B et livres en plusieurs parties, avec partage et reprise d’écoute.
 - **Vos applications** : albums et pistes dans Plex, type livre audio dans Jellyfin.
+- **Métadonnées locales facultatives** : éditions françaises Audnexus, identification ciblée par ASIN ou indices concordants et correction manuelle, sans modifier les fichiers. [Guide](docs/pse/AUDIOBOOKS.fr.md#metadonnees-locales).
 - **Demandes facultatives** : recherche française et suivi avec ReadMeABook ou Shelfmark ; ces services gardent la gestion des téléchargements et le choix de la release. [Configuration](docs/pse/AUDIOBOOKS.fr.md).
 
 ### <img src="docs/assets/icons/plug.svg" width="24" height="24" alt=""> Réunir vos sources et préparer la lecture

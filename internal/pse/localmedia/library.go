@@ -48,6 +48,12 @@ type Root struct {
 	Kind   string             `json:"kind"`
 }
 type File struct {
+	Author         string `json:"author,omitempty"`
+	Narrator       string `json:"narrator,omitempty"`
+	ASIN           string `json:"asin,omitempty"`
+	Language       string `json:"language,omitempty"`
+	BookTagVersion int    `json:"bookTagVersion,omitempty"`
+
 	TitleKey   core.RatingKey `json:"titleKey,omitempty"`
 	ID         int64          `json:"id"`
 	RootID     string         `json:"rootId"`
@@ -276,7 +282,7 @@ func (l *Library) scanRoot(ctx context.Context, r Root) error {
 		id := ID(r.ID, path, base)
 		var raw string
 		var f File
-		if l.DB.QueryRowContext(ctx, "SELECT data FROM pse_local_files WHERE id=? AND root_id=? AND path=? AND size=? AND modified=?", id, r.ID, path, info.Size(), info.ModTime().UnixNano()).Scan(&raw) == nil && json.Unmarshal([]byte(raw), &f) == nil {
+		if l.DB.QueryRowContext(ctx, "SELECT data FROM pse_local_files WHERE id=? AND root_id=? AND path=? AND size=? AND modified=?", id, r.ID, path, info.Size(), info.ModTime().UnixNano()).Scan(&raw) == nil && json.Unmarshal([]byte(raw), &f) == nil && (r.Kind != "audiobook" || f.BookTagVersion >= 1) {
 			f.Path = path
 			files = append(files, f)
 			return nil
@@ -523,7 +529,7 @@ func probeFile(ctx context.Context, f *os.File, ext string) (File, error) {
 	if container == "alac" {
 		container = "m4a"
 	}
-	return File{Container: container, Codec: codec, Channels: channels, SampleRate: sampleRate, Name: tags["title"], Artist: tags["artist"], Album: tags["album"], Duration: int(d), Number: track, Disc: disc, MIME: mime}, nil
+	return File{Author: firstBookTag(tags, "album_artist", "albumartist", "album artist", "artist"), Narrator: firstBookTag(tags, "composer", "narrator"), ASIN: firstBookTag(tags, "asin", "audible_asin", "audible asin"), Language: tags["language"], BookTagVersion: 1, Container: container, Codec: codec, Channels: channels, SampleRate: sampleRate, Name: tags["title"], Artist: tags["artist"], Album: tags["album"], Duration: int(d), Number: track, Disc: disc, MIME: mime}, nil
 }
 
 // Limit untrusted metadata emitted by ffprobe.
@@ -534,4 +540,13 @@ func (b *probeOutput) Write(p []byte) (int, error) {
 		return 0, errors.New("métadonnées trop volumineuses")
 	}
 	return b.Buffer.Write(p)
+}
+
+func firstBookTag(tags map[string]string, keys ...string) string {
+	for _, key := range keys {
+		if value := strings.TrimSpace(tags[key]); value != "" {
+			return value
+		}
+	}
+	return ""
 }
