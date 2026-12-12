@@ -89,6 +89,7 @@ export function RemixSources({
   const [add, setAdd] = useState<{
     nonce: number;
     type: "stremio" | "site" | "newznab";
+    protocol?: "torrent" | "usenet";
     name?: string;
   } | null>(null);
   const stremioList = useRef<HTMLDivElement>(null);
@@ -114,6 +115,7 @@ export function RemixSources({
     setParams((p) => {
       const n = new URLSearchParams(p);
       n.set("source", target);
+      if (choice.type === "newznab" && choice.protocol) n.set("protocol", choice.protocol);
       n.delete("iptvSource");
       n.delete("new");
       if (choice.type === "iptv") n.set("new", choice.kind);
@@ -122,7 +124,7 @@ export function RemixSources({
     if (choice.type === "debrid") setDebridAdd({ nonce, kind: choice.kind });
     else if (choice.type === "usenet") setUsenetAdd(nonce);
     else if (choice.type === "prowlarr") setImporting(true);
-    else if (choice.type !== "iptv") setAdd({ nonce, type: choice.type });
+    else if (choice.type !== "iptv") setAdd({ nonce, ...choice });
   }
   return (
     <section className="space-y-5" aria-label={L("Gestion des sources", "Source management")}>
@@ -290,9 +292,23 @@ export function RemixSources({
         ) : null}
         {category === "indexeurs" ? (
           <>
-            <Button variant="outline" onClick={() => setImporting(true)}>
-              {L("Importer depuis Prowlarr", "Import from Prowlarr")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setImporting(true)}>
+                {L("Importer depuis Prowlarr", "Import from Prowlarr")}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => pick({ type: "newznab", protocol: "torrent" })}
+              >
+                {L("Ajouter un tracker Jackett", "Add a Jackett tracker")}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => pick({ type: "newznab", protocol: "usenet" })}
+              >
+                {L("Ajouter NZBHydra2", "Add NZBHydra2")}
+              </Button>
+            </div>
             <nav
               className="flex gap-2"
               aria-label={L("Protocoles des indexeurs", "Indexer protocols")}

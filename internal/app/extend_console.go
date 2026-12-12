@@ -129,7 +129,7 @@ func consolePages() []consolePage {
 				section("debrid", T("Debrid"), T("real-debrid realdebrid torbox alldebrid premiumize debrid-link debridlink offcloud torrent cached")),
 				section("usenet", T("Usenet"), T("nntp backfill connections")),
 				section("iptv", T("IPTV"), T("m3u xmltv playlist")),
-				section("indexers", T("Indexers"), T("newznab torznab torrent built-in sites definitions cardigann flaresolverr prowlarr stremio addon budget api")),
+				section("indexers", T("Indexers"), T("newznab torznab torrent built-in sites definitions cardigann flaresolverr prowlarr jackett nzbhydra2 hydra stremio addon budget api")),
 				section("stats", T("Stats"), T("quota price plan cost success speed plays failover")),
 			},
 		}},
@@ -261,7 +261,7 @@ func consoleCommands() []extend.Descriptor {
 		{id: "record-problem", label: T("Record a problem"), order: 10, meta: extend.CommandMeta{
 			Route: "/maintenance/logs?record=1", Keywords: T("support zip diagnostic capture")}},
 		{id: "add-indexer", label: T("Add an indexer"), order: 20, meta: extend.CommandMeta{
-			Route: "/sources/indexers", Keywords: T("newznab prowlarr")}},
+			Route: "/sources/indexers", Keywords: T("newznab torznab prowlarr jackett nzbhydra2")}},
 		{id: "add-usenet-provider", label: T("Add a Usenet provider"), order: 30, meta: extend.CommandMeta{
 			Route: "/sources/usenet", Keywords: T("nntp")}},
 		{id: "add-debrid-provider", label: T("Add a debrid provider"), order: 40, meta: extend.CommandMeta{

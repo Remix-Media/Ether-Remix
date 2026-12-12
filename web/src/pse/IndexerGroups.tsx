@@ -45,8 +45,8 @@ export function IndexerGroups(props: ComponentProps<typeof IndexerList>) {
       </Select>
       <p className="text-xs text-fg-muted">
         {L(
-          "Prowlarr : importez ses indexeurs avec le bouton ci-dessus. Jackett : ajoutez l’URL Torznab et la clé de chaque indexeur via Ajouter une source → Torznab. NZBHydra2 : ajoutez son URL API et sa clé comme indexeur Usenet/Newznab.",
-          "Prowlarr: import its indexers using the button above. Jackett: add each indexer’s Torznab URL and key via Add a source → Torznab. NZBHydra2: add its API URL and key as a Usenet/Newznab indexer.",
+          "Prowlarr : importez ses indexeurs avec le bouton ci-dessus. Jackett : utilisez Ajouter un tracker Jackett, puis collez son URL Torznab et votre clé API. Répétez pour chaque tracker ; aucun import automatique. NZBHydra2 : utilisez Ajouter NZBHydra2 avec son URL API et sa clé.",
+          "Prowlarr: import its indexers using the button above. Jackett: use Add a Jackett tracker, then paste its Torznab URL and your API key. Repeat for each tracker; no automatic import. NZBHydra2: use Add NZBHydra2 with its API URL and key.",
         )}
       </p>
       <IndexerList

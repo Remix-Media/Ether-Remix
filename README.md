@@ -145,6 +145,8 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 
 ## Sources et intégrations
 
+**Jackett et NZBHydra2** : en mode Expert, ouvrez Sources > Indexeurs. Utilisez **Ajouter un tracker Jackett** avec l’URL Torznab du tracker et la clé API Jackett (un ajout par tracker, sans import automatique), ou **Ajouter NZBHydra2** avec son URL API et sa clé. Les protocoles sont présélectionnés. Ces choix existent aussi dans **Ajouter une source** ; la recherche de réglages retrouve ces services par leur nom. Prowlarr conserve son import dédié.
+
 Les sources de catalogue décrivent les contenus ; une source de lecture fournit leur accès. Choisissez uniquement les intégrations utiles à votre installation.
 
 | Source ou service | Rôle et prérequis |

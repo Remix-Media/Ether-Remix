@@ -27,7 +27,7 @@
     "meta": {
       "route": "/sources/indexers",
       "keywords": {
-        "source": "newznab prowlarr"
+        "source": "newznab torznab prowlarr jackett nzbhydra2"
       }
     }
   },
@@ -1670,7 +1670,7 @@
             "source": "Indexers"
           },
           "keywords": {
-            "source": "newznab torznab torrent built-in sites definitions cardigann flaresolverr prowlarr stremio addon budget api"
+            "source": "newznab torznab torrent built-in sites definitions cardigann flaresolverr prowlarr jackett nzbhydra2 hydra stremio addon budget api"
           }
         },
         {

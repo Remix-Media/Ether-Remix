@@ -379,6 +379,7 @@ export function IndexerList({
   addRequest?: {
     nonce: number;
     type: "site" | "newznab" | "stremio" | "zilean";
+    protocol?: "torrent" | "usenet";
     name?: string;
   } | null;
   view?: PseIndexerView;
@@ -539,7 +540,10 @@ export function IndexerList({
           }
         : addRequest.type === "zilean"
           ? blankZileanIndexer(newPriority())
-          : blankIndexer(newPriority()),
+          : {
+              ...blankIndexer(newPriority()),
+              ...(addRequest.protocol ? { protocol: addRequest.protocol } : {}),
+            },
     );
   }, [addRequest, cfg, indexers.length]);
 
