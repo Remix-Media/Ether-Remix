@@ -32,6 +32,8 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 Back up the complete `/config` volume, stop Ether, then reuse its volumes with Remix. Configuration and manually configured IPTV channels are preserved. To return to Ether, restore the pre-migration backup.
 
+Recommendation rows imported from Ether 0.3.32 are adapted automatically to unblock Jukebox creation. Trend lists have a per-source timeout and a failed source is not retried during the same rebuild.
+
 The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mirror. Use HTTPS for remote access. [Migration guide and automatic repairs](docs/pse/DOCKER-MIGRATION.en.md).
 
 <a id="nav-remix-features"></a>
@@ -80,6 +82,8 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 
 ### <img src="docs/assets/icons/books.svg" width="24" height="24" alt=""> Listen to audiobooks
 
+- **Dedicated web player**: chapters, per-viewer resume, bookmarks, playback speed, sleep timer and book suggestions. [Behavior and limits](docs/pse/AUDIOBOOKS.en.md#native-web-player).
+- **Optional EPUB to audio conversion**: install Piper from the WebUI, or use an external worker with Piper and Kokoro; French and English voices, M4B export. [Setup and limits](workers/audiobook-tts/README.en.md).
 - **Audio activity**: new audiobook plays are identified in Now Playing and History; Listening includes separate book / chapter counts and rankings with period and viewer filters.
 - **Dedicated paths**: under Content > Audiobooks, combine streaming, download requests and local playback, with library shortcuts and server enforcement of disabled paths.
 - **Your libraries**: dedicated plugins or local M4B and multipart books, with sharing controls and resume support.
@@ -245,6 +249,23 @@ Screenshots from a real installation with its configured sources and libraries.
 **Tracking and Nuvio synchronisation.**
 
 [![Tracking and Nuvio synchronisation](docs/screenshots/console-suivi.png)](docs/screenshots/console-suivi.png)
+
+</details>
+
+<details>
+<summary><strong>Audiobook player and EPUB conversion</strong></summary>
+
+**Mobile player: resume, parts, playback speed and bookmarks.**
+
+<img src="docs/assets/screenshots/audiobook-reader-mobile.png" width="360" alt="Mobile audiobook player">
+
+**Install local Piper from the WebUI.**
+
+![Install local Piper from Remix](docs/assets/screenshots/piper-local-install-en.png)
+
+**EPUB conversion: voices, progress, text and M4B export.**
+
+![EPUB to audio conversion](docs/assets/screenshots/audiobook-tts-en.png)
 
 </details>
 

@@ -1,0 +1,26 @@
+name: Audiobook TTS worker
+on:
+  pull_request:
+    paths:
+      - 'workers/audiobook-tts/**'
+      - '.github/workflows/audiobook-tts.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'workers/audiobook-tts/**'
+permissions:
+  contents: read
+jobs:
+  worker-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install defusedxml==0.7.1 fastapi==0.168.0 httpx==0.29.0
+      - run: python -m unittest discover -s workers/audiobook-tts/tests -v

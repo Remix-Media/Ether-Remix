@@ -84,6 +84,7 @@ func (s *sqlStore) loadPages(ctx context.Context) (map[core.PageKey]core.RowPage
 			return nil, fmt.Errorf("personalize: page %s: %w", key, err)
 		}
 		p.Key, p.Revision = core.PageKey(key), rev
+		normalizeEtherSlots(&p)
 		if !p.Key.Valid() {
 			continue
 		}
@@ -476,6 +477,7 @@ func (e *Engine) OfferOnce(ctx context.Context, key core.PageKey, offerID string
 // NormalizePage validates a page against the row sources and assigns ids.
 func (e *Engine) NormalizePage(ctx context.Context, p core.RowPage) (core.RowPage, error) {
 	p = clonePage(p)
+	normalizeEtherSlots(&p)
 	for i := range p.Rows {
 		if p.Rows[i].ID == "" {
 			p.Rows[i].ID = NewRowID()

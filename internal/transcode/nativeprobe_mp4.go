@@ -57,7 +57,7 @@ func (s *nativeSource) mp4() (*core.MediaInfo, error) {
 	if moov == nil {
 		return nil, incomplete("no moov")
 	}
-	info, err := mp4Info(moov, s.size)
+	info, err := mp4MediaInfo(moov, s.size, s.allowAudio)
 	if err == nil {
 		optimized := !mediaBeforeMoov
 		info.OptimizedForStreaming = &optimized
@@ -129,6 +129,10 @@ func (s *nativeSource) mp4ProbeBoxes(kind string, off, end int64, depth int) ([]
 // mp4Info maps a whole moov box (header included) to MediaInfo the way
 // libavformat's mov demuxer reports it.
 func mp4Info(b []byte, size int64) (*core.MediaInfo, error) {
+	return mp4MediaInfo(b, size, false)
+}
+
+func mp4MediaInfo(b []byte, size int64, allowAudio bool) (*core.MediaInfo, error) {
 	top, err := readBoxes(b, 0, len(b))
 	if err != nil || len(top) != 1 || top[0].typ != "moov" {
 		return nil, incomplete("bad moov")
@@ -155,13 +159,20 @@ func mp4Info(b []byte, size int64) (*core.MediaInfo, error) {
 	if err != nil {
 		return nil, incomplete("bad moov children")
 	}
-	hasVideo := false
+	if allowAudio {
+		if udta, ok := child(b, moov, "udta"); ok {
+			if chpl, ok := child(b, udta, "chpl"); ok {
+				m.Chapters = neroChapters(chpl.payload(b), m.Duration)
+			}
+		}
+	}
+	hasVideo, hasAudio := false, false
 	index := 0
 	for _, k := range kids {
 		if k.typ != "trak" {
 			continue
 		}
-		if _, ok := path(b, k, "tref", "chap"); ok {
+		if _, ok := path(b, k, "tref", "chap"); ok && !(allowAudio && len(m.Chapters) > 0) {
 			return nil, incomplete("quicktime chapter track")
 		}
 		if _, ok := path(b, k, "mdia", "minf", "stbl", "co64"); ok {
@@ -180,9 +191,12 @@ func mp4Info(b []byte, size int64) (*core.MediaInfo, error) {
 		if si.Type == "video" {
 			hasVideo = true
 		}
+		if si.Type == "audio" {
+			hasAudio = true
+		}
 		m.Streams = append(m.Streams, si)
 	}
-	if !hasVideo {
+	if !hasVideo && !(allowAudio && hasAudio) {
 		return nil, incomplete("no video stream")
 	}
 	if udta, ok := child(b, moov, "udta"); ok {

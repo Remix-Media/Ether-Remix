@@ -1,0 +1,36 @@
+# Deploy through your Docker stack manager. Check host port reservations first.
+services:
+  audiobook-tts:
+    build:
+      context: .
+      args:
+        KOKORO: "false"
+    restart: unless-stopped
+    environment:
+      TTS_TOKEN: ${TTS_TOKEN:?Set a random secret of at least 32 characters}
+      TTS_REMOTE_ENABLED: "false"
+      TTS_KOKORO: "false"
+      TTS_INSTALL_VOICES: ${TTS_INSTALL_VOICES:-fr_FR-siwis-medium,en_US-lessac-medium}
+      TTS_MAX_STORAGE_MB: "4096"
+      TTS_CACHE_DAYS: "30"
+    volumes:
+      - tts-data:/data
+      - tts-voices:/voices
+    # No published host port by default. Put Remix on the same private network,
+    # or explicitly publish behind authenticated HTTPS for a remote worker.
+    expose: ["8080"]
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 128
+    read_only: true
+    tmpfs: ["/tmp:exec,size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, python, -c, "import os,urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8080/health',headers={'Authorization':'Bearer '+os.environ['TTS_TOKEN']}),timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  tts-data:
+  tts-voices:

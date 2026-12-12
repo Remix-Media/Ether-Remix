@@ -2,10 +2,15 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/identity"
@@ -64,6 +69,46 @@ func TestLocalAudiobookCataloguePlaybackAndPrivacy(t *testing.T) {
 	for _, item := range page.Items {
 		if item.Level == "part" && item.Index == 1 {
 			leaf = item
+		}
+	}
+	grants, err := identity.NewGrants(a.db, a.users, time.Hour, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []struct {
+		id      int64
+		allowed bool
+	}{{owner, true}, {other, false}} {
+		credential, e := grants.Issue(t.Context(), check.id, nil, "viewer-portal", core.Device{ID: "reader-local"})
+		if e != nil {
+			t.Fatal(e)
+		}
+		req := httptest.NewRequest("GET", "/book?ref="+url.QueryEscape(leaf.Ref.String()), nil)
+		req.Header.Set("Authorization", "Bearer "+credential)
+		response := httptest.NewRecorder()
+		a.audiobookReaderHandler(grants).ServeHTTP(response, req)
+		if check.allowed {
+			if response.Code != 200 || !strings.Contains(response.Body.String(), `"ref":"pk:`+plugin+`:audiobooks:book-`) || !strings.Contains(response.Body.String(), "chapitre 10") {
+				t.Fatalf("local book reader: %d %s", response.Code, response.Body)
+			}
+			req = httptest.NewRequest("POST", "/prepare?part=0&ref="+url.QueryEscape(leaf.Ref.String()), nil)
+			req.Header.Set("Authorization", "Bearer "+credential)
+			req.Header.Set("X-Ether-Request", "1")
+			response = httptest.NewRecorder()
+			a.audiobookReaderHandler(grants).ServeHTTP(response, req)
+			var prepared struct {
+				URL string `json:"url"`
+			}
+			if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &prepared) != nil {
+				t.Fatalf("local prepare: %d %s", response.Code, response.Body)
+			}
+			stream := httptest.NewRecorder()
+			a.adapterMediaHandler().ServeHTTP(stream, httptest.NewRequest("GET", prepared.URL, nil))
+			if stream.Code != 200 || stream.Body.String() != "spoken audio" {
+				t.Fatalf("local ticket stream: %d %s", stream.Code, stream.Body)
+			}
+		} else if response.Code == 200 {
+			t.Fatal("reader leaked private local book")
 		}
 	}
 	if leaf.Title != "chapitre 1" {

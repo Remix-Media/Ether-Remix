@@ -38,6 +38,54 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-12-epub-tts-worker",
+    version: "0.2.37-remix.213.2",
+    date: "2026-12-12",
+    title: ["Conversion EPUB en audio", "EPUB to audio conversion"],
+    items: [
+      [
+        "Installez et activez Piper local depuis Sources > Livres audio : moteur privé et voix téléchargés par Remix, sans Docker supplémentaire. Le mode serveur externe reste disponible avec un Compose prêt à adapter. Conversion progressive, reprise, priorité par chapitre, préécoute et export M4B dans Contenus, Lecture et Activité.",
+        "Install and enable local Piper under Sources > Audiobooks: Remix downloads the private engine and voices without another Docker container. External server mode remains available with a Compose template. Progressive conversion, resume, chapter priority, preview and M4B export are available in Content, Playback and Activity.",
+      ],
+      [
+        "Piper fonctionne sur CPU ; Kokoro est optionnel. Les API distantes exigent l'activation dans la stack, un consentement pour le texte et des plafonds estimatifs configurés. La synchronisation du texte suit les segments, pas chaque mot.",
+        "Piper runs on CPU; Kokoro is optional. Remote APIs require stack activation, text consent and configured estimated budgets. Text synchronization follows segments, not individual words.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-12-native-audiobook-reader",
+    version: "0.2.37-remix.212.1",
+    date: "2026-12-12",
+    title: ["Lecteur de livres audio", "Audiobook player"],
+    items: [
+      [
+        "Les fiches de livres audio disposent d'un lecteur web avec reprise par livre et utilisateur, parties, marque-pages, vitesse mémorisée, minuterie et recul à la reprise. Les chapitres M4B sont proposés après analyse du fichier.",
+        "Audiobook entries offer a web player with per-book and viewer resume, parts, bookmarks, remembered speed, sleep timer and resume rewind. M4B chapters are offered after probing the file.",
+      ],
+      [
+        "Sources > Livres audio explique les sources facultatives du plugin et le passage des indexeurs par Jackett/Prowlarr. Les suggestions utilisent auteurs, narrateurs, genres et historique du lecteur.",
+        "Sources > Audiobooks explains optional plugin sources and indexer access through Jackett/Prowlarr. Suggestions use authors, narrators, genres and player history.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-12-ether-imported-rows-timeouts",
+    version: "0.2.37-remix.211.2",
+    date: "2026-12-12",
+    title: ["Migration des rangées et tendances", "Imported rows and trends"],
+    items: [
+      [
+        "Les rangées automatiques importées depuis Ether 0.3.32 sont adaptées aux sources de Remix pour débloquer le Jukebox et les modifications de pages. Les identifiants, la visibilité et les variantes utilisateur sont conservés.",
+        "Automatic rows imported from Ether 0.3.32 are adapted to Remix sources to unblock Jukebox creation and page edits. IDs, visibility and viewer overrides are preserved.",
+      ],
+      [
+        "Chaque liste de tendances dispose d'un délai limité. Une source en échec n'est pas réessayée pendant la même reconstruction, afin de laisser la personnalisation utiliser les candidats locaux.",
+        "Each trend list has a bounded timeout. A failed source is not retried during the same rebuild, allowing personalization to use local candidates.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-12-audiobook-paths-activity",
     version: "0.2.37-remix.210.2",
     date: "2026-12-12",

@@ -18,4 +18,8 @@ Une migration propre à Remix vérifie également `collections_members.origins_j
 
 Les erreurs de personnalisation indiquent désormais l’étape en échec, la durée écoulée et le délai maximal. Un timeout de personnalisation reste à diagnostiquer séparément avec ces logs ; la réparation du schéma ne garantit pas sa résolution.
 
+Les pages importées depuis Ether 0.3.32 adaptent les rangées `picked-by-ether` aux sources de Remix pour permettre la création du Jukebox et l’enregistrement des pages. Les rangées standard retrouvent leur source ; les emplacements automatiques ajoutés manuellement utilisent le Top 10 personnalisé. Les identifiants, réglages de visibilité et variantes utilisateur sont conservés. Une simple lecture ne réécrit pas le document enregistré.
+
+Les listes de tendances utilisées par la personnalisation respectent le délai par source (10 secondes par défaut). Une liste en échec est ignorée jusqu’à la prochaine reconstruction, même si plusieurs rangées demandent des tailles différentes. Les candidats locaux restent utilisables. Le message `personalize: catalogue list timed out` identifie la liste concernée ; les autres causes de timeout restent à diagnostiquer.
+
 Pour revenir à Ether, arrêtez Remix et restaurez la copie complète prise avant migration, puis remettez l'image Ether correspondante. Ne démarrez pas Ether sur la base déjà migrée par Remix.

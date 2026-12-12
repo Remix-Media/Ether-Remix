@@ -18,4 +18,8 @@ A Remix-owned migration also checks `collections_members.origins_json`, even whe
 
 Personalization build failures now identify the failing stage, elapsed time and timeout budget. A personalization timeout still requires separate diagnosis using these logs; the schema repair does not guarantee its resolution.
 
+Pages imported from Ether 0.3.32 adapt `picked-by-ether` rows to Remix sources so Jukebox creation and page saves can proceed. Standard rows recover their source; manually added automatic slots use the personalized Top 10. Row IDs, visibility settings and viewer overrides are preserved. Reading a page does not rewrite its stored document.
+
+Trend lists used by personalization respect the per-source timeout (10 seconds by default). A failed list is skipped until the next rebuild, even when several rows request different window sizes. Local candidates remain usable. The `personalize: catalogue list timed out` message identifies the affected list; other timeout causes still need diagnosis.
+
 To return to Ether, stop Remix and restore the complete pre-migration copy before restoring the matching Ether image. Do not run Ether against the database already migrated by Remix.

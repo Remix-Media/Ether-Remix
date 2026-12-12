@@ -417,8 +417,10 @@ func (length PageLength) validate() error {
 }
 
 func (pl RowPlacement) validate(viewer bool, maxPin int) error {
-	if pl.Mode != PlacementPinned && pl.Mode != PlacementAuto && !(viewer && pl.Mode == PlacementHide) {
-		return fmt.Errorf("placement: choose pinned or unpinned")
+	// Ether slot pages can hide a shared row as well as a viewer override.
+	// The page planner already supports both; retain this on imported pages.
+	if pl.Mode != PlacementPinned && pl.Mode != PlacementAuto && pl.Mode != PlacementHide {
+		return fmt.Errorf("placement: choose pinned, unpinned or hidden")
 	}
 	if pl.Mode == PlacementPinned && (pl.Position < 1 || pl.Position > maxPin) {
 		return fmt.Errorf("placement: a pinned row needs a position from 1 to %d", maxPin)

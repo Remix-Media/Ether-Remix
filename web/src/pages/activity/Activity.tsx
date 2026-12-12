@@ -1,3 +1,4 @@
+import { AudiobookTTS } from "../../pse/AudiobookTTS";
 import { useEffect, useState } from "react";
 import { useAppOptional } from "../../app-context";
 import { DomainPage, useRouteTab } from "../../components/layout";
@@ -184,6 +185,7 @@ export default function Activity() {
           )}
         </>
       )}
+      {tab === "listening" && <AudiobookTTS />}
     </DomainPage>
   );
 }

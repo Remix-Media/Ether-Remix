@@ -1,0 +1,411 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { apiFetch, errorMessage } from "../../lib/api";
+import { getLocale } from "../../i18n";
+import {
+  clock,
+  globalPosition,
+  resumeOffset,
+  type AudioState,
+  type Book,
+  type Chapter,
+} from "./model";
+const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
+const path = (ref: string, action: string) =>
+  `/audiobook-reader/${action}?ref=${encodeURIComponent(ref)}`;
+export function AudiobookReader({
+  itemRef,
+  onOpenItem,
+}: {
+  itemRef: string;
+  onOpenItem: (ref: string) => void;
+}) {
+  const [enabled, setEnabled] = useState(false);
+  return (
+    <section
+      className="space-y-3 rounded-xl border border-border p-4"
+      aria-label={L("Lecteur de livres audio", "Audiobook player")}
+    >
+      <h3 className="font-semibold">{L("Lecteur de livres audio", "Audiobook player")}</h3>
+      {enabled ? (
+        <Reader key={itemRef} itemRef={itemRef} onOpenItem={onOpenItem} />
+      ) : (
+        <button className="rounded border border-border px-4 py-2" onClick={() => setEnabled(true)}>
+          {L("Ouvrir le lecteur", "Open player")}
+        </button>
+      )}
+    </section>
+  );
+}
+function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: string) => void }) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const current = useRef<AudioState | null>(null);
+  const pending = useRef<Promise<void>>(Promise.resolve());
+  const conflict = useRef(false);
+  const generation = useRef(0);
+  const loadGeneration = useRef(0);
+  const seek = useRef(0);
+  const switching = useRef(false);
+  const [book, setBook] = useState<Book | null>(null);
+  const [url, setUrl] = useState("");
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [position, setPosition] = useState(0);
+  const [part, setPart] = useState(0);
+  const [speed, setSpeed] = useState(1);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [rewind, setRewind] = useState(true);
+  const [sleep, setSleep] = useState(0);
+  const [bookmarks, setBookmarks] = useState<AudioState["bookmarks"]>([]);
+  const [recommendations, setRecommendations] = useState<Array<{ ref: string; title: string }>>([]);
+  const save = useCallback(() => {
+    const snapshot = current.current;
+    if (!snapshot || conflict.current) return pending.current;
+    pending.current = pending.current.then(async () => {
+      if (conflict.current || !current.current) return;
+      try {
+        const saved = await apiFetch<AudioState>(path(itemRef, "state"), {
+          method: "PUT",
+          body: JSON.stringify({ ...snapshot, revision: current.current.revision }),
+        });
+        current.current = { ...current.current, revision: saved.revision, updated: saved.updated };
+        setNotice(L("Reprise enregistrée", "Resume saved"));
+      } catch (e) {
+        const message = errorMessage(e);
+        setError(message);
+        // Do not overwrite another device's progress after an optimistic-lock failure.
+        if (message.includes("another device") || message.includes("409")) conflict.current = true;
+        setNotice(
+          L(
+            "Reprise non enregistrée : réessayez après rétablissement du réseau",
+            "Resume not saved: retry after reconnecting",
+          ),
+        );
+      }
+    });
+    return pending.current;
+  }, [itemRef]);
+  const load = useCallback(async () => {
+    const request = ++loadGeneration.current;
+    generation.current++;
+    switching.current = true;
+    audio.current?.pause();
+    await pending.current;
+    try {
+      const b = await apiFetch<Book>(path(itemRef, "book"));
+      if (request !== loadGeneration.current) return;
+      setUrl("");
+      setChapters([]);
+      current.current = b.state;
+      conflict.current = false;
+      setBook(b);
+      setPart(b.state.part);
+      setPosition(b.state.position);
+      setSpeed(b.state.speed);
+      setBookmarks(b.state.bookmarks || []);
+      setError("");
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, [itemRef]);
+  useEffect(() => {
+    void load();
+    void apiFetch<Array<{ ref: string; title: string }>>(path(itemRef, "recommendations"))
+      .then(setRecommendations)
+      .catch(() => {});
+    return () => {
+      generation.current++;
+      loadGeneration.current++;
+      void save();
+    };
+  }, [load, save, itemRef]);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (audio.current && !audio.current.paused) void save();
+    }, 10000);
+    const hide = () => {
+      if (document.visibilityState === "hidden") void save();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [save]);
+  useEffect(() => {
+    if (!sleep) return;
+    const timer = window.setTimeout(() => {
+      audio.current?.pause();
+      setSleep(0);
+      void save();
+    }, sleep * 60000);
+    return () => clearTimeout(timer);
+  }, [sleep, save]);
+  async function prepare(index: number, offset = 0) {
+    if (!book || index < 0 || index >= book.parts.length) return;
+    switching.current = true;
+    audio.current?.pause();
+    await save();
+    if (conflict.current) return;
+    const request = ++generation.current;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await apiFetch<{ url: string; chapters: Chapter[] }>(
+        path(itemRef, "prepare") + `&part=${index}&chapters=1`,
+        { method: "POST" },
+      );
+      if (request !== generation.current) return;
+      current.current = { ...current.current!, part: index, position: offset };
+      seek.current = offset;
+      setPart(index);
+      setPosition(offset);
+      setChapters(result.chapters || []);
+      setUrl(result.url);
+    } catch (e) {
+      if (request === generation.current) setError(errorMessage(e));
+    } finally {
+      if (request === generation.current) setBusy(false);
+    }
+  }
+  function updatePosition() {
+    if (!audio.current || !current.current || switching.current) return;
+    current.current = { ...current.current, position: audio.current.currentTime };
+    setPosition(audio.current.currentTime);
+  }
+  function addBookmark() {
+    if (!current.current) return;
+    const b = { id: crypto.randomUUID(), name: clock(position), part, position };
+    const next = [...bookmarks, b].slice(0, 200);
+    setBookmarks(next);
+    current.current = { ...current.current, bookmarks: next };
+    void save();
+  }
+  if (!book)
+    return <p role={error ? "alert" : "status"}>{error || L("Chargement…", "Loading…")}</p>;
+  const global = globalPosition(book.parts, part, position);
+  return (
+    <div className="space-y-4 min-w-0">
+      <p>
+        {book.title} · {part + 1}/{book.parts.length} ·{" "}
+        {global === null
+          ? L("Position de la partie", "Part position")
+          : L("Position globale", "Global position")}{" "}
+        {clock(global ?? position)}
+      </p>
+      <audio
+        ref={audio}
+        className="w-full max-w-full"
+        controls
+        preload="metadata"
+        src={url || undefined}
+        onLoadedMetadata={() => {
+          const el = audio.current;
+          if (!el) return;
+          el.currentTime = Math.min(
+            seek.current,
+            Number.isFinite(el.duration) ? Math.max(0, el.duration - 0.1) : seek.current,
+          );
+          switching.current = false;
+          el.playbackRate = speed;
+          void el.play().catch(() => {});
+        }}
+        onTimeUpdate={updatePosition}
+        onPause={() => {
+          if (switching.current) return;
+          updatePosition();
+          void save();
+        }}
+        onEnded={() => {
+          if (part + 1 < book.parts.length) void prepare(part + 1, 0);
+          else void save();
+        }}
+        onError={() =>
+          setError(
+            L(
+              "Lecture interrompue : réessayez pour renouveler le lien et reprendre.",
+              "Playback interrupted: retry to renew the link and resume.",
+            ),
+          )
+        }
+      />
+      <div className="flex flex-wrap gap-2">
+        <button
+          className="rounded border border-border px-3 py-2"
+          disabled={busy}
+          onClick={() => void prepare(part, resumeOffset(current.current!, Date.now(), rewind))}
+        >
+          {busy
+            ? L("Préparation…", "Preparing…")
+            : url
+              ? L("Réessayer / reprendre", "Retry / resume")
+              : L("Écouter / reprendre", "Listen / resume")}
+        </button>
+        <button
+          className="rounded border border-border px-3 py-2"
+          disabled={!url}
+          onClick={() => {
+            if (audio.current)
+              audio.current.currentTime = Math.max(0, audio.current.currentTime - 15);
+          }}
+        >
+          -15 s
+        </button>
+        <button
+          className="rounded border border-border px-3 py-2"
+          disabled={!url}
+          onClick={addBookmark}
+        >
+          {L("Marque-page", "Bookmark")}
+        </button>
+      </div>
+      <label className="block">
+        {L("Partie", "Part")}{" "}
+        <select
+          className="w-full rounded border border-border bg-bg p-2"
+          value={part}
+          disabled={busy}
+          onChange={(e) => void prepare(Number(e.target.value))}
+        >
+          {book.parts.map((p, i) => (
+            <option key={i} value={i}>
+              {i + 1}. {p.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="flex flex-wrap gap-4">
+        <label>
+          {L("Vitesse", "Speed")}{" "}
+          <select
+            aria-label={L("Vitesse", "Speed")}
+            className="rounded border border-border bg-bg p-2"
+            value={speed}
+            onChange={(e) => {
+              const value = Number(e.target.value);
+              setSpeed(value);
+              if (audio.current) audio.current.playbackRate = value;
+              if (current.current) current.current = { ...current.current, speed: value };
+              void save();
+            }}
+          >
+            {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map((n) => (
+              <option key={n} value={n}>
+                {n}×
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {L("Sommeil", "Sleep timer")}{" "}
+          <select
+            aria-label={L("Sommeil", "Sleep timer")}
+            className="rounded border border-border bg-bg p-2"
+            value={sleep}
+            onChange={(e) => setSleep(Number(e.target.value))}
+          >
+            {[0, 5, 15, 30, 60, 120].map((n) => (
+              <option key={n} value={n}>
+                {n ? `${n} min` : L("Désactivé", "Off")}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label className="flex gap-2 items-center">
+        <input type="checkbox" checked={rewind} onChange={(e) => setRewind(e.target.checked)} />
+        {L(
+          "Recul de 10 ou 30 secondes selon la durée de la pause",
+          "Rewind 10 or 30 seconds depending on pause duration",
+        )}
+      </label>
+      {chapters.length > 0 && (
+        <label className="block">
+          {L("Chapitres du fichier", "File chapters")}
+          <select
+            className="w-full rounded border border-border bg-bg p-2"
+            defaultValue=""
+            onChange={(e) => {
+              if (audio.current) audio.current.currentTime = Number(e.target.value);
+            }}
+          >
+            <option value="" disabled>
+              {L("Choisir un chapitre", "Choose a chapter")}
+            </option>
+            {chapters.map((c, i) => (
+              <option key={i} value={c.start}>
+                {clock(c.start)} · {c.title || `${i + 1}`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!!bookmarks.length && (
+        <ul className="space-y-2">
+          {bookmarks.map((b) => (
+            <li className="flex gap-2" key={b.id}>
+              <button className="underline" onClick={() => void prepare(b.part, b.position)}>
+                {b.part + 1} · {b.name}
+              </button>
+              <button
+                aria-label={L("Supprimer le marque-page", "Remove bookmark")}
+                onClick={() => {
+                  const next = bookmarks.filter((x) => x.id !== b.id);
+                  setBookmarks(next);
+                  current.current = { ...current.current!, bookmarks: next };
+                  void save();
+                }}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-sm text-fg-muted" role="status">
+        {notice}
+      </p>
+      {error && (
+        <div role="alert">
+          <p>{error}</p>
+          <button
+            className="underline"
+            onClick={() => {
+              void load();
+            }}
+          >
+            {L("Recharger la reprise du serveur", "Reload server progress")}
+          </button>
+          <button className="underline ml-3" onClick={() => void save()}>
+            {L("Réessayer la sauvegarde", "Retry saving")}
+          </button>
+        </div>
+      )}
+      {!!recommendations.length && (
+        <div>
+          <h4>
+            {L(
+              "À découvrir : auteurs, voix et genres proches",
+              "Discover: related authors, narrators and genres",
+            )}
+          </h4>
+          <ul>
+            {recommendations.map((r) => (
+              <li key={r.ref}>
+                <button
+                  className="underline"
+                  onClick={() => {
+                    audio.current?.pause();
+                    void save().then(() => onOpenItem(r.ref));
+                  }}
+                >
+                  {r.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

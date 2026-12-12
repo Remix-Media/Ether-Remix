@@ -684,11 +684,14 @@ func TestOtherProviderExpiryAfterAdmissionUnchanged(t *testing.T) {
 	}
 	picked := make(chan struct{}, 1)
 	h.svc.now = func() time.Time {
+		// Capture before notifying the test: it advances the clock as soon
+		// as picked is received, while this callback can still be running.
+		now := clock.now()
 		select {
 		case picked <- struct{}{}:
 		default:
 		}
-		return clock.now()
+		return now
 	}
 	links, media := fp.callCount("link"), h.media.requests.Load()
 	done := make(chan error, 1)

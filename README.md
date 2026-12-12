@@ -33,6 +33,8 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 
 Sauvegardez le volume `/config` complet, arrêtez Ether, puis réutilisez ses volumes avec Remix. La configuration et les chaînes IPTV manuelles sont conservées. Pour revenir à Ether, restaurez la sauvegarde prise avant migration.
 
+Les rangées de recommandations importées depuis Ether 0.3.32 sont adaptées automatiquement pour débloquer le Jukebox. Les listes de tendances disposent d’un délai par source et une source en échec n’est pas réessayée pendant la même reconstruction.
+
 L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un miroir. Utilisez HTTPS pour les accès distants. [Guide de migration et réparations automatiques](docs/pse/DOCKER-MIGRATION.fr.md).
 
 <a id="nav-fonctionnalites-remix"></a>
@@ -81,6 +83,8 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 
 ### <img src="docs/assets/icons/books.svg" width="24" height="24" alt=""> Écouter des livres audio
 
+- **Lecteur web dédié** : chapitres, reprise par utilisateur, marque-pages, vitesse réglable, minuterie et suggestions de livres. [Fonctionnement et limites](docs/pse/AUDIOBOOKS.fr.md#lecteur-web-natif).
+- **Conversion EPUB en audio facultative** : Piper installé depuis la WebUI, ou worker externe avec Piper et Kokoro ; voix françaises et anglaises, export M4B. [Installation et limites](workers/audiobook-tts/README.md).
 - **Suivi audio** : identification des nouvelles lectures dans Activité > En cours et Historique ; compteurs et classement des livres / chapitres dans Écoutes, avec les filtres par période et utilisateur.
 - **Parcours dédiés** : dans Contenus > Livres audio, combinez streaming, demandes de téléchargement et lecture locale ; accès direct aux bibliothèques et contrôle côté serveur des parcours désactivés.
 - **Vos bibliothèques** : plugins dédiés ou fichiers locaux M4B et livres en plusieurs parties, avec partage et reprise d’écoute.
@@ -246,6 +250,23 @@ Captures d’une installation réelle, avec ses sources et bibliothèques config
 **Suivi et synchronisation Nuvio.**
 
 [![Suivi et synchronisation Nuvio](docs/screenshots/console-suivi.png)](docs/screenshots/console-suivi.png)
+
+</details>
+
+<details>
+<summary><strong>Lecteur de livres audio et conversion EPUB</strong></summary>
+
+**Lecteur mobile : reprise, parties, vitesse et marque-pages.**
+
+<img src="docs/assets/screenshots/audiobook-reader-mobile.png" width="360" alt="Lecteur de livres audio sur mobile">
+
+**Piper local installé depuis la WebUI.**
+
+![Piper local prêt à convertir depuis Remix](docs/assets/screenshots/piper-local-fr.png)
+
+**Conversion EPUB : voix, progression, texte et export M4B.**
+
+![Conversion EPUB en audio](docs/assets/screenshots/audiobook-tts-fr.png)
 
 </details>
 

@@ -115,11 +115,12 @@ type metadataReader interface {
 
 // nativeSource reads bounded header ranges, caching the file head.
 type nativeSource struct {
-	ctx  context.Context
-	src  io.ReaderAt
-	size int64
-	head []byte
-	left int
+	allowAudio bool
+	ctx        context.Context
+	src        io.ReaderAt
+	size       int64
+	head       []byte
+	left       int
 }
 
 func (s *nativeSource) read(off int64, n int) ([]byte, error) {
@@ -2015,4 +2016,25 @@ func setScanFact(si *core.StreamInfo, interlaced bool) {
 	if !interlaced {
 		si.FieldOrder = "progressive"
 	}
+}
+
+// ProbeAudioHeader reads bounded MP4/M4B metadata including audio-only chapter
+// tables. It does not change the video-oriented ProbeHeader acceptance policy.
+func ProbeAudioHeader(ctx context.Context, src io.ReaderAt, size int64, budget int) (*core.MediaInfo, error) {
+	if size <= 0 {
+		return nil, incomplete("empty source")
+	}
+	if budget <= 0 {
+		budget = DefaultHeaderProbeBudget
+	}
+	s := &nativeSource{ctx: ctx, src: src, size: size, left: budget, allowAudio: true}
+	head, err := s.read(0, int(min(size, int64(nativeHeadBytes), int64(budget))))
+	if err != nil {
+		return nil, err
+	}
+	s.head = head
+	if !isISOBMFF(head) {
+		return nil, incomplete("not an MP4 audio container")
+	}
+	return s.mp4()
 }
