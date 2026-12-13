@@ -105,7 +105,9 @@ function errorText(e: unknown): string {
     case "different_server":
       return t("That address is a different Plex Media Server. Add it as a new server instead.");
     case "needs_token":
-      return t("Sending to Plex for this person needs their own token for this server.");
+      return t(
+        "Full library imports and sending to Plex need this person's own token for this server.",
+      );
     case "receiving_off":
       return t("Reading from Plex is turned off for this person.");
     case "sending_off":
@@ -982,7 +984,7 @@ export function PlexServersManager({
                   mapping.hasToken
                     ? t("Saved. Leave blank to keep it.")
                     : t(
-                        "Only needed to send to Plex: Plex marks titles watched for whoever's token is used. Reading what they watched works with the owner's token.",
+                        "Required to import this person's watched library or send to Plex. Incremental playback history can be read with the owner's token.",
                       )
                 }
               >
@@ -1032,7 +1034,7 @@ export function PlexServersManager({
             <p>
               {backfill.kind === "in"
                 ? t(
-                    "Ether will walk {server}'s full watch history for {account} in the background and merge matched movies and episodes into {viewer}'s history. Newer watch state in Ether is never overwritten, and unmatched titles are recorded as usual.",
+                    "Ether will import playback history and current watched movies and episodes from {server} for {account} into {viewer}. Newer Ether state wins. Unmatched titles are listed. Undated marks do not create playback events.",
                     {
                       server: backfill.server.name,
                       account: backfillAccountName,

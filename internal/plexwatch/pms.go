@@ -101,6 +101,8 @@ const (
 	pmsBackfillIdle    = 0
 	pmsBackfillRunning = 1
 	pmsBackfillQueued  = 2
+	// Receive-only phase following the full history walk.
+	pmsBackfillLibrary = 3
 )
 
 // NewServers starts nothing; call Run under cluster leadership.
@@ -277,8 +279,8 @@ var (
 	ErrPMSDifferentServer = errors.New("plexwatch: that address is a different Plex Media Server")
 	// ErrPMSLimit means the server or account limit is reached.
 	ErrPMSLimit = errors.New("plexwatch: limit reached")
-	// ErrPMSNeedsToken means sending to Plex for this account needs its own token.
-	ErrPMSNeedsToken = errors.New("plexwatch: sending to Plex for this person needs their token for this server")
+	// ErrPMSNeedsToken means a full library import or send needs this account's token.
+	ErrPMSNeedsToken = errors.New("plexwatch: full library imports and sending to Plex need this person's token for this server")
 	// ErrPMSInvalid means the request is malformed.
 	ErrPMSInvalid = errors.New("plexwatch: invalid server settings")
 )
@@ -948,16 +950,17 @@ func (s *Servers) BackfillPreview(ctx context.Context, id, accountID int64) (PMS
 	return out, nil
 }
 
-// BackfillIn queues a full PMS history walk from the beginning for one mapped
+// BackfillIn queues a full PMS history and watched-library walk for one mapped
 // account. It runs in the background in pages under the mapping's lease and is
 // a no-op if a full history read is already queued or running.
 func (s *Servers) BackfillIn(ctx context.Context, id, accountID int64) (PMSServer, error) {
 	if _, err := s.loadServer(ctx, id); err != nil {
 		return PMSServer{}, err
 	}
-	var direction, state int
-	err := s.db.QueryRowContext(ctx, `SELECT direction,in_backfill FROM plexwatch_pms_viewer WHERE server_id=? AND account_id=?`, id, accountID).
-		Scan(&direction, &state)
+	var direction, state, owner int
+	var token string
+	err := s.db.QueryRowContext(ctx, `SELECT direction,in_backfill,owner,token FROM plexwatch_pms_viewer WHERE server_id=? AND account_id=?`, id, accountID).
+		Scan(&direction, &state, &owner, &token)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PMSServer{}, core.ErrNotFound
 	}
@@ -966,6 +969,11 @@ func (s *Servers) BackfillIn(ctx context.Context, id, accountID int64) (PMSServe
 	}
 	if direction&pmsReceive == 0 {
 		return PMSServer{}, ErrReceivingOff
+	}
+	// Library watch state belongs to the token's account; accountID only
+	// filters history. Never read the owner's state for another viewer.
+	if owner == 0 && token == "" {
+		return PMSServer{}, ErrPMSNeedsToken
 	}
 	nowNS := s.now().UnixNano()
 	if state != pmsBackfillIdle {
@@ -976,7 +984,7 @@ func (s *Servers) BackfillIn(ctx context.Context, id, accountID int64) (PMSServe
 		s.signal()
 		return s.Server(ctx, id)
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET in_backfill=?,in_backfill_read=0,in_backfill_total=0,next_run=?
+	if _, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET in_backfill=?,in_backfill_read=0,in_backfill_total=0,in_backfill_done=0,in_library_section='',in_library_start=0,next_run=?
 		WHERE server_id=? AND account_id=? AND (direction&2)<>0 AND in_backfill=0`,
 		pmsBackfillQueued, nowNS, id, accountID); err != nil {
 		return PMSServer{}, err

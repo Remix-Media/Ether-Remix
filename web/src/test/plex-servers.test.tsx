@@ -161,8 +161,13 @@ describe("PlexServers full history backfill", () => {
         "342 history entries on this Plex server for this account.",
       ),
     ).toBeInTheDocument();
+    expect(within(importDialog).getByText(/Newer Ether state wins/)).toBeInTheDocument();
+
     expect(
-      within(importDialog).getByText(/Newer watch state in Ether is never overwritten/),
+      within(importDialog).getByText(/current watched movies and episodes/),
+    ).toBeInTheDocument();
+    expect(
+      within(importDialog).getByText(/Undated marks do not create playback events/),
     ).toBeInTheDocument();
 
     await userEvent.click(within(importDialog).getByRole("button", { name: "Start import" }));

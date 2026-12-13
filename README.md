@@ -103,7 +103,7 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 
 - **Un espace par spectateur** : bibliothèques autorisées, sources privées ou partagées, contrôle parental et limites de flux.
 - **Reprise entre applications** : historique et "Continuer à regarder", avec les nouveaux épisodes des séries suivies.
-- **Suivi externe** : import d’historique Plex, synchronisation Scrob et liaison Nuvio par spectateur.
+- **Suivi externe** : import Plex de l’historique et des films/épisodes marqués "vus", même sans historique de lecture ; synchronisation Scrob et liaison Nuvio par spectateur.
 - **Activité vidéo et musicale** : lectures en cours, historique, tendances et erreurs ; source et débrideur affichés lorsqu’ils sont connus. Les anciennes lectures sans provenance restent indiquées comme inconnues.
 
 ### <img src="docs/assets/icons/adjustments-horizontal.svg" width="24" height="24" alt=""> Administrer depuis la WebUI

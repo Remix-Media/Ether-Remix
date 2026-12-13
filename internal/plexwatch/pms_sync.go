@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/braedonsaunders/ether/internal/store"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -167,6 +168,8 @@ type pmsPair struct {
 	inBackfillRead    int
 	inBackfillTotal   int
 	inBackfillDone    int64
+	inLibrarySection  string
+	inLibraryStart    int
 	outCursor, outKey int64
 	outBaseline       int64
 	outBackfill       int
@@ -224,12 +227,12 @@ func (s *Servers) loadPair(ctx context.Context, serverID, accountID, lease int64
 	var owner int
 	var token string
 	err = s.db.QueryRowContext(ctx, `SELECT user_id,owner,token,direction,interval_min,failures,in_cursor,in_skip,
-		in_backfill,in_backfill_read,in_backfill_total,in_backfill_done,
+		in_backfill,in_backfill_read,in_backfill_total,in_backfill_done,in_library_section,in_library_start,
 		out_cursor,out_key,out_baseline,
 		out_backfill,out_backfill_key,out_backfill_sent,out_backfill_total,out_backfill_done
 		FROM plexwatch_pms_viewer WHERE server_id=? AND account_id=? AND lease=?`, serverID, accountID, lease).
 		Scan(&p.userID, &owner, &token, &p.direction, &p.interval, &p.failures, &p.inCursor, &p.inSkip,
-			&p.inBackfill, &p.inBackfillRead, &p.inBackfillTotal, &p.inBackfillDone,
+			&p.inBackfill, &p.inBackfillRead, &p.inBackfillTotal, &p.inBackfillDone, &p.inLibrarySection, &p.inLibraryStart,
 			&p.outCursor, &p.outKey, &p.outBaseline,
 			&p.outBackfill, &p.outBackfillKey, &p.outBackfillSent, &p.outBackfillTotal, &p.outBackfillDone)
 	if err != nil {
@@ -375,6 +378,12 @@ func (s *Servers) finishPair(ctx context.Context, p *pmsPair, err error) error {
 // stamped with one second (a season marked watched) page correctly.
 func (s *Servers) pull(ctx context.Context, p *pmsPair) error {
 	backfill := p.inBackfill != pmsBackfillIdle
+	if backfill && p.writeToken == "" {
+		return errPMSAccountToken
+	}
+	if p.inBackfill == pmsBackfillLibrary {
+		return s.pullWatchedLibrary(ctx, p, pmsHistoryPages)
+	}
 	if p.inBackfill == pmsBackfillQueued {
 		// Retry misses from earlier imports, including legacy step-aside rejections.
 		if _, err := s.db.ExecContext(ctx, `DELETE FROM plexwatch_pms_item WHERE server_id=? AND rating_key=0`, p.serverID); err != nil {
@@ -382,6 +391,7 @@ func (s *Servers) pull(ctx context.Context, p *pmsPair) error {
 		}
 		p.inCursor, p.inSkip = 1, 0
 		p.inBackfill, p.inBackfillRead, p.inBackfillTotal = pmsBackfillRunning, 0, 0
+		p.inLibrarySection, p.inLibraryStart, p.inBackfillDone = "", 0, 0
 		if err := s.saveInCursor(ctx, p, backfill, nil); err != nil {
 			return err
 		}
@@ -419,9 +429,11 @@ func (s *Servers) pull(ctx context.Context, p *pmsPair) error {
 		}
 		if len(items) < pmsHistoryPage {
 			if p.inBackfill == pmsBackfillRunning {
-				p.inBackfill = pmsBackfillIdle
-				p.inBackfillDone = s.now().Unix()
-				p.inBackfillTotal = p.inBackfillRead
+				p.inBackfill = pmsBackfillLibrary
+				if err := s.saveInCursor(ctx, p, true, nil); err != nil {
+					return err
+				}
+				return s.pullWatchedLibrary(ctx, p, pmsHistoryPages-page-1)
 			}
 			return s.saveInCursor(ctx, p, backfill, nil)
 		}
@@ -432,12 +444,93 @@ func (s *Servers) pull(ctx context.Context, p *pmsPair) error {
 	return nil
 }
 
+// pullWatchedLibrary supplements history with current movie/episode marks.
+// The lease, persisted page cursor and shared page budget bound each pass.
+func (s *Servers) pullWatchedLibrary(ctx context.Context, p *pmsPair, pages int) error {
+	if pages == 0 {
+		return nil
+	}
+	sections, err := p.client.sections(ctx, p.writeToken)
+	if err != nil {
+		return p.libraryErr(err)
+	}
+	sort.Slice(sections, func(i, j int) bool { return sections[i].Key < sections[j].Key })
+	for i, section := range sections {
+		if section.Key < p.inLibrarySection {
+			continue
+		}
+		if p.inLibrarySection != section.Key {
+			p.inLibrarySection, p.inLibraryStart = section.Key, 0
+		}
+		libType := 1
+		if section.Type == "show" {
+			libType = 4 // episodes, not aggregate series/season marks
+		}
+		for pages > 0 {
+			items, total, err := p.client.watchedPage(ctx, p.writeToken, section.Key, libType, p.inLibraryStart, pmsHistoryPage)
+			if err != nil {
+				return p.libraryErr(err)
+			}
+			pages--
+			p.inBackfillTotal = max(p.inBackfillTotal, p.inBackfillRead-p.inLibraryStart+max(total, p.inLibraryStart+len(items)))
+			for _, md := range items {
+				if md.ViewCount > 0 && md.RatingKey > 0 && (md.Type == "movie" || md.Type == "episode") {
+					key, err := s.matchPMSMetadata(ctx, p, md)
+					if err == nil && key != 0 {
+						var viewedAt time.Time
+						if md.LastViewedAt > 0 {
+							viewedAt = time.Unix(int64(md.LastViewedAt), 0)
+						}
+						err = s.applyPMSWatch(ctx, p, key, int64(md.RatingKey), viewedAt)
+					}
+					if err != nil {
+						return s.saveInCursor(ctx, p, true, err)
+					}
+				}
+				p.inLibraryStart++
+				p.inBackfillRead++
+			}
+			if len(items) < pmsHistoryPage {
+				p.inLibraryStart = 0
+				if i+1 == len(sections) {
+					p.inBackfill = pmsBackfillIdle
+					p.inBackfillDone = s.now().Unix()
+					p.inBackfillTotal = p.inBackfillRead
+				} else {
+					p.inLibrarySection = sections[i+1].Key
+				}
+			}
+			if err := s.saveInCursor(ctx, p, true, nil); err != nil {
+				return err
+			}
+			if len(items) < pmsHistoryPage {
+				break
+			}
+		}
+		if pages == 0 || p.inBackfill == pmsBackfillIdle {
+			return nil
+		}
+	}
+	// No eligible sections, or the cursor's section was removed mid-import.
+	p.inBackfill, p.inBackfillDone = pmsBackfillIdle, s.now().Unix()
+	p.inBackfillTotal = p.inBackfillRead
+	return s.saveInCursor(ctx, p, true, nil)
+}
+
+func (p *pmsPair) libraryErr(err error) error {
+	var st *StatusError
+	if !p.owner && errors.As(err, &st) && (st.Status == http.StatusUnauthorized || st.Status == http.StatusForbidden) {
+		return errPMSAccountToken
+	}
+	return err
+}
+
 func (s *Servers) saveInCursor(ctx context.Context, p *pmsPair, backfill bool, cause error) error {
 	var err error
 	if backfill {
-		_, err = s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET in_cursor=?,in_skip=?,in_backfill=CASE WHEN (direction&2)<>0 THEN ? ELSE 0 END,in_backfill_read=?,in_backfill_total=?,in_backfill_done=?
+		_, err = s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET in_cursor=?,in_skip=?,in_backfill=CASE WHEN (direction&2)<>0 THEN ? ELSE 0 END,in_backfill_read=?,in_backfill_total=?,in_backfill_done=?,in_library_section=?,in_library_start=?
 			WHERE server_id=? AND account_id=? AND lease=?`,
-			p.inCursor, p.inSkip, p.inBackfill, p.inBackfillRead, p.inBackfillTotal, p.inBackfillDone, p.serverID, p.accountID, p.lease)
+			p.inCursor, p.inSkip, p.inBackfill, p.inBackfillRead, p.inBackfillTotal, p.inBackfillDone, p.inLibrarySection, p.inLibraryStart, p.serverID, p.accountID, p.lease)
 	} else {
 		_, err = s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET in_cursor=?,in_skip=? WHERE server_id=? AND account_id=? AND lease=?`,
 			p.inCursor, p.inSkip, p.serverID, p.accountID, p.lease)
@@ -505,7 +598,10 @@ func (s *Servers) applyHistory(ctx context.Context, p *pmsPair, h pmsMetadata) e
 	if err != nil || key == 0 {
 		return err
 	}
-	viewedAt := time.Unix(int64(h.ViewedAt), 0)
+	return s.applyPMSWatch(ctx, p, key, pmsKey, time.Unix(int64(h.ViewedAt), 0))
+}
+
+func (s *Servers) applyPMSWatch(ctx context.Context, p *pmsPair, key core.RatingKey, pmsKey int64, viewedAt time.Time) error {
 	rec, has, err := s.loadSent(ctx, p, key)
 	if err != nil {
 		return err
@@ -518,10 +614,13 @@ func (s *Servers) applyHistory(ctx context.Context, p *pmsPair, h pmsMetadata) e
 	}
 	// Keep historical events even when a more recent local unwatch wins.
 	// Retries and full-history reimports are deduplicated by viewer/title/date.
-	if err := s.state.ImportTransaction(ctx, func(*sql.Tx) (state.ImportBatch, error) {
-		return state.ImportBatch{HistoryOnly: []state.ImportRecord{{UserID: p.userID, Key: key, ViewedAt: viewedAt}}}, nil
-	}); err != nil {
-		return err
+	// An undated watched mark is state only, never a fabricated viewing event.
+	if !viewedAt.IsZero() {
+		if err := s.state.ImportTransaction(ctx, func(*sql.Tx) (state.ImportBatch, error) {
+			return state.ImportBatch{HistoryOnly: []state.ImportRecord{{UserID: p.userID, Key: key, ViewedAt: viewedAt}}}, nil
+		}); err != nil {
+			return err
+		}
 	}
 	watched := true
 	err = s.state.ApplyRemote(ctx, p.userID, key, &watched, viewedAt, nil, time.Time{})
@@ -916,6 +1015,13 @@ func (s *Servers) matchPMS(ctx context.Context, p *pmsPair, pmsKey int64, h pmsM
 	if err != nil {
 		return 0, err
 	}
+	return s.matchPMSMetadata(ctx, p, md)
+}
+
+// Match metadata already present in a library page without fetching it again.
+func (s *Servers) matchPMSMetadata(ctx context.Context, p *pmsPair, md pmsMetadata) (core.RatingKey, error) {
+	pmsKey := int64(md.RatingKey)
+	ref := strconv.FormatInt(pmsKey, 10)
 	key, reason, err := s.keyFromMetadata(ctx, p, md)
 	if err != nil {
 		return 0, err

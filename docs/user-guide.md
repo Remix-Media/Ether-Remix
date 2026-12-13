@@ -1460,7 +1460,8 @@ token. It is separate from the Plex account sync above and does not use it.
    People you don't match are never synced, and nothing is matched by name.
 3. To send to Plex for anyone other than the server owner, paste that person's
    own Plex token for the server too: Plex marks titles watched for whoever's
-   token is used. Reading what they watched works with the owner's token.
+   token is used. A full import of that person's watched library also needs
+   their token. Incremental playback history uses the owner's token.
 
 What syncs:
 
@@ -1471,7 +1472,16 @@ What syncs:
   the server, unless the server saw a newer view. Resume points for titles in
   progress in Ether are sent too.
 - Turning a direction on starts from that moment; past history is not copied.
-  To bring older history across once, use **Bring your library and history**.
+  To bring older history and current watched marks across once, use
+  **Bring in full history from this server**. The import first walks playback
+  history, then pages through watched movies and episodes in the library,
+  including manually marked or cloud-synced items absent from playback history.
+  It resumes after interruption and reports done only after both phases.
+  Original viewing dates are preserved when supplied; undated marks set watched
+  state without inventing a playback event and never replace existing local state.
+  Newer local changes also win over dated imports. Repeat this action to complete
+  an older import made before library marks were supported. The history-size
+  preview excludes the additional library marks; progress includes both phases.
 - Ratings are not synced, and unwatching a title on the Plex side is not
   picked up, because Plex's watch history only records views.
 

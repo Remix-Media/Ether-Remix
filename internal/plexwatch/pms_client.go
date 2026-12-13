@@ -44,6 +44,10 @@ import (
 //     one item with that primary GUID; an unknown GUID gives size 0 and no
 //     Metadata. Probed for a movie (type=1) and an episode (type=4); the
 //     episode carries grandparentRatingKey, index and parentIndex.
+//   - Full library imports: GET /library/sections/{id}/all?type=1|4&
+//     unwatched=0&includeGuids=1&sort=addedAt:asc, paged with Container-Start/Size.
+//     Like metadata reads, state belongs to the token's account. This route
+//     is covered by the fake PMS contract; not yet probed on a live server.
 //   - GET /:/scrobble, /:/unscrobble, /:/progress with key=<ratingKey>,
 //     identifier=com.plexapp.plugins.library (and time= in milliseconds).
 //     Writes, deliberately not probed; documented routes as python-plexapi
@@ -371,6 +375,27 @@ func (c *pmsClient) sectionPage(ctx context.Context, token, section string, libT
 		items = items[:size]
 	}
 	return items, nil
+}
+
+// watchedPage reads current watched marks, including marks with no playback
+// history. The caller must use this viewer's token, not the owner's token.
+func (c *pmsClient) watchedPage(ctx context.Context, token, section string, libType, start, size int) ([]pmsMetadata, int, error) {
+	q := url.Values{}
+	q.Set("type", strconv.Itoa(libType))
+	q.Set("unwatched", "0")
+	q.Set("sort", "addedAt:asc")
+	q.Set("includeGuids", "1")
+	q.Set("X-Plex-Container-Start", strconv.Itoa(start))
+	q.Set("X-Plex-Container-Size", strconv.Itoa(size))
+	var out pmsContainer
+	if err := c.get(ctx, "/library/sections/"+url.PathEscape(section)+"/all", q, token, &out); err != nil {
+		return nil, 0, err
+	}
+	items := out.MediaContainer.Metadata
+	if len(items) > size {
+		items = items[:size]
+	}
+	return items, max(int(out.MediaContainer.TotalSize), 0), nil
 }
 
 // byGUID asks one section for the item whose primary GUID is guid. libType is

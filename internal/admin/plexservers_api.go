@@ -85,7 +85,7 @@ func (h *Handler) plexServerError(w http.ResponseWriter, err error) {
 	case errors.Is(err, plexwatch.ErrPMSLimit):
 		writeError(w, http.StatusConflict, "limit", "limit reached")
 	case errors.Is(err, plexwatch.ErrPMSNeedsToken):
-		writeError(w, http.StatusBadRequest, "needs_token", "sending to Plex for this person needs their own token for this server")
+		writeError(w, http.StatusBadRequest, "needs_token", "full library imports and sending to Plex need this person's own token for this server")
 	case errors.Is(err, plexwatch.ErrReceivingOff):
 		writeError(w, http.StatusBadRequest, "receiving_off", "reading from Plex is off for this person")
 	case errors.Is(err, plexwatch.ErrSendingOff):

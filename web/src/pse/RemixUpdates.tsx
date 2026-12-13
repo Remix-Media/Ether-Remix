@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-12-jackett-source-discovery",
+    id: "2026-12-13-plex-watched-library-import",
     version: "current",
+    date: "2026-12-13",
+    title: ["Import Plex des marques vues", "Plex watched library import"],
+    items: [
+      [
+        "L'import complet Plex lit aussi les films et épisodes marqués vus dans la bibliothèque, même sans historique de lecture. Relancez l'import pour compléter un ancien transfert. Le parcours reprend après interruption et respecte les changements locaux plus récents ; les marques sans date ne créent pas de faux visionnages. Un autre compte que le propriétaire nécessite son propre jeton Plex pour ce parcours.",
+        "Full Plex imports also read watched movies and episodes from the library, even without playback history. Run the import again to complete an older transfer. Paging resumes after interruption and preserves newer local changes; undated marks do not fabricate viewings. A non-owner account needs its own Plex token for this scan.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-12-jackett-source-discovery",
+    version: "0.2.37-remix.214.1",
     date: "2026-12-12",
     title: ["Retrouver et ajouter Jackett ou NZBHydra2", "Find and add Jackett or NZBHydra2"],
     items: [

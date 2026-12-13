@@ -102,7 +102,7 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 
 - **Per-viewer access**: permitted libraries, private or shared sources, parental controls and stream limits.
 - **Resume across apps**: history and Continue Watching, including new episodes of followed shows.
-- **External tracking**: Plex history imports, Scrob sync and per-viewer Nuvio linking.
+- **External tracking**: Plex history and watched movie/episode imports, including marks without playback history; Scrob sync and per-viewer Nuvio linking.
 - **Video and music activity**: current sessions, history, trends and errors; source and debrid service shown when known. Older sessions without provenance remain marked as unknown.
 
 ### <img src="docs/assets/icons/adjustments-horizontal.svg" width="24" height="24" alt=""> Manage everything from the WebUI

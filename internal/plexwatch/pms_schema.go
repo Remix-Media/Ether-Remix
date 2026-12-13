@@ -117,4 +117,10 @@ CREATE TABLE plexwatch_pms_held_item (
 	store.Register("plexwatch_pms", 5, `
 ALTER TABLE plexwatch_pms ADD COLUMN shares_uplink INTEGER NOT NULL DEFAULT 0;
 `)
+	// Full imports also read the account's watched library after its history.
+	// Persist the section and page so large libraries survive restarts.
+	store.Register("plexwatch_pms", 6, `
+ALTER TABLE plexwatch_pms_viewer ADD COLUMN in_library_section TEXT NOT NULL DEFAULT '';
+ALTER TABLE plexwatch_pms_viewer ADD COLUMN in_library_start INTEGER NOT NULL DEFAULT 0;
+`)
 }

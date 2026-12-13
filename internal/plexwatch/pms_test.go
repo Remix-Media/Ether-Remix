@@ -22,18 +22,19 @@ import (
 // with Guid arrays, per-account watch state, and a view history that
 // /:/scrobble appends to, as a real server's does.
 type fakePMS struct {
-	mu       sync.Mutex
-	machine  string
-	clock    func() time.Time
-	tokens   map[string]int64 // token → account id (1 is the owner)
-	names    map[int64]string
-	items    map[int64]pmsMetadata
-	viewed   map[[2]int64]*pmsMetadata // (account, item) → state
-	history  []fakeView
-	nextHist int64
-	writes   []string
-	requests []string
-	limitFor int // answer this many history requests with 429
+	mu              sync.Mutex
+	machine         string
+	clock           func() time.Time
+	tokens          map[string]int64 // token → account id (1 is the owner)
+	names           map[int64]string
+	items           map[int64]pmsMetadata
+	viewed          map[[2]int64]*pmsMetadata // (account, item) → state
+	history         []fakeView
+	nextHist        int64
+	writes          []string
+	requests        []string
+	limitFor        int // answer this many history requests with 429
+	libraryLimitFor int
 	// metadataReads counts /library/metadata requests.
 	metadataReads int
 }
@@ -126,6 +127,12 @@ func (f *fakePMS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/library/sections":
 		mc["Directory"] = []map[string]any{{"key": "1", "type": "movie"}, {"key": "2", "type": "show"}}
 	case strings.HasPrefix(r.URL.Path, "/library/sections/") && strings.HasSuffix(r.URL.Path, "/all"):
+		if q.Get("unwatched") == "0" && f.libraryLimitFor > 0 {
+			f.libraryLimitFor--
+			w.Header().Set("Retry-After", "120")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
 		var hits []pmsMetadata
 		wantGUID := q.Get("guid")
 		wantType := ""
@@ -138,6 +145,11 @@ func (f *fakePMS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			wantType = "episode"
 		}
 		for _, it := range f.items {
+			st := f.stateLocked(account, int64(it.RatingKey))
+			it.ViewCount, it.ViewOffset, it.LastViewedAt = st.ViewCount, st.ViewOffset, st.LastViewedAt
+			if q.Get("unwatched") == "0" && it.ViewCount == 0 {
+				continue
+			}
 			if wantType != "" && it.Type != wantType {
 				continue
 			}
@@ -831,7 +843,8 @@ func TestPMSFullHistoryBackfill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bf := got.Viewers[0].InBackfill; bf.Running || bf.Processed != 523 || bf.Total != 523 || bf.DoneAt == 0 {
+	// 523 history rows plus four current library marks, deduplicated in state.
+	if bf := got.Viewers[0].InBackfill; bf.Running || bf.Processed != 527 || bf.Total != 527 || bf.DoneAt == 0 {
 		t.Fatalf("after pass 2 InBackfill = %+v", bf)
 	}
 	if !h.localWatched(movieA) || !h.localWatched(episodeE) {
