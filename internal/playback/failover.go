@@ -2112,7 +2112,7 @@ func (s *session) takeStallContinue(cur *generation) bool {
 // observed the same failing generation share one swap: the first does the
 // work and the others return the generation it installed.
 func (m *Manager) failoverWith(ctx context.Context, s *session, observed *generation, at time.Duration, fo failoverOpts) (result *generation, retErr error) {
-	ctx, cancel := context.WithCancel(releasehealth.WithPlayback(ctx))
+	ctx, cancel := context.WithCancel(releasehealth.WithPlayback(core.WithPlaybackDelivery(ctx)))
 	defer cancel()
 	if s.stopCtx != nil {
 		stop := context.AfterFunc(s.stopCtx, cancel)

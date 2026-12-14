@@ -2301,6 +2301,9 @@ var errBackgroundUndecided = fmt.Errorf("%w: %w", ErrUnsupported, core.ErrForegr
 // a direct link. Unless download is set, a torrent that is not ready is
 // removed again (RemoveUncached): only QueueDownload leaves one downloading.
 func (s *Service) acquireOn(ctx context.Context, e *entry, base Payload, choose func([]File) (File, error), download bool) (Payload, error) {
+	if e.config().Kind == "alldebrid" && !adPlayback(ctx) {
+		return Payload{}, core.ErrForegroundOnly
+	}
 	wallStarted := time.Now()
 	var queueDuration, findDuration, readyDuration, linkDuration time.Duration
 	defer func() {
@@ -2810,6 +2813,9 @@ func (e *entry) link(ctx context.Context, h Handle) (DirectLink, error) {
 
 // relink regenerates a link on the payload's own provider.
 func (s *Service) relink(ctx context.Context, e *entry, p Payload) (Payload, error) {
+	if e.config().Kind == "alldebrid" && !adPlayback(ctx) {
+		return p, core.ErrForegroundOnly
+	}
 	probe, err := e.begin(ctx, s.now())
 	if err != nil {
 		return p, err

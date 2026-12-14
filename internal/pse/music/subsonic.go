@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
 )
 
@@ -994,6 +995,9 @@ const relayAttempts = 3
 // renvoyée signifie que rien n'a encore été écrit dans w.
 func (s *Server) relayAudio(w http.ResponseWriter, r *http.Request, id int64) error {
 	ctx := r.Context()
+	if r.Method == http.MethodGet || r.Method == http.MethodPost {
+		ctx = core.WithPlaybackDelivery(ctx)
+	}
 	var last error = ErrNotFound
 	for attempt := 0; attempt < relayAttempts; attempt++ {
 		st, err := s.o.Source.Stream(ctx, id, s.o.Quality)
@@ -1055,6 +1059,9 @@ func (s *Server) relayAudio(w http.ResponseWriter, r *http.Request, id int64) er
 			last = err
 			ctx = WithSkippedStreams(ctx, st.URL)
 			continue
+		}
+		if st.TrackBody != nil {
+			res.Body = st.TrackBody(res.Body)
 		}
 		defer res.Body.Close()
 		s.rememberDelivery(ctx, id, st)

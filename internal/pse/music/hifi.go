@@ -359,9 +359,10 @@ func (c *Client) Track(ctx context.Context, id int64) (Track, error) {
 
 // Stream décrit un flux audio direct.
 type Stream struct {
-	Source          string // Public source label, never a URL.
-	Debrid          string // Opened debrid service label, never account credentials.
-	DebridAccountID string `json:"-"` // Native account routing, never credentials.
+	Source          string                            // Public source label, never a URL.
+	Debrid          string                            // Opened debrid service label, never account credentials.
+	TrackBody       func(io.ReadCloser) io.ReadCloser `json:"-"`
+	DebridAccountID string                            `json:"-"` // Native account routing, never credentials.
 	// Open is set only by a trusted local source; remote URLs never become paths.
 	Open      func() (io.ReadSeekCloser, time.Time, error) `json:"-"`
 	Provider  string

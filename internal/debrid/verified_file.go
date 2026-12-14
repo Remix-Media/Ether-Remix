@@ -23,6 +23,9 @@ func (s *Service) hasFileProvider(kind string) bool {
 // acquireFile unlocks an already identified file. No Find, CheckCached,
 // Acquire, Remove, or torrent download fallback is allowed on this path.
 func (s *Service) acquireFile(ctx context.Context, r core.Release) ([]byte, error) {
+	if r.StreamDebrid == "alldebrid" && !adPlayback(ctx) {
+		return nil, core.ErrForegroundOnly
+	}
 	if r.OpensOnDemand() && !core.OnDemandStreamsAllowed(ctx) && !core.OnDemandWarmGranted(ctx, r) {
 		return nil, core.ErrForegroundOnly
 	}

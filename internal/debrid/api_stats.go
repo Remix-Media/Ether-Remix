@@ -9,6 +9,9 @@ import (
 )
 
 type APICallStats struct {
+	LinksGenerated int64            `json:"linksGenerated,omitempty"`
+	LinksUsed      int64            `json:"linksUsed,omitempty"`
+	LinksAbandoned int64            `json:"linksAbandoned,omitempty"`
 	Attempts       int64            `json:"attempts"`
 	Endpoints      map[string]int64 `json:"endpoints"`
 	Retries        int64            `json:"retries"`
@@ -96,6 +99,9 @@ func (p *accountPacer) noteRemembered() {
 func (p *accountPacer) apiStats() APICallStats {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if len(p.adPending) > 0 {
+		p.expireAD(p.now())
+	}
 	stats := p.api
 	stats.Endpoints = maps.Clone(stats.Endpoints)
 	return stats

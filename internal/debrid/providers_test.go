@@ -556,7 +556,7 @@ func TestAllDebridFlow(t *testing.T) {
 	srv := httptest.NewServer(f.handler(t))
 	defer srv.Close()
 	p := newAllDebrid(testKey, fastOpts(srv.URL))
-	ctx := context.Background()
+	ctx := core.WithExplicitPlay(context.Background())
 	acq, err := p.Acquire(ctx, acquireReq(true))
 	if err != nil || acq.TorrentID != "555" || acq.File.Path != "Movie.2024/Movie.2024.mkv" || acq.File.Link != "https://alldebrid.com/f/abc" {
 		t.Fatalf("acquire %+v %v", acq, err)

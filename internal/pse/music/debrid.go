@@ -71,9 +71,10 @@ var ErrDebridUnavailable = errors.New("music: recherche debrid momentanément im
 
 // DebridResolver résout un titre via le compte debrid.
 type DebridResolver struct {
-	Provider string
-	Finder   TorrentFinder
-	Account  DebridAccount
+	PlaybackOnly bool
+	Provider     string
+	Finder       TorrentFinder
+	Account      DebridAccount
 	// Tries borne le nombre de torrents vérifiés par album (6 par défaut).
 	Tries int
 	Now   func() time.Time
@@ -137,6 +138,9 @@ func (r *DebridResolver) tries() int {
 
 // Resolve trouve le flux d'un titre.
 func (r *DebridResolver) Resolve(ctx context.Context, t Track) (Stream, error) {
+	if r.PlaybackOnly && !core.IsPlaybackDelivery(ctx) {
+		return Stream{}, core.ErrForegroundOnly
+	}
 	if r.Finder == nil || r.Account == nil {
 		return Stream{}, ErrNotFound
 	}

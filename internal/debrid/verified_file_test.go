@@ -40,7 +40,7 @@ func TestVerifiedFileNeverUsesMagnets(t *testing.T) {
 			if _, ok := idx.playable(r); !ok {
 				t.Fatal("AD file filtered")
 			}
-			b, err := idx.FetchNZB(context.Background(), r)
+			b, err := idx.FetchNZB(core.WithExplicitPlay(context.Background()), r)
 			if gone {
 				if err == nil {
 					t.Fatal("dead file accepted")
@@ -60,14 +60,14 @@ func TestVerifiedFileNeverUsesMagnets(t *testing.T) {
 			if !p.VerifiedFile || p.InfoHash != "" || p.Magnet != "" || p.TorrentID != "" {
 				t.Fatal("torrent descriptor created")
 			}
-			if _, err = svc.Refresh(context.Background(), p, true); err != nil {
+			if _, err = svc.Refresh(core.WithExplicitPlay(context.Background()), p, true); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = svc.alternateProvider(context.Background(), p); err == nil {
+			if _, err = svc.alternateProvider(core.WithExplicitPlay(context.Background()), p); err == nil {
 				t.Fatal("unexpected torrent fallback")
 			}
 			gone = true
-			if _, err = svc.Refresh(context.Background(), p, true); err == nil {
+			if _, err = svc.Refresh(core.WithExplicitPlay(context.Background()), p, true); err == nil {
 				t.Fatal("dead refresh accepted")
 			}
 			if calls != 3 {
@@ -85,7 +85,7 @@ func TestVerifiedFileRequiresMatchingProviderAndSafeURL(t *testing.T) {
 	}
 	for _, u := range []string{"https://evil.example/f/a", "https://alldebrid.com@evil.example/f/a", "https://alldebrid.com/f/../a", "http://alldebrid.com/f/a", "https://alldebrid.com/f/a?key=x"} {
 		r.StreamURL = u
-		if _, err := svc.acquireFile(context.Background(), r); err != core.ErrReleaseRejected {
+		if _, err := svc.acquireFile(core.WithExplicitPlay(context.Background()), r); err != core.ErrReleaseRejected {
 			t.Fatalf("unsafe URL not rejected: %v", err)
 		}
 	}
@@ -93,7 +93,7 @@ func TestVerifiedFileRequiresMatchingProviderAndSafeURL(t *testing.T) {
 
 func TestVerifiedFileEngineReadsAndReusesPayload(t *testing.T) {
 	h := newHarness(t, 256<<10, "alldebrid")
-	ctx := context.Background()
+	ctx := core.WithExplicitPlay(context.Background())
 	r := core.Release{ID: "alko-engine", Name: "Movie.2024.1080p.mkv", Size: int64(len(h.media.data)), Protocol: core.ProtocolHTTP, StreamDebrid: "alldebrid", StreamURL: "https://alldebrid.com/f/verified"}
 	data, err := NewIndexer(nil, h.svc).FetchNZB(ctx, r)
 	if err != nil {

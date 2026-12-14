@@ -156,6 +156,9 @@ func invalidMediaLink(u *url.URL) bool {
 
 func (s *Service) directPayload(ctx context.Context, rel core.Release, mediaLink bool) (_ []byte, retErr error) {
 	// PSE-HOOK: Seedstrem playback-only and fallback — see docs/pse/FORK.fr.md
+	if adStream(rel) && !adPlayback(ctx) {
+		return nil, core.ErrForegroundOnly
+	}
 	if core.SeedstremPlay(rel) && !core.PlaybackIntent(ctx) {
 		return nil, fmt.Errorf("Seedstrem opens only for playback: %w", core.ErrForegroundOnly)
 	}
@@ -171,7 +174,7 @@ func (s *Service) directPayload(ctx context.Context, rel core.Release, mediaLink
 	if rel.OpensOnDemand() && !core.OnDemandStreamsAllowed(ctx) && !core.OnDemandWarmGranted(ctx, rel) {
 		return nil, fmt.Errorf("debrid: add-on stream %q opens only for Play: %w", rel.Name, core.ErrForegroundOnly)
 	}
-	base := Payload{AddonID: rel.IndexerID, Key: payloadKey(rel), ReleaseID: rel.ID, Kind: KindHTTP, MediaLink: mediaLink, Link: rel.StreamURL, URL: rel.StreamURL,
+	base := Payload{AllDebridStream: adStream(rel), AddonID: rel.IndexerID, Key: payloadKey(rel), ReleaseID: rel.ID, Kind: KindHTTP, MediaLink: mediaLink, Link: rel.StreamURL, URL: rel.StreamURL,
 		PluginStream: rel.PluginStream, StreamProvider: rel.StreamProvider, Headers: rel.StreamHeaders, Origin: rel.StreamOrigin, Release: rel.Name, Target: rel.Target}
 	if err := s.checkMediaPaused("", base.URL); err != nil {
 		return nil, err

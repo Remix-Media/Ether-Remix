@@ -92,6 +92,8 @@ func (s PartSources) Prepare(ctx context.Context, viewer *core.User, key core.Ra
 	if exact && !canExact {
 		return nil, core.ErrVersionUnavailable
 	}
+	// La décision de lecture Plex inclut la sélection automatique.
+	ctx = core.WithPlaybackDelivery(ctx)
 	if p, ok := s.Playback.(core.PlaybackPrepareWithin); ok {
 		if _, err := p.PrepareWithin(ctx, wait, viewer, key, caps, release, exact); err != nil {
 			if exact {

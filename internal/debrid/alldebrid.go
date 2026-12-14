@@ -101,6 +101,9 @@ func (p *allDebrid) request(ctx context.Context, r apiRequest) (json.RawMessage,
 		}
 		return nil, err
 	}
+	if status == http.StatusServiceUnavailable {
+		return nil, ErrRateLimited
+	}
 	var env adEnvelope
 	derr := decodeJSON("alldebrid", body, &env)
 	if derr == nil && env.Status == "success" {
@@ -486,6 +489,9 @@ func (p *allDebrid) acquire(ctx context.Context, req AcquireRequest) (_ *Acquire
 }
 
 func (p *allDebrid) Link(ctx context.Context, h Handle) (DirectLink, error) {
+	if !adPlayback(ctx) {
+		return DirectLink{}, core.ErrForegroundOnly
+	}
 	return p.pace.linkRemembered(ctx, h, p.opts.Now, p.link)
 }
 
@@ -505,6 +511,10 @@ func (p *allDebrid) link(ctx context.Context, h Handle) (DirectLink, error) {
 		}
 		link = f.Link
 	}
+	return p.unlock(ctx, link)
+}
+
+func (p *allDebrid) generate(ctx context.Context, link string) (DirectLink, error) {
 	data, err := p.do(ctx, apiRequest{method: http.MethodPost, path: "/v4/link/unlock", form: url.Values{"link": {link}}})
 	if err != nil {
 		return DirectLink{}, err

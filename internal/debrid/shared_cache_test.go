@@ -85,7 +85,7 @@ func sharedCacheService(t *testing.T, kinds ...string) (*Service, map[string]*fa
 func TestNotCachedNotAskedAgainOfSameService(t *testing.T) {
 	s, provs := sharedCacheService(t, "alldebrid", "alldebrid")
 	provs["alldebrid-0"].err = errSharedCacheMiss
-	_, err := s.Acquire(context.Background(), torrentRelease("a"))
+	_, err := s.Acquire(core.WithExplicitPlay(context.Background()), torrentRelease("a"))
 	if !errors.Is(err, core.ErrNotCached) {
 		t.Fatalf("want ErrNotCached, got %v", err)
 	}
@@ -106,7 +106,7 @@ func TestAccountErrorStillTriesSameServiceAccount(t *testing.T) {
 	} {
 		s, provs := sharedCacheService(t, "alldebrid", "alldebrid")
 		provs["alldebrid-0"].err = fail
-		if _, err := s.Acquire(context.Background(), torrentRelease("a")); err != nil {
+		if _, err := s.Acquire(core.WithExplicitPlay(context.Background()), torrentRelease("a")); err != nil {
 			t.Fatalf("%s: second account not used: %v", name, err)
 		}
 		if n := provs["alldebrid-1"].callCount("acquire"); n != 1 {
@@ -119,7 +119,7 @@ func TestAccountErrorStillTriesSameServiceAccount(t *testing.T) {
 func TestNotCachedStillAsksOtherService(t *testing.T) {
 	s, provs := sharedCacheService(t, "alldebrid", "torbox")
 	provs["alldebrid-0"].err = errSharedCacheMiss
-	if _, err := s.Acquire(context.Background(), torrentRelease("a")); err != nil {
+	if _, err := s.Acquire(core.WithExplicitPlay(context.Background()), torrentRelease("a")); err != nil {
 		t.Fatalf("other service not used: %v", err)
 	}
 	if n := provs["torbox-1"].callCount("acquire"); n != 1 {
@@ -141,7 +141,7 @@ func TestRefusalStillTriesSameServiceAccount(t *testing.T) {
 		}
 		s, provs := sharedCacheService(t, "alldebrid", "alldebrid")
 		provs["alldebrid-0"].err = fail
-		if _, err := s.Acquire(context.Background(), torrentRelease("a")); err != nil {
+		if _, err := s.Acquire(core.WithExplicitPlay(context.Background()), torrentRelease("a")); err != nil {
 			t.Fatalf("%s: second account not used: %v", name, err)
 		}
 		if n := provs["alldebrid-1"].callCount("acquire"); n != 1 {
@@ -172,7 +172,7 @@ func TestAccountNotCachedStillTriesSameService(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			s, provs := sharedCacheService(t, kind, kind)
 			provs[kind+"-0"].err = core.ErrNotCached
-			if _, err := s.Acquire(context.Background(), torrentRelease("a")); err != nil {
+			if _, err := s.Acquire(core.WithExplicitPlay(context.Background()), torrentRelease("a")); err != nil {
 				t.Fatal(err)
 			}
 			if n := provs[kind+"-1"].callCount("acquire"); n != 1 {

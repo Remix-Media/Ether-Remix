@@ -49,6 +49,14 @@ Lors d’un refus `NO_SERVER`, **Activité > Historique** conserve "IP vue par l
 
 AllDebrid ne renvoie pas l’IP dans l’erreur de débridage : la sonde du même domaine mesure une requête distincte. Un VPN à sorties variables peut changer d’IP entre le refus et la sonde ; le secours externe peut aussi suivre un routage différent selon la destination. Les anciens refus ne peuvent pas être complétés rétroactivement. L’IP du lecteur n’est pas utilisée pour ce diagnostic. Une lecture déjà en pause peut conserver le diagnostic horodaté du refus initial.
 
+## Protection AllDebrid
+
+Remix attend une demande de lecture ou de livraison du flux pour débloquer un fichier AllDebrid. La préparation des fiches, les vérifications de disponibilité et l'épisode suivant ne suffisent pas. Cette règle couvre les torrents AllDebrid, les Alkodiques et les flux identifiés AllDebrid. La musique partage le budget vidéo. Le test du compte musical vérifie uniquement son accès. Remix reconnaît notamment les marqueurs Stremio AD+ et AD⬇. Un addon externe peut faire ses propres appels hors de Remix. La première lecture peut prendre plus de temps.
+
+Pour une même clé API sur une instance, Remix espace ses appels d'au moins 125 ms et conserve les plafonds par minute de 12 ajouts et 120 autres appels. Les réponses 429 et 503 déclenchent une pause commune avec prise en compte de `Retry-After`. Les déblocages simultanés du même lien sont regroupés. Remix réutilise les liens valides et peut renouveler un lien refusé pendant la lecture.
+
+La page des débrideurs compte les liens générés par l'API native depuis le démarrage. Un lien est utilisé au premier octet reçu du serveur média, même pour une sonde. Il est abandonné si aucun octet n'a été lu à son expiration (six heures) ou si la même URL est réémise avant utilisation. Le reste est en attente. Ces chiffres locaux ne mesurent ni les lectures complètes ni les appels d'autres applications.
+
 ## Vérifications
 
 1. Vérifiez l’IP de sortie de Gluetun puis celle de MediaFlow (`/proxy/ip`, authentification `api_password` dans l’en-tête). Elles doivent correspondre à la sortie choisie.
@@ -66,6 +74,15 @@ Remix relaie son API AllDebrid native et les flux identifiés AllDebrid (fournis
 MediaFlow est une instance de confiance : elle reçoit les destinations et identifiants nécessaires aux appels amont. Utilisez une version incluant `/proxy/forward` et les jetons chiffrés, gardez-la à jour et évitez la journalisation des URL/requêtes. Les jetons expirent après cinq minutes ; la lecture déjà ouverte continue. Aucun filtrage d’IP AllDebrid n’est nécessaire.
 
 ## English
+
+### AllDebrid protection
+
+Remix waits for playback or media delivery before unlocking AllDebrid torrents, Alkodiques and identified AllDebrid streams. Browsing, availability checks and next-episode warming cannot trigger an unlock. Startup can take longer. Music shares the video budget. The music account test only verifies access. Remix recognizes Stremio hints such as AD+ and AD⬇. External addons may make independent requests.
+
+Calls for one API key on one instance are spaced at least 125 ms apart, with the existing minute budgets of 12 additions and 120 other calls. HTTP 429 and 503 trigger a shared pause respecting `Retry-After`. Concurrent unlocks of the same link are combined. Valid links are reused and rejected links can be refreshed during playback.
+
+The debrid page counts native API links since startup. A first media byte, even from a probe, marks a link used. Unread links count as abandoned on expiry (six hours) or reissue of the same URL. The remainder is pending. These local counters do not measure completed views or activity by other apps.
+
 
 MediaFlow is not bundled with Remix. Download the [Remix Compose](../docker-compose.example.yml) and the separate [MediaFlow + Gluetun Compose](../docker-compose.mediaflow-gluetun.yml). Before deployment, create the external network with `docker network create media`, provide an existing `wg0.conf` file and set `MEDIAFLOW_API_PASSWORD` in `.env`. Attach Remix to the private `media` network, set the relay URL to `http://gluetun:8889` and enter its API password under **Sources → Debrid**. Other tools can use Gluetun’s HTTP proxy on port 8888. Preserve your intended DNS settings. Do not expose the relay without authentication; use HTTPS for remote access.
 

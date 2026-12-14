@@ -181,7 +181,7 @@ func TestCacheCheckDoesNotSpendTheQuotaTest(t *testing.T) {
 	for range 3 {
 		s.CheckCached(context.Background(), []string{testHash})
 	}
-	if _, err := s.Acquire(context.Background(), torrentRelease("a")); err != nil {
+	if _, err := s.Acquire(core.WithExplicitPlay(context.Background()), torrentRelease("a")); err != nil {
 		t.Fatalf("the test request did not go through: %v", err)
 	}
 	if ad.callCount("acquire") != 1 {
@@ -197,7 +197,7 @@ func TestQuotaStaysClassifiedOnlyWhenEveryProviderIsOut(t *testing.T) {
 	s, provs := quotaService(t, clk, "alldebrid", "torbox")
 	provs["alldebrid-0"].quotaFail = true
 	provs["torbox-1"].failErr = errors.New("torbox: HTTP 503: maintenance")
-	_, err := s.Acquire(context.Background(), torrentRelease("a"))
+	_, err := s.Acquire(core.WithExplicitPlay(context.Background()), torrentRelease("a"))
 	if err == nil || errors.Is(err, ErrQuotaExceeded) || !strings.Contains(err.Error(), "daily download limit") {
 		t.Fatalf("quota on one provider only must stay text: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestQuotaStaysClassifiedOnlyWhenEveryProviderIsOut(t *testing.T) {
 	clk.add(quotaPause + time.Second)
 	provs["torbox-1"].failErr = nil
 	provs["torbox-1"].quotaFail = true
-	_, err = s.Acquire(context.Background(), torrentRelease("b"))
+	_, err = s.Acquire(core.WithExplicitPlay(context.Background()), torrentRelease("b"))
 	if !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("every provider out of quota must be classifiable: %v", err)
 	}

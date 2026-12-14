@@ -159,6 +159,13 @@ function apiActivity(api: DebridProviderStatus["api"]) {
           })}
         </span>
       ) : null}
+      {api.linksGenerated ? (
+        <span className="block">
+          {getLocale().startsWith("fr")
+            ? `Liens AllDebrid depuis le démarrage · ${formatNumber(api.linksGenerated)} générés · ${formatNumber(api.linksUsed ?? 0)} utilisés · ${formatNumber(api.linksAbandoned ?? 0)} abandonnés`
+            : `AllDebrid links since startup · ${formatNumber(api.linksGenerated)} generated · ${formatNumber(api.linksUsed ?? 0)} used · ${formatNumber(api.linksAbandoned ?? 0)} abandoned`}
+        </span>
+      ) : null}
       {api.firstPlays > 0 ? (
         <span className="block">
           {t("{average} API calls per first play", {

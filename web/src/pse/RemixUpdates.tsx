@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-13-plex-watched-library-import",
+    id: "2026-12-14-alldebrid-playback",
     version: "current",
+    date: "2026-12-14",
+    title: ["AllDebrid attend la lecture", "AllDebrid waits for playback"],
+    items: [
+      [
+        "Parcourez les fiches sans débloquer de lien AllDebrid. Remix attend la lecture, regroupe les demandes simultanées pour un même lien et espace les appels par compte. La page des débrideurs indique combien de liens ont été générés, utilisés ou abandonnés.",
+        "Browse details without unlocking AllDebrid links. Remix waits for playback, combines concurrent requests for the same link and spaces API calls per account. The debrid page shows generated, used and abandoned links.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-13-plex-watched-library-import",
+    version: "0.2.37-remix.215.1",
     date: "2026-12-13",
     title: ["Import Plex des marques vues", "Plex watched library import"],
     items: [

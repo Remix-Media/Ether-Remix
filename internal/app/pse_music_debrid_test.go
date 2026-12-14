@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/config"
+	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/pse/music"
 )
@@ -159,12 +160,16 @@ func TestPSEMusicAllDebridAlbumRegression(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	acc := musicTestAccount(config.DebridAllDebrid, srv.URL)
-	files, err := acc.OpenCached(t.Context(), music.TorrentHit{Magnet: "magnet:test"})
+	if _, err := acc.OpenCached(t.Context(), music.TorrentHit{}); err != core.ErrForegroundOnly {
+		t.Fatalf("diagnostic: %v", err)
+	}
+	play := core.WithPlaybackDelivery(t.Context())
+	files, err := acc.OpenCached(play, music.TorrentHit{Magnet: "magnet:test"})
 	if err != nil || len(files) != 2 {
 		t.Fatalf("files=%v err=%v", files, err)
 	}
 	for _, file := range files {
-		st, err := acc.Unlock(t.Context(), file)
+		st, err := acc.Unlock(play, file)
 		if err != nil || st.URL != strings.Replace(file.Link, "ad.example", "audio.example", 1) {
 			t.Fatalf("track=%+v err=%v", st, err)
 		}
@@ -173,7 +178,7 @@ func TestPSEMusicAllDebridAlbumRegression(t *testing.T) {
 	acc.cfg = func() config.Debrid {
 		return config.Debrid{Providers: []config.DebridProvider{{Kind: config.DebridAllDebrid, APIKey: "changed-key", Enabled: true}}}
 	}
-	if _, err := acc.Unlock(t.Context(), files[0]); err == nil {
+	if _, err := acc.Unlock(play, files[0]); err == nil {
 		t.Fatal("old album reused on a different account")
 	}
 }

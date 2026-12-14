@@ -130,9 +130,10 @@ func musicDebridName(kind string) string {
 
 func (a *App) musicDebridResolver(kind string) *music.DebridResolver {
 	return &music.DebridResolver{
-		Provider: musicDebridName(kind),
-		Finder:   &music.IndexerFinder{Config: a.pseMusicIndexers, HTTP: egress.Client(egress.CapIndexers, 20*time.Second)},
-		Account:  &pseDebridAccount{kind: kind, cfg: func() config.Debrid { return a.cfg.Get().Debrid }},
+		PlaybackOnly: kind == config.DebridAllDebrid,
+		Provider:     musicDebridName(kind),
+		Finder:       &music.IndexerFinder{Config: a.pseMusicIndexers, HTTP: egress.Client(egress.CapIndexers, 20*time.Second)},
+		Account:      &pseDebridAccount{service: a.debrid, kind: kind, cfg: func() config.Debrid { return a.cfg.Get().Debrid }},
 	}
 }
 
@@ -154,13 +155,14 @@ func (a *App) pseMusicIndexers() music.IndexerConfig {
 // l'identifiant est id, ou à défaut le index-ième par priorité (le premier
 // quand rien n'est précisé).
 type pseDebridAccount struct {
-	cfg   func() config.Debrid
-	kind  string
-	dmm   bool
-	log   *slog.Logger
-	id    string
-	index int
-	opts  debrid.ProviderOptions
+	service *debrid.Service
+	cfg     func() config.Debrid
+	kind    string
+	dmm     bool
+	log     *slog.Logger
+	id      string
+	index   int
+	opts    debrid.ProviderOptions
 
 	mu    sync.Mutex
 	key   string
@@ -194,7 +196,11 @@ func (d *pseDebridAccount) provider() (debrid.Provider, error) {
 	if d.prov != nil && d.key == p.APIKey && d.proxy == p.Proxy {
 		return d.prov, nil
 	}
-	prov, err := debrid.NewProvider(p, d.opts)
+	opts := d.opts
+	if d.kind == config.DebridAllDebrid && d.service != nil {
+		opts = d.service.WithAccountPacing(opts)
+	}
+	prov, err := debrid.NewProvider(p, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -205,6 +211,9 @@ func (d *pseDebridAccount) provider() (debrid.Provider, error) {
 // OpenCached ouvre le torrent seulement s'il est déjà en cache ; un torrent
 // ajouté pour vérification et absent du cache (ou sans audio) est retiré.
 func (d *pseDebridAccount) OpenCached(ctx context.Context, hit music.TorrentHit) (files []music.DebridFile, err error) {
+	if d.kind == config.DebridAllDebrid && !core.IsPlaybackDelivery(ctx) {
+		return nil, core.ErrForegroundOnly
+	}
 	defer func() { d.traceDMM("cache", err, len(files)) }()
 	prov, err := d.provider()
 	if err != nil {
@@ -294,6 +303,9 @@ func (d *pseDebridAccount) Unlock(ctx context.Context, file music.DebridFile) (s
 	}
 	account, _ := d.account()
 	st := music.Stream{URL: dl.URL, DebridAccountID: account.ID}
+	if d.kind == config.DebridAllDebrid {
+		st.TrackBody = debrid.AllDebridTracker(prov, dl.URL)
+	}
 	if !dl.Expires.IsZero() {
 		st.ExpiresAt = dl.Expires.Unix()
 	}
@@ -316,13 +328,16 @@ func (a *App) testPSEMusicDebrid(ctx context.Context, kind string) (string, erro
 	if kind == music.DMMSource {
 		return a.testPSEMusicDMM(ctx)
 	}
-	acc := &pseDebridAccount{kind: kind, cfg: func() config.Debrid { return a.cfg.Get().Debrid }}
+	acc := &pseDebridAccount{service: a.debrid, kind: kind, cfg: func() config.Debrid { return a.cfg.Get().Debrid }}
 	prov, err := acc.provider()
 	if err != nil {
 		return "", err
 	}
 	if _, err := prov.Account(ctx); err != nil {
 		return "", errors.New("musique : compte " + musicDebridName(kind) + " inaccessible ou non autorisé")
+	}
+	if kind == config.DebridAllDebrid {
+		return "Compte AllDebrid accessible. Les liens audio sont réservés à la lecture.", nil
 	}
 	if ix := a.pseMusicIndexers(); ix.ProwlarrURL == "" && len(ix.Torznab) == 0 {
 		return "", errors.New("musique : aucun indexeur torrent ni Prowlarr dans Ether (Sources › Indexeurs)")

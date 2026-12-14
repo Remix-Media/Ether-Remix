@@ -132,7 +132,7 @@ func TestServicePriorityFallbackAndPayloadReuse(t *testing.T) {
 
 func TestServiceNotCachedIsASkipNotAFailure(t *testing.T) {
 	h := newHarness(t, 1<<20, "realdebrid", "alldebrid")
-	_, err := h.svc.Acquire(context.Background(), torrentRelease("r"))
+	_, err := h.svc.Acquire(core.WithExplicitPlay(context.Background()), torrentRelease("r"))
 	if !errors.Is(err, core.ErrNotCached) || !errors.Is(err, core.ErrNotAvailable) {
 		t.Fatalf("got %v", err)
 	}
@@ -143,7 +143,7 @@ func TestServiceNotCachedIsASkipNotAFailure(t *testing.T) {
 	}
 	// The answer is remembered: no provider is asked again for a while.
 	calls := h.provs["realdebrid-0"].callCount("acquire")
-	if _, err = h.svc.Acquire(context.Background(), torrentRelease("r1")); !errors.Is(err, core.ErrNotCached) || h.provs["realdebrid-0"].callCount("acquire") != calls {
+	if _, err = h.svc.Acquire(core.WithExplicitPlay(context.Background()), torrentRelease("r1")); !errors.Is(err, core.ErrNotCached) || h.provs["realdebrid-0"].callCount("acquire") != calls {
 		t.Fatalf("uncached memory: %v", err)
 	}
 	// No playable file is a property of the torrent.
@@ -154,7 +154,7 @@ func TestServiceNotCachedIsASkipNotAFailure(t *testing.T) {
 	}
 	rel := torrentRelease("r2")
 	rel.InfoHash = other
-	if _, err = h.svc.Acquire(context.Background(), rel); !errors.Is(err, core.ErrReleaseRejected) {
+	if _, err = h.svc.Acquire(core.WithExplicitPlay(context.Background()), rel); !errors.Is(err, core.ErrReleaseRejected) {
 		t.Fatalf("no video: %v", err)
 	}
 }

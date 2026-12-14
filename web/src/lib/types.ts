@@ -409,6 +409,9 @@ export interface DebridProviderStatus {
     http429: number;
     listHits: number;
     reuseHits: number;
+    linksGenerated?: number;
+    linksUsed?: number;
+    linksAbandoned?: number;
     rememberedHits: number;
     firstPlays: number;
     firstPlayCalls: number;

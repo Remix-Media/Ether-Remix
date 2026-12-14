@@ -604,6 +604,9 @@ func (e *Engine) acquireFile(ctx context.Context, releaseID string, payload []by
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", core.ErrReleaseRejected, err)
 	}
+	if (p.Kind == "alldebrid" || p.AllDebridStream || strings.EqualFold(p.StreamProvider, "alldebrid")) && !adPlayback(ctx) {
+		return nil, core.ErrForegroundOnly
+	}
 	if !p.IsDirect() && !p.IsPluginProvider() && !config.DebridKindAllowed(p.Kind) {
 		return nil, fmt.Errorf("debrid: provider kind %q is disabled by operator policy: %w", p.Kind, core.ErrSourceUnavailable)
 	}
@@ -922,6 +925,12 @@ func (f *remoteFile) link(ctx context.Context, force bool, gen ...int) (Payload,
 			return Payload{}, g, err
 		}
 		f.relinkAt = f.e.now().Add(relinkFloor)
+	}
+	// Le lecteur admis par acquireFile détache ses requêtes de plages.
+	if p.Kind == "alldebrid" && callerUrgent(ctx) && !isAnalysisRead(ctx) {
+		if mode, ok := ctx.Value(fetchModeKey{}).(fetchMode); ok && mode == fetchUrgent {
+			ctx = core.WithPlaybackDelivery(ctx)
+		}
 	}
 	out, err := f.e.svc.Refresh(ctx, p, force)
 	if err != nil {
@@ -2089,7 +2098,7 @@ func (f *remoteFile) rangeGet(ctx context.Context, start, end int64, urgent bool
 			f.linkFails = 0
 			f.mediaHealthyKey = mediaPauseKey(payload.Provider, u)
 			f.mu.Unlock()
-			return resp.Body, tm, served, nil
+			return f.e.svc.adBody(payload, resp.Body), tm, served, nil
 		case resp.StatusCode == http.StatusOK && wireStart == 0 && resp.ContentLength == wireSize:
 			// A server that ignores Range but serves exactly this file.
 			f.mu.Lock()
@@ -2098,7 +2107,7 @@ func (f *remoteFile) rangeGet(ctx context.Context, start, end int64, urgent bool
 			if !payload.IsDirect() {
 				served.provider = payload.Provider
 			}
-			return readCloser{Reader: io.LimitReader(resp.Body, end+1), Closer: resp.Body}, tm, served, nil
+			return f.e.svc.adBody(payload, readCloser{Reader: io.LimitReader(resp.Body, end+1), Closer: resp.Body}), tm, served, nil
 		case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden ||
 			resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusOK:
 			// A 200 that is not this file (hosters answer dead links with an

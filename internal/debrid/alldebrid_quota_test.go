@@ -26,7 +26,7 @@ func TestAllDebridFullAccountStillReadsExistingAndVerifiedFiles(t *testing.T) {
 	}))
 	defer srv.Close()
 	svc := NewService(config.Debrid{CachedOnly: true, Providers: []config.DebridProvider{{ID: "ad", Kind: "alldebrid", APIKey: testKey, Enabled: true}}}, Options{ProviderOptions: fastOpts(srv.URL)})
-	ctx := context.Background()
+	ctx := core.WithExplicitPlay(context.Background())
 	for _, ch := range []string{"b", "c"} {
 		rel := torrentRelease("missing-" + ch)
 		rel.InfoHash = strings.Repeat(ch, 40)
@@ -86,7 +86,7 @@ func TestAllDebridMagnetTooManyIsNotAQuota(t *testing.T) {
 	}))
 	defer srv.Close()
 	svc := NewService(config.Debrid{CachedOnly: true, Providers: []config.DebridProvider{{ID: "ad", Kind: "alldebrid", APIKey: testKey, Enabled: true}}}, Options{ProviderOptions: fastOpts(srv.URL)})
-	ctx := context.Background()
+	ctx := core.WithExplicitPlay(context.Background())
 	rel := torrentRelease("missing-q")
 	rel.InfoHash = strings.Repeat("e", 40)
 	rel.MagnetURL = "magnet:?xt=urn:btih:" + rel.InfoHash

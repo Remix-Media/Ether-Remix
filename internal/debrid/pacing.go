@@ -52,6 +52,9 @@ func (r *accountPaces) forAccount(kind, key string, now func() time.Time) *accou
 }
 
 type accountPacer struct {
+	adNext                                          time.Time
+	adFlights                                       map[[32]byte]*adFlight
+	adPending                                       map[[32]byte]time.Time
 	mu                                              sync.Mutex
 	adds, other                                     []time.Time
 	waiting, spacingWaiters, foreground, background int
@@ -185,7 +188,18 @@ func (p *accountPacer) window(now time.Time, add, background bool) time.Time {
 	if p.share != nil {
 		limit = p.share(limit)
 	}
-	return reserveMinuteWindow(times, now, limit, background)
+	if p.kind == "alldebrid" && now.Before(p.adNext) {
+		return p.adNext
+	}
+	next := reserveMinuteWindow(times, now, limit, background)
+	if p.kind == "alldebrid" && next.IsZero() {
+		rate := 8
+		if p.share != nil {
+			rate = max(1, min(rate, p.share(rate)))
+		}
+		p.adNext = now.Add(time.Second / time.Duration(rate))
+	}
+	return next
 }
 
 func reserveMinuteWindow(times *[]time.Time, now time.Time, limit int, background bool) time.Time {

@@ -189,7 +189,7 @@ func TestAcquireMarkerYieldsToProviderUncached(t *testing.T) {
 	h.cacheEverywhere(testHash)
 	h.svc.setKnown(t.Context(), "torbox-1", testHash, "", false)
 	rel := torznabReleases(t, h, torznabItem("tb,ad"))[0]
-	b, err := h.svc.Acquire(t.Context(), rel)
+	b, err := h.svc.Acquire(core.WithExplicitPlay(t.Context()), rel)
 	if err != nil {
 		t.Fatalf("acquire: %v", err)
 	}

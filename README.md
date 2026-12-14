@@ -176,6 +176,7 @@ Les connecteurs torrent, XDCC, FTP/SFTP, aMule et slskd sont désactivés par d�
 <summary><strong>Routage réseau et diagnostic des sources</strong></summary>
 
 - **Réseau par source** : RSS et PRE peuvent utiliser la route globale, une connexion directe, un proxy HTTP/HTTPS/SOCKS5 ou MediaFlow, sans repli direct en cas d’échec. [RSS](docs/pse/RSS.fr.md) · [PRE](docs/pse/PRE.fr.md).
+- **Protection AllDebrid** activée par défaut. Remix attend la lecture pour débloquer un lien, y compris pour les Alkodiques. Les demandes simultanées sont regroupées et les appels espacés par compte. [Compteurs et limites](docs/alldebrid-mediaflow.md#protection-alldebrid).
 - **AllDebrid** : contrôlez la route du compte, puis testez le compte et une lecture. Les diagnostics distinguent la sonde générale, la mesure sur le domaine API et les refus `NO_SERVER` ; une mesure IP ne prouve pas l’adresse d’une requête précédente. [Guide réseau](docs/alldebrid-mediaflow.md).
 - **Moteur Ether** : retrouvez les règles de compatibilité et de synchronisation dans le [guide du fork](docs/pse/FORK.fr.md).
 

@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/braedonsaunders/ether/internal/core"
 )
 
 type quotaLinkProbe struct {
@@ -30,7 +32,7 @@ func TestQuotaProbeHeldUntilLinkUnlock(t *testing.T) {
 	e.p = &quotaLinkProbe{provs["alldebrid-0"], e, clk.now, t}
 	s.observe(e, ErrQuotaExceeded)
 	clk.add(quotaPause + time.Second)
-	if _, err := s.Acquire(context.Background(), torrentRelease("a")); err != nil {
+	if _, err := s.Acquire(core.WithExplicitPlay(context.Background()), torrentRelease("a")); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.blocked(clk.now()); err != nil {

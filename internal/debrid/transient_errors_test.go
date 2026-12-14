@@ -23,7 +23,7 @@ func TestTransientProviderErrorsDoNotTripBreaker(t *testing.T) {
 	}))
 	defer adSrv.Close()
 	ad := newAllDebrid(testKey, fastOpts(adSrv.URL))
-	_, adErr := ad.Link(t.Context(), Handle{TorrentID: "555", Link: "https://alldebrid.com/f/abc"})
+	_, adErr := ad.Link(core.WithExplicitPlay(t.Context()), Handle{TorrentID: "555", Link: "https://alldebrid.com/f/abc"})
 
 	// Debrid-Link: torrent pronto, mas srvMaint (Acquire e Link).
 	f := &fakeDL{cached: true, srvMaint: true, torrents: map[string]bool{"T9": true}}
