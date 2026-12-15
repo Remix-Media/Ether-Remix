@@ -341,7 +341,8 @@ func PSEThemeGrant(viewer *core.User, title *core.Title) bool {
 func themeKeyFitsType(typ core.MediaType, k core.RatingKey) bool {
 	switch typ {
 	case core.TypeMovie:
-		return k.Kind() == core.KindMovie
+		// Les vidéos locales sans correspondance (clé locale) sont des films.
+		return k.Kind() == core.KindMovie || k.Kind() == core.KindLocal
 	case core.TypeShow:
 		return k.Kind() == core.KindShow
 	}
