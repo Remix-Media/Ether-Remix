@@ -146,13 +146,13 @@ func (s *Service) discoveryBeforeCut(ctx context.Context, row *specRow, sp core.
 	return sp.Limit > 0 || (sp.Rotate != nil && sp.Rotate.Size > 0)
 }
 
-// pseDiscoverKeys applique le filtre de découverte ; en cas d'erreur rien
-// n'est montré, comme pour les droits.
+// pseDiscoverKeys présélectionne avant la limite ; en cas d'erreur les clés
+// restent intactes, le filtre en aval remontant l'erreur comme avant.
 func (s *Service) pseDiscoverKeys(ctx context.Context, row *specRow, keys []core.RatingKey) []core.RatingKey {
 	out, err := s.pseDiscovery(core.WithPSECollection(ctx, pseRowID(row)), keys)
 	if err != nil {
 		s.log.Warn("collections: discovery filter", "collection", row.id, "err", err)
-		return nil
+		return keys
 	}
 	return out
 }
@@ -162,11 +162,8 @@ func (s *Service) serveWithMembers(ctx context.Context, row *specRow, user *core
 	if err != nil || s.pseDiscovery == nil || includesFuture(row.spec) {
 		return keys, ms, err
 	}
-	// Une rangée Ether dynamique ne passe pas par serveMembers ; les autres
-	// ont déjà été filtrées avant leur limite.
-	if _, dynamic := etherSource(row.spec); !dynamic && ms != nil && s.discoveryBeforeCut(ctx, row, ms.spec) {
-		return keys, ms, nil
-	}
+	// Le filtre en amont de la limite n'est qu'une présélection : ce filtre
+	// reste l'autorité (rangées dynamiques, erreurs remontées).
 	keys, err = s.pseDiscovery(core.WithPSECollection(ctx, pseRowID(row)), keys)
 	return keys, ms, err
 }
