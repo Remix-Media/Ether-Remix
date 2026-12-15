@@ -22,19 +22,21 @@ func openCeiling(t *testing.T, ceiling map[string]int) (context.Context, *sql.DB
 
 func schemaHas(t *testing.T, db *sql.DB, kind, name string) bool {
 	t.Helper()
+	q := `SELECT COUNT(*) FROM sqlite_master WHERE type=? AND name=?`
+	args := []any{kind, name}
 	if store.DialectOf(db) == store.Postgres {
-		var n int
-		q := `SELECT COUNT(*) FROM pg_indexes WHERE indexname=$1`
-		if kind == "trigger" {
+		args = []any{name}
+		switch kind {
+		case "table":
+			q = `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name=$1`
+		case "trigger":
 			q = `SELECT COUNT(*) FROM pg_trigger WHERE tgname=$1`
+		default:
+			q = `SELECT COUNT(*) FROM pg_indexes WHERE schemaname=current_schema() AND indexname=$1`
 		}
-		if err := db.QueryRow(q, name).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n > 0
 	}
 	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type=? AND name=?`, kind, name).Scan(&n); err != nil {
+	if err := db.QueryRow(q, args...).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n > 0

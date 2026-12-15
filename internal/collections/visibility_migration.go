@@ -54,7 +54,7 @@ CREATE INDEX collections_card_name ON collections_specs
 }
 
 func convertThenRun(ctx context.Context, tx *sql.Tx, dialect store.Dialect, ddl string) error {
-	has, err := tableHasColumn(ctx, tx, "collections_specs", "enabled")
+	has, err := tableHasColumn(ctx, tx, dialect, "collections_specs", "enabled")
 	if err != nil {
 		return err
 	}
