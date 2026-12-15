@@ -33,12 +33,38 @@ CREATE INDEX collections_specs_browse_mode ON collections_specs (browse_mode,bro
 CREATE INDEX collections_specs_browse_display ON collections_specs (builtin DESC,browse_anchor,browse_rank,id);
 CREATE INDEX collections_specs_personal_reads ON collections_specs(owner_user_id,id) WHERE browse_mode<>0;
 `
-	store.RegisterDialect("collections", 20, store.SQLite, `DROP TRIGGER IF EXISTS viewer_policy_collections_specs_update;`+indexes+`
+	sqlite20 := `DROP TRIGGER IF EXISTS viewer_policy_collections_specs_update;` + indexes + `
 CREATE INDEX collections_card_name ON collections_specs
-	(json_extract(spec_json, '$.name') COLLATE NOCASE, id) WHERE browse_mode<>0 AND owner_user_id=0;`)
-	store.RegisterDialect("collections", 20, store.Postgres, `DROP TRIGGER IF EXISTS viewer_policy_collections_specs_update ON collections_specs;`+indexes+`
+	(json_extract(spec_json, '$.name') COLLATE NOCASE, id) WHERE browse_mode<>0 AND owner_user_id=0;`
+	postgres20 := `DROP TRIGGER IF EXISTS viewer_policy_collections_specs_update ON collections_specs;` + indexes + `
 CREATE INDEX collections_card_name ON collections_specs
-	(LOWER(spec_json::jsonb->>'name') COLLATE "C", id) WHERE browse_mode<>0 AND owner_user_id=0;`)
+	(LOWER(spec_json::jsonb->>'name') COLLATE "C", id) WHERE browse_mode<>0 AND owner_user_id=0;`
+	store.RegisterDialect("collections", 20, store.SQLite, sqlite20)
+	store.RegisterDialect("collections", 20, store.Postgres, postgres20)
+	// Remix once used collections/19 for its rebuild queue, so a database from
+	// that line reaches 20 with the visibility conversion never run. Dropping
+	// `enabled` then would re-enable hidden collections: convert first. The
+	// conversion is idempotent.
+	store.RegisterSQLiteApply("collections", 20, func(ctx context.Context, tx *sql.Tx) error {
+		return convertThenRun(ctx, tx, store.SQLite, sqlite20)
+	})
+	store.RegisterPostgresApply("collections", 20, func(ctx context.Context, tx *sql.Tx) error {
+		return convertThenRun(ctx, tx, store.Postgres, postgres20)
+	})
+}
+
+func convertThenRun(ctx context.Context, tx *sql.Tx, dialect store.Dialect, ddl string) error {
+	has, err := tableHasColumn(ctx, tx, "collections_specs", "enabled")
+	if err != nil {
+		return err
+	}
+	if has {
+		if err := migrateCollectionVisibility(ctx, tx, dialect); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, ddl)
+	return err
 }
 
 func migrateCollectionVisibility(ctx context.Context, tx *sql.Tx, dialect store.Dialect) error {
