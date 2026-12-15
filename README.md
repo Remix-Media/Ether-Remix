@@ -41,6 +41,8 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 
 [Consulter le journal des modifications](CHANGELOG.md)
 
+La limite et la rotation d’une collection s’appliquent après le filtre français et lisible : une rangée limitée à 4 titres en affiche 4.
+
 Les migrations des collections tolèrent une base issue d’Ether officiel ou d’un ancien Remix et créent la file de reconstruction manquante d’une installation neuve. Les collections masquées le restent.
 
 Les rangées de recommandations importées depuis Ether 0.3.32 sont adaptées automatiquement pour débloquer le Jukebox. Les listes de tendances disposent d’un délai par source et une source en échec n’est pas réessayée pendant la même reconstruction.

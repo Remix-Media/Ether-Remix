@@ -87,3 +87,66 @@ func TestPSEDiscoverySkipsUpcomingCollections(t *testing.T) {
 		t.Fatalf("collection à venir filtrée : %d appels", n)
 	}
 }
+
+// La limite d'affichage s'applique après le filtre Remix : écarter des titres
+// ne doit pas laisser une rangée plus courte que sa limite.
+func TestPSEDiscoveryRunsBeforeLimit(t *testing.T) {
+	dropped := map[core.RatingKey]bool{}
+	e := newEnv(t, withOpts(collections.WithPSEDiscovery(func(_ context.Context, keys []core.RatingKey) ([]core.RatingKey, error) {
+		out := make([]core.RatingKey, 0, len(keys))
+		for _, k := range keys {
+			if !dropped[k] {
+				out = append(out, k)
+			}
+		}
+		return out, nil
+	})))
+	all, err := e.svc.CreateSpec(e.ctx, spec("Tout", "movie", catalogSource()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Rebuild(e.ctx, all.ID); err != nil {
+		t.Fatal(err)
+	}
+	raw := e.svc.PSEKeys(e.ctx, all.ID, nil)
+	if len(raw) < 8 {
+		t.Fatalf("collection trop petite pour le test : %d titres", len(raw))
+	}
+	for _, k := range raw[:3] {
+		dropped[k] = true
+	}
+	sp := spec("Limitée", "movie", catalogSource())
+	sp.Limit = 4
+	created, err := e.svc.CreateSpec(e.ctx, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Rebuild(e.ctx, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	list, err := e.svc.List(e.ctx, nil, core.TypeMovie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key core.RatingKey
+	for _, c := range list {
+		if c.Title == "Limitée" {
+			key = c.Key
+		}
+	}
+	if key == 0 {
+		t.Fatalf("collection absente : %v", list)
+	}
+	page, err := e.svc.Items(e.ctx, nil, key, 0, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 4 {
+		t.Fatalf("limite 4 : %d titres servis, 3 écartés par le filtre", len(page.Items))
+	}
+	for _, it := range page.Items {
+		if dropped[it.Key] {
+			t.Fatalf("titre écarté encore servi : %v", it.Key)
+		}
+	}
+}

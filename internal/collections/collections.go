@@ -875,6 +875,10 @@ func (s *Service) membersBeforeRotation(ctx context.Context, row *specRow, user 
 		keys = filtered
 	}
 	sp := ms.spec
+	// PSE-HOOK: filtre de découverte avant la limite et la rotation — voir docs/pse/FORK.fr.md
+	if s.discoveryBeforeCut(ctx, row, sp) {
+		keys = s.pseDiscoverKeys(ctx, row, keys)
+	}
 	if sp.Sort == "personal" && user != nil {
 		keys = s.personalOrder(ctx, row.id, ms.hash, user, keys)
 	}

@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-15-migrations-collections",
+    id: "2026-12-15-collections-limite",
     version: "current",
+    date: "2026-12-15",
+    title: ["Limite des collections", "Collection limits"],
+    items: [
+      [
+        "La limite et la rotation d’une collection s’appliquent après le filtre de Remix : une rangée limitée à 4 titres en affiche 4, et non un seul quand le filtre en écarte.",
+        "A collection’s limit and rotation now apply after Remix’s filter: a row limited to 4 titles shows 4, not just one when the filter drops some.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-15-migrations-collections",
+    version: "0.2.37-remix.222.1",
     date: "2026-12-15",
     title: ["Migrations des collections", "Collection migrations"],
     items: [
