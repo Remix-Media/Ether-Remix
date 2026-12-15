@@ -103,6 +103,10 @@ func BumpPSEThemesGeneration() { pseThemesGen.Add(1) }
 // les clés de cache qui dépendent des droits de bibliothèque d'un spectateur.
 func PSEThemesGeneration() uint64 { return pseThemesGen.Load() + mediaaccess.Revision() }
 
+// PSEMediaAccessRevision change à chaque modification de partage de dossier
+// local : les frontends l'ajoutent à leurs empreintes de cache d'autorisation.
+func PSEMediaAccessRevision() uint64 { return mediaaccess.Revision() }
+
 // CurrentPSEThemes renvoie le service actif, ou nil.
 func CurrentPSEThemes() PSEThemes {
 	if b := pseThemes.Load(); b != nil {
