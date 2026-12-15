@@ -18,6 +18,7 @@ import (
 )
 
 func init() {
+	// PSE-HOOK: provenance des membres (origins_json) — voir docs/pse/FORK.fr.md
 	store.Register("collections", 9, `ALTER TABLE collections_members ADD COLUMN origins_json TEXT NOT NULL DEFAULT 'null';
  UPDATE collections_specs SET build_hash='' WHERE spec_json LIKE '%localFiles%';`)
 
@@ -639,6 +640,7 @@ func (s *Service) saveBuildWithRefs(ctx context.Context, id int64, expected, res
 	}
 	// Keep identical positions intact. Deleting and reinserting them would
 	// invalidate every policy snapshot on each scheduled refresh.
+	// PSE-HOOK: provenance des membres (origins_json) — voir docs/pse/FORK.fr.md
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO collections_members(spec_id,pos,key,shared,origins_json) VALUES(?,?,?,?,?)
 		ON CONFLICT(spec_id,pos) DO UPDATE SET key=excluded.key,shared=excluded.shared,origins_json=excluded.origins_json
 		WHERE collections_members.key<>excluded.key OR collections_members.shared<>excluded.shared OR collections_members.origins_json<>excluded.origins_json`)
@@ -656,6 +658,7 @@ func (s *Service) saveBuildWithRefs(ctx context.Context, id int64, expected, res
 		itemRefs = make([]string, len(keys))
 	}
 	for i, k := range keys {
+		// PSE-HOOK: provenance des membres (origins_json) — voir docs/pse/FORK.fr.md
 		origins := "null"
 		if len(provenance) > 0 {
 			raw, _ := json.Marshal(provenance[0][k])

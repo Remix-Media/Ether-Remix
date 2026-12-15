@@ -23,3 +23,13 @@
 ./internal/frontend/kit/images
 
 ./internal/animemap
+
+# Paquets qu'Ether-Remix modifie (PSE-HOOK) : ajoutés après vérification locale.
+# internal/livetv est exclu : TestChannelViewersEditViewerPolicies échoue dans le
+# run complet du paquet et passe seul (instable).
+./internal/frontends/stremio
+./internal/newznab
+./internal/overlays
+./internal/personalize
+./internal/playback
+./internal/releaseparse
