@@ -41,6 +41,8 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 
 [Consulter le journal des modifications](CHANGELOG.md)
 
+Les migrations des collections tolèrent une base issue d’Ether officiel ou d’un ancien Remix et créent la file de reconstruction manquante d’une installation neuve. Les collections masquées le restent.
+
 Les rangées de recommandations importées depuis Ether 0.3.32 sont adaptées automatiquement pour débloquer le Jukebox. Les listes de tendances disposent d’un délai par source et une source en échec n’est pas réessayée pendant la même reconstruction.
 
 L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un miroir. Utilisez HTTPS pour les accès distants. [Guide de migration et réparations automatiques](docs/pse/DOCKER-MIGRATION.fr.md).

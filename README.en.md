@@ -40,6 +40,8 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 [Read the changelog](CHANGELOG.md)
 
+Collection migrations now accept a database coming from official Ether or an older Remix, and create the rebuild queue a new installation was missing. Hidden collections stay hidden.
+
 Recommendation rows imported from Ether 0.3.32 are adapted automatically to unblock Jukebox creation. Trend lists have a per-source timeout and a failed source is not retried during the same rebuild.
 
 The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mirror. Use HTTPS for remote access. [Migration guide and automatic repairs](docs/pse/DOCKER-MIGRATION.en.md).

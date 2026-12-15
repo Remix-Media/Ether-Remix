@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-14-alkodiques-fichiers",
+    id: "2026-12-15-migrations-collections",
     version: "current",
+    date: "2026-12-15",
+    title: ["Migrations des collections", "Collection migrations"],
+    items: [
+      [
+        "Une installation neuve dispose de la file de reconstruction des collections, qui lui manquait.",
+        "A new installation now has the collection rebuild queue it used to lack.",
+      ],
+      [
+        "Une base issue d’Ether officiel ou d’un ancien Remix se met à niveau sans erreur, et les collections masquées le restent.",
+        "A database coming from official Ether or an older Remix upgrades without error, and hidden collections stay hidden.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-14-alkodiques-fichiers",
+    version: "0.2.37-remix.221.1",
     date: "2026-12-14",
     title: ["Noms de fichiers Alkodiques", "Alkodiques filenames"],
     items: [
