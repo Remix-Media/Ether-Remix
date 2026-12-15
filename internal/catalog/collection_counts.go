@@ -18,6 +18,8 @@ func (c *Catalog) CollectionMemberCounts(ctx context.Context, f core.Filter, ids
 	if err != nil {
 		return nil, err
 	}
+	// PSE-HOOK: un membre issu d'un dossier local refusé n'est pas compté — voir docs/pse/FORK.fr.md
+	where += pseLocalOriginsPredicate(c, ctx)
 	for part := range store.Chunks(ids, 400) {
 		args := make([]any, 0, len(part)+len(baseArgs))
 		for _, id := range part {

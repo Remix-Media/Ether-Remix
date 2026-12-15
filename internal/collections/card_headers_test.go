@@ -120,3 +120,40 @@ func TestCollectionCardsStayClosedWhenLocalFolderIsDenied(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectionMemberCountsSkipDeniedLocalOrigins(t *testing.T) {
+	e := newEnv(t)
+	db := e.db.(*sql.DB)
+	if err := mediaaccess.Create(e.ctx, db, "local:prive", 1); err != nil {
+		t.Fatal(err)
+	}
+	var keys []core.RatingKey
+	rows, err := db.QueryContext(e.ctx, "SELECT key FROM catalog_titles WHERE type=? LIMIT 2", core.TypeMovie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var k core.RatingKey
+		if err := rows.Scan(&k); err != nil {
+			t.Fatal(err)
+		}
+		keys = append(keys, k)
+	}
+	rows.Close()
+	if len(keys) < 2 {
+		t.Skip("fixtures sans deux films")
+	}
+	const spec = 4242
+	for i, origins := range []string{`["local:prive"]`, `[""]`} {
+		if _, err := db.ExecContext(e.ctx, "INSERT INTO collections_members (spec_id,pos,key,shared,origins_json) VALUES (?,?,?,1,?)", spec, i, keys[i], origins); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for viewer, want := range map[int64]int{1: 2, 2: 1} {
+		ctx := core.WithCatalogViewer(e.ctx, &core.User{ID: viewer})
+		got, err := e.cat.CollectionMemberCounts(ctx, core.Filter{Type: core.TypeMovie}, []int64{spec})
+		if err != nil || got[spec] != want {
+			t.Fatalf("viewer %d: compte %v (err %v), attendu %d", viewer, got, err, want)
+		}
+	}
+}

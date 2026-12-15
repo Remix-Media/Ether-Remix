@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/braedonsaunders/ether/internal/pse/mediaaccess"
 	"net/http"
 	"net/url"
 	"sort"
@@ -356,6 +357,8 @@ func (s *Server) homeStamps(pr *Request, rev frontend.HomeRevision) (homeStamp, 
 		layout, config, catalog, libs, kindSync = f.Layout, f.Config, f.Catalog, f.Libraries, f.KindSync
 	}
 	hard := rev.Viewer + "|" + strconv.FormatUint(layout, 36) + "|" + strconv.FormatUint(config, 36) + "|" + strconv.FormatUint(libs, 36) + "|" + strconv.FormatBool(restricted) + "|" + strconv.FormatBool(pr.User.Delegated) + "|" + string(userJSON)
+	// PSE-HOOK: un partage de dossier local révoqué invalide l'accueil avant tout envoi — voir docs/pse/FORK.fr.md
+	hard += "|" + strconv.FormatUint(mediaaccess.Revision(), 36)
 	soft := strconv.FormatUint(catalog, 36)
 	if restricted {
 		hard += "|" + strconv.FormatInt(rev.Policy, 36)

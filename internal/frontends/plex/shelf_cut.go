@@ -1,10 +1,12 @@
 package plex
 
 import (
+	"strconv"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/braedonsaunders/ether/internal/pse/mediaaccess"
 	"net/http"
 	"net/url"
 	"slices"
@@ -71,7 +73,8 @@ func (s *Server) readShelfScope(ctx context.Context, pr *Request) (string, strin
 	if err != nil {
 		return "", "", false
 	}
-	return s.shelfScopeHash(pr, rev), rev.Viewer, true
+	// PSE-HOOK: la sélection conservée suit les partages de dossiers locaux — voir docs/pse/FORK.fr.md
+	return s.shelfScopeHash(pr, rev), rev.Viewer + "|" + strconv.FormatUint(mediaaccess.Revision(), 36), true
 }
 
 func (s *Server) shelfScopeHash(pr *Request, rev frontend.HomeRevision) string {
