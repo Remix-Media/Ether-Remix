@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-15-collections-limite",
+    id: "2026-12-15-droits-cartes",
     version: "current",
+    date: "2026-12-15",
+    title: ["Droits des cartes de collection", "Collection card permissions"],
+    items: [
+      [
+        "Une carte de collection (et sa page) n’apparaît plus à un spectateur qui n’a pas accès à l’un des dossiers locaux de la collection, et le droit d’accès à une bibliothèque personnalisée se relit à jour après une révocation.",
+        "A collection card (and its page) no longer appears to a viewer without access to one of the collection’s local folders, and custom library access is read fresh after a revocation.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-15-collections-limite",
+    version: "0.2.37-remix.223.1",
     date: "2026-12-15",
     title: ["Limite des collections", "Collection limits"],
     items: [

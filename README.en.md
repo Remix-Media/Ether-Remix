@@ -40,6 +40,8 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 [Read the changelog](CHANGELOG.md)
 
+Collection cards respect private local folders, and library access is read fresh after a revocation.
+
 A collection's limit and rotation now apply after the French and playable filter: a row limited to 4 titles shows 4.
 
 Collection migrations now accept a database coming from official Ether or an older Remix, and create the rebuild queue a new installation was missing. Hidden collections stay hidden.

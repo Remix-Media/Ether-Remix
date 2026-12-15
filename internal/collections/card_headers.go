@@ -135,6 +135,10 @@ func (s *Service) collectionCardHeaders(ctx context.Context, user *core.User, ke
 		if !local && (row.itemCount == 0 || row.buildHash == "") {
 			continue
 		}
+		// PSE-HOOK: cartes fermées si un dossier local est refusé — voir docs/pse/FORK.fr.md
+		if !s.localRootsAllowed(ctx, row, user.ID) {
+			continue
+		}
 		for _, key := range byBase[row.key()] {
 			_, section := s.collectionSection(ctx, key)
 			if section != "" && row.spec.MediaType != MediaMixed {
@@ -233,6 +237,10 @@ func (s *Service) collectionCardPage(ctx context.Context, user *core.User, key c
 		return nil, "", err
 	}
 	if !visible(row, user) || (!extended && (row.owner != 0 || !row.spec.BrowseInApps)) || (section != "" && row.spec.MediaType != MediaMixed) {
+		return nil, "", core.ErrNotFound
+	}
+	// PSE-HOOK: page fermée si un dossier local est refusé — voir docs/pse/FORK.fr.md
+	if !s.localRootsAllowed(ctx, row, user.ID) {
 		return nil, "", core.ErrNotFound
 	}
 	if _, dynamic := etherSource(row.spec); dynamic {

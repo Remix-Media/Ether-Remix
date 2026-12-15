@@ -114,6 +114,7 @@ Les fichiers d'Ether ne sont modifiés que pour des **points d'accroche** : quel
 | `internal/catalog/lists.go` (`searchWithOpts`), `internal/catalog/people_search.go` (`PeopleTitles`), `internal/experience/service.go`, `internal/experience/search.go`, `internal/experience/unified_search.go` | recherche des spectateurs limitée aux titres Alkodiques (`internal/catalog/pse_search.go`, marqueur `core.WithPSEUserSearch` de `internal/core/pse_themed.go`) |
 | `internal/collections/title_refs.go` (migrations 13 et 14), `internal/collections/visibility_migration.go` (migration 20) | migrations des collections tolérantes aux bases d'Ether officiel et d'anciens Remix, file de reconstruction créée par `collections_remix/2` (`internal/collections/pse_remix_migration.go`) |
 | `internal/collections/collections.go` (`membersBeforeRotation`) | filtre français et lisible appliqué avant la limite et la rotation d'une collection (`discoveryBeforeCut`, `pseDiscoverKeys` dans `internal/collections/pse_keys.go`) |
+| `internal/collections/card_headers.go` (`CollectionCardHeaders`, `collectionCardPage`) | cartes et pages de carte fermées si un dossier local de la collection est refusé au spectateur (`localRootsAllowed` dans `internal/collections/pse_member_access.go`) |
 
 Les réglages PSE passent tous par `internal/pse/pseenv` : la valeur enregistrée dans la console (table `pse_settings`) l'emporte sur la variable d'environnement. Un nouvel ajout lit ses réglages avec `pseenv.Get` et les déclare dans `internal/pse/console/fields.go`.
 

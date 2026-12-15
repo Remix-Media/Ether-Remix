@@ -45,7 +45,7 @@ func (a *App) customLibraryGrant(protocol core.Protocol) func(context.Context, *
 		if p == "" {
 			p = core.Protocol(core.LiveApp(ctx))
 		}
-		libs, err := reqmemo.Do(ctx, "remix:library-access", func() ([]core.Library, error) { return a.libraries.List(ctx) })
+		libs, err := reqmemo.Do(ctx, "remix:library-access", func() ([]core.Library, error) { return a.libraries.ListCurrent(ctx) })
 		if err != nil {
 			return false
 		}

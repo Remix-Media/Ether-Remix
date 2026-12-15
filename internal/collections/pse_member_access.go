@@ -78,3 +78,16 @@ func (s *Service) authorizedMembers(ctx context.Context, row *specRow, keys []co
 	}
 	return out, nil
 }
+
+// localRootsAllowed dit si le spectateur peut lire tous les dossiers locaux
+// d'une collection. Les cartes (échantillon, compte, page) lisent les membres
+// partagés sans leur provenance : elles restent fermées dès qu'un dossier
+// lui est refusé, le service complet filtrant membre par membre.
+func (s *Service) localRootsAllowed(ctx context.Context, row *specRow, viewer int64) bool {
+	for _, src := range row.spec.Sources {
+		if src.Kind == "localFiles" && !mediaaccess.Allowed(ctx, s.db, "local:"+src.Label, viewer) {
+			return false
+		}
+	}
+	return true
+}
