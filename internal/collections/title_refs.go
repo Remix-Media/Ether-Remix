@@ -9,6 +9,7 @@ import (
 // Explicit title sources need a reverse lookup even before their collection
 // has been built. The index is maintained for every writer of spec_json.
 func init() {
+	// PSE-HOOK: migrations 13 et 14 tolérantes aux objets déjà créés — voir docs/pse/FORK.fr.md
 	// Ether created this table and its triggers under collections/10 and 11.
 	// A database that ran those still has them when Remix numbers 13 and 14
 	// come up, so both must tolerate existing objects.

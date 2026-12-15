@@ -41,6 +41,7 @@ CREATE INDEX collections_card_name ON collections_specs
 	(LOWER(spec_json::jsonb->>'name') COLLATE "C", id) WHERE browse_mode<>0 AND owner_user_id=0;`
 	store.RegisterDialect("collections", 20, store.SQLite, sqlite20)
 	store.RegisterDialect("collections", 20, store.Postgres, postgres20)
+	// PSE-HOOK: conversion de visibilité rejouée avant la migration 20 — voir docs/pse/FORK.fr.md
 	// Remix once used collections/19 for its rebuild queue, so a database from
 	// that line reaches 20 with the visibility conversion never run. Dropping
 	// `enabled` then would re-enable hidden collections: convert first. The
