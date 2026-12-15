@@ -41,6 +41,8 @@ Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur
 
 [Consulter le journal des modifications](CHANGELOG.md)
 
+Les bibliothèques à thème n’ouvrent que les titres de leur type et gardent leur onglet Collections réduit à leurs rangées.
+
 Les cartes de collection respectent les dossiers locaux privés et les droits de bibliothèque se relisent à jour après une révocation.
 
 La limite et la rotation d’une collection s’appliquent après le filtre français et lisible : une rangée limitée à 4 titres en affiche 4.

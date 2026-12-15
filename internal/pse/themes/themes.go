@@ -163,7 +163,9 @@ func (s *Service) Reload(ctx context.Context) error {
 			return err
 		}
 		l.AllLanguages = all != 0
-		_ = json.Unmarshal([]byte(raw), &l.Collections)
+		if err := json.Unmarshal([]byte(raw), &l.Collections); err != nil {
+			return err
+		}
 		libs = append(libs, l)
 	}
 	if err := rows.Err(); err != nil {
@@ -178,7 +180,13 @@ func (s *Service) Reload(ctx context.Context) error {
 	public := map[string]bool{}
 	titles, types, keys := map[string]string{}, map[string]string{}, map[string]core.RatingKey{}
 	if s.cols != nil {
-		if specs, err := s.cols.ListSpecs(ctx); err == nil {
+		// Une erreur garde l'état précédent : des listes vides ouvriraient les
+		// dossiers privés et perdraient les associations.
+		specs, err := s.cols.ListSpecs(ctx)
+		if err != nil {
+			return err
+		}
+		{
 			for _, sp := range specs {
 				titles[sp.ID], types[sp.ID] = sp.Name, sp.MediaType
 				if strings.HasPrefix(sp.TemplateID, "remix-local-") {

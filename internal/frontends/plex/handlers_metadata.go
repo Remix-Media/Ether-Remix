@@ -1663,7 +1663,9 @@ func (s *Server) sectionCollections(w http.ResponseWriter, r *http.Request, sec 
 	}
 	// Catalogue collections are typed by movie or show and belong to the
 	// built-in libraries. A plugin library has none of them.
-	if !hasFilter && s.collections() != nil && sec.PluginID == "" {
+	// PSE-HOOK: la page de collections d'une bibliothèque à thème reste réduite à ses rangées — voir docs/pse/FORK.fr.md
+	_, _, themed := s.pseTheme(sec.ID)
+	if !hasFilter && !themed && s.collections() != nil && sec.PluginID == "" {
 		if pager, ok := s.collections().(frontend.CollectionPager); ok {
 			page, total, err := pager.ListPage(ctx, pr.User, sec.Type, offset, size)
 			if err != nil {

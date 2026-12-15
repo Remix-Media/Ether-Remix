@@ -313,3 +313,26 @@ func TestPSEIndependentCatalogueWithoutRecommendations(t *testing.T) {
 		t.Fatal("recommendation changed library", got)
 	}
 }
+
+// Le chemin paginé liste toutes les collections du type : une bibliothèque à
+// thème doit rester réduite à ses rangées.
+type pseCollectionPager struct{ core.Collections }
+
+func (p pseCollectionPager) ListPage(ctx context.Context, u *core.User, typ core.MediaType, offset, limit int) ([]core.Collection, int, error) {
+	cs, err := p.List(ctx, u, typ)
+	return cs, len(cs), err
+}
+
+func TestPSEThemeCollectionsTabIsPagedToo(t *testing.T) {
+	frontend.SetPSEThemes(&pseKeyedThemes{})
+	t.Cleanup(func() { frontend.SetPSEThemes(nil) })
+	f := newFixture(func(d *testServerDeps) { d.Collections = pseCollectionPager{d.Collections} })
+	defer f.srv.Close()
+	body := f.get(t, "/library/sections/5101/collections", jsonAccept...).Body.String()
+	if strings.Contains(body, "Alien Collection") {
+		t.Fatalf("collection hors thème listée par le chemin paginé : %s", body)
+	}
+	if !strings.Contains(f.get(t, "/library/sections/1/collections", jsonAccept...).Body.String(), "Alien Collection") {
+		t.Fatal("la bibliothèque ordinaire ne liste plus ses collections")
+	}
+}

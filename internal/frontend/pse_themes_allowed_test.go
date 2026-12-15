@@ -79,8 +79,11 @@ func TestPSEThemeGrant(t *testing.T) {
 	kid := &core.User{ID: 9, AllowedLibraries: []core.LibraryID{5100, 5101}}
 	movie := &core.Title{Key: core.MovieKey(1)}
 	episode := &core.Title{Key: core.EpisodeKey(2, 1, 1), ShowKey: core.ShowKey(2)}
-	if !PSEThemeGrant(kid, movie) || !PSEThemeGrant(kid, episode) {
+	if !PSEThemeGrant(kid, movie) {
 		t.Fatal("titre du thème autorisé refusé")
+	}
+	if PSEThemeGrant(kid, episode) {
+		t.Fatal("une série d'une collection mixte est ouverte par un thème de films")
 	}
 	if PSEThemeGrant(kid, &core.Title{Key: core.MovieKey(3)}) || PSEThemeGrant(kid, &core.Title{Key: core.MovieKey(99)}) {
 		t.Fatal("titre hors thème accordé")
@@ -194,5 +197,25 @@ func TestPSEThemeVisibilityRestrictsGrant(t *testing.T) {
 	viewer.AllowedLibraries = append(viewer.AllowedLibraries, 5102)
 	if !PSEThemeGrant(viewer, &core.Title{Key: core.MovieKey(1), Type: core.TypeMovie}) {
 		t.Fatal("other authorized library denied")
+	}
+}
+
+type showTheme struct{ grantThemes }
+
+func (g *showTheme) Themes() []PSETheme {
+	return []PSETheme{{Section: 5101, Title: "S", Type: core.TypeShow, Rows: []PSEThemeRow{{ID: "a"}}}}
+}
+
+func TestPSEThemeGrantMatchesThemeType(t *testing.T) {
+	g := &showTheme{grantThemes{rows: map[string][]core.RatingKey{"a": {core.MovieKey(1), core.ShowKey(2)}}}}
+	SetPSEThemes(g)
+	t.Cleanup(func() { SetPSEThemes(nil) })
+	kid := &core.User{ID: 20, AllowedLibraries: []core.LibraryID{5100, 5101}}
+	episode := &core.Title{Key: core.EpisodeKey(2, 1, 1), ShowKey: core.ShowKey(2)}
+	if !PSEThemeGrant(kid, episode) {
+		t.Fatal("série d'un thème de séries refusée")
+	}
+	if PSEThemeGrant(kid, &core.Title{Key: core.MovieKey(1)}) {
+		t.Fatal("film ouvert par un thème de séries")
 	}
 }

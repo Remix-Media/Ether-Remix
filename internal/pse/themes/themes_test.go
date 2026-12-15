@@ -19,9 +19,12 @@ type fakeCols struct {
 	specs   []core.CollectionSpec
 	keys    map[string][]core.RatingKey
 	created []core.CollectionSpec
+	listErr error
 }
 
-func (f *fakeCols) ListSpecs(context.Context) ([]core.CollectionSpec, error) { return f.specs, nil }
+func (f *fakeCols) ListSpecs(context.Context) ([]core.CollectionSpec, error) {
+	return f.specs, f.listErr
+}
 func (f *fakeCols) PSEKeys(_ context.Context, id string, _ *core.User) []core.RatingKey {
 	return f.keys[id]
 }

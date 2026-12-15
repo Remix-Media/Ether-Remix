@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-15-droits-cartes",
+    id: "2026-12-15-themes-coherence",
     version: "current",
+    date: "2026-12-15",
+    title: ["Cohérence des bibliothèques à thème", "Themed library consistency"],
+    items: [
+      [
+        "Une bibliothèque à thème n’ouvre que les titres de son type, son onglet Collections reste réduit à ses rangées (même paginé), et un échec de lecture des collections ne vide plus les thèmes.",
+        "A themed library only opens titles of its own type, its Collections tab stays limited to its rows (even when paged), and a collection read failure no longer empties the themes.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-15-droits-cartes",
+    version: "0.2.37-remix.224.1",
     date: "2026-12-15",
     title: ["Droits des cartes de collection", "Collection card permissions"],
     items: [

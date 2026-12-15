@@ -298,7 +298,10 @@ func themeGrantKeys(viewer *core.User) map[core.RatingKey]bool {
 				complete = false
 			}
 			for _, k := range keys {
-				union[k] = true
+				// PSE-HOOK: un thème n'ouvre que les titres de son type — voir docs/pse/FORK.fr.md
+				if themeKeyFitsType(th.Type, k) {
+					union[k] = true
+				}
 			}
 		}
 	}
@@ -330,4 +333,17 @@ func PSEThemeGrant(viewer *core.User, title *core.Title) bool {
 		return false
 	}
 	return keys[title.Key] || (title.ShowKey != 0 && keys[title.ShowKey])
+}
+
+// themeKeyFitsType écarte d'une bibliothèque à thème les titres d'un autre
+// type que le sien : une collection mixte ne doit pas ouvrir des séries dans un
+// thème de films, ni l'inverse.
+func themeKeyFitsType(typ core.MediaType, k core.RatingKey) bool {
+	switch typ {
+	case core.TypeMovie:
+		return k.Kind() == core.KindMovie
+	case core.TypeShow:
+		return k.Kind() == core.KindShow
+	}
+	return true
 }

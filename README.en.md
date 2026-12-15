@@ -40,6 +40,8 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 [Read the changelog](CHANGELOG.md)
 
+Themed libraries only open titles of their own type and keep their Collections tab limited to their rows.
+
 Collection cards respect private local folders, and library access is read fresh after a revocation.
 
 A collection's limit and rotation now apply after the French and playable filter: a row limited to 4 titles shows 4.

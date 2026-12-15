@@ -608,7 +608,10 @@ func (s *Service) build(ctx context.Context, row *specRow) (*memberSet, error) {
 			if err == nil {
 				s.members[row.id] = ms
 				delete(s.failed, bk)
-				defer s.pseBuilt()
+				// PSE-HOOK: pas d'invalidation des caches quand les membres n'ont pas changé — voir docs/pse/FORK.fr.md
+				if row.buildHash != ms.hash {
+					defer s.pseBuilt()
+				}
 			} else if !errors.Is(err, context.Canceled) {
 				s.failed[bk] = s.now()
 			}
