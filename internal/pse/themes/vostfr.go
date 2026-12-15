@@ -100,7 +100,11 @@ func (s *Service) SetVostfr(ctx context.Context, ed Editor, key, typ string, add
 		}
 	}
 	switch {
-	case add && idx >= 0, !add && idx < 0:
+	case add && idx >= 0:
+		// Déjà dans la collection : on reprend le rattachement au thème et
+		// l'exception de langue, qu'un échec précédent a pu laisser en route.
+		return s.vostfrWire(ctx, sp.ID)
+	case !add && idx < 0:
 		return nil // déjà dans l'état voulu
 	case add:
 		if total, _ := s.Vostfr(ctx); len(total) >= MaxVostfr {
