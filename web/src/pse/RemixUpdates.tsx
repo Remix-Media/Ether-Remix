@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-15-themes-coherence",
+    id: "2026-12-16-rangees-profils-restreints",
     version: "current",
+    date: "2026-12-16",
+    title: ["Rangées des profils restreints", "Rows for restricted profiles"],
+    items: [
+      [
+        "Un profil limité à des bibliothèques à règles voit de nouveau les rangées de collection, réduites aux titres de ses bibliothèques, dans les applications et dans l’aperçu des écrans d’accueil.",
+        "A profile limited to rule-based libraries sees collection rows again, reduced to the titles of its libraries, in the apps and in the home screen preview.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-15-themes-coherence",
+    version: "0.2.37-remix.225.1",
     date: "2026-12-15",
     title: ["Cohérence des bibliothèques à thème", "Themed library consistency"],
     items: [

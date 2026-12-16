@@ -122,7 +122,7 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 
 - **Un espace par spectateur** : bibliothèques autorisées, sources privées ou partagées, contrôle parental et limites de flux.
 - **Reprise entre applications** : historique et "Continuer à regarder", avec les nouveaux épisodes des séries suivies.
-- **Profils restreints** — La reprise fonctionne dans les bibliothèques personnalisées sans ouvrir les sections générales. Publiez chaque bibliothèque dans les applications utilisées, dont Vela et Stremio pour Nuvio. Les filtres et les limites d’âge restent actifs.
+- **Profils restreints** — La reprise fonctionne dans les bibliothèques personnalisées sans ouvrir les sections générales. Publiez chaque bibliothèque dans les applications utilisées, dont Vela et Stremio pour Nuvio. Les rangées de collection y sont réduites aux titres de ces bibliothèques. Les filtres et les limites d’âge restent actifs.
 - **Suivi externe** : import Plex de l’historique et des films/épisodes marqués "vus", même sans historique de lecture ; synchronisation Scrob et liaison Nuvio par spectateur.
 - **Activité vidéo et musicale** : lectures en cours, historique, tendances et erreurs ; source et débrideur affichés lorsqu’ils sont connus. Les anciennes lectures sans provenance restent indiquées comme inconnues.
 

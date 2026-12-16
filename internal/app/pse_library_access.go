@@ -14,7 +14,7 @@ func publishedFor(lib core.Library, protocol core.Protocol) bool {
 	if lib.Hidden || lib.RulesBroken || lib.Present.AdapterOnly {
 		return false
 	}
-	if protocol != "" {
+	if protocol != "" && protocol != designerProtocol {
 		_, _, ok := presentLibraryForProtocol(lib.Present, protocol, lib.MediaType)
 		return ok
 	}
@@ -64,6 +64,9 @@ func (a *App) customLibraryGrant(protocol core.Protocol) func(context.Context, *
 			}
 			if t.Key.Kind() == core.KindSmart {
 				if lib.Source == core.LibraryCollection && t.Key == core.SmartKey(lib.CollectionID) {
+					return true
+				}
+				if lib.Source == core.LibraryCatalog && frontend.IsCollectionRowCheck(ctx) {
 					return true
 				}
 				continue

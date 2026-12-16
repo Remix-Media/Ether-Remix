@@ -185,7 +185,7 @@ func (p RowInteractionPolicy) allowedImpression(ctx context.Context, u *core.Use
 			if want, valid := rowViewMemberKeys(imp.Entries); valid {
 				if preWant, ok := pf.want[imp.Collection]; ok && slices.Equal(preWant, want) {
 					c := pf.cols[imp.Collection]
-					if c == nil || !pf.matched[imp.Collection] || !p.Visibility.CollectionAllowed(u, c) {
+					if c == nil || !pf.matched[imp.Collection] || !p.Visibility.CollectionRowAllowed(u, c) { // PSE-HOOK: rangées de collection des bibliothèques à règles — voir docs/pse/FORK.fr.md
 						return false
 					}
 					checked = true
@@ -193,7 +193,7 @@ func (p RowInteractionPolicy) allowedImpression(ctx context.Context, u *core.Use
 			}
 		}
 		if !checked {
-			if !p.AllowEntry(ctx, u, string(frontend.RowEntryCollection), imp.Collection.String()) {
+			if !p.AllowEntry(ctx, u, string(frontend.RowEntryCollection), imp.Collection.String()) && !p.rowCollection(ctx, u, imp.Collection) { // PSE-HOOK: rangées de collection des bibliothèques à règles — voir docs/pse/FORK.fr.md
 				return false
 			}
 			if !p.CollectionMembers(ctx, u, imp.Collection, imp.Entries) {
@@ -368,4 +368,12 @@ func (p RowInteractionPolicy) Record(ctx context.Context, u *core.User, subject 
 		}
 	}
 	return errors.New("experience: unsupported row interaction")
+}
+
+func (p RowInteractionPolicy) rowCollection(ctx context.Context, u *core.User, key core.RatingKey) bool {
+	if p.Collections == nil {
+		return false
+	}
+	c, err := p.Collections.Get(ctx, u, key)
+	return err == nil && c != nil && c.Key == key && (c.OwnerUserID == 0 || c.OwnerUserID == u.ID) && p.Visibility.CollectionRowAllowed(u, c)
 }

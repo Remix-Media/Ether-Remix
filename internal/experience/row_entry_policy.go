@@ -167,7 +167,16 @@ func (p RowEntryPolicy) Subject(ctx context.Context, u *core.User, kind, id stri
 	}
 }
 func (p RowEntryPolicy) Row(ctx context.Context, u *core.User, row frontend.Row) bool {
-	return row.Collection == 0 || p.Subject(ctx, u, string(frontend.RowEntryCollection), row.Collection.String())
+	return row.Collection == 0 || p.Subject(ctx, u, string(frontend.RowEntryCollection), row.Collection.String()) || p.rowCollection(ctx, u, row.Collection) // PSE-HOOK: rangées de collection des bibliothèques à règles — voir docs/pse/FORK.fr.md
+}
+func (p RowEntryPolicy) rowCollection(ctx context.Context, u *core.User, key core.RatingKey) bool {
+	var c *core.Collection
+	if proof, ok := ctx.Value(rowEntryBatchKey{}).(rowEntryBatchProof); ok && proof.viewer == u && proof.checkedCols[key] {
+		c = proof.cols[key]
+	} else if p.Collections != nil {
+		c, _ = p.Collections.Get(ctx, u, key)
+	}
+	return c != nil && c.Key == key && (c.OwnerUserID == 0 || c.OwnerUserID == u.ID) && p.Visibility.CollectionRowAllowed(u, c)
 }
 func (p RowEntryPolicy) Entry(ctx context.Context, u *core.User, e frontend.RowEntry) bool {
 	switch e.Kind {

@@ -315,19 +315,19 @@ func NewRuntimeRowViews(d RuntimeRowViews) (*RowViewService, error) {
 					if batch, ok := ctx.Value(rowCollectionBatchKey{}).(rowCollectionBatchProof); ok && batch.viewer == u {
 						if preWant, checked := batch.want[s.Row.Collection]; checked && slices.Equal(preWant, want) {
 							c := batch.cols[s.Row.Collection]
-							if c == nil || !batch.matched[s.Row.Collection] || !visibility.CollectionAllowed(u, c) {
+							if c == nil || !batch.matched[s.Row.Collection] || !visibility.CollectionRowAllowed(u, c) { // PSE-HOOK: rangées de collection des bibliothèques à règles — voir docs/pse/FORK.fr.md
 								return false
 							}
 							return true
 						}
 					}
 					c, matched, err := checker.CheckMembers(ctx, u, s.Row.Collection, want, rowViewMemberScanLimit)
-					if err != nil || c == nil || !matched || !visibility.CollectionAllowed(u, c) {
+					if err != nil || c == nil || !matched || !visibility.CollectionRowAllowed(u, c) { // PSE-HOOK: rangées de collection des bibliothèques à règles — voir docs/pse/FORK.fr.md
 						return false
 					}
 				} else {
 					c, err := d.Collections.Get(ctx, u, s.Row.Collection)
-					if err != nil || c == nil || !visibility.CollectionAllowed(u, c) {
+					if err != nil || c == nil || !visibility.CollectionRowAllowed(u, c) { // PSE-HOOK: rangées de collection des bibliothèques à règles — voir docs/pse/FORK.fr.md
 						return false
 					}
 					if !RowViewCollectionMembers(ctx, d.Collections, u, s.Row.Collection, s.Entries) {
