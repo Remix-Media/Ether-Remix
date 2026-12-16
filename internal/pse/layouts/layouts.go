@@ -69,6 +69,9 @@ type Item struct {
 	Label  string          `json:"label"`
 	Before json.RawMessage `json:"before"`
 	After  json.RawMessage `json:"after"`
+	// HasBefore marks a Before the part read itself, ahead of the state it
+	// planned from.
+	HasBefore bool `json:"-"`
 }
 
 // Plan is what applying a template would do.
@@ -340,6 +343,9 @@ func (s *Service) plan(ctx context.Context, id string, opt Options, applying boo
 		for i := from; i < len(plan.Items); i++ {
 			it := &plan.Items[i]
 			it.Part = p.Name
+			if it.HasBefore {
+				continue
+			}
 			if it.Before, err = p.Read(ctx, s.db, it.Key); err != nil {
 				return "", nil, fmt.Errorf("%s : %w", p.Name, err)
 			}
@@ -408,8 +414,12 @@ func (s *Service) Apply(ctx context.Context, id string, opt Options, token strin
 	if token != "" && token != plan.Token {
 		return ErrConflict
 	}
+	confirmed := plan.Token
 	if _, plan, err = s.plan(ctx, id, opt, true); err != nil {
 		return err
+	}
+	if plan.Token != confirmed {
+		return ErrConflict
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {

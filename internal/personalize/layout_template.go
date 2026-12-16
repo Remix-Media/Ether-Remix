@@ -227,6 +227,14 @@ func (e *Engine) planTemplatePages(ctx context.Context, d map[string]json.RawMes
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return err
 	}
+	// Read each Before ahead of the pages planned from: a write landing in
+	// between then fails the comparison inside the transaction.
+	befores := map[core.PageKey]json.RawMessage{}
+	for _, t := range doc.Pages {
+		if befores[t.Key], err = readTemplatePage(ctx, e.store.db, string(t.Key)); err != nil {
+			return err
+		}
+	}
 	stored, err := e.store.loadPages(ctx)
 	if err != nil {
 		return err
@@ -265,10 +273,6 @@ func (e *Engine) planTemplatePages(ctx context.Context, d map[string]json.RawMes
 			// Validate only: normalizing would re-sort the other profiles' pins.
 			_, err = e.NormalizePage(ctx, next)
 		}
-		// Binding a source variant creates its collection: never for a preview.
-		if err == nil && plan.Applying {
-			_, err = e.bindEtherCollections(ctx, &next)
-		}
 		if err != nil {
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s : page ignorée (%s).", label, err))
 			continue
@@ -289,11 +293,17 @@ func (e *Engine) planTemplatePages(ctx context.Context, d map[string]json.RawMes
 		if !touched {
 			continue
 		}
+		// Binding a source variant creates its collection: never for a preview.
+		if plan.Applying {
+			if _, err := e.bindEtherCollections(ctx, &next); err != nil {
+				return err
+			}
+		}
 		after, err := templatePageValue(next)
 		if err != nil {
 			return err
 		}
-		plan.Items = append(plan.Items, layouts.Item{Key: string(t.Key), Label: label, After: after})
+		plan.Items = append(plan.Items, layouts.Item{Key: string(t.Key), Label: label, Before: befores[t.Key], HasBefore: true, After: after})
 	}
 	return nil
 }
@@ -467,7 +477,7 @@ func profilesKeepingRow(p core.RowPage, row core.Row) []int64 {
 				return false
 			}
 			if o.Placement == nil {
-				return o.Look != nil && row.Placement.Audience.Includes(v.Viewer)
+				return o.Look != nil && row.Placement.Mode != core.PlacementHide && row.Placement.Audience.Includes(v.Viewer)
 			}
 			return o.Placement.Mode != core.PlacementHide && o.Placement.Audience.Includes(v.Viewer)
 		}) {
