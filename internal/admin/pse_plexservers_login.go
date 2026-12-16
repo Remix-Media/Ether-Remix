@@ -8,112 +8,108 @@ import (
 	"github.com/braedonsaunders/ether/internal/plexwatch"
 )
 
-// psePlexLogins est « Se connecter avec Plex » pour une personne d'un serveur lié.
+// psePlexLogins est « Se connecter avec Plex » pour les serveurs Plex liés :
+// par personne, et pour ajouter ou renouveler un serveur. Aucune méthode ne
+// rend de jeton.
 type psePlexLogins interface {
 	StartPlexLogin(ctx context.Context, id, accountID int64) (plexwatch.PMSPlexLogin, error)
-	FinishPlexLogin(ctx context.Context, id, accountID, pin int64, code string) (bool, error)
-}
-
-// pseServerLogins est « Se connecter avec Plex » pour ajouter ou renouveler un serveur.
-type pseServerLogins interface {
+	FinishPlexLogin(ctx context.Context, id, accountID int64, login string) (bool, error)
 	StartServerLogin(ctx context.Context) (plexwatch.PMSPlexLogin, error)
-	CheckServerLogin(ctx context.Context, pin int64, code string) (plexwatch.PMSServerLogin, error)
-	ServerLoginToken(ctx context.Context, session, machineID, baseURL string) (string, error)
+	CheckServerLogin(ctx context.Context, login string) (plexwatch.PMSServerLogin, error)
+	AddFromLogin(ctx context.Context, session, machineID, name, baseURL string) (plexwatch.PMSServer, error)
+	UpdateFromLogin(ctx context.Context, id int64, session, machineID, name, baseURL string) (plexwatch.PMSServer, error)
 }
 
-// pseServerToken remplace le jeton saisi par celui de la connexion Plex.
-func (h *Handler) pseServerToken(ctx context.Context, body *plexServerBody) error {
+// pseSignedIn refuse l'accès sans compte admis pendant la configuration initiale.
+func pseSignedIn(w http.ResponseWriter, r *http.Request) bool {
+	if access, ok := RequestAccess(r.Context()); ok && (access.Owner || access.Admins) {
+		return true
+	}
+	writeError(w, http.StatusForbidden, "owner_required", "sign in as an administrator to connect with Plex")
+	return false
+}
+
+// pseSaveFromLogin traite un ajout (id 0) ou une modification faits avec une
+// connexion Plex, et dit si la requête en était une.
+func (h *Handler) pseSaveFromLogin(w http.ResponseWriter, r *http.Request, id int64, body plexServerBody) bool {
 	if body.Login == "" {
-		return nil
+		return false
 	}
-	logins, ok := h.deps.PlexServers.(pseServerLogins)
+	if !pseSignedIn(w, r) {
+		return true
+	}
+	logins, ok := h.deps.PlexServers.(psePlexLogins)
 	if !ok {
-		return plexwatch.ErrPMSInvalid
+		h.plexServerError(w, plexwatch.ErrPMSInvalid)
+		return true
 	}
-	token, err := logins.ServerLoginToken(ctx, body.Login, body.MachineID, body.URL)
+	var srv plexwatch.PMSServer
+	var err error
+	if id == 0 {
+		srv, err = logins.AddFromLogin(r.Context(), body.Login, body.MachineID, body.Name, body.URL)
+	} else {
+		srv, err = logins.UpdateFromLogin(r.Context(), id, body.Login, body.MachineID, body.Name, body.URL)
+	}
 	if err != nil {
-		return err
+		h.plexServerError(w, err)
+		return true
 	}
-	body.Token = token
-	return nil
-}
-
-func (h *Handler) pseServerLoginRoutes(api func(string, http.HandlerFunc)) {
-	logins, ok := h.deps.PlexServers.(pseServerLogins)
-	if !ok {
-		return
-	}
-	api("POST /api/plex-servers/plex-login", func(w http.ResponseWriter, r *http.Request) {
-		login, err := logins.StartServerLogin(r.Context())
-		if err != nil {
-			h.plexServerError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, login)
-	})
-	api("POST /api/plex-servers/plex-login/check", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			PIN  int64  `json:"pin"`
-			Code string `json:"code"`
-		}
-		if err := decodeJSON(r, &body); err != nil {
-			h.plexServerError(w, err)
-			return
-		}
-		state, err := logins.CheckServerLogin(r.Context(), body.PIN, body.Code)
-		if err != nil {
-			h.plexServerError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, state)
-	})
+	writeJSON(w, http.StatusOK, srv)
+	return true
 }
 
 func (h *Handler) pseplexLoginRoutes(api func(string, http.HandlerFunc)) {
-	h.pseServerLoginRoutes(api)
 	logins, ok := h.deps.PlexServers.(psePlexLogins)
 	if !ok {
 		return
 	}
-	target := func(w http.ResponseWriter, r *http.Request) (int64, int64, bool) {
+	route := func(pattern string, fn func(r *http.Request, login string) (any, error)) {
+		api(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if !pseSignedIn(w, r) {
+				return
+			}
+			var body struct {
+				Login string `json:"login"`
+			}
+			if err := decodeJSON(r, &body); err != nil {
+				h.plexServerError(w, err)
+				return
+			}
+			out, err := fn(r, body.Login)
+			if err != nil {
+				h.plexServerError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, out)
+		})
+	}
+	person := func(r *http.Request) (int64, int64, error) {
 		id, ok := pmsPathID(r, "id")
 		account, ok2 := pmsPathID(r, "account")
 		if !ok || !ok2 {
-			h.plexServerError(w, core.ErrNotFound)
-			return 0, 0, false
+			return 0, 0, core.ErrNotFound
 		}
-		return id, account, true
+		return id, account, nil
 	}
-	api("POST /api/plex-servers/{id}/accounts/{account}/plex-login", func(w http.ResponseWriter, r *http.Request) {
-		id, account, ok := target(w, r)
-		if !ok {
-			return
-		}
-		login, err := logins.StartPlexLogin(r.Context(), id, account)
-		if err != nil {
-			h.plexServerError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, login)
+	route("POST /api/plex-servers/plex-login", func(r *http.Request, _ string) (any, error) {
+		return logins.StartServerLogin(r.Context())
 	})
-	api("POST /api/plex-servers/{id}/accounts/{account}/plex-login/check", func(w http.ResponseWriter, r *http.Request) {
-		id, account, ok := target(w, r)
-		if !ok {
-			return
-		}
-		var body struct {
-			PIN  int64  `json:"pin"`
-			Code string `json:"code"`
-		}
-		if err := decodeJSON(r, &body); err != nil {
-			h.plexServerError(w, err)
-			return
-		}
-		done, err := logins.FinishPlexLogin(r.Context(), id, account, body.PIN, body.Code)
+	route("POST /api/plex-servers/plex-login/check", func(r *http.Request, login string) (any, error) {
+		return logins.CheckServerLogin(r.Context(), login)
+	})
+	route("POST /api/plex-servers/{id}/accounts/{account}/plex-login", func(r *http.Request, _ string) (any, error) {
+		id, account, err := person(r)
 		if err != nil {
-			h.plexServerError(w, err)
-			return
+			return nil, err
 		}
-		writeJSON(w, http.StatusOK, map[string]bool{"done": done})
+		return logins.StartPlexLogin(r.Context(), id, account)
+	})
+	route("POST /api/plex-servers/{id}/accounts/{account}/plex-login/check", func(r *http.Request, login string) (any, error) {
+		id, account, err := person(r)
+		if err != nil {
+			return nil, err
+		}
+		done, err := logins.FinishPlexLogin(r.Context(), id, account, login)
+		return map[string]bool{"done": done}, err
 	})
 }

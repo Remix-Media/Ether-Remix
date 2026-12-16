@@ -54,6 +54,10 @@ const TEXTS = {
     "Signed in, but no address published by Plex answers from Ether. Enter the address, then save.",
   ],
   advanced: ["Options avancées : saisir un jeton", "Advanced: enter a token"],
+  address_not_published: [
+    "Cette adresse n’est pas une de celles que Plex publie pour ce serveur. Ajoute-la dans Plex (Réglages → Réseau → URL d’accès personnalisées), ou saisis le jeton dans « Options avancées ».",
+    "This isn’t one of the addresses Plex publishes for this server. Add it in Plex (Settings → Network → Custom server access URLs), or enter the token under Advanced.",
+  ],
   account_token: [
     "L’accès de cette personne au serveur a été refusé. L’envoi et les imports complets sont en pause pour elle.",
     "This person’s access to the server was refused. Sending and full imports are paused for them.",
@@ -83,6 +87,7 @@ export function psePlexSyncText(code: string | undefined): string {
     case "account_token":
     case "plex_tv":
     case "blocked":
+    case "address_not_published":
       return plexPersonText(code);
     default:
       return "";

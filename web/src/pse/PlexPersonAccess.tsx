@@ -4,7 +4,7 @@ import { MutationError } from "../components/feedback";
 import { plexPersonText as p } from "./plexPersonText";
 import { apiFetch } from "../lib/api";
 
-type Login = { pin: number; code: string; url: string };
+type Login = { id: string; url: string };
 
 function loginErrorText(e: unknown): string {
   return (e as { code?: string })?.code === "wrong_account"
@@ -39,7 +39,7 @@ export function PlexPersonAccess({
       try {
         const res = await apiFetch<{ done: boolean }>(`${path}/check`, {
           method: "POST",
-          body: JSON.stringify({ pin: login.pin, code: login.code }),
+          body: JSON.stringify({ login: login.id }),
         });
         if (stopped) return;
         if (res.done) {
@@ -67,7 +67,7 @@ export function PlexPersonAccess({
     setBusy(true);
     setError(null);
     try {
-      setLogin(await apiFetch<Login>(path, { method: "POST" }));
+      setLogin(await apiFetch<Login>(path, { method: "POST", body: "{}" }));
     } catch (e) {
       setError(e);
     } finally {

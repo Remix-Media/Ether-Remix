@@ -80,6 +80,8 @@ func (h *Handler) plexServerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "wrong_account", "that Plex sign-in is another account")
 	case errors.Is(err, plexwatch.ErrPMSNoAccess):
 		writeError(w, http.StatusBadRequest, "no_access", "that Plex account has no access to this server")
+	case errors.Is(err, plexwatch.ErrPMSAddressNotPublished):
+		writeError(w, http.StatusBadRequest, "address_not_published", "plex.tv does not publish that address for this server")
 	case errors.Is(err, plexwatch.ErrPMSLoginExpired):
 		writeError(w, http.StatusBadRequest, "login_expired", "that Plex sign-in expired")
 	case errors.Is(err, plexwatch.ErrPMSToken):
@@ -143,8 +145,7 @@ func (h *Handler) handlePlexServerAdd(w http.ResponseWriter, r *http.Request) {
 		h.plexServerError(w, err)
 		return
 	}
-	if err := h.pseServerToken(r.Context(), &body); err != nil { // PSE-HOOK: Se connecter avec Plex pour ajouter un serveur — voir docs/pse/FORK.fr.md
-		h.plexServerError(w, err)
+	if h.pseSaveFromLogin(w, r, 0, body) { // PSE-HOOK: Se connecter avec Plex pour ajouter un serveur — voir docs/pse/FORK.fr.md
 		return
 	}
 	srv, err := h.deps.PlexServers.Add(r.Context(), body.Name, body.URL, body.Token)
@@ -166,8 +167,7 @@ func (h *Handler) handlePlexServerUpdate(w http.ResponseWriter, r *http.Request)
 		h.plexServerError(w, err)
 		return
 	}
-	if err := h.pseServerToken(r.Context(), &body); err != nil { // PSE-HOOK: Se connecter avec Plex pour ajouter un serveur — voir docs/pse/FORK.fr.md
-		h.plexServerError(w, err)
+	if h.pseSaveFromLogin(w, r, id, body) { // PSE-HOOK: Se connecter avec Plex pour ajouter un serveur — voir docs/pse/FORK.fr.md
 		return
 	}
 	srv, err := h.deps.PlexServers.Update(r.Context(), id, body.Name, body.URL, body.Token)

@@ -4,12 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/braedonsaunders/ether/internal/core"
 )
 
 // « Se connecter avec Plex » pour ajouter ou renouveler un serveur lié : le
@@ -39,19 +38,24 @@ type PMSServerLogin struct {
 	Servers []PMSServerChoice `json:"servers,omitempty"`
 }
 
+// ErrPMSAddressNotPublished : l'adresse choisie n'est pas une de celles que
+// plex.tv publie pour ce serveur.
+var ErrPMSAddressNotPublished = errors.New("plexwatch: plex.tv does not publish that address for this server")
+
 const (
 	pseLoginTTL   = 15 * time.Minute
 	pseProbeLimit = 6 * time.Second
 )
 
 type pseLoginSession struct {
-	tokens  map[string]string
+	servers map[string]PlexOwnedServer
 	expires time.Time
 }
 
 type pseLogins struct {
-	mu sync.Mutex
-	m  map[string]pseLoginSession
+	mu      sync.Mutex
+	pending map[string]psePending
+	m       map[string]pseLoginSession
 }
 
 // StartServerLogin ouvre une connexion plex.tv pour le propriétaire.
@@ -59,23 +63,16 @@ func (s *Servers) StartServerLogin(ctx context.Context) (PMSPlexLogin, error) {
 	if s.plexTV == nil {
 		return PMSPlexLogin{}, ErrPMSInvalid
 	}
-	pin, code, url, err := s.plexTV.CreatePIN(ctx)
-	if err != nil {
-		return PMSPlexLogin{}, err
-	}
-	return PMSPlexLogin{PIN: pin, Code: code, URL: url}, nil
+	return s.pseStartLogin(ctx, 0, 0)
 }
 
 // CheckServerLogin interroge la connexion et, une fois validée, renvoie les
 // serveurs du compte.
-func (s *Servers) CheckServerLogin(ctx context.Context, pin int64, code string) (PMSServerLogin, error) {
-	if s.plexTV == nil || pin <= 0 || code == "" || len(code) > 512 {
+func (s *Servers) CheckServerLogin(ctx context.Context, login string) (PMSServerLogin, error) {
+	if s.plexTV == nil {
 		return PMSServerLogin{}, ErrPMSInvalid
 	}
-	account, err := s.plexTV.CheckPIN(ctx, pin, code)
-	if errors.Is(err, core.ErrNotFound) {
-		return PMSServerLogin{}, ErrPMSLoginExpired
-	}
+	account, err := s.pseAccountToken(ctx, login, 0, 0)
 	if err != nil || account == "" {
 		return PMSServerLogin{}, err
 	}
@@ -84,10 +81,10 @@ func (s *Servers) CheckServerLogin(ctx context.Context, pin int64, code string) 
 		return PMSServerLogin{}, err
 	}
 	out := PMSServerLogin{Done: true, Session: rand.Text(), Servers: make([]PMSServerChoice, len(owned))}
-	tokens := map[string]string{}
+	servers := map[string]PlexOwnedServer{}
 	var wg sync.WaitGroup
 	for i, o := range owned {
-		tokens[o.MachineID] = o.Token
+		servers[o.MachineID] = o
 		out.Servers[i] = PMSServerChoice{MachineID: o.MachineID, Name: o.Name}
 		wg.Add(1)
 		go func() {
@@ -109,7 +106,7 @@ func (s *Servers) CheckServerLogin(ctx context.Context, pin int64, code string) 
 			delete(s.logins.m, id)
 		}
 	}
-	s.logins.m[out.Session] = pseLoginSession{tokens: tokens, expires: s.now().Add(pseLoginTTL)}
+	s.logins.m[out.Session] = pseLoginSession{servers: servers, expires: s.now().Add(pseLoginTTL)}
 	return out, nil
 }
 
@@ -153,19 +150,52 @@ func (s *Servers) pseIsServer(ctx context.Context, baseURL, machineID string) er
 	return nil
 }
 
-// ServerLoginToken renvoie le jeton du serveur choisi dans une connexion. Il
-// n'est rendu que si baseURL répond comme ce serveur : le jeton ne part jamais
-// vers une autre adresse.
-func (s *Servers) ServerLoginToken(ctx context.Context, session, machineID, baseURL string) (string, error) {
+// pseLoginToken renvoie le jeton du serveur choisi dans une connexion. Il n'est
+// rendu que pour une adresse publiée par plex.tv pour ce serveur, ou déjà
+// enregistrée pour lui (savedURL), et qui répond comme lui : /identity seul se
+// falsifie, une adresse saisie ne suffit pas.
+func (s *Servers) pseLoginToken(ctx context.Context, session, machineID, baseURL, savedURL string) (string, error) {
 	s.logins.mu.Lock()
 	sess, ok := s.logins.m[session]
 	s.logins.mu.Unlock()
-	token := sess.tokens[machineID]
-	if !ok || !s.now().Before(sess.expires) || token == "" {
+	server := sess.servers[machineID]
+	if !ok || !s.now().Before(sess.expires) || server.Token == "" {
 		return "", ErrPMSLoginExpired
 	}
-	if err := s.pseIsServer(ctx, baseURL, machineID); err != nil {
+	u, err := parsePMSURL(baseURL)
+	if err != nil {
 		return "", err
 	}
-	return token, nil
+	if u.String() != savedURL && !slices.Contains(server.URLs, u.String()) {
+		return "", ErrPMSAddressNotPublished
+	}
+	if err := s.pseIsServer(ctx, u.String(), machineID); err != nil {
+		return "", err
+	}
+	return server.Token, nil
+}
+
+// AddFromLogin ajoute un serveur choisi dans une connexion Plex.
+func (s *Servers) AddFromLogin(ctx context.Context, session, machineID, name, baseURL string) (PMSServer, error) {
+	token, err := s.pseLoginToken(ctx, session, machineID, baseURL, "")
+	if err != nil {
+		return PMSServer{}, err
+	}
+	return s.Add(ctx, name, baseURL, token)
+}
+
+// UpdateFromLogin renouvelle l'accès à un serveur déjà lié.
+func (s *Servers) UpdateFromLogin(ctx context.Context, id int64, session, machineID, name, baseURL string) (PMSServer, error) {
+	row, err := s.loadServer(ctx, id)
+	if err != nil {
+		return PMSServer{}, err
+	}
+	if machineID != row.machineID {
+		return PMSServer{}, ErrPMSDifferentServer
+	}
+	token, err := s.pseLoginToken(ctx, session, machineID, baseURL, row.baseURL)
+	if err != nil {
+		return PMSServer{}, err
+	}
+	return s.Update(ctx, id, name, baseURL, token)
 }

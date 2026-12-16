@@ -121,19 +121,26 @@ func TestPMSPlexLoginAcceptsOnlyTheMappedAccount(t *testing.T) {
 	if _, err := h.svc.MapAccount(h.ctx, srv.ID, 2, PMSMappingInput{UserID: pmsViewer, Direction: 2, Interval: 5}); err != nil {
 		t.Fatal(err)
 	}
-	if done, err := h.svc.FinishPlexLogin(h.ctx, srv.ID, 2, 7, "code"); done || err != nil {
+	login, err := h.svc.StartPlexLogin(h.ctx, srv.ID, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.FinishPlexLogin(h.ctx, srv.ID, 2, "unknown"); !errors.Is(err, ErrPMSLoginExpired) {
+		t.Fatalf("unknown login: %v", err)
+	}
+	if done, err := h.svc.FinishPlexLogin(h.ctx, srv.ID, 2, login.ID); done || err != nil {
 		t.Fatalf("pending: %v %v", done, err)
 	}
 	tv.accountToken, tv.accountID, tv.serverToken = "account", 3, "kid"
-	if _, err := h.svc.FinishPlexLogin(h.ctx, srv.ID, 2, 7, "code"); !errors.Is(err, ErrPMSWrongAccount) {
+	if _, err := h.svc.FinishPlexLogin(h.ctx, srv.ID, 2, login.ID); !errors.Is(err, ErrPMSWrongAccount) {
 		t.Fatalf("another account: %v", err)
 	}
 	tv.accountID, tv.serverToken = 2, ""
-	if _, err := h.svc.FinishPlexLogin(h.ctx, srv.ID, 2, 7, "code"); !errors.Is(err, ErrPMSNoAccess) {
+	if _, err := h.svc.FinishPlexLogin(h.ctx, srv.ID, 2, login.ID); !errors.Is(err, ErrPMSNoAccess) {
 		t.Fatalf("no access: %v", err)
 	}
 	tv.serverToken = "kid"
-	if done, err := h.svc.FinishPlexLogin(h.ctx, srv.ID, 2, 7, "code"); !done || err != nil {
+	if done, err := h.svc.FinishPlexLogin(h.ctx, srv.ID, 2, login.ID); !done || err != nil {
 		t.Fatalf("own account: %v %v", done, err)
 	}
 	// Aucun historique visible : le jeton reste valable, son compte est prouvé.

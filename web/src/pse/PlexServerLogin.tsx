@@ -4,7 +4,7 @@ import { MutationError } from "../components/feedback";
 import { apiFetch } from "../lib/api";
 import { plexPersonText as p } from "./plexPersonText";
 
-type Login = { pin: number; code: string; url: string };
+type Login = { id: string; url: string };
 type Choice = { machineId: string; name: string; url: string };
 type State = { done: boolean; session?: string; servers?: Choice[] };
 
@@ -33,7 +33,7 @@ export function PlexServerLogin({
       try {
         const res = await apiFetch<State>("/plex-servers/plex-login/check", {
           method: "POST",
-          body: JSON.stringify({ pin: login.pin, code: login.code }),
+          body: JSON.stringify({ login: login.id }),
         });
         if (stopped) return;
         if (res.done && res.session) {
@@ -65,7 +65,10 @@ export function PlexServerLogin({
     setResult(null);
     setChosen(null);
     try {
-      const next = await apiFetch<Login>("/plex-servers/plex-login", { method: "POST" });
+      const next = await apiFetch<Login>("/plex-servers/plex-login", {
+        method: "POST",
+        body: "{}",
+      });
       if (popup) popup.location.href = next.url;
       setLogin(next);
     } catch {

@@ -26,25 +26,33 @@ func TestPMSServerLogin(t *testing.T) {
 	tv := &fakePlexTV{owned: []PlexOwnedServer{{MachineID: "mine", Name: "Salon", Token: "owner-token", URLs: []string{other.URL, mine.URL}}}}
 	h.svc.plexTV = tv
 
-	if got, err := h.svc.CheckServerLogin(h.ctx, 7, "code"); err != nil || got.Done {
+	login, err := h.svc.StartServerLogin(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := h.svc.CheckServerLogin(h.ctx, login.ID); err != nil || got.Done {
 		t.Fatalf("pending: %+v, %v", got, err)
 	}
 	tv.accountToken = "account"
-	got, err := h.svc.CheckServerLogin(h.ctx, 7, "code")
+	got, err := h.svc.CheckServerLogin(h.ctx, login.ID)
 	if err != nil || !got.Done || len(got.Servers) != 1 || got.Servers[0].URL != mine.URL {
 		t.Fatalf("%+v, %v", got, err)
 	}
-	if token, err := h.svc.ServerLoginToken(h.ctx, got.Session, "mine", mine.URL); err != nil || token != "owner-token" {
+	if token, err := h.svc.pseLoginToken(h.ctx, got.Session, "mine", mine.URL, ""); err != nil || token != "owner-token" {
 		t.Fatalf("own address: %q, %v", token, err)
 	}
-	if token, err := h.svc.ServerLoginToken(h.ctx, got.Session, "mine", other.URL); !errors.Is(err, ErrPMSDifferentServer) || token != "" {
+	if token, err := h.svc.pseLoginToken(h.ctx, got.Session, "mine", other.URL, ""); !errors.Is(err, ErrPMSDifferentServer) || token != "" {
 		t.Fatalf("another server's address: %q, %v", token, err)
 	}
-	if _, err := h.svc.ServerLoginToken(h.ctx, "unknown", "mine", mine.URL); !errors.Is(err, ErrPMSLoginExpired) {
+	spoof := identity("mine")
+	if token, err := h.svc.pseLoginToken(h.ctx, got.Session, "mine", spoof.URL, ""); !errors.Is(err, ErrPMSAddressNotPublished) || token != "" {
+		t.Fatalf("an address plex.tv does not publish: %q, %v", token, err)
+	}
+	if _, err := h.svc.pseLoginToken(h.ctx, "unknown", "mine", mine.URL, ""); !errors.Is(err, ErrPMSLoginExpired) {
 		t.Fatalf("unknown session: %v", err)
 	}
 	h.clock.Add(pseLoginTTL + time.Minute)
-	if _, err := h.svc.ServerLoginToken(h.ctx, got.Session, "mine", mine.URL); !errors.Is(err, ErrPMSLoginExpired) {
+	if _, err := h.svc.pseLoginToken(h.ctx, got.Session, "mine", mine.URL, ""); !errors.Is(err, ErrPMSLoginExpired) {
 		t.Fatalf("expired session: %v", err)
 	}
 	if withToken.Load() != 0 {

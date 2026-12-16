@@ -2,6 +2,7 @@ package plexwatch
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"strconv"
@@ -166,11 +167,55 @@ func (s *Servers) pseCancelBackfills(ctx context.Context, p *pmsPair) error {
 	return nil
 }
 
-// PMSPlexLogin est une connexion « Se connecter avec Plex » en attente.
+// PMSPlexLogin est une connexion « Se connecter avec Plex » en attente. L'ID
+// est opaque : le numéro de PIN plex.tv, qui permet de récupérer le jeton de
+// compte, ne quitte jamais le serveur.
 type PMSPlexLogin struct {
-	PIN  int64  `json:"pin"`
-	Code string `json:"code"`
-	URL  string `json:"url"`
+	ID  string `json:"id"`
+	URL string `json:"url"`
+}
+
+type psePending struct {
+	pin                 int64
+	code                string
+	serverID, accountID int64
+	expires             time.Time
+}
+
+func (s *Servers) pseStartLogin(ctx context.Context, serverID, accountID int64) (PMSPlexLogin, error) {
+	pin, code, url, err := s.plexTV.CreatePIN(ctx)
+	if err != nil {
+		return PMSPlexLogin{}, err
+	}
+	id := rand.Text()
+	s.logins.mu.Lock()
+	defer s.logins.mu.Unlock()
+	if s.logins.pending == nil {
+		s.logins.pending = map[string]psePending{}
+	}
+	for k, v := range s.logins.pending {
+		if !s.now().Before(v.expires) {
+			delete(s.logins.pending, k)
+		}
+	}
+	s.logins.pending[id] = psePending{pin, code, serverID, accountID, s.now().Add(pseLoginTTL)}
+	return PMSPlexLogin{ID: id, URL: url}, nil
+}
+
+// pseAccountToken renvoie le jeton de compte d'une connexion validée, "" tant
+// qu'elle ne l'est pas. serverID et accountID doivent être ceux de son ouverture.
+func (s *Servers) pseAccountToken(ctx context.Context, id string, serverID, accountID int64) (string, error) {
+	s.logins.mu.Lock()
+	p, ok := s.logins.pending[id]
+	s.logins.mu.Unlock()
+	if !ok || p.serverID != serverID || p.accountID != accountID || !s.now().Before(p.expires) {
+		return "", ErrPMSLoginExpired
+	}
+	token, err := s.plexTV.CheckPIN(ctx, p.pin, p.code)
+	if errors.Is(err, core.ErrNotFound) {
+		return "", ErrPMSLoginExpired
+	}
+	return token, err
 }
 
 func (s *Servers) pseLoginTarget(ctx context.Context, id, accountID int64) (pmsServerRow, error) {
@@ -196,28 +241,18 @@ func (s *Servers) StartPlexLogin(ctx context.Context, id, accountID int64) (PMSP
 	if _, err := s.pseLoginTarget(ctx, id, accountID); err != nil {
 		return PMSPlexLogin{}, err
 	}
-	pin, code, url, err := s.plexTV.CreatePIN(ctx)
-	if err != nil {
-		return PMSPlexLogin{}, err
-	}
-	return PMSPlexLogin{PIN: pin, Code: code, URL: url}, nil
+	return s.pseStartLogin(ctx, id, accountID)
 }
 
 // FinishPlexLogin interroge la connexion. Une fois validée par le compte
 // associé, seul son jeton pour ce serveur est conservé, scellé ; le jeton de
 // compte est oublié. done est faux tant que la personne n'a pas validé.
-func (s *Servers) FinishPlexLogin(ctx context.Context, id, accountID, pin int64, code string) (done bool, err error) {
+func (s *Servers) FinishPlexLogin(ctx context.Context, id, accountID int64, login string) (done bool, err error) {
 	row, err := s.pseLoginTarget(ctx, id, accountID)
 	if err != nil {
 		return false, err
 	}
-	if pin <= 0 || code == "" || len(code) > 512 {
-		return false, ErrPMSInvalid
-	}
-	account, err := s.plexTV.CheckPIN(ctx, pin, code)
-	if errors.Is(err, core.ErrNotFound) {
-		return false, ErrPMSLoginExpired
-	}
+	account, err := s.pseAccountToken(ctx, login, id, accountID)
 	if err != nil || account == "" {
 		return false, err
 	}
