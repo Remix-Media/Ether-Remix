@@ -364,10 +364,11 @@ func (s *Servers) finishPair(ctx context.Context, p *pmsPair, err error) error {
 	if p.pushed {
 		pushed = now.Unix()
 	}
-	if _, e := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET lease=0,problem=?,failures=?,next_allowed=?,next_run=?,
+	// PSE-HOOK: un blocage n'efface pas une attente 429 — voir docs/pse/FORK.fr.md
+	if _, e := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET lease=0,problem=?,failures=?,next_allowed=CASE WHEN ?='blocked' THEN next_allowed ELSE ? END,next_run=?,
 		last_import=CASE WHEN ?>0 THEN ? ELSE last_import END, last_send=CASE WHEN ?>0 THEN ? ELSE last_send END
 		WHERE server_id=? AND account_id=? AND lease=?`,
-		problem, failures, nextAllowed, next, pulled, pulled, pushed, pushed, p.serverID, p.accountID, p.lease); e != nil {
+		problem, failures, problem, nextAllowed, next, pulled, pulled, pushed, pushed, p.serverID, p.accountID, p.lease); e != nil {
 		return e
 	}
 	if e := s.pseBlockServer(ctx, p.serverID, problem, now.Add(delay).UnixNano()); e != nil { // PSE-HOOK: adresse d'Ether refusée par le serveur — voir docs/pse/FORK.fr.md
