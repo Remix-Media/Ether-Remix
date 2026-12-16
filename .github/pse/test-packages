@@ -33,3 +33,4 @@
 ./internal/personalize
 ./internal/playback
 ./internal/releaseparse
+./internal/plexwatch

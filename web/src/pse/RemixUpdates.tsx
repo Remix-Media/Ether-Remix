@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-16-lecture-plex-alldebrid",
+    id: "2026-12-16-jeton-plex-spectateur",
     version: "current",
+    date: "2026-12-16",
+    title: ["Synchronisation des visionnages Plex", "Plex watch history sync"],
+    items: [
+      [
+        "Le jeton Plex saisi pour une personne est vérifié : seul le jeton de son propre compte est accepté pour importer ses vus ou envoyer ses lectures.",
+        "The Plex token entered for a person is checked: only the token of their own account is accepted to import their watched state or send their plays.",
+      ],
+      [
+        "Si une association existante utilise le jeton d’un autre compte, l’envoi vers Plex et l’import complet sont coupés pour cette personne. Les historiques déjà importés ne sont pas modifiés.",
+        "If an existing mapping uses another account’s token, sending to Plex and full imports are turned off for that person. History already imported is left unchanged.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-16-lecture-plex-alldebrid",
+    version: "0.2.37-remix.229.1",
     date: "2026-12-16",
     title: ["Lecture Plex avec AllDebrid", "Plex playback with AllDebrid"],
     items: [

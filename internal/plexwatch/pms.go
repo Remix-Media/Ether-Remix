@@ -830,6 +830,10 @@ func (s *Servers) MapAccount(ctx context.Context, id, accountID int64, in PMSMap
 			if _, err := c.sections(ctx, plain); err != nil {
 				return PMSServer{}, mapPMSError(err)
 			}
+			// PSE-HOOK: le jeton d'une personne doit être celui de son compte — voir docs/pse/FORK.fr.md
+			if err := pseCheckAccountToken(ctx, c, owner, token, plain, accountID); err != nil {
+				return PMSServer{}, mapPMSError(err)
+			}
 			if sealed, err = s.seal(plain, row.machineID, "account", strconv.FormatInt(accountID, 10)); err != nil {
 				return PMSServer{}, err
 			}

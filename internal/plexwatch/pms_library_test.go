@@ -78,6 +78,7 @@ func TestPMSBackfillLibraryUsesViewerToken(t *testing.T) {
 	h := newPMSHarness(t)
 	f, srv := h.server("accounts", 100, 0)
 	f.tokens["kid-library"] = 2
+	f.view(2, 111, h.clock.Now()) // PSE-HOOK: le jeton est prouvé par une lecture de ce compte — voir docs/pse/FORK.fr.md
 	f.mu.Lock()
 	f.stateLocked(1, 101).ViewCount = 1 // owner's mark must never reach the kid
 	f.stateLocked(2, 111).ViewCount = 1

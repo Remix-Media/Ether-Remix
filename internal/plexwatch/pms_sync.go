@@ -145,12 +145,14 @@ type pmsCachedItem struct {
 
 type pmsPair struct {
 	serverID, accountID, userID int64
-	owner                       bool
-	direction, interval         int
-	failures                    int
-	lease                       int64
-	client                      *pmsClient
-	serverToken, writeToken     string
+	// PSE-HOOK: jeton scellé tel que chargé par la passe — voir docs/pse/FORK.fr.md
+	sealedToken             string
+	owner                   bool
+	direction, interval     int
+	failures                int
+	lease                   int64
+	client                  *pmsClient
+	serverToken, writeToken string
 
 	// Step-aside scan state. A non-nil items map enables the lookup budget.
 	heldLookupsRemaining int
@@ -234,6 +236,7 @@ func (s *Servers) loadPair(ctx context.Context, serverID, accountID, lease int64
 		return nil, err
 	}
 	p.owner = owner != 0
+	p.sealedToken = token // PSE-HOOK: le contrôle du jeton porte sur celui-ci — voir docs/pse/FORK.fr.md
 	if p.client, err = s.clientFor(srv.baseURL); err != nil {
 		return p, err
 	}
@@ -254,6 +257,18 @@ func (s *Servers) loadPair(ctx context.Context, serverID, accountID, lease int64
 }
 
 func (s *Servers) runPair(ctx context.Context, p *pmsPair) error {
+	// PSE-HOOK: ne jamais importer ni envoyer avec le jeton d'un autre compte — voir docs/pse/FORK.fr.md
+	if stop, err := s.pseGuardAccountToken(ctx, p); err != nil {
+		return err
+	} else if stop {
+		if p.direction&pmsReceive != 0 && p.inBackfill == pmsBackfillIdle {
+			if err := s.pull(ctx, p); err != nil {
+				return err
+			}
+			p.pulled = true
+		}
+		return errPMSAccountToken
+	}
 	if p.direction&pmsReceive != 0 {
 		if err := s.pull(ctx, p); err != nil {
 			return err
