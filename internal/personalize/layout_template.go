@@ -248,7 +248,8 @@ func (e *Engine) planTemplatePages(ctx context.Context, d map[string]json.RawMes
 			// Validate only: normalizing would re-sort the other profiles' pins.
 			_, err = e.NormalizePage(ctx, next)
 		}
-		if err == nil {
+		// Binding a source variant creates its collection: never for a preview.
+		if err == nil && plan.Applying {
 			_, err = e.bindEtherCollections(ctx, &next)
 		}
 		if err != nil {
@@ -322,7 +323,7 @@ func templateRowSignature(row core.Row) string {
 	if row.Source.Kind == core.RowSourceSeasonal {
 		return row.Source.Kind // one per page
 	}
-	b, _ := json.Marshal([]any{row.Source.Kind, row.Source.Params, row.Scope, core.RowPlacementHub(row.PickedHub)})
+	b, _ := json.Marshal([]any{row.Source.Kind, row.Source.CollectionID, row.Source.Params, row.Scope, core.RowPlacementHub(row.PickedHub)})
 	return string(b)
 }
 

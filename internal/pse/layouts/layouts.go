@@ -73,7 +73,9 @@ type Item struct {
 
 // Plan is what applying a template would do.
 type Plan struct {
-	Items      []Item   `json:"-"`
+	Items []Item `json:"-"`
+	// Applying is false while computing a preview, which must write nothing.
+	Applying   bool     `json:"-"`
 	Changes    []Change `json:"changes"`
 	Warnings   []string `json:"warnings"`
 	Token      string   `json:"token"`
@@ -306,7 +308,7 @@ func (s *Service) lockParts() func() {
 	}
 }
 
-func (s *Service) plan(ctx context.Context, id string, opt Options) (string, *Plan, error) {
+func (s *Service) plan(ctx context.Context, id string, opt Options, applying bool) (string, *Plan, error) {
 	if err := checkParts(opt.Parts); err != nil {
 		return "", nil, err
 	}
@@ -321,7 +323,7 @@ func (s *Service) plan(ctx context.Context, id string, opt Options) (string, *Pl
 	if err != nil {
 		return "", nil, err
 	}
-	plan := &Plan{Changes: []Change{}, Warnings: []string{}}
+	plan := &Plan{Applying: applying, Changes: []Change{}, Warnings: []string{}}
 	for _, p := range s.parts {
 		if _, ok := d[p.Name]; !ok || !slices.ContainsFunc(p.Selects, opt.Has) {
 			continue
@@ -360,7 +362,7 @@ func (s *Service) Preview(ctx context.Context, id string, opt Options) (*Plan, e
 	defer s.mu.Unlock()
 	unlock := s.lockParts()
 	defer unlock()
-	_, plan, err := s.plan(ctx, id, opt)
+	_, plan, err := s.plan(ctx, id, opt, false)
 	return plan, err
 }
 
@@ -395,7 +397,7 @@ func (s *Service) Apply(ctx context.Context, id string, opt Options, token strin
 	defer s.mu.Unlock()
 	unlock := s.lockParts()
 	defer unlock()
-	name, plan, err := s.plan(ctx, id, opt)
+	name, plan, err := s.plan(ctx, id, opt, true)
 	if err != nil {
 		return err
 	}
