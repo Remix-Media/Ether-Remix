@@ -1,0 +1,3 @@
+# PSE-HOOK: pas de commentaire « revue non lancée » sur chaque PR — voir docs/pse/FORK.fr.md
+reviews:
+  review_status: false

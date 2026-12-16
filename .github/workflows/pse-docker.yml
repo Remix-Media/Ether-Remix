@@ -10,7 +10,7 @@ name: Ether-Remix · Images Docker
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**", "release-notes/**", ".github/**"]
+    paths-ignore: ["**.md", "docs/**", "release-notes/**", ".github/**", ".coderabbit.yaml"]
   workflow_dispatch:
   workflow_call:
     inputs:

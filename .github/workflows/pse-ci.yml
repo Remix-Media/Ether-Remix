@@ -56,11 +56,16 @@ jobs:
 
 
   go:
-    name: Go
+    name: Go (${{ matrix.lot }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # Trois lots en parallèle : internal/app est de loin le paquet le plus long.
+    strategy:
+      fail-fast: false
+      matrix:
+        lot: [controles, app, autres]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,6 +75,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Installer FFmpeg pour les tests de lecture et d’encodage
+        if: matrix.lot != 'controles'
         run: |
           if ! command -v ffmpeg || ! command -v ffprobe; then
             sudo apt-get update
@@ -78,24 +84,40 @@ jobs:
           ffmpeg -version
           ffprobe -version
       - name: Tests de la synchronisation
+        if: matrix.lot == 'controles'
         run: python3 -m unittest discover -s .github/pse -p 'test_*.py'
       - name: Tests de la politique de fusion
+        if: matrix.lot == 'controles'
         run: node --test .github/pse/test_automerge.cjs
       - name: gofmt
+        if: matrix.lot == 'controles'
         run: |
           out=$(gofmt -l cmd internal sdk 2>/dev/null || true)
           test -z "$out" || { echo "$out"; echo "::error::fichiers non formatés"; exit 1; }
       - name: Build (CGO_ENABLED=0)
+        if: matrix.lot == 'controles'
         env:
           CGO_ENABLED: "0"
         run: go build ./...
       - name: Vet
+        if: matrix.lot == 'controles'
         run: go vet ./...
       - name: Tests des ajouts du fork et des paquets qu'ils touchent
+        if: matrix.lot != 'controles'
+        env:
+          LOT: ${{ matrix.lot }}
         run: |
           pkgs="$(go list ./internal/pse/... 2>/dev/null || true)"
           pkgs="$pkgs $(cat .github/pse/test-packages 2>/dev/null | grep -v '^#' || true)"
           # shellcheck disable=SC2086 # intentional package-list splitting
+          # shellcheck disable=SC2086 # one argument per package
+          pkgs="$(go list $pkgs)"
+          app="$(go list ./internal/app)"
+          if [ "$LOT" = app ]; then
+            pkgs="$(echo "$pkgs" | grep -Fx "$app" || true)"
+          else
+            pkgs="$(echo "$pkgs" | grep -vFx "$app" || true)"
+          fi
           if [ -n "$(echo $pkgs | tr -d ' ')" ]; then
             # shellcheck disable=SC2086 # one argument per package
             go test -count=1 -timeout 25m $pkgs
