@@ -32,6 +32,10 @@ export const REMIX_UPDATES = [
     title: ["Synchronisation des visionnages Plex", "Plex watch history sync"],
     items: [
       [
+        "Les rangées de l’Accueil dans les applications Plex se chargent plus vite : l’Accueil n’est plus recalculé pour chaque rangée.",
+        "Home rows load faster in Plex apps: Home is no longer recomputed for every row.",
+      ],
+      [
         "Il n’y a plus de jeton Plex à coller pour chaque personne : Ether récupère son accès auprès de plex.tv. Si le serveur ne lui est pas partagé, un lien « Se connecter avec Plex » suffit.",
         "There is no Plex token to paste for each person any more: Ether gets their access from plex.tv. If the server is not shared with them, a “Sign in with Plex” link is enough.",
       ],
