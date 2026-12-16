@@ -28,6 +28,8 @@ type PlexTV interface {
 	AccountID(ctx context.Context, accountToken string) (int64, error)
 	// ServerToken renvoie core.ErrNotFound si le compte n'a pas accès au serveur.
 	ServerToken(ctx context.Context, accountToken, machineID string) (string, error)
+	// OwnedServers liste les serveurs que possède le compte.
+	OwnedServers(ctx context.Context, accountToken string) ([]PlexOwnedServer, error)
 }
 
 var (

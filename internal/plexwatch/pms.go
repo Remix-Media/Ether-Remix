@@ -63,6 +63,7 @@ type Servers struct {
 	plexTV PlexTV
 	shares pseShares
 	blocks pseBlocks
+	logins pseLogins
 }
 
 // PMSCatalog verifies matched titles and resolves IMDb/TVDB identifiers.

@@ -17,6 +17,7 @@ import { Field, SecretInput } from "../../components/fields";
 // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 import { PlexPersonAccess } from "../../pse/PlexPersonAccess";
 import { psePlexSyncText } from "../../pse/plexPersonText";
+import { PlexServerLogin, PlexServerAdvanced } from "../../pse/PlexServerLogin";
 // Le champ de saisie d'Ether est conservé mais n'est plus proposé.
 const PSE_MANUAL_TOKEN: boolean = false;
 import { IntegrationAppCard } from "../../components/IntegrationAppCard";
@@ -61,7 +62,15 @@ interface PMSUnmatched {
   seenAt: number;
 }
 
-type ServerDraft = { id?: number; name: string; url: string; token: string };
+type ServerDraft = {
+  id?: number;
+  name: string;
+  url: string;
+  token: string;
+  // PSE-HOOK: Se connecter avec Plex pour ajouter un serveur — voir docs/pse/FORK.fr.md
+  login?: string;
+  machineId?: string;
+};
 type MappingDraft = {
   server: PMSServer;
   account: PMSAccount;
@@ -312,7 +321,9 @@ export function PlexServersManager({
     setBusy(true);
     setError(null);
     try {
-      const body = JSON.stringify({ name: draft.name, url: draft.url, token: draft.token });
+      // PSE-HOOK: Se connecter avec Plex pour ajouter un serveur — voir docs/pse/FORK.fr.md
+      const { name, url, token, login, machineId } = draft;
+      const body = JSON.stringify({ name, url, token, login, machineId });
       const next = draft.id
         ? await apiFetch<PMSServer>(`/plex-servers/${draft.id}`, { method: "PUT", body })
         : await apiFetch<PMSServer>("/plex-servers", { method: "POST", body });
@@ -320,7 +331,7 @@ export function PlexServersManager({
       else servers.setData([...(servers.data ?? []), next]);
       if (setup) {
         // Keep the saved ID if enabling fails so retry edits the same server.
-        setServer({ ...draft, id: next.id, token: "" });
+        setServer({ ...draft, id: next.id, token: "", login: undefined }); // PSE-HOOK: Se connecter avec Plex pour ajouter un serveur — voir docs/pse/FORK.fr.md
         await setup.enable();
       } else {
         setServer(null);
@@ -581,7 +592,13 @@ export function PlexServersManager({
             </Button>
             <Button
               size="sm"
-              disabled={busy || !server?.url.trim() || (!server?.id && !server?.token.trim())}
+              disabled={
+                busy ||
+                !server?.url.trim() ||
+                (!server?.id &&
+                  !server?.token.trim() &&
+                  !server?.login) /* PSE-HOOK: Se connecter avec Plex pour ajouter un serveur — voir docs/pse/FORK.fr.md */
+              }
               onClick={() => server && void saveServer(server)}
             >
               {busy ? t("Checking the server…") : setup ? t("Save and enable") : t("Save")}
@@ -593,6 +610,21 @@ export function PlexServersManager({
       {server ? (
         <div className="space-y-4">
           {error ? <MutationError error={new Error(errorText(error))} /> : null}
+          {/* PSE-HOOK: Se connecter avec Plex pour ajouter un serveur — voir docs/pse/FORK.fr.md */}
+          <PlexServerLogin
+            machineId={servers.data?.find((s) => s.id === server.id)?.machineId}
+            picked={server.login ? server.machineId : undefined}
+            onPick={(login, choice) =>
+              setServer({
+                ...server,
+                login,
+                machineId: choice.machineId,
+                token: "",
+                name: server.id ? server.name : choice.name,
+                url: choice.url || server.url,
+              })
+            }
+          />
           <Field label={t("Name")} htmlFor="pms-name">
             <Input
               id="pms-name"
@@ -613,25 +645,28 @@ export function PlexServersManager({
               onChange={(e) => setServer({ ...server, url: e.target.value })}
             />
           </Field>
-          <Field
-            label={t("Server owner's Plex token")}
-            htmlFor="pms-token"
-            hint={
-              server.id
-                ? t(
-                    "Leave blank to keep the saved token at the same address. Enter it again if you change the address.",
-                  )
-                : t(
-                    "In Plex Web, open any title's ⋯ menu, choose Get Info, then View XML. The token is the X-Plex-Token at the end of the address. Ether stores it encrypted and never shows it again.",
-                  )
-            }
-          >
-            <SecretInput
-              id="pms-token"
-              value={server.token}
-              onChange={(token) => setServer({ ...server, token })}
-            />
-          </Field>
+          {/* PSE-HOOK: Se connecter avec Plex pour ajouter un serveur — voir docs/pse/FORK.fr.md */}
+          <PlexServerAdvanced>
+            <Field
+              label={t("Server owner's Plex token")}
+              htmlFor="pms-token"
+              hint={
+                server.id
+                  ? t(
+                      "Leave blank to keep the saved token at the same address. Enter it again if you change the address.",
+                    )
+                  : t(
+                      "In Plex Web, open any title's ⋯ menu, choose Get Info, then View XML. The token is the X-Plex-Token at the end of the address. Ether stores it encrypted and never shows it again.",
+                    )
+              }
+            >
+              <SecretInput
+                id="pms-token"
+                value={server.token}
+                onChange={(token) => setServer({ ...server, token, login: undefined })}
+              />
+            </Field>
+          </PlexServerAdvanced>
         </div>
       ) : null}
     </ServerEditor>

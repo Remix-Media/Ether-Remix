@@ -2,8 +2,11 @@ package app
 
 import (
 	"context"
+	"sort"
+	"strings"
 
 	"github.com/braedonsaunders/ether/internal/plextv"
+	"github.com/braedonsaunders/ether/internal/plexwatch"
 )
 
 // pseServerPlexTV branche la synchronisation des serveurs Plex liés sur plex.tv.
@@ -65,4 +68,42 @@ func (p *pseServerPlexTV) ServerToken(ctx context.Context, accountToken, machine
 		return "", err
 	}
 	return r.AccessToken, nil
+}
+
+func (p *pseServerPlexTV) OwnedServers(ctx context.Context, accountToken string) ([]plexwatch.PlexOwnedServer, error) {
+	rs, err := p.c.Resources(ctx, accountToken)
+	if err != nil {
+		return nil, err
+	}
+	var out []plexwatch.PlexOwnedServer
+	for _, r := range rs {
+		if !r.Owned || !r.ProvidesServer() || r.ClientIdentifier == "" || r.AccessToken == "" {
+			continue
+		}
+		conns := make([]plextv.ResourceConnection, 0, len(r.Connections))
+		for _, c := range r.Connections {
+			if !c.Relay && c.URI != "" {
+				conns = append(conns, c)
+			}
+		}
+		// Un domaine choisi par le propriétaire d'abord, puis l'accès distant,
+		// puis le réseau local.
+		rank := func(c plextv.ResourceConnection) int {
+			switch {
+			case c.Local:
+				return 2
+			case strings.Contains(c.URI, ".plex.direct"):
+				return 1
+			default:
+				return 0
+			}
+		}
+		sort.SliceStable(conns, func(i, j int) bool { return rank(conns[i]) < rank(conns[j]) })
+		server := plexwatch.PlexOwnedServer{MachineID: r.ClientIdentifier, Name: r.Name, Token: r.AccessToken}
+		for _, c := range conns[:min(len(conns), 12)] {
+			server.URLs = append(server.URLs, strings.TrimRight(c.URI, "/"))
+		}
+		out = append(out, server)
+	}
+	return out, nil
 }

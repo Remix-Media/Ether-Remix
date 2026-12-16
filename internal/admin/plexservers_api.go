@@ -132,11 +132,18 @@ type plexServerBody struct {
 	Name  string `json:"name"`
 	URL   string `json:"url"`
 	Token string `json:"token"`
+	// PSE-HOOK: Se connecter avec Plex pour ajouter un serveur — voir docs/pse/FORK.fr.md
+	Login     string `json:"login"`
+	MachineID string `json:"machineId"`
 }
 
 func (h *Handler) handlePlexServerAdd(w http.ResponseWriter, r *http.Request) {
 	var body plexServerBody
 	if err := decodeJSON(r, &body); err != nil {
+		h.plexServerError(w, err)
+		return
+	}
+	if err := h.pseServerToken(r.Context(), &body); err != nil { // PSE-HOOK: Se connecter avec Plex pour ajouter un serveur — voir docs/pse/FORK.fr.md
 		h.plexServerError(w, err)
 		return
 	}
@@ -156,6 +163,10 @@ func (h *Handler) handlePlexServerUpdate(w http.ResponseWriter, r *http.Request)
 	}
 	var body plexServerBody
 	if err := decodeJSON(r, &body); err != nil {
+		h.plexServerError(w, err)
+		return
+	}
+	if err := h.pseServerToken(r.Context(), &body); err != nil { // PSE-HOOK: Se connecter avec Plex pour ajouter un serveur — voir docs/pse/FORK.fr.md
 		h.plexServerError(w, err)
 		return
 	}

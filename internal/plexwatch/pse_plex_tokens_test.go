@@ -15,6 +15,11 @@ type fakePlexTV struct {
 	accountToken string
 	accountID    int64
 	serverToken  string
+	owned        []PlexOwnedServer
+}
+
+func (f *fakePlexTV) OwnedServers(context.Context, string) ([]PlexOwnedServer, error) {
+	return f.owned, nil
 }
 
 func (f *fakePlexTV) ShareTokens(context.Context, string, string) (map[int64]string, error) {

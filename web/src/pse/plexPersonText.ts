@@ -31,6 +31,29 @@ const TEXTS = {
   ],
   sign_in: ["Se connecter avec Plex", "Sign in with Plex"],
   cancel: ["Annuler", "Cancel"],
+  owner_failed: [
+    "La connexion Plex n’a pas fonctionné ou a expiré. Réessaie.",
+    "Plex sign-in didn’t work or expired. Try again.",
+  ],
+  owner_waiting: [
+    "Valide la connexion dans la fenêtre Plex. Si elle ne s’est pas ouverte, utilise ce lien :",
+    "Approve the sign-in in the Plex window. If it didn’t open, use this link:",
+  ],
+  open_plex: ["Ouvrir Plex", "Open Plex"],
+  pick_server: ["Choisis ton serveur :", "Choose your server:"],
+  no_server: [
+    "Ce compte Plex ne possède pas ce serveur, ou aucun serveur.",
+    "This Plex account doesn’t own this server, or any server.",
+  ],
+  picked: [
+    "Connecté. Vérifie l’adresse, puis enregistre.",
+    "Signed in. Check the address, then save.",
+  ],
+  no_address: [
+    "Connecté, mais aucune adresse publiée par Plex ne répond depuis Ether. Saisis l’adresse, puis enregistre.",
+    "Signed in, but no address published by Plex answers from Ether. Enter the address, then save.",
+  ],
+  advanced: ["Options avancées : saisir un jeton", "Advanced: enter a token"],
   account_token: [
     "L’accès de cette personne au serveur a été refusé. L’envoi et les imports complets sont en pause pour elle.",
     "This person’s access to the server was refused. Sending and full imports are paused for them.",
@@ -52,6 +75,8 @@ export function plexPersonText(key: keyof typeof TEXTS): string {
 /** Texte Remix d'un code de problème ou d'erreur de la synchro Plex, ou "". */
 export function psePlexSyncText(code: string | undefined): string {
   switch (code) {
+    case "login_expired":
+      return plexPersonText("owner_failed");
     case "needs_token":
     case "no_share":
       return plexPersonText("no_share");
