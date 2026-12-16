@@ -16,6 +16,7 @@ import (
 
 type templatePages struct {
 	Pages []core.RowPage `json:"pages"`
+	// PSE-HOOK: rangées enfants et adultes d’un modèle partagé — voir docs/pse/FORK.fr.md
 	// Audiences marks a template whose rows are reserved on purpose to a
 	// profile of this server (kids) or to everyone but it (adults).
 	Audiences bool `json:"audiences,omitempty"`
