@@ -59,6 +59,9 @@ type Servers struct {
 	heldRev     atomic.Uint64
 	held        atomic.Pointer[HeldSnapshot]
 	warmedShows map[core.RatingKey]struct{}
+	// PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
+	plexTV PlexTV
+	shares pseShares
 }
 
 // PMSCatalog verifies matched titles and resolves IMDb/TVDB identifiers.
@@ -71,6 +74,7 @@ type PMSCatalog interface {
 type ServersOptions struct {
 	// Enabled reads the live global switch. Nil preserves the legacy enabled behavior.
 	Enabled  func() bool
+	PlexTV   PlexTV // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 	DB       *sql.DB
 	State    *state.State
 	Sealer   config.FieldSealer
@@ -129,6 +133,7 @@ func NewServers(o ServersOptions) (*Servers, error) {
 		http: &clone, client: o.ClientID, log: o.Logger, now: o.Now, viewerExists: o.ViewerExists,
 		enabled: o.Enabled, wake: make(chan struct{}, 1), closed: make(chan struct{}),
 		warmedShows: map[core.RatingKey]struct{}{}}
+	s.plexTV = o.PlexTV // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 	_ = s.reloadHeldSnapshot(context.Background())
 	return s, nil
 }
@@ -219,6 +224,7 @@ type PMSMapping struct {
 	Direction   int               `json:"direction"`
 	Interval    int               `json:"interval"`
 	CanSend     bool              `json:"canSend"`
+	TokenSource string            `json:"tokenSource,omitempty"` // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 	LastImport  int64             `json:"lastImport"`
 	LastSend    int64             `json:"lastSend"`
 	NextSync    int64             `json:"nextSync"`
@@ -252,6 +258,7 @@ type PMSAccount struct {
 	Name   string `json:"name"`
 	Owner  bool   `json:"owner"`
 	UserID int64  `json:"userId"`
+	Auto   bool   `json:"auto"` // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 }
 
 // PMSUnmatched is a title one direction could not match by identifier.
@@ -581,6 +588,7 @@ func (s *Servers) Server(ctx context.Context, id int64) (PMSServer, error) {
 		}
 		srv.StepAsideStatus = &status
 	}
+	credentials, credErr := s.loadServer(ctx, id) // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 	rows, err := s.db.QueryContext(ctx, `SELECT v.account_id,v.account_name,v.owner,v.user_id,v.direction,v.interval_min,v.token,
 		v.last_import,v.last_send,v.next_run,v.problem,
 		v.in_backfill,v.in_backfill_read,v.in_backfill_total,v.in_backfill_done,
@@ -605,6 +613,13 @@ func (s *Servers) Server(ctx context.Context, id int64) (PMSServer, error) {
 		}
 		m.Owner = owner != 0
 		m.CanSend = m.Owner || token != ""
+		switch { // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
+		case m.Owner:
+		case token != "":
+			m.TokenSource = "saved"
+		case credErr == nil && s.pseHasShare(ctx, credentials, m.AccountID):
+			m.TokenSource, m.CanSend = "auto", true
+		}
 		m.InBackfill.Running = inState != pmsBackfillIdle && m.Direction&pmsReceive != 0
 		m.OutBackfill.Running = outState != pmsBackfillIdle && m.Direction&pmsSend != 0
 		m.NextSync /= int64(time.Second)
@@ -716,7 +731,7 @@ func (s *Servers) Accounts(ctx context.Context, id int64) ([]PMSAccount, error) 
 	}
 	list, err := c.accounts(ctx, token)
 	if err != nil {
-		return nil, mapPMSError(err)
+		return nil, c.pseMapError(ctx, err) // PSE-HOOK: adresse d'Ether refusée par le serveur — voir docs/pse/FORK.fr.md
 	}
 	var ownerName string
 	_ = s.db.QueryRowContext(ctx, `SELECT owner_name FROM plexwatch_pms WHERE id=?`, id).Scan(&ownerName)
@@ -736,7 +751,8 @@ func (s *Servers) Accounts(ctx context.Context, id int64) ([]PMSAccount, error) 
 	rows.Close()
 	out := make([]PMSAccount, 0, len(list))
 	for _, a := range list {
-		out = append(out, PMSAccount{ID: a.ID, Name: a.Name, Owner: pmsOwnerAccount(a, ownerName), UserID: mapped[a.ID]})
+		isOwner := pmsOwnerAccount(a, ownerName)
+		out = append(out, PMSAccount{ID: a.ID, Name: a.Name, Owner: isOwner, UserID: mapped[a.ID], Auto: !isOwner && s.pseHasShare(ctx, row, a.ID)}) // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 	}
 	return out, nil
 }
@@ -790,7 +806,7 @@ func (s *Servers) MapAccount(ctx context.Context, id, accountID int64, in PMSMap
 	}
 	list, err := c.accounts(ctx, token)
 	if err != nil {
-		return PMSServer{}, mapPMSError(err)
+		return PMSServer{}, c.pseMapError(ctx, err) // PSE-HOOK: adresse d'Ether refusée par le serveur — voir docs/pse/FORK.fr.md
 	}
 	var ownerName string
 	_ = s.db.QueryRowContext(ctx, `SELECT owner_name FROM plexwatch_pms WHERE id=?`, id).Scan(&ownerName)
@@ -839,7 +855,7 @@ func (s *Servers) MapAccount(ctx context.Context, id, accountID int64, in PMSMap
 			}
 		}
 	}
-	if in.Direction&pmsSend != 0 && !owner && sealed == "" {
+	if in.Direction&pmsSend != 0 && !owner && sealed == "" && !s.pseHasShare(ctx, row, accountID) { // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 		return PMSServer{}, ErrPMSNeedsToken
 	}
 	var n int
@@ -963,12 +979,13 @@ func (s *Servers) BackfillPreview(ctx context.Context, id, accountID int64) (PMS
 // account. It runs in the background in pages under the mapping's lease and is
 // a no-op if a full history read is already queued or running.
 func (s *Servers) BackfillIn(ctx context.Context, id, accountID int64) (PMSServer, error) {
-	if _, err := s.loadServer(ctx, id); err != nil {
+	row, err := s.loadServer(ctx, id)
+	if err != nil {
 		return PMSServer{}, err
 	}
 	var direction, state, owner int
 	var token string
-	err := s.db.QueryRowContext(ctx, `SELECT direction,in_backfill,owner,token FROM plexwatch_pms_viewer WHERE server_id=? AND account_id=?`, id, accountID).
+	err = s.db.QueryRowContext(ctx, `SELECT direction,in_backfill,owner,token FROM plexwatch_pms_viewer WHERE server_id=? AND account_id=?`, id, accountID).
 		Scan(&direction, &state, &owner, &token)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PMSServer{}, core.ErrNotFound
@@ -981,7 +998,7 @@ func (s *Servers) BackfillIn(ctx context.Context, id, accountID int64) (PMSServe
 	}
 	// Library watch state belongs to the token's account; accountID only
 	// filters history. Never read the owner's state for another viewer.
-	if owner == 0 && token == "" {
+	if owner == 0 && token == "" && !s.pseHasShare(ctx, row, accountID) { // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 		return PMSServer{}, ErrPMSNeedsToken
 	}
 	nowNS := s.now().UnixNano()
@@ -1006,12 +1023,13 @@ func (s *Servers) BackfillIn(ctx context.Context, id, accountID int64) (PMSServe
 // movies and episodes to one mapped server account. It runs in the background
 // in pages under the mapping's lease and is a no-op if already queued/running.
 func (s *Servers) BackfillOut(ctx context.Context, id, accountID int64) (PMSServer, error) {
-	if _, err := s.loadServer(ctx, id); err != nil {
+	row, err := s.loadServer(ctx, id)
+	if err != nil {
 		return PMSServer{}, err
 	}
 	var direction, owner, state int
 	var token string
-	err := s.db.QueryRowContext(ctx, `SELECT direction,owner,token,out_backfill FROM plexwatch_pms_viewer WHERE server_id=? AND account_id=?`, id, accountID).
+	err = s.db.QueryRowContext(ctx, `SELECT direction,owner,token,out_backfill FROM plexwatch_pms_viewer WHERE server_id=? AND account_id=?`, id, accountID).
 		Scan(&direction, &owner, &token, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PMSServer{}, core.ErrNotFound
@@ -1022,7 +1040,7 @@ func (s *Servers) BackfillOut(ctx context.Context, id, accountID int64) (PMSServ
 	if direction&pmsSend == 0 {
 		return PMSServer{}, ErrSendingOff
 	}
-	if owner == 0 && token == "" {
+	if owner == 0 && token == "" && !s.pseHasShare(ctx, row, accountID) { // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 		return PMSServer{}, ErrPMSNeedsToken
 	}
 	nowNS := s.now().UnixNano()

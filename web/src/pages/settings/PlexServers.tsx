@@ -14,6 +14,8 @@ import { Drawer } from "../../components/Drawer";
 import { IntegrationPanel } from "../../components/IntegrationPanel";
 import { ErrorPanel, MutationError } from "../../components/feedback";
 import { Field, SecretInput } from "../../components/fields";
+// PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
+import { PlexPersonAccess } from "../../pse/PlexPersonAccess";
 import { IntegrationAppCard } from "../../components/IntegrationAppCard";
 import { PlexMark } from "../../components/integration-brands";
 import { TitleSearch } from "../../components/pickers";
@@ -45,6 +47,7 @@ interface PMSAccount {
   name: string;
   owner: boolean;
   userId: number;
+  auto?: boolean;
 }
 
 interface PMSUnmatched {
@@ -62,8 +65,7 @@ type MappingDraft = {
   userId: number;
   direction: number;
   interval: number;
-  token: string;
-  hasToken: boolean;
+  source: string;
 };
 type BackfillDraft = {
   kind: "in" | "out";
@@ -105,9 +107,9 @@ function errorText(e: unknown): string {
     case "different_server":
       return t("That address is a different Plex Media Server. Add it as a new server instead.");
     case "needs_token":
-      return t(
-        "Full library imports and sending to Plex need this person's own token for this server.",
-      );
+      return pmsProblemText("no_share");
+    case "blocked":
+      return pmsProblemText("blocked");
     case "receiving_off":
       return t("Reading from Plex is turned off for this person.");
     case "sending_off":
@@ -349,7 +351,6 @@ export function PlexServersManager({
         direction: draft.direction,
         interval: draft.interval,
       };
-      if (draft.token) body.token = draft.token;
       const next = await apiFetch<PMSServer>(
         `/plex-servers/${draft.server.id}/accounts/${draft.account.id}`,
         { method: "PUT", body: JSON.stringify(body) },
@@ -527,8 +528,7 @@ export function PlexServersManager({
       userId: m?.userId ?? 0,
       direction: m?.direction ?? (account.owner ? 3 : 2),
       interval: m?.interval ?? 10,
-      token: "",
-      hasToken: !!m && m.canSend && !account.owner,
+      source: m?.tokenSource || (account.auto ? "auto" : ""),
     });
   };
 
@@ -657,7 +657,7 @@ export function PlexServersManager({
     );
 
   const list = servers.data;
-  const canSend = mapping ? mapping.account.owner || mapping.hasToken || !!mapping.token : false;
+  const canSend = mapping ? mapping.account.owner || !!mapping.source : false;
   const backfillAccountName = backfill
     ? backfill.account.name || t("Plex account {id}", { id: backfill.account.id })
     : "";
@@ -984,23 +984,17 @@ export function PlexServersManager({
               </Select>
             </Field>
             {!mapping.account.owner ? (
-              <Field
-                label={t("This person's Plex token for this server")}
-                htmlFor="pms-account-token"
-                hint={
-                  mapping.hasToken
-                    ? t("Saved. Leave blank to keep it.")
-                    : t(
-                        "Required to import this person's watched library or send to Plex. Incremental playback history can be read with the owner's token.",
-                      )
-                }
-              >
-                <SecretInput
-                  id="pms-account-token"
-                  value={mapping.token}
-                  onChange={(token) => setMapping({ ...mapping, token })}
-                />
-              </Field>
+              <PlexPersonAccess
+                key={`${mapping.server.id}:${mapping.account.id}`}
+                serverId={mapping.server.id}
+                accountId={mapping.account.id}
+                mapped={mapping.server.viewers.some((v) => v.accountId === mapping.account.id)}
+                source={mapping.source}
+                onConnected={() => {
+                  setMapping({ ...mapping, source: "saved" });
+                  void servers.reload();
+                }}
+              />
             ) : null}
           </div>
         ) : null}

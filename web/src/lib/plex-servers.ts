@@ -23,6 +23,7 @@ export interface PMSMapping {
   direction: number;
   interval: number;
   canSend: boolean;
+  tokenSource?: string;
   lastImport: number;
   lastSend: number;
   nextSync: number;
@@ -81,7 +82,19 @@ export function pmsProblemText(code: string): string {
     case "token":
       return t("The server refused its token. Edit the server and paste a new token.");
     case "account_token":
-      return t("The server refused this person's token. Paste a new one.");
+      return t(
+        "This person's access to the server was refused. Sending and full imports are paused for them.",
+      );
+    case "no_share":
+      return t(
+        "plex.tv lists no share of this server for this person. To import their watched library or send to Plex, they need to sign in with Plex once. Playback history is read without it.",
+      );
+    case "plex_tv":
+      return t("plex.tv didn't answer. Ether will try again.");
+    case "blocked":
+      return t(
+        "The server refuses connections from Ether's address, whatever the token. Check its firewall, reverse proxy or CrowdSec, then choose Sync now.",
+      );
     case "unreachable":
       return t("Ether can't reach this server. Check that it's running and the address is right.");
     case "rate_limited":

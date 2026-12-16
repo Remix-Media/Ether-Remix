@@ -22,6 +22,7 @@ import (
 // with Guid arrays, per-account watch state, and a view history that
 // /:/scrobble appends to, as a real server's does.
 type fakePMS struct {
+	blocked         bool // PSE-HOOK: 403 à tout appel, comme un bannissement — voir docs/pse/FORK.fr.md
 	mu              sync.Mutex
 	machine         string
 	clock           func() time.Time
@@ -100,6 +101,10 @@ func (f *fakePMS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.requests = append(f.requests, r.URL.Path)
 	if f.onRequest != nil {
 		f.onRequest(r.URL.Path)
+	}
+	if f.blocked { // PSE-HOOK: bannissement simulé — voir docs/pse/FORK.fr.md
+		w.WriteHeader(http.StatusForbidden)
+		return
 	}
 	if r.URL.Query().Get("X-Plex-Token") != "" {
 		http.Error(w, "token in URL", http.StatusBadRequest)

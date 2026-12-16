@@ -168,6 +168,11 @@ func (a *App) buildPlexServers() error {
 	if a.catalog != nil {
 		opts.Catalog = a.catalog
 	}
+	ptv, err := newPSEServerPlexTV(a, opts.ClientID) // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
+	if err != nil {
+		return err
+	}
+	opts.PlexTV = ptv
 	svc, err := plexwatch.NewServers(opts)
 	if err != nil {
 		return err

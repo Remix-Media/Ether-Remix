@@ -113,6 +113,9 @@ func (s *Servers) SyncNow(ctx context.Context, id int64) (PMSServer, error) {
 	if err != nil {
 		return PMSServer{}, err
 	}
+	if err := s.pseUnblockServer(ctx, id); err != nil { // PSE-HOOK: adresse d'Ether refusée par le serveur — voir docs/pse/FORK.fr.md
+		return PMSServer{}, err
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT account_id FROM plexwatch_pms_viewer WHERE server_id=? AND direction<>0 ORDER BY account_id`, id)
 	if err != nil {
 		return PMSServer{}, err
@@ -147,6 +150,8 @@ type pmsPair struct {
 	serverID, accountID, userID int64
 	// PSE-HOOK: jeton scellé tel que chargé par la passe — voir docs/pse/FORK.fr.md
 	sealedToken             string
+	machineID               string
+	verified                bool
 	owner                   bool
 	direction, interval     int
 	failures                int
@@ -220,7 +225,7 @@ func (s *Servers) loadPair(ctx context.Context, serverID, accountID, lease int64
 	if err != nil {
 		return nil, err
 	}
-	p := &pmsPair{serverID: serverID, accountID: accountID, lease: lease}
+	p := &pmsPair{serverID: serverID, accountID: accountID, lease: lease, machineID: srv.machineID}
 	var owner int
 	var token string
 	err = s.db.QueryRowContext(ctx, `SELECT user_id,owner,token,direction,interval_min,failures,in_cursor,in_skip,
@@ -249,7 +254,7 @@ func (s *Servers) loadPair(ctx context.Context, serverID, accountID, lease int64
 		p.writeToken = p.serverToken
 	}
 	if token != "" {
-		if p.writeToken, err = s.open(token, srv.machineID, "account", strconv.FormatInt(accountID, 10)); err != nil {
+		if p.writeToken, p.verified, err = s.pseOpenAccountToken(token, srv.machineID, accountID); err != nil { // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 			return p, err
 		}
 	}
@@ -268,6 +273,9 @@ func (s *Servers) runPair(ctx context.Context, p *pmsPair) error {
 			p.pulled = true
 		}
 		return errPMSAccountToken
+	}
+	if stop, err := s.pseResolveShareToken(ctx, p); stop || err != nil { // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
+		return err
 	}
 	if p.direction&pmsReceive != 0 {
 		if err := s.pull(ctx, p); err != nil {
@@ -326,6 +334,7 @@ func (s *Servers) finishPair(ctx context.Context, p *pmsPair, err error) error {
 		default:
 			problem = "error"
 		}
+		problem, delay = pseClassify(ctx, p, err, problem, delay) // PSE-HOOK: adresse d'Ether refusée par le serveur — voir docs/pse/FORK.fr.md
 		if isStatus && st.RetryAfter > delay {
 			delay = min(st.RetryAfter, 24*time.Hour)
 		}
@@ -358,6 +367,9 @@ func (s *Servers) finishPair(ctx context.Context, p *pmsPair, err error) error {
 		last_import=CASE WHEN ?>0 THEN ? ELSE last_import END, last_send=CASE WHEN ?>0 THEN ? ELSE last_send END
 		WHERE server_id=? AND account_id=? AND lease=?`,
 		problem, failures, nextAllowed, next, pulled, pulled, pushed, pushed, p.serverID, p.accountID, p.lease); e != nil {
+		return e
+	}
+	if e := s.pseBlockServer(ctx, p.serverID, problem, nextAllowed); e != nil { // PSE-HOOK: adresse d'Ether refusée par le serveur — voir docs/pse/FORK.fr.md
 		return e
 	}
 	if isStatus && st.Status == http.StatusTooManyRequests {

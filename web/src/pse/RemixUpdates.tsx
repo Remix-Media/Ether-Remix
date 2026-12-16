@@ -32,8 +32,12 @@ export const REMIX_UPDATES = [
     title: ["Synchronisation des visionnages Plex", "Plex watch history sync"],
     items: [
       [
-        "Le jeton Plex saisi pour une personne est vérifié : seul le jeton de son propre compte est accepté pour importer ses vus ou envoyer ses lectures.",
-        "The Plex token entered for a person is checked: only the token of their own account is accepted to import their watched state or send their plays.",
+        "Il n’y a plus de jeton Plex à coller pour chaque personne : Ether récupère son accès auprès de plex.tv. Si le serveur ne lui est pas partagé, un lien « Se connecter avec Plex » suffit.",
+        "There is no Plex token to paste for each person any more: Ether gets their access from plex.tv. If the server is not shared with them, a “Sign in with Plex” link is enough.",
+      ],
+      [
+        "Quand le serveur Plex refuse l’adresse d’Ether (pare-feu, reverse proxy, CrowdSec), la console le dit et les essais s’espacent.",
+        "When the Plex server refuses Ether’s address (firewall, reverse proxy, CrowdSec), the console says so and retries slow down.",
       ],
       [
         "Si une association existante utilise le jeton d’un autre compte, l’envoi vers Plex et l’import complet sont coupés pour cette personne. Les historiques déjà importés ne sont pas modifiés.",

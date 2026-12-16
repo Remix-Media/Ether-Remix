@@ -78,7 +78,9 @@ func (s *Servers) pseGuardAccountToken(ctx context.Context, p *pmsPair) (stop bo
 	if p.writeToken == "" || (p.direction&pmsSend == 0 && p.inBackfill == pmsBackfillIdle) {
 		return false, nil
 	}
-	if p.sealedToken == "" && p.owner {
+	// Sans jeton enregistré (propriétaire ou partage plex.tv), ou avec un jeton
+	// issu d'une connexion Plex au compte contrôlé, il n'y a rien à prouver.
+	if p.sealedToken == "" || p.verified {
 		return false, nil
 	}
 	err = pseCheckAccountToken(ctx, p.client, p.owner, p.serverToken, p.writeToken, p.accountID)
@@ -95,7 +97,7 @@ func (s *Servers) pseGuardAccountToken(ctx context.Context, p *pmsPair) (stop bo
 	// Un import complet déjà commencé a ramené le curseur au début : il repart
 	// de maintenant, sinon la lecture incrémentale terminerait l'import coupé.
 	restart := s.now().Add(-5 * time.Minute).Unix()
-	res, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET direction=direction&?,out_backfill=0,
+	res, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET direction=direction&?,token='',out_backfill=0,
 		in_cursor=CASE WHEN in_backfill NOT IN (?,?) THEN ? ELSE in_cursor END,
 		in_skip=CASE WHEN in_backfill NOT IN (?,?) THEN 0 ELSE in_skip END,
 		in_backfill=0
