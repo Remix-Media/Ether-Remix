@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-16-modeles-disposition",
+    id: "2026-12-16-lecture-plex-alldebrid",
     version: "current",
+    date: "2026-12-16",
+    title: ["Lecture Plex avec AllDebrid", "Plex playback with AllDebrid"],
+    items: [
+      [
+        "Corrige le message « Not available yet. » qui pouvait s’afficher au lancement d’un titre disponible uniquement via AllDebrid.",
+        "Fixes the “Not available yet.” message that could appear when starting a title available only through AllDebrid.",
+      ],
+      [
+        "Un déblocage AllDebrid réservé à la lecture n’est plus signalé comme une panne du compte.",
+        "An AllDebrid unlock reserved for playback is no longer reported as an account failure.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-16-modeles-disposition",
+    version: "0.2.37-remix.228.1",
     date: "2026-12-16",
     title: ["Modèles de disposition", "Layout templates"],
     items: [

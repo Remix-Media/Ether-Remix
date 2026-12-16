@@ -1743,6 +1743,10 @@ func (s *Server) awaitSource(ctx context.Context, r *http.Request, pr *Request) 
 		endpoint = "start"
 	}
 	sourceCtx, caps := p.sourceDecisionContext(ctx), p.sourceSelectionCaps()
+	// PSE-HOOK: la décision ou le départ Plex est une lecture, seule autorisée à débloquer AllDebrid — voir docs/pse/FORK.fr.md
+	if !libraryToolClient(pr) {
+		sourceCtx = frontend.WithExplicitPlay(sourceCtx)
+	}
 	source, err := pw.PrepareWithin(sourceCtx, decisionSourceWait, pr.User, p.key, caps, release, exact)
 	if exact && ctx.Err() == nil && versionSourceUnavailable(err) {
 		source, err = pw.PrepareWithin(sourceCtx, decisionSourceWait, pr.User, p.key, caps, "", false)

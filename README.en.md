@@ -198,7 +198,7 @@ Torrent, XDCC, FTP/SFTP, aMule and slskd connectors are off by default. **Priori
 <summary><strong>Source routing and diagnostics</strong></summary>
 
 - **Per-source networking**: RSS and PRE can use the global route, a direct connection, an HTTP/HTTPS/SOCKS5 proxy or MediaFlow, without direct fallback on failure. [RSS](docs/pse/RSS.en.md) · [PRE](docs/pse/PRE.en.md).
-- **AllDebrid protection** is on by default. Remix waits for playback to unlock links, including Alkodiques, combines concurrent unlocks and spaces calls per account. [Counters and limits](docs/alldebrid-mediaflow.md#alldebrid-protection).
+- **AllDebrid protection** is on by default. Remix waits for playback (including the Plex playback decision) to unlock links, including Alkodiques, combines concurrent unlocks and spaces calls per account. [Counters and limits](docs/alldebrid-mediaflow.md#alldebrid-protection).
 - **AllDebrid**: check the account route, then test the account and actual playback. Diagnostics distinguish the general probe, the API-domain measurement and `NO_SERVER` refusals; an IP measurement does not prove the address used by an earlier request. [Network guide](docs/alldebrid-mediaflow.md).
 - **Ether engine**: compatibility and synchronization rules are collected in the [fork guide (FR)](docs/pse/FORK.fr.md).
 

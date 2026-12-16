@@ -163,6 +163,10 @@ func (s *Service) emitAcquisitionFailures(ctx context.Context, rel core.Release,
 		return
 	}
 	for _, failed := range failures {
+		// PSE-HOOK: un déblocage réservé à la lecture n'est pas une panne du compte — voir docs/pse/FORK.fr.md
+		if errors.Is(failed.err, core.ErrForegroundOnly) {
+			continue
+		}
 		if errors.Is(failed.err, ErrUnsupported) || errors.Is(failed.err, core.ErrNotCached) ||
 			errors.Is(failed.err, core.ErrDownloadLimit) || errors.Is(failed.err, core.ErrDebridThrottled) ||
 			errors.Is(failed.err, core.ErrDebridAuth) || errors.Is(failed.err, errAddNameSkipped) {
