@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -74,11 +76,27 @@ func (s *Servers) pseBlockServer(ctx context.Context, serverID int64, problem st
 }
 
 // pseUnblockServer laisse « Synchroniser maintenant » réessayer tout de suite.
-// Une attente demandée par le serveur (429) n'est pas touchée.
-func (s *Servers) pseUnblockServer(ctx context.Context, serverID int64) error {
+// Seule la pause de blocage est levée : next_allowed (429) n'est pas touché.
+func (s *Servers) pseUnblockServer(serverID int64) {
 	s.blocks.mu.Lock()
 	delete(s.blocks.until, serverID)
 	s.blocks.mu.Unlock()
-	_, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET next_allowed=0 WHERE server_id=? AND problem='blocked'`, serverID)
-	return err
+}
+
+// pseSkipBlocked exclut les serveurs en pause de la sélection des associations
+// échues, avant son LIMIT : ils ne doivent pas affamer les autres serveurs.
+func (s *Servers) pseSkipBlocked() string {
+	s.blocks.mu.Lock()
+	defer s.blocks.mu.Unlock()
+	var ids []string
+	now := s.now().UnixNano()
+	for id, until := range s.blocks.until {
+		if until > now {
+			ids = append(ids, strconv.FormatInt(id, 10))
+		}
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	return " AND server_id NOT IN (" + strings.Join(ids, ",") + ")"
 }

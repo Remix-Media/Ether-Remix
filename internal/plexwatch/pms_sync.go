@@ -81,7 +81,7 @@ func (s *Servers) RunOnce(ctx context.Context) {
 	}
 	now := s.now().UnixNano()
 	rows, err := s.db.QueryContext(ctx, `SELECT server_id,account_id FROM plexwatch_pms_viewer
-		WHERE direction<>0 AND next_run<=? AND next_allowed<=? AND lease<=? ORDER BY next_run LIMIT ?`, now, now, now, pmsDuePerTick)
+		WHERE direction<>0 AND next_run<=? AND next_allowed<=? AND lease<=?`+s.pseSkipBlocked()+` ORDER BY next_run LIMIT ?`, now, now, now, pmsDuePerTick)
 	if err != nil {
 		return
 	}
@@ -113,9 +113,7 @@ func (s *Servers) SyncNow(ctx context.Context, id int64) (PMSServer, error) {
 	if err != nil {
 		return PMSServer{}, err
 	}
-	if err := s.pseUnblockServer(ctx, id); err != nil { // PSE-HOOK: adresse d'Ether refusée par le serveur — voir docs/pse/FORK.fr.md
-		return PMSServer{}, err
-	}
+	s.pseUnblockServer(id) // PSE-HOOK: adresse d'Ether refusée par le serveur — voir docs/pse/FORK.fr.md
 	rows, err := s.db.QueryContext(ctx, `SELECT account_id FROM plexwatch_pms_viewer WHERE server_id=? AND direction<>0 ORDER BY account_id`, id)
 	if err != nil {
 		return PMSServer{}, err
@@ -339,6 +337,9 @@ func (s *Servers) finishPair(ctx context.Context, p *pmsPair, err error) error {
 			delay = min(st.RetryAfter, 24*time.Hour)
 		}
 		nextAllowed = now.Add(delay).UnixNano()
+		if problem == "blocked" { // PSE-HOOK: la pause de blocage est tenue par serveur — voir docs/pse/FORK.fr.md
+			nextAllowed = 0
+		}
 	} else {
 		var curIn, curOut int
 		_ = s.db.QueryRowContext(ctx, `SELECT in_backfill,out_backfill FROM plexwatch_pms_viewer WHERE server_id=? AND account_id=? AND lease=?`,
@@ -369,7 +370,7 @@ func (s *Servers) finishPair(ctx context.Context, p *pmsPair, err error) error {
 		problem, failures, nextAllowed, next, pulled, pulled, pushed, pushed, p.serverID, p.accountID, p.lease); e != nil {
 		return e
 	}
-	if e := s.pseBlockServer(ctx, p.serverID, problem, nextAllowed); e != nil { // PSE-HOOK: adresse d'Ether refusée par le serveur — voir docs/pse/FORK.fr.md
+	if e := s.pseBlockServer(ctx, p.serverID, problem, now.Add(delay).UnixNano()); e != nil { // PSE-HOOK: adresse d'Ether refusée par le serveur — voir docs/pse/FORK.fr.md
 		return e
 	}
 	if isStatus && st.Status == http.StatusTooManyRequests {

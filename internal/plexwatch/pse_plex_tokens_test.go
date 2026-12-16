@@ -216,22 +216,22 @@ func TestPMSBlockedAddressKeepsASavedToken(t *testing.T) {
 
 func TestPMSShareRemovedDuringAFullImport(t *testing.T) {
 	h := newPMSHarness(t)
-	_, srv := h.server("accounts", 100, 0)
+	f, srv := h.server("accounts", 100, 0)
+	f.view(2, 101, h.clock.Now().Add(-time.Hour)) // lecture faite pendant l'import
 	h.svc.plexTV = &fakePlexTV{shares: map[int64]string{}}
 	if _, err := h.svc.MapAccount(h.ctx, srv.ID, 2, PMSMappingInput{UserID: pmsViewer, Direction: 2, Interval: 5}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.svc.db.Exec(`UPDATE plexwatch_pms_viewer SET in_backfill=?,in_cursor=1,next_run=0,next_allowed=0`, pmsBackfillLibrary); err != nil {
+	if _, err := h.svc.db.Exec(`UPDATE plexwatch_pms_viewer SET in_backfill=?,in_cursor=?,next_run=0,next_allowed=0`, pmsBackfillLibrary, h.clock.Now().Add(-2*time.Hour).Unix()); err != nil {
 		t.Fatal(err)
 	}
 	h.pass()
 	var backfill int
-	var cursor, lastImport int64
-	if err := h.svc.db.QueryRow(`SELECT in_backfill,in_cursor,last_import FROM plexwatch_pms_viewer`).Scan(&backfill, &cursor, &lastImport); err != nil {
+	if err := h.svc.db.QueryRow(`SELECT in_backfill FROM plexwatch_pms_viewer`).Scan(&backfill); err != nil {
 		t.Fatal(err)
 	}
-	if backfill != pmsBackfillIdle || cursor <= 1 || lastImport == 0 {
-		t.Fatalf("incremental history stayed frozen: backfill=%d cursor=%d lastImport=%d", backfill, cursor, lastImport)
+	if backfill != pmsBackfillIdle || !h.localWatched(movieA) {
+		t.Fatalf("incremental history did not resume from its cursor: backfill=%d", backfill)
 	}
 }
 

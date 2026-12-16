@@ -144,18 +144,15 @@ func (s *Servers) pseResolveShareToken(ctx context.Context, p *pmsPair) (stop bo
 }
 
 // pseCancelBackfills abandonne les imports et envois complets d'une personne
-// qui n'est plus dans les partages. Un import commencé a ramené le curseur au
-// début : la lecture incrémentale repart de maintenant.
+// qui n'est plus dans les partages. Le curseur est conservé : la lecture
+// incrémentale, filtrée par compte avec le jeton du serveur, reprend où
+// l'import s'était arrêté et ne saute aucune lecture.
 func (s *Servers) pseCancelBackfills(ctx context.Context, p *pmsPair) error {
 	if p.inBackfill == pmsBackfillIdle && p.outBackfill == pmsBackfillIdle {
 		return nil
 	}
-	cursor, skip := p.inCursor, p.inSkip
-	if p.inBackfill != pmsBackfillIdle && p.inBackfill != pmsBackfillQueued {
-		cursor, skip = s.now().Add(-5*time.Minute).Unix(), 0
-	}
-	res, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET in_backfill=0,out_backfill=0,in_cursor=?,in_skip=?
-		WHERE server_id=? AND account_id=? AND lease=? AND token=''`, cursor, skip, p.serverID, p.accountID, p.lease)
+	res, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET in_backfill=0,out_backfill=0
+		WHERE server_id=? AND account_id=? AND lease=? AND token=''`, p.serverID, p.accountID, p.lease)
 	if err != nil {
 		return err
 	}
@@ -163,7 +160,6 @@ func (s *Servers) pseCancelBackfills(ctx context.Context, p *pmsPair) error {
 		p.direction = 0
 		return err
 	}
-	p.inCursor, p.inSkip = cursor, skip
 	p.inBackfill, p.outBackfill = pmsBackfillIdle, pmsBackfillIdle
 	return nil
 }
