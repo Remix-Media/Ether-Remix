@@ -788,6 +788,62 @@ function ImportForm({
       setAnalysis(next);
     });
   };
+  const found = analysis?.references.filter((r) => r.state === "found") ?? [];
+  const referenceRow = (r: Reference) => (
+    <div key={r.ref} className="space-y-1 border-t border-border pt-2">
+      <p className="break-words">
+        {r.state === "found"
+          ? L("✓ Trouvé", "✓ Found")
+          : r.state === "ambiguous"
+            ? L("? Ambigu", "? Ambiguous")
+            : L("✗ Absent", "✗ Missing")}{" "}
+        · {r.name}
+        {" · "}
+        {
+          {
+            library: L("Bibliothèque", "Library"),
+            theme: L("Bibliothèque à thème", "Theme library"),
+            collection: L("Collection", "Collection"),
+          }[r.kind]
+        }
+        {r.type && ` · ${r.type}`}
+      </p>
+      {r.state === "absent" ? (
+        r.canCreate ? (
+          <Check
+            label={
+              r.kind === "library"
+                ? L("Créer la bibliothèque", "Create library")
+                : L("Recréer la collection", "Recreate collection")
+            }
+            checked={choices[r.ref] === "create" && !missingScope(r)}
+            disabled={missingScope(r)}
+            onChange={(enabled) => setChoices({ ...choices, [r.ref]: enabled ? "create" : "skip" })}
+          />
+        ) : (
+          <p>{L("Ignorer", "Skip")}</p>
+        )
+      ) : (
+        <select
+          aria-label={r.name}
+          className={field}
+          value={choices[r.ref]}
+          onChange={(e) => setChoices({ ...choices, [r.ref]: e.target.value })}
+        >
+          <option value="" disabled>
+            {L("Choisir une correspondance", "Choose a match")}
+          </option>
+          {r.candidates.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+              {r.state === "ambiguous" && ` (#${c.id})`}
+            </option>
+          ))}
+          <option value="skip">{L("Ignorer", "Skip")}</option>
+        </select>
+      )}
+    </div>
+  );
   return (
     <>
       {!gallery && (
@@ -826,63 +882,20 @@ function ImportForm({
             </label>
           )}
           <Warnings warnings={analysis.warnings} />
-          {analysis.references.map((r) => (
-            <div key={r.ref} className="space-y-1 border-t border-border pt-2">
-              <p className="break-words">
-                {r.state === "found"
-                  ? L("✓ Trouvé", "✓ Found")
-                  : r.state === "ambiguous"
-                    ? L("? Ambigu", "? Ambiguous")
-                    : L("✗ Absent", "✗ Missing")}{" "}
-                · {r.name}
-                {" · "}
-                {
-                  {
-                    library: L("Bibliothèque", "Library"),
-                    theme: L("Bibliothèque à thème", "Theme library"),
-                    collection: L("Collection", "Collection"),
-                  }[r.kind]
-                }
-                {r.type && ` · ${r.type}`}
-              </p>
-              {r.state === "absent" ? (
-                r.canCreate ? (
-                  <Check
-                    label={
-                      r.kind === "library"
-                        ? L("Créer la bibliothèque", "Create library")
-                        : L("Recréer la collection", "Recreate collection")
-                    }
-                    checked={choices[r.ref] === "create" && !missingScope(r)}
-                    disabled={missingScope(r)}
-                    onChange={(enabled) =>
-                      setChoices({ ...choices, [r.ref]: enabled ? "create" : "skip" })
-                    }
-                  />
-                ) : (
-                  <p>{L("Ignorer", "Skip")}</p>
-                )
-              ) : (
-                <select
-                  aria-label={r.name}
-                  className={field}
-                  value={choices[r.ref]}
-                  onChange={(e) => setChoices({ ...choices, [r.ref]: e.target.value })}
-                >
-                  <option value="" disabled>
-                    {L("Choisir une correspondance", "Choose a match")}
-                  </option>
-                  {r.candidates.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                      {r.state === "ambiguous" && ` (#${c.id})`}
-                    </option>
-                  ))}
-                  <option value="skip">{L("Ignorer", "Skip")}</option>
-                </select>
-              )}
-            </div>
-          ))}
+          {analysis.references.filter((r) => r.state !== "found").map(referenceRow)}
+          {found.length > 0 && (
+            <details className="border-t border-border pt-2">
+              <summary className="cursor-pointer">
+                {found.length === 1
+                  ? L("✓ 1 élément déjà présent", "✓ 1 item already present")
+                  : L(
+                      `✓ ${found.length} éléments déjà présents`,
+                      `✓ ${found.length} items already present`,
+                    )}
+              </summary>
+              <div className="space-y-3 pt-2">{found.map(referenceRow)}</div>
+            </details>
+          )}
           <NameInput name={name} onChange={setName} />
           <Button
             disabled={busy || !name.trim() || Object.values(choices).includes("")}
