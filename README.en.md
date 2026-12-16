@@ -153,7 +153,7 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 <details>
 <summary><strong>Customisation, sharing and local files</strong></summary>
 
-- Compose home and library recommendation rows, then save layout templates: preview before applying, per-profile application, undo, export and import.
+- Compose home and library recommendation rows, then save layout templates: preview before applying, per-profile application, undo, export and import. A template can carry a whole setup (libraries to create, collections, adult and kids home screens); a “Famille” template is included, and [anyone can propose theirs](internal/pse/layouts/gallery/README.md).
 - Remix library permissions apply to Plex, Stremio and Jellyfin. Jellyfin also supports exclusions from latest additions.
 - A separately published folder requires its own access grant. Otherwise its matched movies and episodes can appear in the viewer’s permitted libraries.
 - Local folders and iBroadcast accounts are private by default, with optional sharing. Lightweight lists load details when opening a title or starting playback.

@@ -119,12 +119,18 @@ type Part struct {
 }
 
 type Service struct {
-	db    *sql.DB
-	parts []Part
-	mu    sync.Mutex
+	db               *sql.DB
+	parts            []Part
+	mu               sync.Mutex
+	librariesChanged func()
 }
 
-func New(db *sql.DB, parts ...Part) *Service { return &Service{db: db, parts: parts} }
+func New(db *sql.DB, parts ...Part) *Service {
+	s := &Service{db: db}
+	// Created libraries are published before the pages that show them.
+	s.parts = append([]Part{s.createdPart()}, parts...)
+	return s
+}
 
 // DB exposes the store to the import/export handlers.
 func (s *Service) DB() *sql.DB { return s.db }
@@ -604,7 +610,9 @@ func reply(w http.ResponseWriter, v any, err error) {
 func (s *Service) Handler(hooks ...PortableHooks) http.Handler {
 	mux := http.NewServeMux()
 	if len(hooks) > 0 {
+		s.librariesChanged = hooks[0].LibrariesChanged
 		s.portableRoutes(mux, hooks[0])
+		galleryRoutes(mux)
 	}
 	list := func(w http.ResponseWriter, r *http.Request, err error) {
 		if err != nil {

@@ -32,6 +32,10 @@ export const REMIX_UPDATES = [
     title: ["Synchronisation des visionnages Plex", "Plex watch history sync"],
     items: [
       [
+        "Modèles : « Famille » s’installe en quelques clics, avec ses bibliothèques, ses rangées, un accueil pour les adultes et un autre pour le profil enfant de votre choix. Aucun droit n’est modifié. Vos propres configurations s’exportent de la même façon.",
+        "Templates: “Famille” installs in a few clicks, with its libraries, its rows, one home screen for adults and another for the kids profile you pick. No permission is changed. Your own setups export the same way.",
+      ],
+      [
         "Les rangées de l’Accueil dans les applications Plex se chargent plus vite : l’Accueil n’est plus recalculé pour chaque rangée.",
         "Home rows load faster in Plex apps: Home is no longer recomputed for every row.",
       ],

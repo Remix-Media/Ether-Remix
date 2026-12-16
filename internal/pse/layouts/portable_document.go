@@ -17,6 +17,7 @@ type exportReferences struct {
 	locals             []localReference
 	inventory          []localReference
 	validateCollection func(*core.CollectionSpec) error
+	kids               map[int64]bool
 }
 
 func (e *exportReferences) truncate(n int) {
@@ -49,7 +50,13 @@ func (e *exportReferences) lookup(kind, form, value string, withRecipe bool) (st
 	j := slices.IndexFunc(e.locals, func(other localReference) bool { return other.kind == kind && other.id == l.id })
 	if j < 0 {
 		j = len(e.refs)
-		e.refs = append(e.refs, reference{Kind: kind, Name: l.name, Type: l.typ})
+		ref := reference{Kind: kind, Name: l.name, Type: l.typ, Builtin: l.builtin}
+		if l.library != nil {
+			recipe := *l.library
+			recipe.Kids = e.kids[l.id] && kind == "library"
+			ref.Library = &recipe
+		}
+		e.refs = append(e.refs, ref)
 		e.locals = append(e.locals, l)
 	}
 	if strings.HasPrefix(form, "ether:") {
@@ -70,7 +77,7 @@ func (e *exportReferences) lookup(kind, form, value string, withRecipe bool) (st
 	return strconv.Itoa(j + 1), nil
 }
 
-func (s *Service) exportPortable(ctx context.Context, id string, hooks PortableHooks) (portableFile, error) {
+func (s *Service) exportPortable(ctx context.Context, id string, kid int64, hooks PortableHooks) (portableFile, error) {
 	name, d, err := s.read(ctx, id)
 	if err != nil {
 		return portableFile{}, err
@@ -84,6 +91,11 @@ func (s *Service) exportPortable(ctx context.Context, id string, hooks PortableH
 		return f, err
 	}
 	registry := exportReferences{refs: []reference{}, inventory: local, validateCollection: hooks.ValidateCollection}
+	if kid != 0 {
+		if registry.kids, err = kidLibraries(ctx, s.db, kid); err != nil {
+			return f, err
+		}
+	}
 	sources := hooks.Sources
 	skippedRows, skippedItems, skippedPages := 0, 0, 0
 	if raw := d["home"]; raw != nil {
@@ -124,12 +136,13 @@ func (s *Service) exportPortable(ctx context.Context, id string, hooks PortableH
 			}
 			rowIDs := map[string]string{}
 			for i, r := range p.Rows {
-				if r.Placement.Audience.Mode != core.AudienceOnly {
+				if _, ok := portableAudience(r.Placement.Audience, kid); ok {
 					rowIDs[r.ID] = localFileRowID(i)
 				}
 			}
 			for _, r := range p.Rows {
-				if r.Placement.Audience.Mode == core.AudienceOnly {
+				audience, ok := portableAudience(r.Placement.Audience, kid)
+				if !ok {
 					continue
 				}
 				n := len(registry.refs)
@@ -147,7 +160,16 @@ func (s *Service) exportPortable(ctx context.Context, id string, hooks PortableH
 						x.ID, x.Name = localFileRowID(i), cleanText(x.Name, 80)
 					}
 				}
+				if audience != "" {
+					if out.Audiences == nil {
+						out.Audiences = map[string]string{}
+					}
+					out.Audiences[row.ID] = audience
+				}
 				out.Rows = append(out.Rows, row)
+			}
+			if v := p.VariantFor(kid); v != nil && v.OnlyFixed != nil && *v.OnlyFixed {
+				out.KidsOnlyFixed = true
 			}
 			n := len(out.Rows)
 			out.Rows = pruneRows(out.Rows)
@@ -155,6 +177,11 @@ func (s *Service) exportPortable(ctx context.Context, id string, hooks PortableH
 			kept := make(map[string]string)
 			for _, row := range out.Rows {
 				kept[row.ID] = row.ID
+			}
+			for id := range out.Audiences {
+				if _, ok := kept[id]; !ok {
+					delete(out.Audiences, id)
+				}
 			}
 			for original, id := range rowIDs {
 				if _, ok := kept[id]; !ok {
@@ -247,6 +274,10 @@ func (s *Service) exportPortable(ctx context.Context, id string, hooks PortableH
 	return f, err
 }
 
+func (f portableFile) hasAudiences() bool {
+	return slices.ContainsFunc(f.Pages, func(p portablePage) bool { return len(p.Audiences) > 0 || p.KidsOnlyFixed })
+}
+
 func portableType(kind, typ string) bool {
 	switch kind {
 	case "library":
@@ -275,6 +306,9 @@ func (f portableFile) validate(hooks PortableHooks) error {
 	if err := checkParts(f.Parts); err != nil {
 		return err
 	}
+	if !safeText(f.Description, 600) {
+		return errors.New("description de modèle invalide")
+	}
 	if len(f.References) > 1500 || len(f.Pages) > 250 || len(f.Warnings) > 20 {
 		return errors.New("modèle trop volumineux")
 	}
@@ -286,6 +320,12 @@ func (f portableFile) validate(hooks PortableHooks) error {
 	for _, r := range f.References {
 		if strings.TrimSpace(r.Name) == "" || !safeText(r.Name, 160) || !portableType(r.Kind, r.Type) {
 			return errors.New("référence non portable")
+		}
+		if r.Library != nil && (r.Kind != "library" || r.Builtin || !r.Library.valid(r.Type)) {
+			return errors.New("recette de bibliothèque refusée")
+		}
+		if r.Builtin && (r.Kind != "library" || builtinLibraryID(r.Type) == 0) {
+			return errors.New("bibliothèque intégrée invalide")
 		}
 		if r.Producer != "" {
 			info, ok := hooks.Sources[r.Producer]
@@ -334,6 +374,11 @@ func (f portableFile) validate(hooks PortableHooks) error {
 		ids := map[string]string{}
 		for _, row := range p.Rows {
 			ids[row.ID] = row.ID
+		}
+		for id, audience := range p.Audiences {
+			if _, ok := ids[id]; !ok || (audience != audienceKids && audience != audienceAdults) {
+				return errors.New("public de rangée invalide")
+			}
 		}
 		for _, row := range p.Rows {
 			if !fileRowPattern.MatchString(row.ID) || !safeText(row.Name, 80) ||
@@ -393,7 +438,7 @@ func portableWarnings(pages, rows, items int) []string {
 	return out
 }
 
-func (f portableFile) document(resolved map[int]localReference, hooks PortableHooks) (document, []string, error) {
+func (f portableFile) document(resolved map[int]localReference, kid int64, hooks PortableHooks) (document, []string, error) {
 	x := func(kind, form, value string) (string, error) {
 		i, _ := strconv.Atoi(value)
 		l, ok := resolved[i]
@@ -451,12 +496,23 @@ func (f portableFile) document(resolved map[int]localReference, hooks PortableHo
 				return nil, nil, err
 			}
 			row.ID = rowIDs[r.ID]
+			if audience := p.Audiences[r.ID]; audience != "" {
+				a, ok := localAudience(audience, kid)
+				if !ok {
+					continue
+				}
+				row.Placement.Audience = a
+			}
 			rows = append(rows, row)
 		}
 		n := len(rows)
 		rows = pruneRows(rows)
 		skippedRows += n - len(rows)
 		page := p.page(key, rows)
+		if p.KidsOnlyFixed && kid > 0 {
+			fixed := true
+			page.Variants = []core.PageVariant{{Viewer: kid, OnlyFixed: &fixed, Rows: []core.RowOverride{}}}
+		}
 		kept := map[string]bool{}
 		for _, row := range rows {
 			kept[row.ID] = true
@@ -481,8 +537,9 @@ func (f portableFile) document(resolved map[int]localReference, hooks PortableHo
 	var err error
 	if slices.Contains(f.Parts, PartHome) || slices.Contains(f.Parts, PartRows) {
 		out["home"], err = json.Marshal(struct {
-			Pages []core.RowPage `json:"pages"`
-		}{pages})
+			Pages     []core.RowPage `json:"pages"`
+			Audiences bool           `json:"audiences,omitempty"`
+		}{pages, f.hasAudiences()})
 		if err != nil {
 			return nil, nil, err
 		}

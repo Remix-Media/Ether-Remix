@@ -47,7 +47,12 @@ type recipe struct {
 	LocalOnly     bool           `json:"localOnly,omitempty"`
 	ReleaseMode   string         `json:"releaseMode,omitempty"`
 	LookaheadDays int            `json:"lookaheadDays,omitempty"`
+	// List is a TMDB list feeding the collection; empty means the catalogue.
+	List          string `json:"list,omitempty"`
+	ListMediaType string `json:"listMediaType,omitempty"`
 }
+
+var tmdbLists = []string{"trending_day", "trending_week", "popular", "top_rated", "now_playing", "upcoming", "airing_today", "on_the_air"}
 
 type portableRule struct {
 	Field string          `json:"field"`
@@ -101,12 +106,21 @@ func (p collectionPresentation) valid() bool {
 }
 
 func exportRecipe(sp core.CollectionSpec, library func(string) (string, bool)) *recipe {
-	if len(sp.Sources) != 1 || !reflect.DeepEqual(sp.Sources[0], core.CollectionSource{Kind: "catalog"}) ||
+	if len(sp.Sources) != 1 {
+		return nil
+	}
+	list := sp.Sources[0]
+	plain := reflect.DeepEqual(list, core.CollectionSource{Kind: "catalog"})
+	tmdb := reflect.DeepEqual(list, core.CollectionSource{Kind: "tmdbList", List: list.List, MediaType: list.MediaType}) && slices.Contains(tmdbLists, list.List)
+	if !plain && !tmdb ||
 		sp.WatchOrder || sp.BuiltIn || sp.AddonSync != nil || sp.RSSHome || sp.RSSCatalog != nil || sp.RowPluginID != "" {
 		return nil
 	}
 	r := &recipe{collectionPresentation: presentation(sp), SortTitle: cleanText(sp.SortTitle, 120), Folder: cleanText(sp.Folder, 80),
 		SortOrder: sp.SortOrder, Match: sp.Match, Refresh: sp.Refresh, LocalOnly: sp.LocalOnly, ReleaseMode: sp.ReleaseMode, LookaheadDays: sp.LookaheadDays}
+	if tmdb {
+		r.List, r.ListMediaType = list.List, list.MediaType
+	}
 	for _, scope := range sp.ContentScope {
 		if id, ok := core.ParseCollectionLibraryScope(scope); ok {
 			ref, found := library(strconv.FormatInt(int64(id), 10))
@@ -138,7 +152,9 @@ func (r recipe) valid(refs []reference) bool {
 		!slices.Contains([]string{"all", "any"}, r.Match) ||
 		!refreshPattern.MatchString(r.Refresh) ||
 		!slices.Contains([]string{"", "released", "upcoming", "mixed"}, r.ReleaseMode) ||
-		r.LookaheadDays < 0 || r.LookaheadDays > 366 {
+		r.LookaheadDays < 0 || r.LookaheadDays > 366 ||
+		(r.List != "" && !slices.Contains(tmdbLists, r.List)) ||
+		!slices.Contains([]string{"", "movie", "show"}, r.ListMediaType) {
 		return false
 	}
 	for _, scope := range r.Scope {
@@ -170,6 +186,9 @@ func (r recipe) spec(name, mediaType string, resolved map[int]localReference) (c
 	sp.Match, sp.Refresh, sp.LocalOnly = r.Match, r.Refresh, r.LocalOnly
 	sp.ReleaseMode, sp.LookaheadDays = r.ReleaseMode, r.LookaheadDays
 	sp.Sources = []core.CollectionSource{{Kind: "catalog"}}
+	if r.List != "" {
+		sp.Sources = []core.CollectionSource{{Kind: "tmdbList", List: r.List, MediaType: r.ListMediaType}}
+	}
 	for _, scope := range r.Scope {
 		if raw, ok := strings.CutPrefix(scope, "library:"); ok {
 			i, _ := strconv.Atoi(raw)

@@ -1,5 +1,5 @@
 import { Button, Input } from "@braedonsaunders/appkit-ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Drawer } from "../components/Drawer";
 import { getLocale } from "../i18n";
 import { ApiError, apiFetch } from "../lib/api";
@@ -35,14 +35,16 @@ type Reference = {
   canCreate: boolean;
   scopeRefs?: number[];
 };
-type Analysis = { name: string; references: Reference[]; warnings: string[] };
+type Analysis = { name: string; references: Reference[]; warnings: string[]; kids?: boolean };
+type GalleryEntry = { id: string; name: string; description: string };
 type PortableFile = { name?: string; warnings?: string[] };
 type ImportResult = { entry: Template; warnings: string[] };
 type Action =
   | { kind: "save"; from?: Template }
   | { kind: "delete"; entry: Template }
   | { kind: "apply"; entry: Template }
-  | { kind: "import" };
+  | { kind: "export"; entry: Template }
+  | { kind: "import"; gallery?: string };
 
 const endpoint = "/pse/layouts/";
 const parts: Part[] = ["home", "rows", "libraries", "collections"];
@@ -171,6 +173,8 @@ function TemplatePanel({ dirty, profile }: { dirty: boolean; profile?: Target })
   const entries = useAsync(() => apiFetch<Template[]>(endpoint), []);
   const history = useAsync(() => apiFetch<Application[]>(endpoint + "history"), []);
   const viewers = useAsync(() => apiFetch<Target[]>("/pse/owned/viewers"), []);
+  const gallery = useAsync(() => apiFetch<GalleryEntry[]>(endpoint + "gallery"), []);
+  const [kid, setKid] = useState(0);
   const [action, setAction] = useState<Action>();
   const [menu, setMenu] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -205,7 +209,9 @@ function TemplatePanel({ dirty, profile }: { dirty: boolean; profile?: Target })
   };
   const exportFile = (entry: Template) =>
     run(async () => {
-      const file = await apiFetch<PortableFile>(endpoint + pathOf(entry) + "/export");
+      const file = await apiFetch<PortableFile>(
+        endpoint + pathOf(entry) + "/export" + (kid ? `?kid=${kid}` : ""),
+      );
       const url = URL.createObjectURL(
         new Blob([JSON.stringify(file)], { type: "application/json" }),
       );
@@ -310,8 +316,41 @@ function TemplatePanel({ dirty, profile }: { dirty: boolean; profile?: Target })
               run={run}
             />
           )}
+          {action.kind === "export" && (
+            <>
+              <label className="block space-y-1">
+                <span>
+                  {L("Lequel de vos profils est celui des enfants ?", "Which profile is for kids?")}
+                </span>
+                <select
+                  className={field}
+                  value={kid}
+                  onChange={(e) => setKid(Number(e.target.value))}
+                >
+                  <option value={0}>{L("Aucun", "None")}</option>
+                  {targets.map((v) => (
+                    <option value={v.id} key={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="text-fg-muted">
+                {L(
+                  "Ses rangées seront proposées aux enfants de la personne qui importe le modèle. Aucun nom de profil n’est exporté.",
+                  "Its rows will be offered to the kids of whoever imports the template. No profile name is exported.",
+                )}
+              </p>
+              <Button disabled={busy} onClick={() => void exportFile(action.entry)}>
+                {L("Télécharger", "Download")}
+              </Button>
+            </>
+          )}
           {action.kind === "import" && (
             <ImportForm
+              key={action.gallery ?? "file"}
+              gallery={action.gallery}
+              targets={targets}
               busy={busy}
               run={run}
               onImport={(result) => {
@@ -367,7 +406,9 @@ function TemplatePanel({ dirty, profile }: { dirty: boolean; profile?: Target })
                   size="sm"
                   variant="ghost"
                   disabled={busy}
-                  onClick={() => void exportFile(entry)}
+                  onClick={() =>
+                    targets.length ? choose({ kind: "export", entry }) : void exportFile(entry)
+                  }
                 >
                   {L("Exporter", "Export")}
                 </Button>
@@ -384,6 +425,29 @@ function TemplatePanel({ dirty, profile }: { dirty: boolean; profile?: Target })
           </li>
         ))}
       </ul>
+      {Boolean(gallery.data?.length) && (
+        <section className="space-y-2">
+          <h3 className="font-semibold">{L("Modèles prêts à l’emploi", "Ready-made templates")}</h3>
+          {gallery.data?.map((preset) => (
+            <div
+              key={preset.id}
+              className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2"
+            >
+              <div className="mr-auto min-w-0 flex-1 break-words">
+                <p>{preset.name}</p>
+                {preset.description && <p className="text-fg-muted">{preset.description}</p>}
+              </div>
+              <Button
+                size="sm"
+                disabled={busy || dirty}
+                onClick={() => choose({ kind: "import", gallery: preset.id })}
+              >
+                {L("Installer", "Install")}
+              </Button>
+            </div>
+          ))}
+        </section>
+      )}
       <section className="space-y-2">
         <h3 className="font-semibold">{L("Historique", "History")}</h3>
         {history.data?.length === 0 && <p>{L("Aucune application.", "No applications yet.")}</p>}
@@ -659,10 +723,14 @@ function Preview({ plan, targets }: { plan: Plan; targets: Target[] }) {
 }
 
 function ImportForm({
+  gallery,
+  targets,
   busy,
   run,
   onImport,
 }: {
+  gallery?: string;
+  targets: Target[];
   busy: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
   onImport: (result: ImportResult) => void;
@@ -671,16 +739,26 @@ function ImportForm({
   const [analysis, setAnalysis] = useState<Analysis>();
   const [name, setName] = useState("");
   const [choices, setChoices] = useState<Record<number, string>>({});
+  const [kid, setKid] = useState(0);
   const missingScope = (ref: Reference) =>
     ref.scopeRefs?.some((id) => !choices[id] || choices[id] === "skip") ?? false;
   const select = (picked?: File) => {
     setFile(undefined);
     setAnalysis(undefined);
     if (!picked) return;
-    void run(async () => {
+    load(async () => {
       if (picked.size > 1024 * 1024)
         throw new Error(L("Le fichier dépasse 1 Mo.", "The file exceeds 1 MB."));
-      const parsed = JSON.parse(await picked.text()) as PortableFile;
+      return JSON.parse(await picked.text()) as PortableFile;
+    });
+  };
+  useEffect(() => {
+    if (gallery)
+      load(() => apiFetch<PortableFile>(endpoint + "gallery/file/" + encodeURIComponent(gallery)));
+  }, [gallery]);
+  const load = (read: () => Promise<PortableFile>) => {
+    void run(async () => {
+      const parsed = await read();
       const next = await post<Analysis>("import/analyze", parsed);
       setName(next.name);
       setChoices(
@@ -703,18 +781,41 @@ function ImportForm({
   };
   return (
     <>
-      <label className="block space-y-1">
-        <span>{L("Fichier du modèle (.json)", "Template file (.json)")}</span>
-        <input
-          type="file"
-          accept=".json,application/json"
-          className={field}
-          disabled={busy}
-          onChange={(e) => select(e.target.files?.[0])}
-        />
-      </label>
+      {!gallery && (
+        <label className="block space-y-1">
+          <span>{L("Fichier du modèle (.json)", "Template file (.json)")}</span>
+          <input
+            type="file"
+            accept=".json,application/json"
+            className={field}
+            disabled={busy}
+            onChange={(e) => select(e.target.files?.[0])}
+          />
+        </label>
+      )}
       {analysis && (
         <>
+          {analysis.kids && (
+            <label className="block space-y-1">
+              <span className="font-medium">
+                {L("Lequel de vos profils est celui des enfants ?", "Which profile is for kids?")}
+              </span>
+              <select
+                className={field}
+                value={kid}
+                onChange={(e) => setKid(Number(e.target.value))}
+              >
+                <option value={0}>
+                  {L("Aucun (sans les rangées enfants)", "None (without the kids rows)")}
+                </option>
+                {targets.map((v) => (
+                  <option value={v.id} key={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <Warnings warnings={analysis.warnings} />
           {analysis.references.map((r) => (
             <div key={r.ref} className="space-y-1 border-t border-border pt-2">
@@ -738,7 +839,11 @@ function ImportForm({
               {r.state === "absent" ? (
                 r.canCreate ? (
                   <Check
-                    label={L("Recréer la collection", "Recreate collection")}
+                    label={
+                      r.kind === "library"
+                        ? L("Créer la bibliothèque", "Create library")
+                        : L("Recréer la collection", "Recreate collection")
+                    }
                     checked={choices[r.ref] === "create" && !missingScope(r)}
                     disabled={missingScope(r)}
                     onChange={(enabled) =>
@@ -781,7 +886,12 @@ function ImportForm({
                   }
                 }
                 onImport(
-                  await post<ImportResult>("import", { file, name, choices: resolvedChoices }),
+                  await post<ImportResult>("import", {
+                    file,
+                    name,
+                    choices: resolvedChoices,
+                    ...(kid ? { kid } : {}),
+                  }),
                 );
               })
             }

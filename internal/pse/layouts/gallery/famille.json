@@ -1,0 +1,4106 @@
+{
+ "format": "ether-remix-layout",
+ "version": 1,
+ "name": "Famille",
+ "description": "Un accueil pour les adultes et un autre pour les enfants. Ajoute les bibliothèques Films familiaux, Séries familiales, Dessins animés, Animés et Animation adulte, avec leurs rangées.",
+ "parts": [
+  "home",
+  "rows",
+  "libraries"
+ ],
+ "references": [
+  {
+   "kind": "collection",
+   "name": "Films tendance de la semaine",
+   "type": "movie",
+   "recipe": {
+    "description": "Les films dont tout le monde parle cette semaine (TMDB), productions occidentales.",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "source",
+    "sortDesc": false,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": true,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "US",
+       "United States of America",
+       "CA",
+       "Canada",
+       "GB",
+       "United Kingdom",
+       "Ireland",
+       "FR",
+       "France",
+       "BE",
+       "Belgium",
+       "Switzerland",
+       "Luxembourg",
+       "DE",
+       "Germany",
+       "Austria",
+       "ES",
+       "Spain",
+       "IT",
+       "Italy",
+       "PT",
+       "Portugal",
+       "NL",
+       "Netherlands",
+       "DK",
+       "Denmark",
+       "SE",
+       "Sweden",
+       "NO",
+       "Norway",
+       "Finland",
+       "Iceland",
+       "AU",
+       "Australia",
+       "New Zealand"
+      ]
+     }
+    ],
+    "exclude": [
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "hi",
+       "ta",
+       "te",
+       "ml",
+       "kn",
+       "bn",
+       "mr",
+       "pa"
+      ]
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     }
+    ],
+    "refresh": "daily",
+    "list": "trending_week",
+    "listMediaType": "movie"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Séries tendance de la semaine",
+   "type": "show",
+   "recipe": {
+    "description": "Les séries dont tout le monde parle cette semaine (TMDB), productions occidentales.",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "source",
+    "sortDesc": false,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": true,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "US",
+       "United States of America",
+       "CA",
+       "Canada",
+       "GB",
+       "United Kingdom",
+       "Ireland",
+       "FR",
+       "France",
+       "BE",
+       "Belgium",
+       "Switzerland",
+       "Luxembourg",
+       "DE",
+       "Germany",
+       "Austria",
+       "ES",
+       "Spain",
+       "IT",
+       "Italy",
+       "PT",
+       "Portugal",
+       "NL",
+       "Netherlands",
+       "DK",
+       "Denmark",
+       "SE",
+       "Sweden",
+       "NO",
+       "Norway",
+       "Finland",
+       "Iceland",
+       "AU",
+       "Australia",
+       "New Zealand"
+      ]
+     }
+    ],
+    "exclude": [
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "hi",
+       "ta",
+       "te",
+       "ml",
+       "kn",
+       "bn",
+       "mr",
+       "pa"
+      ]
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     }
+    ],
+    "refresh": "daily",
+    "list": "trending_week",
+    "listMediaType": "show"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Nouveaux épisodes",
+   "type": "show",
+   "recipe": {
+    "description": "Séries dont un épisode a été diffusé ces deux dernières semaines (date TMDB), productions occidentales populaires.",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": true,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "latestEpisode",
+      "op": "within",
+      "value": "14d"
+     },
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "US",
+       "United States of America",
+       "CA",
+       "Canada",
+       "GB",
+       "United Kingdom",
+       "Ireland",
+       "FR",
+       "France",
+       "BE",
+       "Belgium",
+       "Switzerland",
+       "Luxembourg",
+       "DE",
+       "Germany",
+       "Austria",
+       "ES",
+       "Spain",
+       "IT",
+       "Italy",
+       "PT",
+       "Portugal",
+       "NL",
+       "Netherlands",
+       "DK",
+       "Denmark",
+       "SE",
+       "Sweden",
+       "NO",
+       "Norway",
+       "Finland",
+       "Iceland",
+       "AU",
+       "Australia",
+       "New Zealand"
+      ]
+     },
+     {
+      "field": "popularity",
+      "op": "gte",
+      "value": 2
+     }
+    ],
+    "exclude": [
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "hi",
+       "ta",
+       "te",
+       "ml",
+       "kn",
+       "bn",
+       "mr",
+       "pa"
+      ]
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Talk",
+       "Reality",
+       "News",
+       "Animation"
+      ]
+     }
+    ],
+    "refresh": "hourly"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Films bien notés du moment",
+   "type": "movie",
+   "recipe": {
+    "description": "",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "released",
+      "op": "within",
+      "value": "730d"
+     },
+     {
+      "field": "rating",
+      "op": "gte",
+      "value": 7
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 300
+     }
+    ],
+    "exclude": [
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "released",
+      "op": "within",
+      "value": "90d"
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Séries bien notées du moment",
+   "type": "show",
+   "recipe": {
+    "description": "",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "latestEpisode",
+      "op": "within",
+      "value": "730d"
+     },
+     {
+      "field": "rating",
+      "op": "gte",
+      "value": 7.5
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 200
+     }
+    ],
+    "exclude": [
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "latestEpisode",
+      "op": "within",
+      "value": "14d"
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Nouveautés Netflix",
+   "type": "mixed",
+   "recipe": {
+    "description": "Nouveaux films, nouvelles séries et nouvelles saisons sur Netflix",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 300,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie",
+     "show"
+    ],
+    "match": "any",
+    "rules": [
+     {
+      "field": "released",
+      "op": "within",
+      "value": "180d"
+     },
+     {
+      "field": "latestSeasonPremiere",
+      "op": "within",
+      "value": "120d"
+     }
+    ],
+    "exclude": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation",
+       "Talk",
+       "Reality",
+       "News",
+       "Documentaire"
+      ]
+     },
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "hi",
+       "ta",
+       "te",
+       "ml",
+       "kn",
+       "bn",
+       "mr",
+       "pa"
+      ]
+     },
+     {
+      "field": "watchProvider",
+      "op": "notIn",
+      "value": [
+       "8"
+      ]
+     },
+     {
+      "field": "network",
+      "op": "in",
+      "value": [
+       "NBC",
+       "CBS",
+       "ABC",
+       "FOX",
+       "The CW",
+       "YouTube",
+       "PBS",
+       "CBC Television",
+       "HBO"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Classiques à (re)voir",
+   "type": "movie",
+   "recipe": {
+    "description": "",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "released",
+      "op": "lte",
+      "value": "2014-12-31"
+     },
+     {
+      "field": "rating",
+      "op": "gte",
+      "value": 7.3
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 2000
+     }
+    ],
+    "exclude": [
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Nouveaux films d'animation",
+   "type": "movie",
+   "recipe": {
+    "description": "Nouveaux films d'animation",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "notIn",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "released",
+      "op": "within",
+      "value": "365d"
+     },
+     {
+      "field": "popularity",
+      "op": "gte",
+      "value": 2
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Kids",
+       "Familial",
+       "Family"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Pour les petits",
+   "type": "show",
+   "recipe": {
+    "description": "Pour les petits",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "notIn",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Kids"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Séries familiales en cours",
+   "type": "show",
+   "recipe": {
+    "description": "",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Familial",
+       "Family",
+       "Kids"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "fr",
+       "en"
+      ]
+     },
+     {
+      "field": "latestEpisode",
+      "op": "within",
+      "value": "365d"
+     },
+     {
+      "field": "popularity",
+      "op": "gte",
+      "value": 2
+     }
+    ],
+    "exclude": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation",
+       "Reality",
+       "Talk",
+       "News",
+       "Documentaire",
+       "Documentary",
+       "Soap",
+       "Crime",
+       "Western"
+      ]
+     },
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     },
+     {
+      "field": "contentRating",
+      "op": "in",
+      "value": [
+       "TV-MA",
+       "TV-14",
+       "fr/16",
+       "fr/18",
+       "es/16",
+       "ca/18+",
+       "au/M",
+       "ie/15"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Films d'animation populaires",
+   "type": "movie",
+   "recipe": {
+    "description": "Films d'animation populaires",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "notIn",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "popularity",
+      "op": "gte",
+      "value": 2
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Kids",
+       "Familial",
+       "Family"
+      ]
+     }
+    ],
+    "exclude": [
+     {
+      "field": "released",
+      "op": "within",
+      "value": "365d"
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Séries familiales populaires",
+   "type": "show",
+   "recipe": {
+    "description": "",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Familial",
+       "Family",
+       "Kids"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "fr",
+       "en"
+      ]
+     },
+     {
+      "field": "popularity",
+      "op": "gte",
+      "value": 2
+     }
+    ],
+    "exclude": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation",
+       "Reality",
+       "Talk",
+       "News",
+       "Documentaire",
+       "Documentary",
+       "Soap",
+       "Crime",
+       "Western"
+      ]
+     },
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     },
+     {
+      "field": "latestEpisode",
+      "op": "within",
+      "value": "365d"
+     },
+     {
+      "field": "contentRating",
+      "op": "in",
+      "value": [
+       "TV-MA",
+       "TV-14",
+       "fr/16",
+       "fr/18",
+       "es/16",
+       "ca/18+",
+       "au/M",
+       "ie/15"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Films familiaux bien notés du moment",
+   "type": "movie",
+   "recipe": {
+    "description": "",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Familial",
+       "Family"
+      ]
+     },
+     {
+      "field": "rating",
+      "op": "gte",
+      "value": 6
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 100
+     },
+     {
+      "field": "released",
+      "op": "within",
+      "value": "1825d"
+     }
+    ],
+    "exclude": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation",
+       "Téléfilm",
+       "TV Movie"
+      ]
+     },
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     },
+     {
+      "field": "released",
+      "op": "within",
+      "value": "365d"
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Dessins animés en cours de diffusion",
+   "type": "show",
+   "recipe": {
+    "description": "Dessins animés en cours de diffusion",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "notIn",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "latestEpisode",
+      "op": "within",
+      "value": "30d"
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Kids",
+       "Familial",
+       "Family"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Les classiques de l'animation",
+   "type": "movie",
+   "recipe": {
+    "description": "Films d'animation les mieux notés",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "notIn",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Kids",
+       "Familial",
+       "Family"
+      ]
+     },
+     {
+      "field": "year",
+      "op": "lte",
+      "value": 1999
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 300
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "library",
+   "name": "Films",
+   "type": "movie",
+   "builtin": true
+  },
+  {
+   "kind": "library",
+   "name": "Séries",
+   "type": "show",
+   "builtin": true
+  },
+  {
+   "kind": "library",
+   "name": "Films familiaux",
+   "type": "movie",
+   "library": {
+    "visibilityDefault": "hide",
+    "rules": [
+     {
+      "name": "Sans animation",
+      "action": "hide",
+      "mediaType": "movie",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Sans Inde",
+      "action": "hide",
+      "mediaType": "movie",
+      "match": "all",
+      "rules": [
+       {
+        "field": "country",
+        "op": "in",
+        "value": [
+         "IN",
+         "India"
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Familiaux populaires",
+      "action": "show",
+      "mediaType": "movie",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Familial",
+         "Family"
+        ]
+       },
+       {
+        "field": "popularity",
+        "op": "gte",
+        "value": 2
+       }
+      ]
+     },
+     {
+      "name": "Familiaux très votés",
+      "action": "show",
+      "mediaType": "movie",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Familial",
+         "Family"
+        ]
+       },
+       {
+        "field": "votes",
+        "op": "gte",
+        "value": 500
+       }
+      ]
+     }
+    ],
+    "kids": true
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Nouveaux films familiaux",
+   "type": "movie",
+   "recipe": {
+    "description": "",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Familial",
+       "Family"
+      ]
+     },
+     {
+      "field": "released",
+      "op": "within",
+      "value": "365d"
+     },
+     {
+      "field": "popularity",
+      "op": "gte",
+      "value": 2
+     }
+    ],
+    "exclude": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Classiques familiaux à (re)voir",
+   "type": "movie",
+   "recipe": {
+    "description": "",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Familial",
+       "Family"
+      ]
+     },
+     {
+      "field": "released",
+      "op": "lte",
+      "value": "2010-12-31"
+     },
+     {
+      "field": "rating",
+      "op": "gte",
+      "value": 6.2
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 300
+     }
+    ],
+    "exclude": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation",
+       "Téléfilm",
+       "TV Movie"
+      ]
+     },
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "library",
+   "name": "Animés · Films",
+   "type": "movie",
+   "library": {
+    "visibilityDefault": "hide",
+    "rules": [
+     {
+      "name": "Règle 1",
+      "action": "show",
+      "mediaType": "movie",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "in",
+        "value": [
+         "ja",
+         "zh",
+         "ko",
+         "cn"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Nouveaux films d'animés",
+   "type": "movie",
+   "recipe": {
+    "description": "Nouveaux films d'animés",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "released",
+      "op": "within",
+      "value": "730d"
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Films d'animés populaires",
+   "type": "movie",
+   "recipe": {
+    "description": "Films d'animés populaires",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     }
+    ],
+    "exclude": [
+     {
+      "field": "released",
+      "op": "within",
+      "value": "730d"
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Films d'animés les mieux notés",
+   "type": "movie",
+   "recipe": {
+    "description": "Films d'animés les mieux notés",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "rating",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 200
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "library",
+   "name": "Animés · Séries",
+   "type": "show",
+   "library": {
+    "visibilityDefault": "hide",
+    "rules": [
+     {
+      "name": "Règle 1",
+      "action": "show",
+      "mediaType": "show",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "in",
+        "value": [
+         "ja",
+         "zh",
+         "ko",
+         "cn"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Animés en cours de diffusion",
+   "type": "show",
+   "recipe": {
+    "description": "Animés en cours de diffusion",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "latestEpisode",
+      "op": "within",
+      "value": "30d"
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Séries animées populaires",
+   "type": "show",
+   "recipe": {
+    "description": "Séries animées populaires",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Animés les mieux notés",
+   "type": "show",
+   "recipe": {
+    "description": "Animés les mieux notés",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "rating",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 200
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "library",
+   "name": "Dessins animés · Films",
+   "type": "movie",
+   "library": {
+    "visibilityDefault": "hide",
+    "rules": [
+     {
+      "name": "Familiaux populaires",
+      "action": "show",
+      "mediaType": "movie",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "notIn",
+        "value": [
+         "ja",
+         "zh",
+         "ko",
+         "cn"
+        ]
+       },
+       {
+        "field": "popularity",
+        "op": "gte",
+        "value": 2
+       },
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Kids",
+         "Familial",
+         "Family"
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Familiaux très votés",
+      "action": "show",
+      "mediaType": "movie",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "notIn",
+        "value": [
+         "ja",
+         "zh",
+         "ko",
+         "cn"
+        ]
+       },
+       {
+        "field": "votes",
+        "op": "gte",
+        "value": 500
+       },
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Kids",
+         "Familial",
+         "Family"
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Tout public populaires",
+      "action": "show",
+      "mediaType": "movie",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "notIn",
+        "value": [
+         "ja",
+         "zh",
+         "ko",
+         "cn"
+        ]
+       },
+       {
+        "field": "popularity",
+        "op": "gte",
+        "value": 2
+       },
+       {
+        "field": "contentRating",
+        "op": "in",
+        "value": [
+         "TV-Y",
+         "TV-Y7",
+         "TV-G",
+         "fr/TP",
+         "fr/U",
+         "ca/G",
+         "gb/U",
+         "de/0",
+         "de/6",
+         "G",
+         "PG"
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Tout public très votés",
+      "action": "show",
+      "mediaType": "movie",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "notIn",
+        "value": [
+         "ja",
+         "zh",
+         "ko",
+         "cn"
+        ]
+       },
+       {
+        "field": "votes",
+        "op": "gte",
+        "value": 500
+       },
+       {
+        "field": "contentRating",
+        "op": "in",
+        "value": [
+         "TV-Y",
+         "TV-Y7",
+         "TV-G",
+         "fr/TP",
+         "fr/U",
+         "ca/G",
+         "gb/U",
+         "de/0",
+         "de/6",
+         "G",
+         "PG"
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Classiques",
+      "action": "show",
+      "mediaType": "movie",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "notIn",
+        "value": [
+         "ja",
+         "zh",
+         "ko",
+         "cn"
+        ]
+       },
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Kids",
+         "Familial",
+         "Family"
+        ]
+       },
+       {
+        "field": "year",
+        "op": "lte",
+        "value": 1999
+       },
+       {
+        "field": "votes",
+        "op": "gte",
+        "value": 300
+       }
+      ]
+     }
+    ],
+    "kids": true
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Films d'animation les mieux notés",
+   "type": "movie",
+   "recipe": {
+    "description": "Films d'animation les mieux notés",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "rating",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "notIn",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 500
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Kids",
+       "Familial",
+       "Family"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "library",
+   "name": "Dessins animés · Séries",
+   "type": "show",
+   "library": {
+    "visibilityDefault": "hide",
+    "rules": [
+     {
+      "name": "Enfants populaires",
+      "action": "show",
+      "mediaType": "show",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "notIn",
+        "value": [
+         "ja",
+         "zh",
+         "ko",
+         "cn"
+        ]
+       },
+       {
+        "field": "popularity",
+        "op": "gte",
+        "value": 2
+       },
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Kids",
+         "Familial",
+         "Family"
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Kids",
+      "action": "show",
+      "mediaType": "show",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "notIn",
+        "value": [
+         "ja",
+         "zh",
+         "ko",
+         "cn"
+        ]
+       },
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Kids"
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Tout public",
+      "action": "show",
+      "mediaType": "show",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "notIn",
+        "value": [
+         "ja",
+         "zh",
+         "ko",
+         "cn"
+        ]
+       },
+       {
+        "field": "popularity",
+        "op": "gte",
+        "value": 2
+       },
+       {
+        "field": "contentRating",
+        "op": "in",
+        "value": [
+         "TV-Y",
+         "TV-Y7",
+         "TV-G",
+         "fr/TP",
+         "fr/U",
+         "ca/G",
+         "gb/U",
+         "de/0",
+         "de/6"
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Classiques",
+      "action": "show",
+      "mediaType": "show",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Kids",
+         "Familial",
+         "Family"
+        ]
+       },
+       {
+        "field": "year",
+        "op": "lte",
+        "value": 1999
+       },
+       {
+        "field": "votes",
+        "op": "gte",
+        "value": 20
+       }
+      ]
+     },
+     {
+      "name": "Anciennes coproductions japonaises",
+      "action": "show",
+      "mediaType": "show",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "in",
+        "value": [
+         "ja"
+        ]
+       },
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Kids"
+        ]
+       },
+       {
+        "field": "year",
+        "op": "lte",
+        "value": 1999
+       }
+      ]
+     }
+    ],
+    "kids": true
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Séries d'animation populaires",
+   "type": "show",
+   "recipe": {
+    "description": "Séries d'animation populaires",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "notIn",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "popularity",
+      "op": "gte",
+      "value": 2
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Kids",
+       "Familial",
+       "Family"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Les dessins animés de notre enfance",
+   "type": "show",
+   "recipe": {
+    "description": "Films d'animation les mieux notés",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Kids",
+       "Familial",
+       "Family"
+      ]
+     },
+     {
+      "field": "year",
+      "op": "lte",
+      "value": 1999
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 20
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "library",
+   "name": "Séries familiales",
+   "type": "show",
+   "library": {
+    "visibilityDefault": "hide",
+    "rules": [
+     {
+      "name": "Sans ces genres",
+      "action": "hide",
+      "mediaType": "show",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation",
+         "Reality",
+         "Talk",
+         "News",
+         "Documentaire",
+         "Documentary",
+         "Soap",
+         "Crime",
+         "Western"
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Sans Inde",
+      "action": "hide",
+      "mediaType": "show",
+      "match": "all",
+      "rules": [
+       {
+        "field": "country",
+        "op": "in",
+        "value": [
+         "IN",
+         "India"
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Sans 16 ans et plus",
+      "action": "hide",
+      "mediaType": "show",
+      "match": "all",
+      "rules": [
+       {
+        "field": "contentRating",
+        "op": "in",
+        "value": [
+         "TV-MA",
+         "TV-14",
+         "fr/16",
+         "fr/18",
+         "es/16",
+         "ca/18+",
+         "au/M",
+         "ie/15"
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Familiales populaires",
+      "action": "show",
+      "mediaType": "show",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Familial",
+         "Family",
+         "Kids"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "in",
+        "value": [
+         "fr",
+         "en"
+        ]
+       },
+       {
+        "field": "popularity",
+        "op": "gte",
+        "value": 2
+       }
+      ]
+     },
+     {
+      "name": "Familiales bien notées",
+      "action": "show",
+      "mediaType": "show",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Familial",
+         "Family",
+         "Kids"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "in",
+        "value": [
+         "fr",
+         "en"
+        ]
+       },
+       {
+        "field": "votes",
+        "op": "gte",
+        "value": 100
+       },
+       {
+        "field": "rating",
+        "op": "gte",
+        "value": 6.5
+       }
+      ]
+     },
+     {
+      "name": "Classiques",
+      "action": "show",
+      "mediaType": "show",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Kids",
+         "Familial",
+         "Family"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "in",
+        "value": [
+         "fr",
+         "en"
+        ]
+       },
+       {
+        "field": "year",
+        "op": "lte",
+        "value": 1999
+       },
+       {
+        "field": "votes",
+        "op": "gte",
+        "value": 50
+       },
+       {
+        "field": "rating",
+        "op": "gte",
+        "value": 6
+       }
+      ]
+     }
+    ],
+    "kids": true
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Séries familiales les mieux notées",
+   "type": "show",
+   "recipe": {
+    "description": "",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "rating",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Familial",
+       "Family",
+       "Kids"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "fr",
+       "en"
+      ]
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 100
+     },
+     {
+      "field": "rating",
+      "op": "gte",
+      "value": 6.5
+     }
+    ],
+    "exclude": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation",
+       "Reality",
+       "Talk",
+       "News",
+       "Documentaire",
+       "Documentary",
+       "Soap",
+       "Crime",
+       "Western"
+      ]
+     },
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     },
+     {
+      "field": "contentRating",
+      "op": "in",
+      "value": [
+       "TV-MA",
+       "TV-14",
+       "fr/16",
+       "fr/18",
+       "es/16",
+       "ca/18+",
+       "au/M",
+       "ie/15"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Séries familiales classiques à (re)voir",
+   "type": "show",
+   "recipe": {
+    "description": "",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Kids",
+       "Familial",
+       "Family"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "in",
+      "value": [
+       "fr",
+       "en"
+      ]
+     },
+     {
+      "field": "year",
+      "op": "lte",
+      "value": 1999
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 50
+     },
+     {
+      "field": "rating",
+      "op": "gte",
+      "value": 6
+     }
+    ],
+    "exclude": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation",
+       "Reality",
+       "Talk",
+       "News",
+       "Documentaire",
+       "Documentary",
+       "Soap",
+       "Crime",
+       "Western"
+      ]
+     },
+     {
+      "field": "country",
+      "op": "in",
+      "value": [
+       "IN",
+       "India"
+      ]
+     },
+     {
+      "field": "contentRating",
+      "op": "in",
+      "value": [
+       "TV-MA",
+       "TV-14",
+       "fr/16",
+       "fr/18",
+       "es/16",
+       "ca/18+",
+       "au/M",
+       "ie/15"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "library",
+   "name": "Animation adulte · Films",
+   "type": "movie",
+   "library": {
+    "visibilityDefault": "hide",
+    "rules": [
+     {
+      "name": "Animation ado et adulte",
+      "action": "show",
+      "mediaType": "movie",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "notIn",
+        "value": [
+         "ja",
+         "zh",
+         "ko",
+         "cn"
+        ]
+       },
+       {
+        "field": "popularity",
+        "op": "gte",
+        "value": 2
+       },
+       {
+        "field": "genre",
+        "op": "notIn",
+        "value": [
+         "Kids",
+         "Familial",
+         "Family"
+        ]
+       },
+       {
+        "field": "contentRating",
+        "op": "notIn",
+        "value": [
+         "TV-Y",
+         "TV-Y7",
+         "TV-G",
+         "fr/TP",
+         "fr/U",
+         "ca/G",
+         "gb/U",
+         "de/0",
+         "de/6",
+         "G",
+         "PG"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Films d'animation pour adultes populaires",
+   "type": "movie",
+   "recipe": {
+    "description": "Films d'animation les mieux notés",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "notIn",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "popularity",
+      "op": "gte",
+      "value": 2
+     },
+     {
+      "field": "genre",
+      "op": "notIn",
+      "value": [
+       "Kids",
+       "Familial",
+       "Family"
+      ]
+     },
+     {
+      "field": "contentRating",
+      "op": "notIn",
+      "value": [
+       "TV-Y",
+       "TV-Y7",
+       "TV-G",
+       "fr/TP",
+       "fr/U",
+       "ca/G",
+       "gb/U",
+       "de/0",
+       "de/6",
+       "G",
+       "PG"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Films d'animation pour adultes les mieux notés",
+   "type": "movie",
+   "recipe": {
+    "description": "Films d'animation les mieux notés",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "rating",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "movie"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "notIn",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "popularity",
+      "op": "gte",
+      "value": 2
+     },
+     {
+      "field": "genre",
+      "op": "notIn",
+      "value": [
+       "Kids",
+       "Familial",
+       "Family"
+      ]
+     },
+     {
+      "field": "contentRating",
+      "op": "notIn",
+      "value": [
+       "TV-Y",
+       "TV-Y7",
+       "TV-G",
+       "fr/TP",
+       "fr/U",
+       "ca/G",
+       "gb/U",
+       "de/0",
+       "de/6",
+       "G",
+       "PG"
+      ]
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 200
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "library",
+   "name": "Animation adulte · Séries",
+   "type": "show",
+   "library": {
+    "visibilityDefault": "hide",
+    "rules": [
+     {
+      "name": "Animation ado et adulte",
+      "action": "show",
+      "mediaType": "show",
+      "match": "all",
+      "rules": [
+       {
+        "field": "genre",
+        "op": "in",
+        "value": [
+         "Animation"
+        ]
+       },
+       {
+        "field": "language",
+        "op": "notIn",
+        "value": [
+         "ja",
+         "zh",
+         "ko",
+         "cn"
+        ]
+       },
+       {
+        "field": "popularity",
+        "op": "gte",
+        "value": 2
+       },
+       {
+        "field": "genre",
+        "op": "notIn",
+        "value": [
+         "Kids",
+         "Familial",
+         "Family"
+        ]
+       },
+       {
+        "field": "contentRating",
+        "op": "notIn",
+        "value": [
+         "TV-Y",
+         "TV-Y7",
+         "TV-G",
+         "fr/TP",
+         "fr/U",
+         "ca/G",
+         "gb/U",
+         "de/0",
+         "de/6"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Séries d'animation pour adultes populaires",
+   "type": "show",
+   "recipe": {
+    "description": "Films d'animation les mieux notés",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "popularity",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "notIn",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "popularity",
+      "op": "gte",
+      "value": 2
+     },
+     {
+      "field": "genre",
+      "op": "notIn",
+      "value": [
+       "Kids",
+       "Familial",
+       "Family"
+      ]
+     },
+     {
+      "field": "contentRating",
+      "op": "notIn",
+      "value": [
+       "TV-Y",
+       "TV-Y7",
+       "TV-G",
+       "fr/TP",
+       "fr/U",
+       "ca/G",
+       "gb/U",
+       "de/0",
+       "de/6"
+      ]
+     }
+    ],
+    "refresh": "daily"
+   }
+  },
+  {
+   "kind": "collection",
+   "name": "Séries d'animation pour adultes les mieux notées",
+   "type": "show",
+   "recipe": {
+    "description": "Films d'animation les mieux notés",
+    "artwork": {
+     "mode": "auto"
+    },
+    "limit": 0,
+    "sort": "rating",
+    "sortDesc": true,
+    "rankedTop10": false,
+    "navigationOrder": 0,
+    "previewOnFocus": false,
+    "browseInApps": false,
+    "contentScope": [
+     "show"
+    ],
+    "match": "all",
+    "rules": [
+     {
+      "field": "genre",
+      "op": "in",
+      "value": [
+       "Animation"
+      ]
+     },
+     {
+      "field": "language",
+      "op": "notIn",
+      "value": [
+       "ja",
+       "zh",
+       "ko",
+       "cn"
+      ]
+     },
+     {
+      "field": "popularity",
+      "op": "gte",
+      "value": 2
+     },
+     {
+      "field": "genre",
+      "op": "notIn",
+      "value": [
+       "Kids",
+       "Familial",
+       "Family"
+      ]
+     },
+     {
+      "field": "contentRating",
+      "op": "notIn",
+      "value": [
+       "TV-Y",
+       "TV-Y7",
+       "TV-G",
+       "fr/TP",
+       "fr/U",
+       "ca/G",
+       "gb/U",
+       "de/0",
+       "de/6"
+      ]
+     },
+     {
+      "field": "votes",
+      "op": "gte",
+      "value": 200
+     }
+    ],
+    "refresh": "daily"
+   }
+  }
+ ],
+ "pages": [
+  {
+   "rows": [
+    {
+     "id": "r00000001",
+     "source": {
+      "kind": "featured-banner"
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "auto",
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000002",
+     "source": {
+      "kind": "continue-watching"
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 1,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000003",
+     "source": {
+      "kind": "seasonal",
+      "seasonal": {
+       "holidays": [
+        {
+         "id": "christmas",
+         "enabled": true,
+         "daysBefore": 30,
+         "daysAfter": 5
+        },
+        {
+         "id": "new-year",
+         "enabled": false,
+         "daysBefore": 30,
+         "daysAfter": 5
+        },
+        {
+         "id": "halloween",
+         "enabled": true,
+         "daysBefore": 30,
+         "daysAfter": 5
+        },
+        {
+         "id": "valentines",
+         "enabled": true,
+         "daysBefore": 30,
+         "daysAfter": 5
+        },
+        {
+         "id": "thanksgiving-us",
+         "enabled": false,
+         "daysBefore": 30,
+         "daysAfter": 5
+        },
+        {
+         "id": "thanksgiving-ca",
+         "enabled": false
+        },
+        {
+         "id": "easter",
+         "enabled": true,
+         "daysBefore": 30,
+         "daysAfter": 5
+        },
+        {
+         "id": "easter-orthodox",
+         "enabled": false
+        },
+        {
+         "id": "carnival",
+         "enabled": false
+        },
+        {
+         "id": "hanukkah",
+         "enabled": false
+        },
+        {
+         "id": "passover",
+         "enabled": false
+        },
+        {
+         "id": "rosh-hashanah",
+         "enabled": false
+        },
+        {
+         "id": "ramadan",
+         "enabled": false
+        },
+        {
+         "id": "eid-al-fitr",
+         "enabled": false
+        },
+        {
+         "id": "eid-al-adha",
+         "enabled": false
+        },
+        {
+         "id": "lunar-new-year",
+         "enabled": false
+        },
+        {
+         "id": "mid-autumn",
+         "enabled": false
+        },
+        {
+         "id": "diwali",
+         "enabled": false
+        },
+        {
+         "id": "holi",
+         "enabled": false
+        },
+        {
+         "id": "vesak",
+         "enabled": false
+        },
+        {
+         "id": "dia-de-muertos",
+         "enabled": false
+        },
+        {
+         "id": "nowruz",
+         "enabled": false
+        }
+       ]
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 2,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000004",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "1"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 3,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000005",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "2"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 4,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000006",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "3"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 5,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000007",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "4"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 6,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000008",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "5"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 7,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000009",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "6"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 8,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000010",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "7"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 9,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000011",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "8"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 10,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000012",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "9"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 11,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000013",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "10"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 12,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000014",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "11"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 13,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000015",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "12"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 14,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000016",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "13"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 15,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000017",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "14"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 16,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000018",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "15"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 17,
+      "audience": {}
+     }
+    }
+   ],
+   "audiences": {
+    "r00000003": "adults",
+    "r00000004": "adults",
+    "r00000005": "adults",
+    "r00000006": "adults",
+    "r00000007": "adults",
+    "r00000008": "adults",
+    "r00000009": "adults",
+    "r00000010": "adults",
+    "r00000011": "kids",
+    "r00000012": "kids",
+    "r00000013": "kids",
+    "r00000014": "kids",
+    "r00000015": "kids",
+    "r00000016": "kids",
+    "r00000017": "kids",
+    "r00000018": "kids"
+   },
+   "kidsOnlyFixed": true
+  },
+  {
+   "library": 16,
+   "tab": "recommended",
+   "tabLabel": "Recommendations",
+   "rows": [
+    {
+     "id": "r00000001",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "1"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 1,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000002",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "4"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 2,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000003",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "7"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "auto",
+      "audience": {}
+     }
+    }
+   ]
+  },
+  {
+   "library": 17,
+   "tab": "recommended",
+   "tabLabel": "Recommendations",
+   "rows": [
+    {
+     "id": "r00000001",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "3"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 1,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000002",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "2"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 2,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000003",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "5"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "auto",
+      "audience": {}
+     }
+    }
+   ]
+  },
+  {
+   "library": 18,
+   "tab": "recommended",
+   "tabLabel": "Recommendations",
+   "rows": [
+    {
+     "id": "r00000001",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "19"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 1,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000002",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "13"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 2,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000003",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "20"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 3,
+      "audience": {}
+     }
+    }
+   ]
+  },
+  {
+   "library": 21,
+   "tab": "recommended",
+   "tabLabel": "Recommendations",
+   "rows": [
+    {
+     "id": "r00000001",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "22"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 1,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000002",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "23"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 2,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000003",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "24"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 3,
+      "audience": {}
+     }
+    }
+   ]
+  },
+  {
+   "library": 25,
+   "tab": "recommended",
+   "tabLabel": "Recommendations",
+   "rows": [
+    {
+     "id": "r00000001",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "26"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 1,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000002",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "27"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 2,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000003",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "28"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 3,
+      "audience": {}
+     }
+    }
+   ]
+  },
+  {
+   "library": 29,
+   "tab": "recommended",
+   "tabLabel": "Recommendations",
+   "rows": [
+    {
+     "id": "r00000001",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "8"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 1,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000002",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "11"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 2,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000003",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "30"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 3,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000004",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "15"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 4,
+      "audience": {}
+     }
+    }
+   ]
+  },
+  {
+   "library": 31,
+   "tab": "recommended",
+   "tabLabel": "Recommendations",
+   "rows": [
+    {
+     "id": "r00000001",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "14"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 1,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000002",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "32"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 2,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000003",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "9"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 3,
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000004",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "33"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "pinned",
+      "position": 4,
+      "audience": {}
+     }
+    }
+   ]
+  },
+  {
+   "library": 34,
+   "tab": "recommended",
+   "tabLabel": "Recommendations",
+   "listOrder": true,
+   "rows": [
+    {
+     "id": "r00000001",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "10"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "auto",
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000002",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "12"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "auto",
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000003",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "35"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "auto",
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000004",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "36"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "auto",
+      "audience": {}
+     }
+    }
+   ]
+  },
+  {
+   "library": 37,
+   "tab": "recommended",
+   "tabLabel": "Recommendations",
+   "listOrder": true,
+   "rows": [
+    {
+     "id": "r00000001",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "38"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "auto",
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000002",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "39"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "auto",
+      "audience": {}
+     }
+    }
+   ]
+  },
+  {
+   "library": 40,
+   "tab": "recommended",
+   "tabLabel": "Recommendations",
+   "listOrder": true,
+   "rows": [
+    {
+     "id": "r00000001",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "41"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "auto",
+      "audience": {}
+     }
+    },
+    {
+     "id": "r00000002",
+     "source": {
+      "kind": "collection",
+      "params": {
+       "collection": "42"
+      }
+     },
+     "scope": {},
+     "look": {},
+     "placement": {
+      "mode": "auto",
+      "audience": {}
+     }
+    }
+   ]
+  }
+ ],
+ "libraries": [
+  {
+   "ref": 16,
+   "name": "Films",
+   "position": 1
+  },
+  {
+   "ref": 17,
+   "name": "Séries",
+   "position": 2
+  },
+  {
+   "ref": 18,
+   "name": "Films familiaux",
+   "position": 37
+  },
+  {
+   "ref": 21,
+   "name": "Animés · Films",
+   "position": 38
+  },
+  {
+   "ref": 25,
+   "name": "Animés · Séries",
+   "position": 39
+  },
+  {
+   "ref": 29,
+   "name": "Dessins animés · Films",
+   "position": 40
+  },
+  {
+   "ref": 31,
+   "name": "Dessins animés · Séries",
+   "position": 41
+  },
+  {
+   "ref": 34,
+   "name": "Séries familiales",
+   "position": 42
+  },
+  {
+   "ref": 37,
+   "name": "Animation adulte · Films",
+   "position": 43
+  },
+  {
+   "ref": 40,
+   "name": "Animation adulte · Séries",
+   "position": 44
+  }
+ ]
+}

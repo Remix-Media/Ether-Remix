@@ -16,6 +16,9 @@ import (
 
 type templatePages struct {
 	Pages []core.RowPage `json:"pages"`
+	// Audiences marks a template whose rows are reserved on purpose to a
+	// profile of this server (kids) or to everyone but it (adults).
+	Audiences bool `json:"audiences,omitempty"`
 }
 
 func templatePagePart(key core.PageKey) string {
@@ -262,9 +265,9 @@ func (e *Engine) planTemplatePages(ctx context.Context, d map[string]json.RawMes
 		var next core.RowPage
 		viewers := opt.Viewers
 		if len(viewers) == 0 {
-			next = templateForEveryone(cur, t, opt.ResetPersonal)
+			next = templateForEveryone(cur, t, opt.ResetPersonal, doc.Audiences)
 			viewers = []int64{0}
-			next, err = e.normalizeTemplatePage(ctx, cur, next, opt.ResetPersonal)
+			next, err = e.normalizeTemplatePage(ctx, cur, next, opt.ResetPersonal || doc.Audiences)
 		} else {
 			next = clonePage(cur)
 			for _, v := range viewers {
@@ -386,7 +389,7 @@ func matchTemplateRows(rows, current []core.Row, usable func(core.Row) bool) []i
 // templateForEveryone replaces the common layout of a page. Unless reset,
 // rows reserved to profiles and every per-profile change stay as they are,
 // and a row that stays keeps its current audience.
-func templateForEveryone(cur, t core.RowPage, reset bool) core.RowPage {
+func templateForEveryone(cur, t core.RowPage, reset, audiences bool) core.RowPage {
 	next := clonePage(cur)
 	t = clonePage(t)
 	next.ListOrder, next.OnlyFixed, next.Tuning, next.SkipHome = t.ListOrder, t.OnlyFixed, t.Tuning, t.SkipHome
@@ -403,7 +406,9 @@ func templateForEveryone(cur, t core.RowPage, reset bool) core.RowPage {
 		if j := match[i]; j >= 0 {
 			old := cur.Rows[j]
 			row.ID = old.ID
-			if !reset {
+			if audiences && old.Placement.Audience.Mode == core.AudienceOnly && !sameAudience(old.Placement.Audience, row.Placement.Audience) {
+				row.ID = NewRowID() // the same content, reserved to another profile
+			} else if !reset && !audiences {
 				if old.Placement.Audience.Mode == core.AudienceOnly {
 					ids[from] = old.ID
 					continue // stays with its profiles, below
@@ -413,7 +418,7 @@ func templateForEveryone(cur, t core.RowPage, reset bool) core.RowPage {
 		} else if taken[row.ID] || !core.ValidRowID(row.ID) {
 			row.ID = NewRowID()
 		}
-		if !reset && row.Placement.Audience.Mode == core.AudienceOnly {
+		if !reset && !audiences && row.Placement.Audience.Mode == core.AudienceOnly {
 			continue // another setup's profile rows
 		}
 		ids[from] = row.ID
@@ -465,7 +470,21 @@ func templateForEveryone(cur, t core.RowPage, reset bool) core.RowPage {
 	if !reset {
 		hideNewSharedRows(cur, &next)
 	}
+	if audiences && !reset {
+		for _, tv := range t.Variants {
+			i := slices.IndexFunc(next.Variants, func(v core.PageVariant) bool { return v.Viewer == tv.Viewer })
+			if i < 0 {
+				next.Variants = append(next.Variants, tv)
+			} else {
+				next.Variants[i].OnlyFixed = tv.OnlyFixed
+			}
+		}
+	}
 	return next
+}
+
+func sameAudience(a, b core.Audience) bool {
+	return a.Mode == b.Mode && slices.Equal(a.Viewers, b.Viewers)
 }
 
 // profilesKeepingRow lists the profiles whose own changes show this row.

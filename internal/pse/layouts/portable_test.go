@@ -68,6 +68,7 @@ func newPortableHarness(t *testing.T, libs []core.PageLibrary) *portableHarness 
 	h.service = layouts.New(db, engine.LayoutTemplatePart(), lib.LayoutTemplatePart(), theme.LayoutTemplatePart(), cols.LayoutTemplatePart())
 	hooks := engine.PortableLayoutHooks()
 	cols.AddPortableLayoutHooks(&hooks)
+	lib.AddPortableLayoutHooks(&hooks)
 	hooks.BuildCollections = func(ctx context.Context, ids []int64) {
 		for _, id := range ids {
 			var n int

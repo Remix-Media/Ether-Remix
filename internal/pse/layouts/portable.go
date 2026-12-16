@@ -25,12 +25,15 @@ type PortableHooks struct {
 	LegacyPages        func(context.Context, json.RawMessage, map[string]json.RawMessage) (json.RawMessage, error)
 	InsertCollection   func(context.Context, *sql.Tx, core.CollectionSpec) (int64, error)
 	BuildCollections   func(context.Context, []int64)
+	InsertLibrary      func(context.Context, *sql.Tx, string, core.MediaType, []core.LibraryExclusion, string) (int64, error)
+	LibrariesChanged   func()
 }
 
 type portableFile struct {
 	Format      string                 `json:"format"`
 	Version     int                    `json:"version"`
 	Name        string                 `json:"name"`
+	Description string                 `json:"description,omitempty"`
 	Parts       []string               `json:"parts"`
 	References  []reference            `json:"references"`
 	Pages       []portablePage         `json:"pages,omitempty"`
@@ -45,6 +48,9 @@ type reference struct {
 	Type     string  `json:"type"`
 	Producer string  `json:"producer,omitempty"`
 	Recipe   *recipe `json:"recipe,omitempty"`
+	// Builtin is the server's own Films or Séries library, whatever its name.
+	Builtin bool           `json:"builtin,omitempty"`
+	Library *libraryRecipe `json:"library,omitempty"`
 }
 
 type portableOrder struct {
@@ -69,6 +75,9 @@ type portablePage struct {
 	SkipHome      *bool            `json:"skipHome,omitempty"`
 	Rows          []core.Row       `json:"rows"`
 	ExcludedPicks []portablePick   `json:"excludedPicks,omitempty"`
+	// Audiences reserves rows to the kids profile or to everyone but it.
+	Audiences     map[string]string `json:"audiences,omitempty"`
+	KidsOnlyFixed bool              `json:"kidsOnlyFixed,omitempty"`
 }
 
 type portablePick struct {
@@ -81,6 +90,8 @@ type localReference struct {
 	id                        int64
 	tabs                      []core.LibraryTab
 	spec                      core.CollectionSpec
+	builtin                   bool
+	library                   *libraryRecipe
 }
 
 func (l localReference) key() string { return strconv.FormatInt(l.id, 10) }
@@ -133,10 +144,13 @@ func portableInventory(ctx context.Context, q Querier) ([]localReference, error)
 			return nil, err
 		}
 	}
-	return out, nil
+	return out, describeLibraries(ctx, q, out)
 }
 
 func (l localReference) matches(r reference) bool {
+	if r.Builtin && l.builtin && l.kind == r.Kind && l.typ == r.Type {
+		return true
+	}
 	return l.kind == r.Kind && l.typ == r.Type && (r.Producer == "" || l.producer() == r.Producer) && strings.EqualFold(strings.TrimSpace(l.name), strings.TrimSpace(r.Name))
 }
 
@@ -167,7 +181,7 @@ func matches(f portableFile, inventory []localReference) []match {
 		}
 		switch len(m.Candidates) {
 		case 0:
-			m.CanCreate = r.Recipe != nil
+			m.CanCreate = r.Recipe != nil || r.Library != nil
 		case 1:
 			m.State = "found"
 		default:
@@ -176,14 +190,14 @@ func matches(f portableFile, inventory []localReference) []match {
 		out[i] = m
 	}
 	for i, m := range out {
-		if !m.CanCreate {
+		if !m.CanCreate || f.References[i].Recipe == nil {
 			continue
 		}
 		for _, scope := range f.References[i].Recipe.Scope {
 			if raw, ok := strings.CutPrefix(scope, "library:"); ok {
 				ref, _ := strconv.Atoi(raw)
 				out[i].ScopeRefs = append(out[i].ScopeRefs, ref)
-				if out[ref-1].State == "absent" {
+				if out[ref-1].State == "absent" && !out[ref-1].CanCreate {
 					out[i].CanCreate = false
 					break
 				}
@@ -220,7 +234,8 @@ func decodeStrict(r io.Reader, dst any) error {
 
 func (s *Service) portableRoutes(mux *http.ServeMux, hooks PortableHooks) {
 	mux.HandleFunc("GET /{id}/export", func(w http.ResponseWriter, r *http.Request) {
-		f, err := s.exportPortable(r.Context(), r.PathValue("id"), hooks)
+		kid, _ := strconv.ParseInt(r.URL.Query().Get("kid"), 10, 64)
+		f, err := s.exportPortable(r.Context(), r.PathValue("id"), kid, hooks)
 		if err != nil {
 			reply(w, nil, err)
 			return
@@ -243,19 +258,21 @@ func (s *Service) portableRoutes(mux *http.ServeMux, hooks PortableHooks) {
 			Name       string   `json:"name"`
 			References []match  `json:"references"`
 			Warnings   []string `json:"warnings"`
-		}{f.Name, matches(f, local), f.Warnings}, err)
+			Kids       bool     `json:"kids"`
+		}{f.Name, matches(f, local), f.Warnings, f.hasAudiences()}, err)
 	})
 	mux.HandleFunc("POST /import", func(w http.ResponseWriter, r *http.Request) {
 		var b struct {
 			File    portableFile   `json:"file"`
 			Name    string         `json:"name"`
 			Choices map[int]string `json:"choices"`
+			Kid     int64          `json:"kid"`
 		}
 		if err := decodeStrict(http.MaxBytesReader(w, r.Body, portableLimit+32*1024), &b); err != nil {
 			reply(w, nil, err)
 			return
 		}
-		result, err := s.importPortable(r.Context(), b.File, b.Name, b.Choices, hooks)
+		result, err := s.importPortable(r.Context(), b.File, b.Name, b.Choices, b.Kid, hooks)
 		reply(w, result, err)
 	})
 }
@@ -265,7 +282,7 @@ type importResult struct {
 	Warnings []string `json:"warnings"`
 }
 
-func (s *Service) importPortable(ctx context.Context, f portableFile, name string, choices map[int]string, hooks PortableHooks) (importResult, error) {
+func (s *Service) importPortable(ctx context.Context, f portableFile, name string, choices map[int]string, kid int64, hooks PortableHooks) (importResult, error) {
 	if err := f.validate(hooks); err != nil {
 		return importResult{}, err
 	}
@@ -280,6 +297,11 @@ func (s *Service) importPortable(ctx context.Context, f portableFile, name strin
 		return importResult{}, err
 	}
 	defer tx.Rollback()
+	if kid != 0 {
+		if _, err := kidLibraries(ctx, tx, kid); err != nil {
+			return importResult{}, err
+		}
+	}
 	local, err := portableInventory(ctx, tx)
 	if err != nil {
 		return importResult{}, err
@@ -313,9 +335,25 @@ func (s *Service) importPortable(ctx context.Context, f portableFile, name strin
 		}
 		resolved[m.Ref] = local[pos]
 	}
+	created, err := createLibraries(ctx, tx, f, create, resolved, hooks)
+	if err != nil {
+		return importResult{}, err
+	}
+	earlier, err := importedLibraries(ctx, tx)
+	if err != nil {
+		return importResult{}, err
+	}
+	for i := range f.References {
+		if l, ok := resolved[i+1]; ok && l.kind == "library" && earlier[l.id] && !slices.Contains(created, l.id) {
+			created = append(created, l.id)
+		}
+	}
 	var built []int64
 	for _, i := range create {
 		r := f.References[i-1]
+		if r.Kind != "collection" {
+			continue
+		}
 		sp, err := r.Recipe.spec(r.Name, r.Type, resolved)
 		if err != nil {
 			return importResult{}, fmt.Errorf("« %s » : %w", r.Name, err)
@@ -330,9 +368,15 @@ func (s *Service) importPortable(ctx context.Context, f portableFile, name strin
 		resolved[i] = localReference{id: id, publicID: strconv.FormatInt(id, 10), kind: r.Kind, name: r.Name, typ: r.Type, spec: sp}
 		built = append(built, id)
 	}
-	d, warnings, err := f.document(resolved, hooks)
+	d, warnings, err := f.document(resolved, kid, hooks)
 	if err != nil {
 		return importResult{}, err
+	}
+	warnings = append(warnings, kidNotes(f, resolved)...)
+	if len(created) > 0 {
+		if d["created"], err = json.Marshal(created); err != nil {
+			return importResult{}, err
+		}
 	}
 	id, err := s.Insert(ctx, tx, name, d)
 	if err != nil {
@@ -345,6 +389,9 @@ func (s *Service) importPortable(ctx context.Context, f portableFile, name strin
 	}
 	if err := tx.Commit(); err != nil {
 		return importResult{}, err
+	}
+	if len(created) > 0 && hooks.LibrariesChanged != nil {
+		hooks.LibrariesChanged()
 	}
 	if len(built) > 0 && hooks.BuildCollections != nil {
 		hooks.BuildCollections(context.WithoutCancel(ctx), built)
