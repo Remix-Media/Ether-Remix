@@ -277,3 +277,59 @@ func TestLegacyTemplateRetainsCollectionRowsAndCurrentAudience(t *testing.T) {
 		t.Fatalf("legacy placement lost: %+v", found)
 	}
 }
+
+func TestTemplateKeepsARowAProfilePinned(t *testing.T) {
+	h := newHarness(t, nil)
+	ctx := t.Context()
+	s := layouts.New(h.db, h.e.LayoutTemplatePart())
+	a := DefaultPage(core.PageHome)
+	a.Rows = []core.Row{templateTestRow(KindTrending, core.Audience{})}
+	a, e := h.e.SavePage(ctx, a)
+	if e != nil {
+		t.Fatal(e)
+	}
+	id := saveTemplate(t, s, "A", homeOnly)
+	a.Rows = append(a.Rows, templateTestRow(KindContinue, core.Audience{}))
+	if a, e = h.e.SavePage(ctx, a); e != nil {
+		t.Fatal(e)
+	}
+	pin := core.RowPlacement{Mode: core.PlacementPinned, Position: 1, Audience: core.Audience{Mode: core.AudienceEveryone}}
+	a.Variants = []core.PageVariant{{Viewer: 8, Rows: []core.RowOverride{{Row: a.Rows[1].ID, Placement: &pin}}}}
+	if _, e = h.e.SavePage(ctx, a); e != nil {
+		t.Fatal(e)
+	}
+	applyTemplate(t, s, id, homeOnly)
+	if got := shownKinds(t, h, 0); !slices.Equal(got, []string{KindTrending}) {
+		t.Fatalf("common: %v", got)
+	}
+	if got := shownKinds(t, h, 8); !slices.Equal(got, []string{KindContinue, KindTrending}) {
+		t.Fatalf("profile that pinned the row: %v", got)
+	}
+}
+
+func TestTemplateChangesOnlyFixedForAProfile(t *testing.T) {
+	h := newHarness(t, nil)
+	ctx := t.Context()
+	s := layouts.New(h.db, h.e.LayoutTemplatePart())
+	a := DefaultPage(core.PageHome)
+	a.Rows = []core.Row{templateTestRow(KindTrending, core.Audience{})}
+	fixed := true
+	a.OnlyFixed = &fixed
+	a, e := h.e.SavePage(ctx, a)
+	if e != nil {
+		t.Fatal(e)
+	}
+	id := saveTemplate(t, s, "A", homeOnly)
+	fixed = false
+	a.OnlyFixed = &fixed
+	if _, e = h.e.SavePage(ctx, a); e != nil {
+		t.Fatal(e)
+	}
+	opt := homeOnly
+	opt.Viewers = []int64{7}
+	applyTemplate(t, s, id, opt)
+	p, _ := h.e.Page(ctx, core.PageHome)
+	if !onlyFixedFor(p, 7) || onlyFixedFor(p, 0) {
+		t.Fatalf("fixed rows only not applied to the profile: %+v", p)
+	}
+}

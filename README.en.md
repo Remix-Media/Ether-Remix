@@ -86,7 +86,7 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 - **Themed collections**: genres, studios, services, anime, documentaries or personal selections; genre categories in Plex.
 - **Quick setup**: JukeBox lists, Xperience imports and Stremio catalogues; adjustable collection refresh intervals.
 - **RSS catalogues**: multiple deduplicated feeds, tests before saving, Movies/Shows libraries and recommendation rows.
-- **Your presentation**: ordered rows, reusable layout templates, navigation cards, artwork packs and custom posters.
+- **Your presentation**: ordered rows, shareable per-profile layout templates, navigation cards, artwork packs and custom posters.
 
 ### <img src="docs/assets/icons/vinyl.svg" width="24" height="24" alt=""> Listen, explore and create playlists
 
@@ -153,7 +153,7 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 <details>
 <summary><strong>Customisation, sharing and local files</strong></summary>
 
-- Compose home and library recommendation rows, then save and reapply layout templates.
+- Compose home and library recommendation rows, then save layout templates: preview before applying, per-profile application, undo, export and import.
 - Remix library permissions apply to Plex, Stremio and Jellyfin. Jellyfin also supports exclusions from latest additions.
 - A separately published folder requires its own access grant. Otherwise its matched movies and episodes can appear in the viewer’s permitted libraries.
 - Local folders and iBroadcast accounts are private by default, with optional sharing. Lightweight lists load details when opening a title or starting playback.

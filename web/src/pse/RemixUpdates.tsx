@@ -26,8 +26,28 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-16-rangees-profils-restreints",
+    id: "2026-12-16-modeles-disposition",
     version: "current",
+    date: "2026-12-16",
+    title: ["Modèles de disposition", "Layout templates"],
+    items: [
+      [
+        "Un bouton « Modèles » ouvre le même panneau depuis les écrans d’accueil, les bibliothèques, les collections et la fiche d’un profil : choisissez les éléments à enregistrer, puis appliquez à tout le monde ou à certains profils.",
+        "A “Templates” button opens the same panel from home screens, libraries, collections and a profile page: choose what to save, then apply to everyone or to selected profiles.",
+      ],
+      [
+        "Chaque application montre d’abord un aperçu et peut être annulée depuis l’historique. Les profils, les droits, les sources et les bibliothèques masquées ne sont pas modifiés.",
+        "Every application shows a preview first and can be undone from the history. Profiles, permissions, sources and hidden libraries are left unchanged.",
+      ],
+      [
+        "Un modèle s’exporte en fichier et s’importe sur un autre serveur, avec correspondance des noms et recréation en un clic des collections à règles manquantes.",
+        "A template exports to a file and imports on another server, with name matching and one-click recreation of missing rule-based collections.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-16-rangees-profils-restreints",
+    version: "0.2.37-remix.227.1",
     date: "2026-12-16",
     title: ["Rangées des profils restreints", "Rows for restricted profiles"],
     items: [

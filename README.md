@@ -87,7 +87,7 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 - **Collections à thème** : genres, studios, services, animés, documentaires ou sélections personnelles ; catégories par genre dans Plex.
 - **Démarrage rapide** : listes JukeBox, import Xperience et catalogues Stremio ; actualisation des collections réglable.
 - **Catalogues RSS** : plusieurs flux sans doublons, test avant enregistrement, bibliothèques Films/Séries et rangées de recommandations.
-- **Votre présentation** : rangées ordonnées, modèles de disposition réutilisables, cartes de navigation, packs de visuels et affiches personnalisées.
+- **Votre présentation** : rangées ordonnées, modèles de disposition applicables par profil et partageables, cartes de navigation, packs de visuels et affiches personnalisées.
 
 ### <img src="docs/assets/icons/vinyl.svg" width="24" height="24" alt=""> Écouter, explorer et créer des playlists
 
@@ -154,7 +154,7 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 <details>
 <summary><strong>Personnalisation, partage et fichiers locaux</strong></summary>
 
-- Composez l’accueil et les recommandations des bibliothèques, puis sauvegardez et réappliquez vos modèles de disposition.
+- Composez l’accueil et les recommandations des bibliothèques, puis enregistrez des modèles de disposition : aperçu avant application, application par profil, annulation, export et import.
 - Les droits des bibliothèques Remix s’appliquent dans Plex, Stremio et Jellyfin. Jellyfin permet aussi des exclusions dans ses derniers ajouts.
 - Si vous publiez un dossier local séparément, accordez aussi l’accès à ce dossier. Sans publication distincte, ses films et épisodes reconnus peuvent alimenter les bibliothèques autorisées.
 - Dossiers locaux et comptes iBroadcast sont privés par défaut, partageables au choix. Les listes légères chargent les détails à l’ouverture d’une fiche ou à la lecture.

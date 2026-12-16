@@ -107,6 +107,8 @@ type Part struct {
 	// Read returns the comparable stored value of one item, nil when absent.
 	Read  func(context.Context, Querier, string) (json.RawMessage, error)
 	Write func(context.Context, Querier, string, json.RawMessage) error
+	// CanRestore refuses an undo whose earlier value no longer holds.
+	CanRestore func(context.Context, json.RawMessage) error
 	// Changed refreshes caches after a commit.
 	Changed func(context.Context, []string)
 	// Lock excludes the part's ordinary writers for the whole application.
@@ -347,7 +349,7 @@ func (s *Service) plan(ctx context.Context, id string, opt Options, applying boo
 	// stored values the preview was computed from.
 	h := sha256.New()
 	enc := json.NewEncoder(h)
-	_ = enc.Encode([]any{id, d, opt})
+	_ = enc.Encode([]any{id, d, opt, plan.Changes, plan.Warnings})
 	for _, it := range plan.Items {
 		_ = enc.Encode([]any{it.Part, it.Key, string(it.Before)})
 	}
@@ -397,12 +399,17 @@ func (s *Service) Apply(ctx context.Context, id string, opt Options, token strin
 	defer s.mu.Unlock()
 	unlock := s.lockParts()
 	defer unlock()
-	name, plan, err := s.plan(ctx, id, opt, true)
+	// Check the confirmation before the applying pass, which may create the
+	// collections of source variants.
+	name, plan, err := s.plan(ctx, id, opt, false)
 	if err != nil {
 		return err
 	}
 	if token != "" && token != plan.Token {
 		return ErrConflict
+	}
+	if _, plan, err = s.plan(ctx, id, opt, true); err != nil {
+		return err
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
@@ -487,6 +494,9 @@ func (s *Service) Undo(ctx context.Context, id string) error {
 	defer s.mu.Unlock()
 	unlock := s.lockParts()
 	defer unlock()
+	if err := s.canRestore(ctx, id); err != nil {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return err
@@ -533,6 +543,30 @@ func (s *Service) Undo(ctx context.Context, id string) error {
 		return err
 	}
 	s.notify(ctx, items)
+	return nil
+}
+
+// canRestore runs before the undo transaction: parts may query their services.
+func (s *Service) canRestore(ctx context.Context, id string) error {
+	var raw string
+	if err := s.db.QueryRowContext(ctx, `SELECT document FROM pse_layouts_history WHERE id=?`, id).Scan(&raw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return errors.New("application introuvable")
+		}
+		return err
+	}
+	var items []Item
+	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		return err
+	}
+	for _, it := range items {
+		p, ok := s.part(it.Part)
+		if ok && p.CanRestore != nil && orNil(it.Before) != nil {
+			if err := p.CanRestore(ctx, it.Before); err != nil {
+				return fmt.Errorf("%w : %s — %w", ErrConflict, it.Label, err)
+			}
+		}
+	}
 	return nil
 }
 

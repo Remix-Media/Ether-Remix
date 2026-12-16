@@ -37,6 +37,18 @@ func (e *Engine) LayoutTemplatePart() layouts.Part {
 		Plan:      e.planTemplatePages,
 		Read:      readTemplatePage,
 		Write:     e.writeTemplatePage,
+		CanRestore: func(ctx context.Context, raw json.RawMessage) error {
+			var p core.RowPage
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return err
+			}
+			var gone layouts.Plan
+			e.withoutMissingCollections(ctx, p, "", &gone)
+			if len(gone.Warnings) > 0 {
+				return errors.New("une collection de ses rangées a été supprimée depuis")
+			}
+			return nil
+		},
 		Changed: func(ctx context.Context, _ []string) {
 			e.applyRemote(ctx, []string{"layout", "owner_rows"}, false)
 			e.notify("layout")
@@ -215,6 +227,10 @@ func (e *Engine) planTemplatePages(ctx context.Context, d map[string]json.RawMes
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return err
 	}
+	stored, err := e.store.loadPages(ctx)
+	if err != nil {
+		return err
+	}
 	for _, t := range doc.Pages {
 		part := templatePagePart(t.Key)
 		if !t.Key.Valid() || !opt.Has(part) {
@@ -230,8 +246,9 @@ func (e *Engine) planTemplatePages(ctx context.Context, d map[string]json.RawMes
 			}
 		}
 		t = e.withoutMissingCollections(ctx, t, label, plan)
-		cur, saved := e.Page(ctx, t.Key)
+		cur, saved := stored[t.Key]
 		if !saved {
+			cur, _ = e.Page(ctx, t.Key)
 			cur = e.editableDefaultPage(ctx, cur)
 		}
 		var next core.RowPage
@@ -405,10 +422,18 @@ func templateForEveryone(cur, t core.RowPage, reset bool) core.RowPage {
 		next.ExcludedPicks = t.ExcludedPicks
 	} else {
 		for _, row := range cur.Rows {
-			if row.Placement.Audience.Mode == core.AudienceOnly && !kept[row.ID] {
-				kept[row.ID] = true
-				next.Rows = append(next.Rows, row)
+			if kept[row.ID] {
+				continue
 			}
+			if row.Placement.Audience.Mode != core.AudienceOnly {
+				viewers := profilesKeepingRow(cur, row)
+				if len(viewers) == 0 {
+					continue
+				}
+				row.Placement = core.RowPlacement{Mode: core.PlacementAuto, When: row.Placement.When, Audience: core.Audience{Mode: core.AudienceOnly, Viewers: viewers}}
+			}
+			kept[row.ID] = true
+			next.Rows = append(next.Rows, row)
 		}
 		next.ExcludedPicks = nil
 		for _, pick := range t.ExcludedPicks {
@@ -431,6 +456,25 @@ func templateForEveryone(cur, t core.RowPage, reset bool) core.RowPage {
 		hideNewSharedRows(cur, &next)
 	}
 	return next
+}
+
+// profilesKeepingRow lists the profiles whose own changes show this row.
+func profilesKeepingRow(p core.RowPage, row core.Row) []int64 {
+	var out []int64
+	for _, v := range p.Variants {
+		if slices.ContainsFunc(v.Rows, func(o core.RowOverride) bool {
+			if o.Row != row.ID {
+				return false
+			}
+			if o.Placement == nil {
+				return o.Look != nil && row.Placement.Audience.Includes(v.Viewer)
+			}
+			return o.Placement.Mode != core.PlacementHide && o.Placement.Audience.Includes(v.Viewer)
+		}) {
+			out = append(out, v.Viewer)
+		}
+	}
+	return out
 }
 
 // normalizeTemplatePage runs the ordinary save normalization, keeping the
@@ -605,8 +649,18 @@ func (e *Engine) templatePageChanges(ctx context.Context, cur, next core.RowPage
 		a, _ := templatePageValue(cur)
 		b, _ := templatePageValue(next)
 		differs = differs || string(a) != string(b)
+	} else {
+		differs = differs || onlyFixedFor(cur, viewer) != onlyFixedFor(next, viewer)
 	}
 	return out, differs
+}
+
+func onlyFixedFor(p core.RowPage, viewer int64) bool {
+	fixed := p.OnlyFixed
+	if v := p.VariantFor(viewer); v != nil && v.OnlyFixed != nil {
+		fixed = v.OnlyFixed
+	}
+	return fixed != nil && *fixed
 }
 
 func sameTemplateWhen(a, b *core.Schedule) bool {
