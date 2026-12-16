@@ -1357,6 +1357,7 @@ func (s *Server) hubPageTitles(ctx context.Context, pr *Request, items []fronten
 
 // handleHubItems is /hubs/items?identifier=...: one hub with more items.
 func (s *Server) handleHubItems(w http.ResponseWriter, r *http.Request) {
+	r = frontend.PSEListRequest(r.WithContext(s.exp().NoProviderWait(r.Context()))) // PSE-HOOK: listes légères, base seule — voir docs/pse/FORK.fr.md
 	ctx := r.Context()
 	pr := FromContext(ctx)
 	q := r.URL.Query()
@@ -1586,11 +1587,10 @@ func (s *Server) findHub(ctx context.Context, pr *Request, id string, sections [
 			}
 		}
 	}
-	if hubs, err := s.recommendHome(ctx, pr, s.hubContext(pr, 0), count); len(sections) == 0 && err == nil {
-		for _, h := range hubs {
-			if h.ID == id {
-				return hubSpec{Hub: h}, true, nil
-			}
+	// PSE-HOOK: un seul calcul de l'Accueil pour les appels de rangées — voir docs/pse/FORK.fr.md
+	if len(sections) == 0 {
+		if h, ok := s.pseRecommendHomeRow(ctx, pr, id, count); ok {
+			return hubSpec{Hub: h}, true, nil
 		}
 	}
 	for _, sec := range s.userSectionsCtx(ctx, pr.User) {
