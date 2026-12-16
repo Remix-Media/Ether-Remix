@@ -1,0 +1,1 @@
+import{Bd as e,Ed as t,Ms as n,Wd as r}from"./index-BFQXYmDy.js";var i=r(e(),1),a=t();function o({src:e,fallback:t,size:r,className:o}){let s=e&&/^(https?:|data:image\/|\/)/i.test(e)?e:void 0,[c,l]=(0,i.useState)(),u=n(s);return!u||c===s?t:(0,a.jsx)(`img`,{src:u,alt:``,"aria-hidden":!0,width:r,height:r,className:o,onError:()=>l(s)})}export{o as t};
