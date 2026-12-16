@@ -1,3 +1,4 @@
+import { LayoutTemplates } from "./LayoutTemplates";
 import { AnimeMetadata } from "./AnimeMetadata";
 import { AudiobookPaths } from "./AudiobookPaths";
 import { AudiobookMetadata } from "./AudiobookMetadata";
@@ -683,16 +684,10 @@ function PseSettings() {
             : null}
           {tab === "visuels" && view === "cartes" ? (
             <>
+              <div className="flex justify-end">
+                <LayoutTemplates />
+              </div>
               <DiscoveryCardsSetup />
-              <p className="text-sm text-fg-muted">
-                {L(
-                  "Les modèles de disposition (accueil, bibliothèques, collections) se gèrent avec les bibliothèques, dans Contenus.",
-                  "Layout templates (home, libraries, collections) are managed with libraries, in Content.",
-                )}{" "}
-                <Link className="underline" to="/remix/contenus?content=bibliotheques#pse-themes">
-                  {L("Ouvrir les modèles de disposition", "Open layout templates")}
-                </Link>
-              </p>
             </>
           ) : null}
           {tab === "visuels" && view === "affiches" ? (

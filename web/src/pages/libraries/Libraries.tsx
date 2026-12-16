@@ -1,3 +1,5 @@
+// PSE-HOOK: panneau des modèles de disposition — voir docs/pse/FORK.fr.md
+import { LayoutTemplates } from "../../pse/LayoutTemplates";
 import { JukeboxQuickSetup } from "../../pse/JukeboxQuickSetup";
 import { PluginFailureDetails, pluginFailureSentence } from "../../components/PluginFailure";
 import { LibrarySourceIcon, sourceLabel } from "./CatalogueSources";
@@ -176,9 +178,12 @@ function LibrariesList() {
       title={t("Libraries")}
       base="/libraries"
       actions={
-        <Button size="sm" onClick={() => setCreating(true)}>
-          <Plus size={14} /> {t("New library")}
-        </Button>
+        <>
+          <LayoutTemplates />
+          <Button size="sm" onClick={() => setCreating(true)}>
+            <Plus size={14} /> {t("New library")}
+          </Button>
+        </>
       }
     >
       {/* PSE-HOOK: configuration rapide JukeBox — voir docs/pse/FORK.fr.md */}

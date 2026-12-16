@@ -258,14 +258,15 @@ func (e *Engine) planTemplatePages(ctx context.Context, d map[string]json.RawMes
 		touched := false
 		for _, v := range viewers {
 			changes, differs := e.templatePageChanges(ctx, cur, next, v)
+			// PSE-HOOK: aperçu des changements de réglages sans modification de rangée — voir docs/pse/FORK.fr.md
+			if differs && !slices.ContainsFunc(changes, func(c layouts.Change) bool { return c.Kind != "unchanged" }) {
+				changes = append(changes, layouts.Change{Viewer: v, Kind: "changed", Name: label})
+			}
 			for i := range changes {
 				changes[i].Part, changes[i].Page = part, label
 			}
 			plan.Changes = append(plan.Changes, changes...)
 			touched = touched || differs
-		}
-		if opt.ResetPersonal {
-			touched = true
 		}
 		if !touched {
 			continue

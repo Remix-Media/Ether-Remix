@@ -105,6 +105,19 @@ interface Draft {
   allLanguages?: boolean;
 }
 
+function hasThemeChanges(draft: Draft, lib: Draft) {
+  return (
+    JSON.stringify(draft.visibility) !== JSON.stringify(lib.visibility) ||
+    JSON.stringify(draft.users ?? "all") !== JSON.stringify(lib.users ?? "all") ||
+    (draft.sourceIds?.length ?? 0) > 0 ||
+    draft.name !== lib.name ||
+    draft.type !== lib.type ||
+    (draft.contentMode ?? "collections") !== (lib.contentMode ?? "collections") ||
+    !!draft.allLanguages !== !!lib.allLanguages ||
+    draft.collections.join(",") !== lib.collections.join(",")
+  );
+}
+
 function Editor({
   draft,
   setDraft,
@@ -361,11 +374,13 @@ export function ThemeLibraries({
   const doc = useAsync(() => apiFetch<ThemeData>(ENDPOINT), []);
   const [data, setData] = useState<ThemeData | null>(null);
   const [edits, setEdits] = useState<Record<number, Draft>>({});
-  const [creating, setCreating] = useState<Draft>({
+  const [createBase, setCreateBase] = useState<Draft>({
     name: preset === "anime" ? "Animes" : "",
     type: preset ? "mixed" : (mediaType ?? "movie"),
     collections: [],
   });
+  const [createDraft, setCreateDraft] = useState<Draft>();
+  const creating = createDraft ?? createBase;
   const [busy, setBusy] = useState(false);
   const current = data ?? doc.data ?? null;
   if (!current) return null;
@@ -420,22 +435,18 @@ export function ThemeLibraries({
 
   return (
     <div id="pse-themes">
-      <LayoutTemplates
-        dirty={Object.keys(edits).some((id) => {
-          const lib = current.libraries.find((l) => l.id === Number(id));
-          const d = edits[Number(id)];
-          return (
-            !!d &&
-            (!lib ||
-              d.name !== lib.name ||
-              d.type !== lib.type ||
-              (d.contentMode ?? "collections") !== (lib.contentMode ?? "collections") ||
-              JSON.stringify(d.collections) !== JSON.stringify(lib.collections) ||
-              JSON.stringify(d.users ?? "all") !== JSON.stringify(lib.users ?? "all") ||
-              !!d.sourceIds?.length)
-          );
-        })}
-      />
+      <div className="mb-2 flex justify-end">
+        <LayoutTemplates
+          dirty={
+            busy ||
+            hasThemeChanges(creating, createBase) ||
+            current.libraries.some((lib) => {
+              const draft = edits[lib.id];
+              return draft && hasThemeChanges(draft, lib);
+            })
+          }
+        />
+      </div>
       <SettingsSection
         title={
           preset === "anime"
@@ -559,15 +570,7 @@ export function ThemeLibraries({
               visibility: lib.visibility,
               contentMode: lib.contentMode ?? "collections",
             };
-            const changed =
-              JSON.stringify(draft.visibility) !== JSON.stringify(lib.visibility) ||
-              JSON.stringify(draft.users ?? "all") !== JSON.stringify(lib.users ?? "all") ||
-              (draft.sourceIds?.length ?? 0) > 0 ||
-              draft.name !== lib.name ||
-              draft.type !== lib.type ||
-              (draft.contentMode ?? "collections") !== (lib.contentMode ?? "collections") ||
-              !!draft.allLanguages !== !!lib.allLanguages ||
-              draft.collections.join(",") !== lib.collections.join(",");
+            const changed = hasThemeChanges(draft, lib);
             return (
               <div key={lib.id} className="space-y-2 rounded-lg border border-border p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -683,7 +686,7 @@ export function ThemeLibraries({
             </p>
             <Editor
               draft={creating}
-              setDraft={setCreating}
+              setDraft={setCreateDraft}
               collections={current.collections}
               sources={current.sources}
               alkoEnabled={current.alkoEnabled}
@@ -706,9 +709,11 @@ export function ThemeLibraries({
                   "POST",
                   { ...creating, preset },
                   L("Bibliothèque créée", "Library created"),
-                ).then(
-                  (ok) => ok && setCreating({ name: "", type: creating.type, collections: [] }),
-                )
+                ).then((ok) => {
+                  if (!ok) return;
+                  setCreateBase({ name: "", type: creating.type, collections: [] });
+                  setCreateDraft(undefined);
+                })
               }
             >
               <Plus size={14} aria-hidden /> {L("Créer la bibliothèque", "Create library")}

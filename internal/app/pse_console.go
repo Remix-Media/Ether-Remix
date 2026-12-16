@@ -336,7 +336,10 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 	}
 	var layoutAPI http.Handler = http.NotFoundHandler()
 	if th := a.pseThemes(); th != nil && a.personalize != nil && a.collections != nil && a.libraries != nil {
-		layoutAPI = layouts.New(a.db, a.personalize.LayoutTemplatePart(), th.LayoutTemplatePart(), a.libraries.LayoutTemplatePart(), a.collections.LayoutTemplatePart()).Handler()
+		// PSE-HOOK: branchement de l’import/export des dispositions — voir docs/pse/FORK.fr.md
+		hooks := a.personalize.PortableLayoutHooks()
+		a.collections.AddPortableLayoutHooks(&hooks)
+		layoutAPI = layouts.New(a.db, a.personalize.LayoutTemplatePart(), th.LayoutTemplatePart(), a.libraries.LayoutTemplatePart(), a.collections.LayoutTemplatePart()).Handler(hooks)
 	}
 	indexActivity := a.pseIndexActivityHandler(false)
 	indexSources := a.pseIndexActivityHandler(true)

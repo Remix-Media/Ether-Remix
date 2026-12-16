@@ -1,3 +1,5 @@
+// PSE-HOOK: modèles de disposition préréglés sur le profil — voir docs/pse/FORK.fr.md
+import { LayoutTemplates } from "../../pse/LayoutTemplates";
 import { ConsoleAvatar } from "../../components/ConsoleImage";
 import { useSlots, PluginActionMenu } from "../../viewspec/slots/Slots";
 import { PluginView } from "../../viewspec/PluginView";
@@ -219,7 +221,8 @@ export default function ViewerProfile() {
       titleIcon={<ConsoleAvatar src={v.thumb} name={name} size={40} />}
       subtitle={
         <>
-          <ViewerDisplayName viewer={v} onChange={() => void viewer.reload()} /> {v.username} · {t("Active {time}", { time: relativeTime(v.lastActive) })}
+          <ViewerDisplayName viewer={v} onChange={() => void viewer.reload()} /> {v.username} ·{" "}
+          {t("Active {time}", { time: relativeTime(v.lastActive) })}
         </>
       }
       titleBadges={
@@ -246,6 +249,7 @@ export default function ViewerProfile() {
       status={<ExperienceLink viewer={v} />}
       actions={
         <>
+          <LayoutTemplates profile={{ id: v.id, name }} />
           <PluginActionMenu
             slot="actionMenu.viewer"
             recordId={String(id)}

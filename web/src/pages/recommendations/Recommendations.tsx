@@ -1,3 +1,4 @@
+// PSE-HOOK: panneau des modèles de disposition — voir docs/pse/FORK.fr.md
 import { LayoutTemplates } from "../../pse/LayoutTemplates";
 import { DiscoveryCardsNotice } from "../../pse/DiscoveryCardsSetup";
 // Recommendations: the designer for every page of rows (design §2.6). A slim
@@ -3016,7 +3017,19 @@ function PageEditor({
     <>
       <Workspace
         title={workspaceTitle}
-        actions={toolbar}
+        actions={
+          <>
+            {toolbar}
+            <LayoutTemplates
+              dirty={dirty || saving}
+              profile={
+                editingViewer
+                  ? { id: editingViewer.id, name: viewerName(editingViewer) }
+                  : undefined
+              }
+            />
+          </>
+        }
         status={!settingsOpen && !drawer && !collectionPlacement ? scopePrompt : null}
       >
         {selectedIds.length > 0 ? (
@@ -3082,7 +3095,6 @@ function PageEditor({
             data-workspace-scroll=""
             className="app-scroll isolate [overflow-anchor:none] flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden"
           >
-            <LayoutTemplates dirty={dirty} />
             <DiscoveryCardsNotice />
             <main
               aria-label={t("The page: edit rows right here")}

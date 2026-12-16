@@ -1,3 +1,5 @@
+// PSE-HOOK: panneau des modèles de disposition — voir docs/pse/FORK.fr.md
+import { LayoutTemplates } from "../../pse/LayoutTemplates";
 import { collectionStatus } from "./collectionStatus";
 import {
   Badge,
@@ -379,6 +381,7 @@ export default function CollectionsGallery({
             </Button>
             {!selectMode && (
               <>
+                <LayoutTemplates dirty={savingOrder} />
                 <Button variant="outline" size="sm" asChild>
                   <Link to="/collections/templates" state={collectionContext}>
                     <LayoutTemplate size={14} /> {t("Templates")}

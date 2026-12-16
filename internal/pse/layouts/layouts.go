@@ -73,10 +73,11 @@ type Item struct {
 
 // Plan is what applying a template would do.
 type Plan struct {
-	Items    []Item   `json:"-"`
-	Changes  []Change `json:"changes"`
-	Warnings []string `json:"warnings"`
-	Token    string   `json:"token"`
+	Items      []Item   `json:"-"`
+	Changes    []Change `json:"changes"`
+	Warnings   []string `json:"warnings"`
+	Token      string   `json:"token"`
+	HasChanges bool     `json:"hasChanges"`
 }
 
 // Querier is satisfied by *sql.DB and *sql.Tx.
@@ -349,6 +350,7 @@ func (s *Service) plan(ctx context.Context, id string, opt Options) (string, *Pl
 		_ = enc.Encode([]any{it.Part, it.Key, string(it.Before)})
 	}
 	plan.Token = hex.EncodeToString(h.Sum(nil))
+	plan.HasChanges = len(plan.Items) > 0
 	return name, plan, nil
 }
 
@@ -553,8 +555,11 @@ func reply(w http.ResponseWriter, v any, err error) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func (s *Service) Handler() http.Handler {
+func (s *Service) Handler(hooks ...PortableHooks) http.Handler {
 	mux := http.NewServeMux()
+	if len(hooks) > 0 {
+		s.portableRoutes(mux, hooks[0])
+	}
 	list := func(w http.ResponseWriter, r *http.Request, err error) {
 		if err != nil {
 			reply(w, nil, err)
