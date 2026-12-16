@@ -50,6 +50,7 @@ func (h *Handler) personalizationRoutes(api func(pattern string, fn http.Handler
 	api("GET /api/viewers", h.handleViewers)
 	api("GET /api/viewers/{id}/catalog-rules", h.handleViewerCatalogRules)
 	api("PUT /api/viewers/{id}/catalog-rules", h.handleViewerCatalogRules)
+	api("POST /api/viewers/{id}/pse-watched", h.handlePSEMarkWatched) // PSE-HOOK: marquer vu pour un spectateur — voir docs/pse/FORK.fr.md
 	api("GET /api/viewers/{id}", h.handleViewer)
 	api("PUT /api/viewers/{id}/display-name", h.handleViewerDisplayName)
 	api("GET /api/viewers/{id}/recommendation-languages", h.handleViewerRecommendationLanguages)

@@ -406,8 +406,10 @@ type Deps struct {
 
 	// PlexServers is watch sync with owner-run Plex Media Servers. Nil
 	// hides the routes.
-	PlexServers  PlexServers
-	MediaServers *mediaservers.Service
+	PlexServers PlexServers
+	// PSE-HOOK: marquer vu pour un spectateur — voir docs/pse/FORK.fr.md
+	PSEMarkWatched PSEMarkWatchedFunc
+	MediaServers   *mediaservers.Service
 
 	// SharePlexViewer grants library access on plex.tv to the given username,
 	// email or user ID for this server. Nil ignores cloud library sharing.

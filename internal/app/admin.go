@@ -73,6 +73,7 @@ func (a *App) buildAdmin() http.Handler {
 		StremioPortalURL: a.frontends.viewerPortalSecureURL,
 		CreateDLNAGuest:  a.createDLNAGuest,
 		Invites:          invites,
+		PSEMarkWatched:   a.pseMarkWatched, // PSE-HOOK: marquer vu pour un spectateur — voir docs/pse/FORK.fr.md
 		Lifecycle:        a.users,
 		LocalOwnerConfigured: func(ctx context.Context) bool {
 			owner, err := a.users.Owner(ctx)
