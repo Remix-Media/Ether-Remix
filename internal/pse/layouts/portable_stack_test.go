@@ -156,4 +156,46 @@ func TestPortableStackCreatesLibrariesAndSplitsKids(t *testing.T) {
 	if hidden() {
 		t.Fatal("installing again after an undo must publish the library")
 	}
+
+	// Without a kids profile: the rest is installed, adult rows go to everyone.
+	alone := newPortableHarness(t, nil)
+	var plain struct {
+		Entry    struct{ ID string }
+		Warnings []string
+	}
+	if err := json.Unmarshal(alone.request(t, "POST", "/import", map[string]any{"file": file, "name": "Famille", "choices": choices}, 200), &plain); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(plain.Warnings, " "), "profil enfant") {
+		t.Fatalf("kids note shown without a kids profile: %v", plain.Warnings)
+	}
+	delete(opt, "token")
+	if err := json.Unmarshal(alone.request(t, "POST", "/"+plain.Entry.ID+"/plan", opt, 200), &plan); err != nil {
+		t.Fatal(err)
+	}
+	opt["token"] = plan.Token
+	alone.request(t, "POST", "/"+plain.Entry.ID+"/apply", opt, 200)
+	var visible bool
+	if err := alone.db.QueryRow(`SELECT hidden=0 FROM libraries WHERE name='Familiaux'`).Scan(&visible); err != nil || !visible {
+		t.Fatalf("library not installed without a kids profile: %v", err)
+	}
+	if err := alone.db.QueryRow(`SELECT document FROM personalize_pages WHERE page='home'`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	var home core.RowPage
+	if err := json.Unmarshal([]byte(stored), &home); err != nil {
+		t.Fatal(err)
+	}
+	collectionRows := 0
+	for _, r := range home.Rows {
+		if mode := r.Placement.Audience.Mode; mode == core.AudienceOnly || mode == core.AudienceExcept {
+			t.Fatalf("row reserved to a profile without a kids profile: %s", stored)
+		}
+		if r.Source.Kind == "collection" {
+			collectionRows++
+		}
+	}
+	if collectionRows != 1 || len(home.Variants) != 0 {
+		t.Fatalf("expected the adults row only, for everyone: %s", stored)
+	}
 }

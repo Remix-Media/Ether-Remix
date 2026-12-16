@@ -372,7 +372,9 @@ func (s *Service) importPortable(ctx context.Context, f portableFile, name strin
 	if err != nil {
 		return importResult{}, err
 	}
-	warnings = append(warnings, kidNotes(f, resolved)...)
+	if kid > 0 {
+		warnings = append(warnings, kidNotes(f, resolved)...)
+	}
 	if len(created) > 0 {
 		if d["created"], err = json.Marshal(created); err != nil {
 			return importResult{}, err
