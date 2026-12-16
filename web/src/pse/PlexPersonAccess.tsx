@@ -1,15 +1,15 @@
 import { Button } from "@braedonsaunders/appkit-ui";
 import { useEffect, useState } from "react";
 import { MutationError } from "../components/feedback";
-import { t } from "../i18n";
+import { plexPersonText as p } from "./plexPersonText";
 import { apiFetch } from "../lib/api";
 
 type Login = { pin: number; code: string; url: string };
 
 function loginErrorText(e: unknown): string {
   return (e as { code?: string })?.code === "wrong_account"
-    ? t("That sign-in was made with another Plex account. Send the link to this person.")
-    : t("Plex sign-in didn't work. Try again.");
+    ? p("wrong_account")
+    : p("login_failed");
 }
 
 /** How Ether reaches one person's watch state on a linked Plex server. */
@@ -78,20 +78,14 @@ export function PlexPersonAccess({
   return (
     <div className="space-y-2 text-sm">
       <p className="text-fg-muted">
-        {source === "auto"
-          ? t("Ether gets this person's access from plex.tv automatically. Nothing to enter.")
-          : source === "saved"
-            ? t("This person's access to this server is saved.")
-            : t(
-                "plex.tv lists no share of this server for this person. To import their watched library or send to Plex, they need to sign in with Plex once. Playback history is read without it.",
-              )}
+        {source === "auto" ? p("auto") : source === "saved" ? p("saved") : p("no_share")}
       </p>
       {error ? <MutationError error={new Error(loginErrorText(error))} /> : null}
       {source === "auto" ? null : !mapped ? (
-        <p className="text-fg-muted">{t("Save this match first, then sign in with Plex here.")}</p>
+        <p className="text-fg-muted">{p("save_first")}</p>
       ) : login ? (
         <div className="space-y-2">
-          <p>{t("Send this link to this person. Ether is waiting for them to approve it.")}</p>
+          <p>{p("send_link")}</p>
           <a
             className="block break-all text-primary hover:underline"
             href={login.url}
@@ -101,12 +95,12 @@ export function PlexPersonAccess({
             {login.url}
           </a>
           <Button size="sm" variant="ghost" onClick={() => setLogin(null)}>
-            {t("Cancel")}
+            {p("cancel")}
           </Button>
         </div>
       ) : (
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void start()}>
-          {t("Sign in with Plex")}
+          {p("sign_in")}
         </Button>
       )}
     </div>

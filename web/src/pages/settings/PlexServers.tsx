@@ -16,6 +16,9 @@ import { ErrorPanel, MutationError } from "../../components/feedback";
 import { Field, SecretInput } from "../../components/fields";
 // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 import { PlexPersonAccess } from "../../pse/PlexPersonAccess";
+import { psePlexSyncText } from "../../pse/plexPersonText";
+// Le champ de saisie d'Ether est conservé mais n'est plus proposé.
+const PSE_MANUAL_TOKEN: boolean = false;
 import { IntegrationAppCard } from "../../components/IntegrationAppCard";
 import { PlexMark } from "../../components/integration-brands";
 import { TitleSearch } from "../../components/pickers";
@@ -47,7 +50,7 @@ interface PMSAccount {
   name: string;
   owner: boolean;
   userId: number;
-  auto?: boolean;
+  auto?: boolean; // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 }
 
 interface PMSUnmatched {
@@ -65,7 +68,9 @@ type MappingDraft = {
   userId: number;
   direction: number;
   interval: number;
-  source: string;
+  token: string;
+  hasToken: boolean;
+  source: string; // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 };
 type BackfillDraft = {
   kind: "in" | "out";
@@ -95,6 +100,8 @@ function reasonText(code: string): string {
 
 function errorText(e: unknown): string {
   const code = (e as { code?: string })?.code;
+  const pse = psePlexSyncText(code); // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
+  if (pse) return pse;
   switch (code) {
     case "token":
       return t("The server refused this token.");
@@ -107,9 +114,9 @@ function errorText(e: unknown): string {
     case "different_server":
       return t("That address is a different Plex Media Server. Add it as a new server instead.");
     case "needs_token":
-      return pmsProblemText("no_share");
-    case "blocked":
-      return pmsProblemText("blocked");
+      return t(
+        "Full library imports and sending to Plex need this person's own token for this server.",
+      );
     case "receiving_off":
       return t("Reading from Plex is turned off for this person.");
     case "sending_off":
@@ -351,6 +358,7 @@ export function PlexServersManager({
         direction: draft.direction,
         interval: draft.interval,
       };
+      if (draft.token) body.token = draft.token;
       const next = await apiFetch<PMSServer>(
         `/plex-servers/${draft.server.id}/accounts/${draft.account.id}`,
         { method: "PUT", body: JSON.stringify(body) },
@@ -528,7 +536,9 @@ export function PlexServersManager({
       userId: m?.userId ?? 0,
       direction: m?.direction ?? (account.owner ? 3 : 2),
       interval: m?.interval ?? 10,
-      source: m?.tokenSource || (account.auto ? "auto" : ""),
+      token: "",
+      hasToken: !!m && m.canSend && !account.owner,
+      source: m?.tokenSource || (account.auto ? "auto" : ""), // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
     });
   };
 
@@ -657,7 +667,10 @@ export function PlexServersManager({
     );
 
   const list = servers.data;
-  const canSend = mapping ? mapping.account.owner || !!mapping.source : false;
+  const canSend = mapping
+    ? mapping.account.owner ||
+      !!mapping.source /* PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md */
+    : false;
   const backfillAccountName = backfill
     ? backfill.account.name || t("Plex account {id}", { id: backfill.account.id })
     : "";
@@ -983,6 +996,7 @@ export function PlexServersManager({
                 ))}
               </Select>
             </Field>
+            {/* PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md */}
             {!mapping.account.owner ? (
               <PlexPersonAccess
                 key={`${mapping.server.id}:${mapping.account.id}`}
@@ -995,6 +1009,25 @@ export function PlexServersManager({
                   void servers.reload();
                 }}
               />
+            ) : null}
+            {!mapping.account.owner && PSE_MANUAL_TOKEN ? (
+              <Field
+                label={t("This person's Plex token for this server")}
+                htmlFor="pms-account-token"
+                hint={
+                  mapping.hasToken
+                    ? t("Saved. Leave blank to keep it.")
+                    : t(
+                        "Required to import this person's watched library or send to Plex. Incremental playback history can be read with the owner's token.",
+                      )
+                }
+              >
+                <SecretInput
+                  id="pms-account-token"
+                  value={mapping.token}
+                  onChange={(token) => setMapping({ ...mapping, token })}
+                />
+              </Field>
             ) : null}
           </div>
         ) : null}

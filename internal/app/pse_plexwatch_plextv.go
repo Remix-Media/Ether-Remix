@@ -10,7 +10,7 @@ import (
 type pseServerPlexTV struct{ c *plextv.Client }
 
 func newPSEServerPlexTV(a *App, clientID string) (*pseServerPlexTV, error) {
-	id := plextv.AppIdentity(a.cfg.Get(), "")
+	id := plextv.AppIdentity(*a.cfg.Get(), "")
 	id.ClientIdentifier = clientID
 	c, err := plextv.New(plextv.Options{BaseURL: parityPlexTVBaseURL(), HTTPClient: a.opts.plextvHTTP, Identity: id, Logger: a.log})
 	if err != nil {

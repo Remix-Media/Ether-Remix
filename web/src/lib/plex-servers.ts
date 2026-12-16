@@ -1,5 +1,7 @@
 import { t, tn } from "../i18n";
 import { apiFetch } from "./api";
+// PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
+import { psePlexSyncText } from "../pse/plexPersonText";
 
 export interface PMSBackfillStatus {
   running: boolean;
@@ -23,7 +25,7 @@ export interface PMSMapping {
   direction: number;
   interval: number;
   canSend: boolean;
-  tokenSource?: string;
+  tokenSource?: string; // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
   lastImport: number;
   lastSend: number;
   nextSync: number;
@@ -78,23 +80,13 @@ export interface PMSViewerMapping {
 }
 
 export function pmsProblemText(code: string): string {
+  const pse = psePlexSyncText(code); // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
+  if (pse) return pse;
   switch (code) {
     case "token":
       return t("The server refused its token. Edit the server and paste a new token.");
     case "account_token":
-      return t(
-        "This person's access to the server was refused. Sending and full imports are paused for them.",
-      );
-    case "no_share":
-      return t(
-        "plex.tv lists no share of this server for this person. To import their watched library or send to Plex, they need to sign in with Plex once. Playback history is read without it.",
-      );
-    case "plex_tv":
-      return t("plex.tv didn't answer. Ether will try again.");
-    case "blocked":
-      return t(
-        "The server refuses connections from Ether's address, whatever the token. Check its firewall, reverse proxy or CrowdSec, then choose Sync now.",
-      );
+      return t("The server refused this person's token. Paste a new one.");
     case "unreachable":
       return t("Ether can't reach this server. Check that it's running and the address is right.");
     case "rate_limited":
