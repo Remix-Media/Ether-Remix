@@ -63,8 +63,8 @@ func (h *Handler) pseplexLoginRoutes(api func(string, http.HandlerFunc)) {
 	if !ok {
 		return
 	}
-	route := func(pattern string, fn func(r *http.Request, login string) (any, error)) {
-		api(pattern, func(w http.ResponseWriter, r *http.Request) {
+	handle := func(fn func(r *http.Request, login string) (any, error)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
 			if !pseSignedIn(w, r) {
 				return
 			}
@@ -81,7 +81,7 @@ func (h *Handler) pseplexLoginRoutes(api func(string, http.HandlerFunc)) {
 				return
 			}
 			writeJSON(w, http.StatusOK, out)
-		})
+		}
 	}
 	person := func(r *http.Request) (int64, int64, error) {
 		id, ok := pmsPathID(r, "id")
@@ -91,25 +91,25 @@ func (h *Handler) pseplexLoginRoutes(api func(string, http.HandlerFunc)) {
 		}
 		return id, account, nil
 	}
-	route("POST /api/plex-servers/plex-login", func(r *http.Request, _ string) (any, error) {
+	api("POST /api/plex-servers/plex-login", handle(func(r *http.Request, _ string) (any, error) {
 		return logins.StartServerLogin(r.Context())
-	})
-	route("POST /api/plex-servers/plex-login/check", func(r *http.Request, login string) (any, error) {
+	}))
+	api("POST /api/plex-servers/plex-login/check", handle(func(r *http.Request, login string) (any, error) {
 		return logins.CheckServerLogin(r.Context(), login)
-	})
-	route("POST /api/plex-servers/{id}/accounts/{account}/plex-login", func(r *http.Request, _ string) (any, error) {
+	}))
+	api("POST /api/plex-servers/{id}/accounts/{account}/plex-login", handle(func(r *http.Request, _ string) (any, error) {
 		id, account, err := person(r)
 		if err != nil {
 			return nil, err
 		}
 		return logins.StartPlexLogin(r.Context(), id, account)
-	})
-	route("POST /api/plex-servers/{id}/accounts/{account}/plex-login/check", func(r *http.Request, login string) (any, error) {
+	}))
+	api("POST /api/plex-servers/{id}/accounts/{account}/plex-login/check", handle(func(r *http.Request, login string) (any, error) {
 		id, account, err := person(r)
 		if err != nil {
 			return nil, err
 		}
 		done, err := logins.FinishPlexLogin(r.Context(), id, account, login)
 		return map[string]bool{"done": done}, err
-	})
+	}))
 }
