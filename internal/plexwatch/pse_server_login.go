@@ -84,6 +84,14 @@ func (s *Servers) CheckServerLogin(ctx context.Context, login string) (PMSServer
 	servers := map[string]PlexOwnedServer{}
 	var wg sync.WaitGroup
 	for i, o := range owned {
+		// Même forme que l'adresse soumise à l'enregistrement.
+		urls := make([]string, 0, len(o.URLs))
+		for _, raw := range o.URLs {
+			if u, err := parsePMSURL(raw); err == nil {
+				urls = append(urls, u.String())
+			}
+		}
+		o.URLs = urls
 		servers[o.MachineID] = o
 		out.Servers[i] = PMSServerChoice{MachineID: o.MachineID, Name: o.Name}
 		wg.Add(1)

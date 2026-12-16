@@ -36,6 +36,10 @@ export const REMIX_UPDATES = [
         "There is no Plex token to paste for each person any more: Ether gets their access from plex.tv. If the server is not shared with them, a “Sign in with Plex” link is enough.",
       ],
       [
+        "Un serveur Plex lié s’ajoute avec « Se connecter avec Plex » : on choisit le serveur dans la liste, l’adresse se remplit. La saisie du jeton reste dans les options avancées.",
+        "A linked Plex server is added with “Sign in with Plex”: pick the server from the list and the address is filled in. Entering a token remains under the advanced options.",
+      ],
+      [
         "Quand le serveur Plex refuse l’adresse d’Ether (pare-feu, reverse proxy, CrowdSec), la console le dit et les essais s’espacent.",
         "When the Plex server refuses Ether’s address (firewall, reverse proxy, CrowdSec), the console says so and retries slow down.",
       ],
