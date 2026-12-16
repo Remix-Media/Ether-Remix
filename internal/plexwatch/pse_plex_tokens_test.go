@@ -189,3 +189,71 @@ func TestPMSBlockedAddressPausesTheWholeServer(t *testing.T) {
 		}
 	}
 }
+
+// Un bannissement de l'adresse d'Ether ne prouve rien sur le jeton.
+func TestPMSBlockedAddressKeepsASavedToken(t *testing.T) {
+	h := newPMSHarness(t)
+	f, srv := h.server("accounts", 100, 0)
+	f.tokens["kid"] = 2
+	f.view(2, 111, h.clock.Now())
+	token := "kid"
+	if _, err := h.svc.MapAccount(h.ctx, srv.ID, 2, PMSMappingInput{UserID: pmsViewer, Direction: 3, Interval: 5, Token: &token}); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.blocked = true
+	f.mu.Unlock()
+	h.clock.Add(time.Hour)
+	h.pass()
+	got, err := h.svc.Server(h.ctx, srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := got.Viewers[0]; v.TokenSource != "saved" || v.Direction != 3 || v.Problem != "blocked" {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func TestPMSShareRemovedDuringAFullImport(t *testing.T) {
+	h := newPMSHarness(t)
+	_, srv := h.server("accounts", 100, 0)
+	h.svc.plexTV = &fakePlexTV{shares: map[int64]string{}}
+	if _, err := h.svc.MapAccount(h.ctx, srv.ID, 2, PMSMappingInput{UserID: pmsViewer, Direction: 2, Interval: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.db.Exec(`UPDATE plexwatch_pms_viewer SET in_backfill=?,in_cursor=1,next_run=0,next_allowed=0`, pmsBackfillLibrary); err != nil {
+		t.Fatal(err)
+	}
+	h.pass()
+	var backfill int
+	var cursor, lastImport int64
+	if err := h.svc.db.QueryRow(`SELECT in_backfill,in_cursor,last_import FROM plexwatch_pms_viewer`).Scan(&backfill, &cursor, &lastImport); err != nil {
+		t.Fatal(err)
+	}
+	if backfill != pmsBackfillIdle || cursor <= 1 || lastImport == 0 {
+		t.Fatalf("incremental history stayed frozen: backfill=%d cursor=%d lastImport=%d", backfill, cursor, lastImport)
+	}
+}
+
+func TestPMSPlexLoginSurvivesAConcurrentMappingSave(t *testing.T) {
+	h := newPMSHarness(t)
+	_, srv := h.server("accounts", 100, 0)
+	h.svc.plexTV = &fakePlexTV{accountToken: "account", accountID: 2, serverToken: "kid"}
+	if _, err := h.svc.MapAccount(h.ctx, srv.ID, 2, PMSMappingInput{UserID: pmsViewer, Direction: 2, Interval: 5}); err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := h.svc.seal(pseVerifiedToken+"kid", "accounts", "account", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// La connexion est validée après la lecture de l'association par MapAccount,
+	// avant son écriture.
+	h.svc.now = func() time.Time {
+		_, _ = h.svc.db.Exec(`UPDATE plexwatch_pms_viewer SET token=? WHERE token=''`, sealed)
+		return h.clock.Now()
+	}
+	got, err := h.svc.MapAccount(h.ctx, srv.ID, 2, PMSMappingInput{UserID: pmsViewer, Direction: 2, Interval: 10})
+	if err != nil || got.Viewers[0].TokenSource != "saved" {
+		t.Fatalf("the sign-in was overwritten: %+v, %v", got.Viewers, err)
+	}
+}

@@ -53,6 +53,9 @@ func pseCheckAccountToken(ctx context.Context, c *pmsClient, owner bool, serverT
 			case http.StatusUnauthorized:
 				return ErrPMSToken
 			case http.StatusForbidden:
+				if c.pseBlocked(ctx) {
+					return err
+				}
 				return ErrPMSTokenMismatch
 			}
 		}

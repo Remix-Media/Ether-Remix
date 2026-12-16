@@ -62,6 +62,7 @@ type Servers struct {
 	// PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
 	plexTV PlexTV
 	shares pseShares
+	blocks pseBlocks
 }
 
 // PMSCatalog verifies matched titles and resolves IMDb/TVDB identifiers.
@@ -848,7 +849,7 @@ func (s *Servers) MapAccount(ctx context.Context, id, accountID int64, in PMSMap
 			}
 			// PSE-HOOK: le jeton d'une personne doit être celui de son compte — voir docs/pse/FORK.fr.md
 			if err := pseCheckAccountToken(ctx, c, owner, token, plain, accountID); err != nil {
-				return PMSServer{}, mapPMSError(err)
+				return PMSServer{}, c.pseMapError(ctx, err)
 			}
 			if sealed, err = s.seal(plain, row.machineID, "account", strconv.FormatInt(accountID, 10)); err != nil {
 				return PMSServer{}, err
@@ -909,7 +910,7 @@ func (s *Servers) MapAccount(ctx context.Context, id, accountID int64, in PMSMap
 	gainRecv := in.Direction&pmsReceive != 0 && cur.direction&pmsReceive == 0
 	keepSend := in.Direction&pmsSend != 0
 	keepRecv := in.Direction&pmsReceive != 0
-	_, err = tx.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET account_name=?,owner=?,token=?,direction=?,interval_min=?,
+	_, err = tx.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET account_name=?,owner=?,token=CASE WHEN ?<>0 THEN ? ELSE token END,direction=?,interval_min=?,
 		out_cursor=CASE WHEN ?<>0 THEN ? ELSE out_cursor END,
 		out_key=CASE WHEN ?<>0 THEN 0 ELSE out_key END,
 		out_baseline=CASE WHEN ?<>0 THEN ? ELSE out_baseline END,
@@ -920,7 +921,7 @@ func (s *Servers) MapAccount(ctx context.Context, id, accountID int64, in PMSMap
 		next_run=CASE WHEN ?<>0 THEN ? ELSE next_run END,
 		problem=CASE WHEN ?=0 THEN '' ELSE problem END
 		WHERE server_id=? AND account_id=?`,
-		acct.Name, store.BoolInt(owner), sealed, in.Direction, in.Interval,
+		acct.Name, store.BoolInt(owner), in.Token != nil, sealed, in.Direction, in.Interval, // PSE-HOOK: une connexion Plex validée entre-temps est conservée — voir docs/pse/FORK.fr.md
 		gainSend, nowNS, gainSend, gainSend, nowNS,
 		gainRecv, now.Add(-5*time.Minute).Unix(), gainRecv,
 		keepRecv, keepSend,

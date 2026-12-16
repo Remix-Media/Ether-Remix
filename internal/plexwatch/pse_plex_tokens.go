@@ -39,9 +39,9 @@ var (
 )
 
 const (
-	pseShareTTL      = 10 * time.Minute
-	pseShareRetry    = time.Minute
-	pseShareTimeout  = 10 * time.Second
+	pseShareTTL     = 10 * time.Minute
+	pseShareRetry   = time.Minute
+	pseShareTimeout = 10 * time.Second
 	// pseVerifiedToken précède, dans la valeur scellée, un jeton issu d'une
 	// connexion Plex. Un jeton saisi ne peut pas contenir de saut de ligne.
 	pseVerifiedToken = "plex-verified\n"
@@ -126,6 +126,11 @@ func (s *Servers) pseResolveShareToken(ctx context.Context, p *pmsPair) (stop bo
 		p.writeToken = tok
 		return false, nil
 	}
+	if terr == nil {
+		if err := s.pseCancelBackfills(ctx, p); err != nil {
+			return true, err
+		}
+	}
 	if p.direction&pmsReceive != 0 && p.inBackfill == pmsBackfillIdle {
 		if err := s.pull(ctx, p); err != nil {
 			return true, err
@@ -136,6 +141,31 @@ func (s *Servers) pseResolveShareToken(ctx context.Context, p *pmsPair) (stop bo
 		return true, terr
 	}
 	return true, errPMSNoShare
+}
+
+// pseCancelBackfills abandonne les imports et envois complets d'une personne
+// qui n'est plus dans les partages. Un import commencé a ramené le curseur au
+// début : la lecture incrémentale repart de maintenant.
+func (s *Servers) pseCancelBackfills(ctx context.Context, p *pmsPair) error {
+	if p.inBackfill == pmsBackfillIdle && p.outBackfill == pmsBackfillIdle {
+		return nil
+	}
+	cursor, skip := p.inCursor, p.inSkip
+	if p.inBackfill != pmsBackfillIdle && p.inBackfill != pmsBackfillQueued {
+		cursor, skip = s.now().Add(-5*time.Minute).Unix(), 0
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET in_backfill=0,out_backfill=0,in_cursor=?,in_skip=?
+		WHERE server_id=? AND account_id=? AND lease=? AND token=''`, cursor, skip, p.serverID, p.accountID, p.lease)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		p.direction = 0
+		return err
+	}
+	p.inCursor, p.inSkip = cursor, skip
+	p.inBackfill, p.outBackfill = pmsBackfillIdle, pmsBackfillIdle
+	return nil
 }
 
 // PMSPlexLogin est une connexion « Se connecter avec Plex » en attente.

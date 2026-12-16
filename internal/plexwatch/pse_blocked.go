@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -41,25 +42,43 @@ func pseClassify(ctx context.Context, p *pmsPair, err error, problem string, del
 	return problem, delay
 }
 
-// pseBlockServer étend le blocage à toutes les associations du serveur et à
-// son inventaire : c'est l'adresse d'Ether qui est refusée.
+// pseBlocks tient la pause par serveur, en mémoire : next_allowed appartient à
+// chaque association (et aux 429), une passe déjà en vol le réécrirait. Après
+// un redémarrage, le premier essai redétecte le blocage.
+type pseBlocks struct {
+	mu    sync.Mutex
+	until map[int64]int64
+}
+
+func (s *Servers) pseIsBlocked(serverID int64) bool {
+	s.blocks.mu.Lock()
+	defer s.blocks.mu.Unlock()
+	return s.blocks.until[serverID] > s.now().UnixNano()
+}
+
+// pseBlockServer met en pause tout le serveur (c'est l'adresse d'Ether qui est
+// refusée) et l'affiche sur les associations qui n'attendent pas déjà.
 func (s *Servers) pseBlockServer(ctx context.Context, serverID int64, problem string, until int64) error {
 	if problem != "blocked" {
 		return nil
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET problem='blocked',next_allowed=CASE WHEN next_allowed<? THEN ? ELSE next_allowed END WHERE server_id=? AND direction<>0`,
-		until, until, serverID); err != nil {
-		return err
+	s.blocks.mu.Lock()
+	if s.blocks.until == nil {
+		s.blocks.until = map[int64]int64{}
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms SET held_next_allowed=CASE WHEN held_next_allowed<? THEN ? ELSE held_next_allowed END WHERE id=?`, until, until, serverID)
+	s.blocks.until[serverID] = max(s.blocks.until[serverID], until)
+	s.blocks.mu.Unlock()
+	_, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET problem='blocked' WHERE server_id=? AND direction<>0 AND next_allowed<=?`,
+		serverID, s.now().UnixNano())
 	return err
 }
 
 // pseUnblockServer laisse « Synchroniser maintenant » réessayer tout de suite.
+// Une attente demandée par le serveur (429) n'est pas touchée.
 func (s *Servers) pseUnblockServer(ctx context.Context, serverID int64) error {
-	if _, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET next_allowed=0 WHERE server_id=? AND problem='blocked'`, serverID); err != nil {
-		return err
-	}
-	_, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms SET held_next_allowed=0 WHERE id=? AND EXISTS(SELECT 1 FROM plexwatch_pms_viewer WHERE server_id=? AND problem='blocked')`, serverID, serverID)
+	s.blocks.mu.Lock()
+	delete(s.blocks.until, serverID)
+	s.blocks.mu.Unlock()
+	_, err := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET next_allowed=0 WHERE server_id=? AND problem='blocked'`, serverID)
 	return err
 }

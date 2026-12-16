@@ -175,6 +175,9 @@ type pmsHeldRow struct {
 }
 
 func (s *Servers) syncHeld(ctx context.Context, serverID int64) error {
+	if s.pseIsBlocked(serverID) { // PSE-HOOK: adresse d'Ether refusée par le serveur — voir docs/pse/FORK.fr.md
+		return nil
+	}
 	if !s.syncEnabled() {
 		return nil
 	}

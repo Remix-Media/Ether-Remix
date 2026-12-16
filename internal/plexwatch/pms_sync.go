@@ -185,7 +185,7 @@ type pmsPair struct {
 }
 
 func (s *Servers) syncPair(ctx context.Context, serverID, accountID int64) error {
-	if !s.syncEnabled() {
+	if !s.syncEnabled() || s.pseIsBlocked(serverID) { // PSE-HOOK: adresse d'Ether refusée par le serveur — voir docs/pse/FORK.fr.md
 		return nil
 	}
 	now := s.now()
