@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	// PSE-HOOK: modèles de disposition — voir docs/pse/FORK.fr.md
 	"github.com/braedonsaunders/ether/internal/pse/layouts"
 	"github.com/braedonsaunders/ether/internal/store"
 )

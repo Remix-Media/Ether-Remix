@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 
+	// PSE-HOOK: modèles de disposition — voir docs/pse/FORK.fr.md
 	"github.com/braedonsaunders/ether/internal/pse/layouts"
 )
 

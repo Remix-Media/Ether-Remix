@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	// PSE-HOOK: modèles de disposition — voir docs/pse/FORK.fr.md
 	"github.com/braedonsaunders/ether/internal/pse/layouts"
 )
 
