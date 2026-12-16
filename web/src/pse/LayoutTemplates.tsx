@@ -70,6 +70,15 @@ function post<T>(path: string, body: object) {
   return apiFetch<T>(endpoint + path, { method: "POST", body: JSON.stringify(body) });
 }
 
+// Pare-feu applicatifs : un fichier envoyé en JSON compte des milliers de
+// paramètres et se fait refuser. Il part en un seul champ base64.
+function postPacked<T>(path: string, body: object) {
+  let binary = "";
+  for (const byte of new TextEncoder().encode(JSON.stringify(body)))
+    binary += String.fromCharCode(byte);
+  return post<T>(path, { packed: btoa(binary) });
+}
+
 function toggle<T>(values: T[], value: T, enabled: boolean) {
   return enabled ? [...values, value] : values.filter((x) => x !== value);
 }
@@ -759,7 +768,7 @@ function ImportForm({
   const load = (read: () => Promise<PortableFile>) => {
     void run(async () => {
       const parsed = await read();
-      const next = await post<Analysis>("import/analyze", parsed);
+      const next = await postPacked<Analysis>("import/analyze", parsed);
       setName(next.name);
       setChoices(
         Object.fromEntries(
@@ -886,7 +895,7 @@ function ImportForm({
                   }
                 }
                 onImport(
-                  await post<ImportResult>("import", {
+                  await postPacked<ImportResult>("import", {
                     file,
                     name,
                     choices: resolvedChoices,

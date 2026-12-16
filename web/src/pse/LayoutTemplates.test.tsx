@@ -51,7 +51,14 @@ async function open(props: React.ComponentProps<typeof LayoutTemplates> = {}) {
 function body(path: string) {
   return fetch.mock.calls
     .filter(([url, opts]) => url === endpoint + path && opts?.method === "POST")
-    .map(([, opts]) => JSON.parse(opts.body));
+    .map(([, opts]) => {
+      const sent = JSON.parse(opts.body);
+      return sent.packed
+        ? JSON.parse(
+            new TextDecoder().decode(Uint8Array.from(atob(sent.packed), (c) => c.charCodeAt(0))),
+          )
+        : sent;
+    });
 }
 
 it("saves the profile view and duplicates a template without applying it", async () => {

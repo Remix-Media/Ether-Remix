@@ -245,7 +245,7 @@ func (s *Service) portableRoutes(mux *http.ServeMux, hooks PortableHooks) {
 	})
 	mux.HandleFunc("POST /import/analyze", func(w http.ResponseWriter, r *http.Request) {
 		var f portableFile
-		if err := decodeStrict(http.MaxBytesReader(w, r.Body, portableLimit), &f); err != nil {
+		if err := decodePacked(w, r, portableLimit, &f); err != nil {
 			reply(w, nil, err)
 			return
 		}
@@ -268,7 +268,7 @@ func (s *Service) portableRoutes(mux *http.ServeMux, hooks PortableHooks) {
 			Choices map[int]string `json:"choices"`
 			Kid     int64          `json:"kid"`
 		}
-		if err := decodeStrict(http.MaxBytesReader(w, r.Body, portableLimit+32*1024), &b); err != nil {
+		if err := decodePacked(w, r, portableLimit+32*1024, &b); err != nil {
 			reply(w, nil, err)
 			return
 		}

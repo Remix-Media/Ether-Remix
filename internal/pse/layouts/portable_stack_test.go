@@ -66,7 +66,8 @@ func TestPortableStackCreatesLibrariesAndSplitsKids(t *testing.T) {
 			CanCreate bool
 		}
 	}
-	if err := json.Unmarshal(dest.request(t, "POST", "/import/analyze", file, 200), &analysis); err != nil {
+	packed := map[string][]byte{"packed": raw}
+	if err := json.Unmarshal(dest.request(t, "POST", "/import/analyze", packed, 200), &analysis); err != nil {
 		t.Fatal(err)
 	}
 	if !analysis.Kids {

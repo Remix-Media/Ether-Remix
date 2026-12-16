@@ -4,12 +4,14 @@ package layouts
 // réservées aux enfants ou aux adultes, et modèles fournis avec l'application.
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -296,6 +298,26 @@ func importedLibraries(ctx context.Context, q Querier) (map[int64]bool, error) {
 		}
 	}
 	return out, rows.Err()
+}
+
+// decodePacked reads an import request. The console sends it as one base64
+// field: web application firewalls count every JSON field as an argument and
+// refuse a whole template. Plain JSON stays accepted.
+func decodePacked(w http.ResponseWriter, r *http.Request, limit int64, dst any) error {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit*4/3+1024))
+	if err != nil {
+		return err
+	}
+	var envelope struct {
+		Packed []byte `json:"packed"`
+	}
+	if decodeStrict(bytes.NewReader(raw), &envelope) == nil && len(envelope.Packed) > 0 {
+		raw = envelope.Packed
+	}
+	if int64(len(raw)) > limit {
+		return errors.New("modèle trop volumineux")
+	}
+	return decodeStrict(bytes.NewReader(raw), dst)
 }
 
 func boolInt(b bool) int {
