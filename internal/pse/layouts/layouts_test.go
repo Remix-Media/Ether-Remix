@@ -2,14 +2,14 @@ package layouts
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/braedonsaunders/ether/internal/store"
 	"testing"
+
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
-func TestAtomicApplyDuplicateUndoAndFailure(t *testing.T) {
+func TestPreviewApplyUndoAndFailure(t *testing.T) {
 	db := store.OpenTest(t)
 	ctx := t.Context()
 	if _, e := db.Exec(`CREATE TABLE test_layout(id INTEGER PRIMARY KEY,value TEXT,acl TEXT);INSERT INTO test_layout VALUES(1,'A','private')`); e != nil {
@@ -17,39 +17,47 @@ func TestAtomicApplyDuplicateUndoAndFailure(t *testing.T) {
 	}
 	fail := false
 	notified := 0
-	p := Part{Name: "test", Capture: func(ctx context.Context, tx *sql.Tx) (json.RawMessage, error) {
+	read := func(ctx context.Context, q Querier, key string) (json.RawMessage, error) {
 		var v string
-		e := tx.QueryRowContext(ctx, `SELECT value FROM test_layout WHERE id=1`).Scan(&v)
-		b, _ := json.Marshal(v)
-		return b, e
-	}, Restore: func(ctx context.Context, tx *sql.Tx, b json.RawMessage) error {
-		var v string
-		if e := json.Unmarshal(b, &v); e != nil {
-			return e
+		if e := q.QueryRowContext(ctx, `SELECT value FROM test_layout WHERE id=1`).Scan(&v); e != nil {
+			return nil, e
 		}
-		_, e := tx.ExecContext(ctx, `UPDATE test_layout SET value=? WHERE id=1`, v)
-		return e
-	}, Changed: func(context.Context) { notified++ }}
-	guard := Part{Name: "guard", Capture: func(context.Context, *sql.Tx) (json.RawMessage, error) { return json.RawMessage(`{}`), nil }, Restore: func(context.Context, *sql.Tx, json.RawMessage) error {
-		if fail {
-			return errors.New("missing reference")
-		}
-		return nil
-	}}
-	s := New(db, p, guard)
-	if e := s.Save(ctx, "A", ""); e != nil {
+		return json.Marshal(v)
+	}
+	p := Part{Name: "test", Selects: []string{PartHome}, PerViewer: true, Read: read,
+		Capture: func(ctx context.Context, _ Options) (json.RawMessage, error) { return read(ctx, db, "1") },
+		Plan: func(_ context.Context, d map[string]json.RawMessage, _ Options, plan *Plan) error {
+			plan.Items = append(plan.Items, Item{Key: "1", Label: "Accueil", After: d["test"]})
+			return nil
+		},
+		Write: func(ctx context.Context, q Querier, key string, b json.RawMessage) error {
+			var v string
+			if e := json.Unmarshal(b, &v); e != nil {
+				return e
+			}
+			if _, e := q.ExecContext(ctx, `UPDATE test_layout SET value=? WHERE id=1`, v); e != nil {
+				return e
+			}
+			if fail {
+				return errors.New("write failed")
+			}
+			return nil
+		},
+		Changed: func(context.Context, []string) { notified++ }}
+	s := New(db, p)
+	opt := Options{Parts: []string{PartHome}}
+	if e := s.Save(ctx, "A", "", opt); e != nil {
 		t.Fatal(e)
 	}
 	entries, _ := s.List(ctx)
 	id := entries[0].ID
-	if e := s.Save(ctx, "Copy", id); e != nil {
+	if len(entries[0].Parts) != 1 || entries[0].Parts[0] != PartHome {
+		t.Fatalf("parts: %+v", entries)
+	}
+	if e := s.Save(ctx, "Copy", id, Options{}); e != nil {
 		t.Fatal(e)
 	}
 	db.Exec(`UPDATE test_layout SET value='B',acl='changed' WHERE id=1`)
-	fail = true
-	if e := s.Apply(ctx, id); e == nil {
-		t.Fatal("partial apply accepted")
-	}
 	check := func(want string) {
 		t.Helper()
 		var v, acl string
@@ -60,27 +68,66 @@ func TestAtomicApplyDuplicateUndoAndFailure(t *testing.T) {
 			t.Fatalf("got %s %s", v, acl)
 		}
 	}
+	plan, e := s.Preview(ctx, id, opt)
+	if e != nil {
+		t.Fatal(e)
+	}
 	check("B")
-	entries, _ = s.List(ctx)
-	if len(entries) != 2 || notified != 0 {
-		t.Fatal("failed apply changed snapshots or caches")
+	fail = true
+	if e := s.Apply(ctx, id, opt, plan.Token); e == nil {
+		t.Fatal("failed apply accepted")
+	}
+	check("B")
+	if h, _ := s.History(ctx); len(h) != 0 || notified != 0 {
+		t.Fatal("failed apply left history or notified caches")
 	}
 	fail = false
-	if e := s.Apply(ctx, id); e != nil {
+	db.Exec(`UPDATE test_layout SET value='C' WHERE id=1`)
+	if e := s.Apply(ctx, id, opt, plan.Token); !errors.Is(e, ErrConflict) {
+		t.Fatalf("stale preview accepted: %v", e)
+	}
+	check("C")
+	plan, _ = s.Preview(ctx, id, opt)
+	if e := s.Apply(ctx, id, opt, plan.Token); e != nil {
 		t.Fatal(e)
 	}
 	check("A")
-	// Restart uses persisted snapshots; undo itself also saves the replaced layout.
-	s = New(db, p, guard)
-	if e := s.Apply(ctx, "_previous"); e != nil {
+	h, _ := s.History(ctx)
+	if len(h) != 1 {
+		t.Fatalf("history: %+v", h)
+	}
+	db.Exec(`UPDATE test_layout SET value='D' WHERE id=1`)
+	if e := s.Undo(ctx, h[0].ID); !errors.Is(e, ErrConflict) {
+		t.Fatalf("undo over a later edit: %v", e)
+	}
+	check("D")
+	db.Exec(`UPDATE test_layout SET value='A' WHERE id=1`)
+	// The history survives a restart.
+	s = New(db, p)
+	if e := s.Undo(ctx, h[0].ID); e != nil {
 		t.Fatal(e)
 	}
-	check("B")
-	if e := s.Apply(ctx, "_previous"); e != nil {
+	check("C")
+	if h, _ := s.History(ctx); len(h) != 0 || notified != 2 {
+		t.Fatalf("history %+v, notified %d", h, notified)
+	}
+	if _, e := s.Preview(ctx, id, Options{}); e == nil {
+		t.Fatal("empty selection accepted")
+	}
+}
+
+func TestProfilesRefuseGlobalParts(t *testing.T) {
+	db := store.OpenTest(t)
+	p := Part{Name: "libraries", Selects: []string{PartLibraries},
+		Capture: func(context.Context, Options) (json.RawMessage, error) { return json.RawMessage(`[]`), nil }}
+	s := New(db, p)
+	opt := Options{Parts: []string{PartLibraries}}
+	if e := s.Save(t.Context(), "L", "", opt); e != nil {
 		t.Fatal(e)
 	}
-	check("A")
-	if notified != 3 {
-		t.Fatal(notified)
+	entries, _ := s.List(t.Context())
+	opt.Viewers = []int64{7}
+	if _, e := s.Preview(t.Context(), entries[0].ID, opt); e == nil {
+		t.Fatal("libraries applied to a profile")
 	}
 }

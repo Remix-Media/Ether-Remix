@@ -3,6 +3,7 @@ package personalize
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"github.com/braedonsaunders/ether/internal/core"
@@ -10,7 +11,7 @@ import (
 
 // Pre-pages snapshots kept collection row placements in a separate part.
 // Convert both parts together, retaining the current collection audience.
-func (e *Engine) prepareLegacyTemplate(ctx context.Context, tx *sql.Tx, raw json.RawMessage, parts map[string]json.RawMessage) (json.RawMessage, error) {
+func (e *Engine) prepareLegacyTemplate(ctx context.Context, raw json.RawMessage, parts map[string]json.RawMessage) (json.RawMessage, error) {
 	var shape map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &shape); err != nil {
 		return nil, err
@@ -40,7 +41,10 @@ func (e *Engine) prepareLegacyTemplate(ctx context.Context, tx *sql.Tx, raw json
 	var placements []LegacyCollectionPlacement
 	for _, item := range items {
 		var slug, specJSON string
-		if err := tx.QueryRowContext(ctx, `SELECT slug,spec_json FROM collections_specs WHERE id=?`, item.ID).Scan(&slug, &specJSON); err != nil {
+		if err := e.store.db.QueryRowContext(ctx, `SELECT slug,spec_json FROM collections_specs WHERE id=?`, item.ID).Scan(&slug, &specJSON); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				continue // deleted since the snapshot
+			}
 			return nil, err
 		}
 		var sp core.CollectionSpec

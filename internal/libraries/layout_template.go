@@ -4,52 +4,104 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strconv"
+
 	"github.com/braedonsaunders/ether/internal/pse/layouts"
 )
 
+// LayoutTemplatePart carries the names and order of libraries. Publication
+// (present, hidden) is never captured or restored.
 func (s *Service) LayoutTemplatePart() layouts.Part {
-	type item struct {
-		ID            int64
-		Name, Present string
-		Sort, Hidden  int
+	type value struct {
+		Name string
+		Sort int
 	}
-	return layouts.Part{Name: "libraries", Capture: func(ctx context.Context, tx *sql.Tx) (json.RawMessage, error) {
-		rows, e := tx.QueryContext(ctx, `SELECT id,name,present,sort,hidden FROM libraries ORDER BY id`)
-		if e != nil {
-			return nil, e
+	read := func(ctx context.Context, q layouts.Querier, key string) (json.RawMessage, error) {
+		var v value
+		err := q.QueryRowContext(ctx, `SELECT name,sort FROM libraries WHERE id=?`, key).Scan(&v.Name, &v.Sort)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
 		}
-		defer rows.Close()
-		out := []item{}
-		for rows.Next() {
-			var x item
-			if e = rows.Scan(&x.ID, &x.Name, &x.Present, &x.Sort, &x.Hidden); e != nil {
-				return nil, e
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(v)
+	}
+	return layouts.Part{Name: "libraries", Selects: []string{layouts.PartLibraries}, Read: read,
+		Capture: func(ctx context.Context, _ layouts.Options) (json.RawMessage, error) {
+			rows, err := s.db.QueryContext(ctx, `SELECT id,name,sort FROM libraries ORDER BY id`)
+			if err != nil {
+				return nil, err
 			}
-			out = append(out, x)
-		}
-		if e = rows.Err(); e != nil {
-			return nil, e
-		}
-		return json.Marshal(out)
-	}, Restore: func(ctx context.Context, tx *sql.Tx, raw json.RawMessage) error {
-		var items []item
-		if e := json.Unmarshal(raw, &items); e != nil {
-			return e
-		}
-		for _, x := range items {
-			result, e := tx.ExecContext(ctx, `UPDATE libraries SET name=?,present=?,sort=?,hidden=? WHERE id=?`, x.Name, x.Present, x.Sort, x.Hidden, x.ID)
-			if e != nil {
-				return e
+			defer rows.Close()
+			type item struct {
+				ID   int64
+				Name string
+				Sort int
 			}
-			n, e := result.RowsAffected()
-			if e != nil {
-				return e
+			out := []item{}
+			for rows.Next() {
+				var x item
+				if err := rows.Scan(&x.ID, &x.Name, &x.Sort); err != nil {
+					return nil, err
+				}
+				out = append(out, x)
 			}
-			if n != 1 {
-				return fmt.Errorf("bibliothèque supprimée : %s", x.Name)
+			if err := rows.Err(); err != nil {
+				return nil, err
 			}
-		}
-		return nil
-	}, Changed: func(context.Context) { s.changed() }}
+			return json.Marshal(out)
+		},
+		Plan: func(ctx context.Context, d map[string]json.RawMessage, _ layouts.Options, plan *layouts.Plan) error {
+			var items []struct {
+				ID   int64
+				Name string
+				Sort int
+			}
+			if err := json.Unmarshal(d["libraries"], &items); err != nil {
+				return err
+			}
+			for _, x := range items {
+				key := strconv.FormatInt(x.ID, 10)
+				raw, err := read(ctx, s.db, key)
+				if err != nil {
+					return err
+				}
+				if raw == nil {
+					plan.Warnings = append(plan.Warnings, fmt.Sprintf("Bibliothèque « %s » introuvable : ignorée.", x.Name))
+					continue
+				}
+				var cur value
+				if err := json.Unmarshal(raw, &cur); err != nil {
+					return err
+				}
+				next := value{Name: x.Name, Sort: x.Sort}
+				if next == cur {
+					continue
+				}
+				after, err := json.Marshal(next)
+				if err != nil {
+					return err
+				}
+				change := layouts.Change{Part: layouts.PartLibraries, Kind: "moved", Name: cur.Name}
+				if next.Name != cur.Name {
+					change.Kind, change.Detail = "changed", next.Name
+				}
+				plan.Changes = append(plan.Changes, change)
+				plan.Items = append(plan.Items, layouts.Item{Key: key, Label: cur.Name, After: after})
+			}
+			return nil
+		},
+		Write: func(ctx context.Context, q layouts.Querier, key string, raw json.RawMessage) error {
+			var v value
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(ctx, `UPDATE libraries SET name=?,sort=? WHERE id=?`, v.Name, v.Sort, key)
+			return err
+		},
+		Changed: func(context.Context, []string) { s.changed() },
+	}
 }
