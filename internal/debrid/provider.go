@@ -1390,8 +1390,14 @@ func ChooseFile(files []File, target *core.ReleaseTarget) (File, error) {
 			if len(fileSeasons) > 0 {
 				fullInfo.Seasons = fileSeasons
 			}
-			if releaseparse.EpisodeMatches(baseInfo, cand.Season, cand.Episode) ||
-				(len(baseInfo.Episodes) == 0 && (len(videos) == 1 || len(fullInfo.Episodes) == 1) && releaseparse.EpisodeMatches(fullInfo, cand.Season, cand.Episode)) ||
+			// PSE-HOOK: seul le numéro de la vidéo établit l’épisode d’un pack SFR — voir docs/pse/FORK.fr.md
+			if releaseparse.EpisodeMatches(baseInfo, cand.Season, cand.Episode) {
+				return f, nil
+			}
+			if target.RequireEpisodeMatch {
+				continue
+			}
+			if (len(baseInfo.Episodes) == 0 && (len(videos) == 1 || len(fullInfo.Episodes) == 1) && releaseparse.EpisodeMatches(fullInfo, cand.Season, cand.Episode)) ||
 				(cand.Season > 0 && len(baseInfo.Episodes) == 0 && len(baseInfo.AbsoluteEpisodes) == 0 && releaseparse.EpisodeMatchesAirDateString(baseInfo, target.AirDate)) {
 				return f, nil
 			}
@@ -1401,9 +1407,10 @@ func ChooseFile(files []File, target *core.ReleaseTarget) (File, error) {
 		}
 		// Pass 2: classic pack numbering ("Season 2/05 - Title.mkv", "205 - Title.avi",
 		// or miniseries "Part 2 - Title.mkv") when no standard SxxExx matched.
-		if len(videos) > 1 {
+		if len(videos) > 1 || target.RequireEpisodeMatch { // PSE-HOOK: numérotation classique même pour un pack SFR à un seul fichier — voir docs/pse/FORK.fr.md
 			for _, f := range videos {
-				if sizeGate.Accept(f.Path, f.Size) && classicPackEpisodeMatches(f.Path, cand.Season, cand.Episode) {
+				if sizeGate.Accept(f.Path, f.Size) && classicPackEpisodeMatches(f.Path, cand.Season, cand.Episode) &&
+					(!target.RequireEpisodeMatch || pseClassicPackNumberUncontradicted(f.Path, cand.Season)) { // PSE-HOOK: packs SFR — voir docs/pse/FORK.fr.md
 					return f, nil
 				}
 			}
@@ -1412,7 +1419,7 @@ func ChooseFile(files []File, target *core.ReleaseTarget) (File, error) {
 	// A single-episode torrent whose file name carries no episode number.
 	// A file that names a different episode (a partial pack) never stands
 	// in for the wanted one.
-	if len(videos) == 1 {
+	if len(videos) == 1 && !target.RequireEpisodeMatch { // PSE-HOOK: pas de vidéo sans numéro pour un pack SFR — voir docs/pse/FORK.fr.md
 		normPath := strings.ReplaceAll(videos[0].Path, "\\", "/")
 		baseInfo := releaseparse.Parse(path.Base(normPath))
 		info := releaseparse.Parse(strings.ReplaceAll(normPath, "/", " "))
@@ -1432,7 +1439,7 @@ func ChooseFile(files []File, target *core.ReleaseTarget) (File, error) {
 // checks. Numbered files still go through the regular selector so the hint
 // cannot override episode, absolute, season, or cour numbering.
 func sourceNamedFile(files []File, target *core.ReleaseTarget) (File, bool) {
-	if target == nil || target.Episode <= 0 || target.FileName == "" {
+	if target == nil || target.Episode <= 0 || target.FileName == "" || target.RequireEpisodeMatch { // PSE-HOOK: le nom fourni ne suffit pas pour un pack SFR — voir docs/pse/FORK.fr.md
 		return File{}, false
 	}
 	basename := func(p string) string {

@@ -70,19 +70,19 @@ func TestSFRExpiredProofSchedulesBoundedRefresh(t *testing.T) {
 	if _, err := e.s.sfrSave(e.ctx, []sfrRow{row}); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := e.s.st.sfrUnchecked(e.ctx, e.now.Add(-sfrTitlesRecheck), 500)
+	rows, err := e.s.st.sfrUnchecked(e.ctx, e.now.Add(-sfrTitlesRecheck), 500, false)
 	if err != nil || len(rows) != 1 {
 		t.Fatal("expired proof not scheduled", rows, err)
 	}
 	if err = e.s.st.sfrChecked(e.ctx, rows, e.now); err != nil {
 		t.Fatal(err)
 	}
-	rows, err = e.s.st.sfrUnchecked(e.ctx, e.now.Add(-sfrTitlesRecheck), 500)
+	rows, err = e.s.st.sfrUnchecked(e.ctx, e.now.Add(-sfrTitlesRecheck), 500, false)
 	if err != nil || len(rows) != 0 {
 		t.Fatal("proof refresh busy-loop", rows, err)
 	}
 	e.now = e.now.Add(sfrDefaultStep + time.Second)
-	rows, err = e.s.st.sfrUnchecked(e.ctx, e.now.Add(-sfrTitlesRecheck), 500)
+	rows, err = e.s.st.sfrUnchecked(e.ctx, e.now.Add(-sfrTitlesRecheck), 500, false)
 	if err != nil || len(rows) != 1 {
 		t.Fatal("proof refresh not retried", rows, err)
 	}

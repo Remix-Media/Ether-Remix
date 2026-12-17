@@ -20,6 +20,12 @@ import (
 // choice, without exposing credentials in a generated indexer's URL.
 func SFRIdentity(c SFRSettings) string { return "alko-files-v1|" + sfrSignature(c) }
 
+// Filter seasons and episodes before LIMIT. Go also checks numbering from
+// the filename when SFR parsed data is missing.
+const sfrSearchSQL = sfrSelectSQL + ` AND tmdb_id=$2 AND tmdb_media_type=$5
+ AND ($6::int=0 OR COALESCE((parsed_data->'seasons')::jsonb,'[]'::jsonb)='[]'::jsonb OR (parsed_data->'seasons')::jsonb @> to_jsonb(ARRAY[$6::int]))
+ AND ($7::int=0 OR ` + sfrNoEpisodeSQL + ` OR (parsed_data->'episodes')::jsonb @> to_jsonb(ARRAY[$7::int]))` + sfrFiltersSQL
+
 // SearchSFR reads candidates directly. No StreamFusion HTTP warm-up, debrid
 // download or remote metadata lookup happens on this latency-sensitive path.
 func SearchSFR(ctx context.Context, cfg SFRSettings, req core.SearchRequest) ([]core.Release, error) {
@@ -39,12 +45,7 @@ func SearchSFR(ctx context.Context, cfg SFRSettings, req core.SearchRequest) ([]
 	if req.Type != core.TypeMovie {
 		media = "tv"
 	}
-	// Season and episode constraints precede LIMIT, so other seasons cannot
-	// consume the result budget. Missing parsed numbering is checked in Go.
-	query := sfrSelectSQL + ` AND tmdb_id=$2 AND tmdb_media_type=$5
- AND ($6::int=0 OR COALESCE((parsed_data->'seasons')::jsonb,'[]'::jsonb)='[]'::jsonb OR (parsed_data->'seasons')::jsonb @> to_jsonb(ARRAY[$6::int]))
- AND ($7::int=0 OR ` + sfrNoEpisodeSQL + ` OR (parsed_data->'episodes')::jsonb @> to_jsonb(ARRAY[$7::int]))` + sfrFiltersSQL
-	rows, err := p.read(ctx, 200, query, "", req.IDs.TMDB, cfg.Private, 200, media, req.Season, req.Episode)
+	rows, err := p.read(ctx, 200, sfrSearchSQL, "", req.IDs.TMDB, cfg.Private, 200, media, req.Season, req.Episode)
 	if err != nil {
 		return nil, sfrSearchError(err)
 	}

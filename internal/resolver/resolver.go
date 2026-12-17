@@ -4875,6 +4875,8 @@ func withTarget(rel core.Release, sreq core.SearchRequest) core.Release {
 	if sreq.Type != core.TypeEpisode || sreq.Episode <= 0 || seasonSplitTarget(rel, sreq) {
 		return rel
 	}
+	// PSE-HOOK: exiger un numéro de fichier pour les packs SFR — voir docs/pse/FORK.fr.md
+	strictPack := rel.IndexerID == core.SFRSearchIndexerID && rel.Protocol == core.ProtocolTorrent && rel.Info.FullSeason
 	targetSeason, targetEpisode := releaseNumbers(rel.Info, sreq)
 	if rel.Info.FullSeason && targetEpisode <= 0 {
 		return rel
@@ -4889,6 +4891,7 @@ func withTarget(rel core.Release, sreq core.SearchRequest) core.Release {
 	}
 	if rel.Target != nil {
 		target := *rel.Target
+		target.RequireEpisodeMatch = target.RequireEpisodeMatch || strictPack // PSE-HOOK: packs SFR — voir docs/pse/FORK.fr.md
 		if target.SeasonSplit {
 			target.Season, target.Episode = targetSeason, targetEpisode
 			target.CanonicalSeason, target.CanonicalEpisode = 0, 0
@@ -4925,6 +4928,7 @@ func withTarget(rel core.Release, sreq core.SearchRequest) core.Release {
 		airDate = sreq.Released.UTC().Format("2006-01-02")
 	}
 	target := core.ReleaseTarget{AbsoluteEpisode: releaseparse.AnimeSearchEpisode(sreq), Aliases: aliases, Cour: sreq.Cour, CourEpisode: sreq.CourEpisode, Anime: sreq.Anime, Season: targetSeason, Episode: targetEpisode, AirDate: airDate, ShowYear: sreq.Year, EpisodeTitle: sreq.EpisodeTitle, ExpectedIDs: sreq.IDs, ReportedIDs: rel.ReportedTitleIDs(), FileName: rel.FileName}
+	target.RequireEpisodeMatch = strictPack // PSE-HOOK: packs SFR — voir docs/pse/FORK.fr.md
 	if alternate || len(aliases) > 0 {
 		target.CanonicalSeason, target.CanonicalEpisode = sreq.Season, sreq.Episode
 	}

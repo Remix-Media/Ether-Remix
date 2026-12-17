@@ -100,6 +100,7 @@ type sfrReader interface {
 	page(ctx context.Context, after string, since int64, private bool, limit int) ([]sfrRow, error)
 	titles(ctx context.Context, ids []int64, after string, private bool, limit int) ([]sfrRow, error)
 	packs(ctx context.Context, after string, private bool, limit int) ([]sfrRow, error)
+	hasDebridCache() bool
 	close()
 }
 
@@ -145,6 +146,8 @@ func openPgxSFR(ctx context.Context, url string) (sfrReader, error) {
 }
 
 func (p *pgxSFR) close() { _ = p.conn.Close(context.Background()) }
+
+func (p *pgxSFR) hasDebridCache() bool { return p.cacheAvailable }
 
 func (p *pgxSFR) page(ctx context.Context, after string, since int64, private bool, limit int) ([]sfrRow, error) {
 	return p.read(ctx, limit, sfrPageSQL, after, since, private, limit)
@@ -276,14 +279,16 @@ type sfrTitle struct {
 
 // sfrUnchecked liste les titres sans release SFR à vérifier : ceux jamais
 // vérifiés d'abord, puis les plus anciennement vérifiés.
-func (s *Store) sfrUnchecked(ctx context.Context, before time.Time, limit int) ([]sfrTitle, error) {
+func (s *Store) sfrUnchecked(ctx context.Context, before time.Time, limit int, recheckUncachedPacks bool) ([]sfrTitle, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT c.key,c.tmdb_id FROM catalog_titles c
 LEFT JOIN pse_sfr_checked k ON k.title_key=c.key
 WHERE c.type IN ('movie','show') AND c.tmdb_id>0 AND (
  (COALESCE(k.checked_at,0)<? AND NOT EXISTS (SELECT 1 FROM pse_releases r WHERE r.source_id=? AND r.title_key=c.key))
- OR (COALESCE(k.checked_at,0)<? AND EXISTS (SELECT 1 FROM pse_releases r WHERE r.source_id=? AND r.title_key=c.key AND r.cache_until>0 AND r.cache_until<=?))
+ OR (COALESCE(k.checked_at,0)<? AND EXISTS (SELECT 1 FROM pse_releases r WHERE r.source_id=? AND r.title_key=c.key AND (
+       (r.cache_until>0 AND r.cache_until<=?) OR (? AND c.type='show' AND r.protocol='torrent' AND r.season=1 AND r.episode=0 AND r.cache_until=0)
+ )))
 )
-ORDER BY COALESCE(k.checked_at,0),c.popularity DESC,c.key LIMIT ?`, before.Unix(), SFRSourceID, s.now().Add(-sfrDefaultStep).Unix(), SFRSourceID, s.now().Unix(), limit)
+ORDER BY COALESCE(k.checked_at,0),c.popularity DESC,c.key LIMIT ?`, before.Unix(), SFRSourceID, s.now().Add(-sfrDefaultStep).Unix(), SFRSourceID, s.now().Unix(), recheckUncachedPacks, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -355,10 +360,8 @@ func (s *Service) sfrSaveRows(ctx context.Context, rows []sfrRow, packsOnly bool
 		return 0, err
 	}
 	now := s.d.Now()
-	batch := make([]Release, 0, len(rows))
-	found := map[core.RatingKey]bool{}
-	savedIDs := map[string]bool{}
-	references := map[core.RatingKey][]core.Release{}
+	batch := make([]sfrObservation, 0, len(rows))
+	torrents := map[string]int{}
 	for _, r := range rows {
 		typ, season, episode := core.TypeMovie, 0, 0
 		if r.Media == "tv" {
@@ -388,45 +391,47 @@ func (s *Service) sfrSaveRows(ctx context.Context, rows []sfrRow, packsOnly bool
 			episode = 0
 		}
 		request, known := AssociationRequest(requests, key, season, episode)
-		if !known || releaseparse.AssociationReason(request, rel) != "" || releaseparse.ReferenceReason(rel) != "" {
+		if !known || (pack && !sfrPackSeriesConfirmed(request, rel.Name, rel.Info)) ||
+			releaseparse.AssociationReason(request, rel) != "" || releaseparse.ReferenceReason(rel) != "" {
 			continue
 		}
 		title := core.Title{Key: key, Type: typ}
 		saved := FromCore(title, season, episode, SFRSourceID, rel, r.Cached)
-		if typ == core.TypeShow && rel.Protocol == core.ProtocolTorrent {
-			// A correction to SFR numbering must not count the same hash
-			// both as a season pack and as S01E01.
-			otherEpisode := 0
-			if pack {
-				otherEpisode = 1
-			}
-			otherID := FromCore(title, season, otherEpisode, SFRSourceID, rel, nil).ID
-			if savedIDs[otherID] {
-				continue
-			}
-			var otherExists, alreadySaved bool
-			if err := s.st.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pse_releases WHERE id=?),
-EXISTS(SELECT 1 FROM pse_releases WHERE id=?)`, otherID, saved.ID).Scan(&otherExists, &alreadySaved); err != nil {
-				return 0, err
-			}
-			if otherExists {
-				continue
-			}
-			if packsOnly && alreadySaved {
-				// Recompute availability if a previous attempt saved the pack
-				// but stopped before updating the catalogue.
-				found[key] = true
-				continue
-			}
-		}
 		saved.CacheUntil = r.CacheUntil
-		batch = append(batch, saved)
-		savedIDs[saved.ID] = true
+		observation := sfrObservation{release: saved, row: r}
+		if typ == core.TypeShow && rel.Protocol == core.ProtocolTorrent {
+			episodeID := saved.ID
+			if pack {
+				observation.otherID = FromCore(title, season, 1, SFRSourceID, rel, nil).ID
+				episodeID = observation.otherID
+			} else {
+				observation.otherID = FromCore(title, season, 0, SFRSourceID, rel, nil).ID
+			}
+			if i, ok := torrents[episodeID]; ok {
+				if r.Stamp >= batch[i].row.Stamp {
+					batch[i] = observation
+				}
+				continue
+			}
+			torrents[episodeID] = len(batch)
+		}
+		batch = append(batch, observation)
+	}
+	n, err := s.st.sfrSaveObservations(ctx, batch, now, packsOnly)
+	if err != nil {
+		return 0, err
+	}
+	found := map[core.RatingKey]bool{}
+	references := map[core.RatingKey][]core.Release{}
+	for _, observation := range batch {
+		r, saved := observation.row, observation.release
+		key, season, episode := saved.TitleKey, saved.Season, saved.Episode
+		pack := observation.otherID != "" && episode == 0
 		// Season packs are resolved by the episode-specific SFR search.
 		if !pack && s.d.Remember != nil && LibraryEnabled() {
 			request := core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{TMDB: r.TMDB}, Season: season, Episode: episode}
 			referenceKey := key
-			if typ == core.TypeShow {
+			if saved.Type == core.TypeShow {
 				request.Type = core.TypeEpisode
 				referenceKey = core.EpisodeKey(key.TMDB(), season, episode)
 			}
@@ -444,10 +449,10 @@ EXISTS(SELECT 1 FROM pse_releases WHERE id=?)`, otherID, saved.ID).Scan(&otherEx
 	for key := range found {
 		touched = append(touched, key)
 	}
-	if err := publishBatch(ctx, s.st, s.d.Remember, now, batch, references, touched); err != nil {
+	if err := publishReferences(ctx, s.st, s.d.Remember, references, touched); err != nil {
 		return 0, err
 	}
-	return len(batch), nil
+	return n, nil
 }
 
 // publishBatch enregistre des releases importées, retient leurs références
@@ -458,6 +463,11 @@ func publishBatch(ctx context.Context, st *Store, remember func(context.Context,
 	if err := st.Save(ctx, batch, now); err != nil {
 		return err
 	}
+	return publishReferences(ctx, st, remember, references, touched)
+}
+
+func publishReferences(ctx context.Context, st *Store, remember func(context.Context, core.RatingKey, []core.Release),
+	references map[core.RatingKey][]core.Release, touched []core.RatingKey) error {
 	if remember != nil {
 		for key, rs := range references {
 			remember(ctx, key, rs)
@@ -548,6 +558,8 @@ func (s *Service) sfrIdle(ctx context.Context) error {
 func (s *Service) sfrCatchUp(ctx context.Context, reader sfrReader, cfg SFRSettings) error {
 	var spent time.Duration
 	checked, saved := 0, 0
+	playable := Playable()
+	recheckUncachedPacks := reader.hasDebridCache() && playable.Enabled && playable.Filter.CachedOnly
 	for range sfrTitlesBatches {
 		if spent >= sfrTitlesBudget {
 			break
@@ -556,7 +568,7 @@ func (s *Service) sfrCatchUp(ctx context.Context, reader sfrReader, cfg SFRSetti
 			return err
 		}
 		now := s.d.Now()
-		list, err := s.st.sfrUnchecked(ctx, now.Add(-sfrTitlesRecheck), sfrTitlesBatch)
+		list, err := s.st.sfrUnchecked(ctx, now.Add(-sfrTitlesRecheck), sfrTitlesBatch, recheckUncachedPacks)
 		if err != nil {
 			return err
 		}

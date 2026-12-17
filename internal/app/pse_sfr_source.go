@@ -9,7 +9,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 )
 
-const sfrSearchID = "remix-sfr-search"
+const sfrSearchID = core.SFRSearchIndexerID
 
 // A runtime backend shares the existing indexer cache, concurrency, breaker,
 // ranking and debrid validation instead of adding a second playback pipeline.

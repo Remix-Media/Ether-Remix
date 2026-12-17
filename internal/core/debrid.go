@@ -96,6 +96,8 @@ type ReleaseTarget struct {
 	// PackID is the untargeted release ID of a FullSeason pack before
 	// TargetReleaseID derives the per-episode ID (additive).
 	PackID string `json:"packId,omitempty"`
+	// PSE-HOOK: exiger un numéro de fichier pour les packs SFR — voir docs/pse/FORK.fr.md
+	RequireEpisodeMatch bool `json:"requireEpisodeMatch,omitempty"`
 	// ExpectedIDs identify the requested series; ReportedIDs are the
 	// release's indexer-reported series IDs, retained for file validation.
 	ExpectedIDs IDs `json:"expectedIds,omitempty"`

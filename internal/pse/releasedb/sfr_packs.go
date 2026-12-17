@@ -3,10 +3,12 @@ package releasedb
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/releaseparse"
 )
 
 const sfrPackProgress = "sfr_pack_progress"
@@ -15,16 +17,38 @@ const sfrPackProgress = "sfr_pack_progress"
 const sfrNoEpisodeSQL = `COALESCE((parsed_data->'episodes')::jsonb,'null') IN ('null','[]','""')`
 
 func sfrSeasonOnePack(r sfrRow, info core.ReleaseInfo) bool {
-	if !sfrSeasonOnePackName(info) || !slices.Equal(sfrNumbers(r.Seasons), []int{1}) {
+	if !sfrSeasonOnePackName(r.Name, info) || !slices.Equal(sfrNumbers(r.Seasons), []int{1}) {
 		return false
 	}
 	// sfrFirstEpisode already validated the SFR episode JSON.
 	return len(sfrNumbers(r.Episodes)) == 0
 }
 
-func sfrSeasonOnePackName(info core.ReleaseInfo) bool {
-	return info.FullSeason && slices.Equal(info.Seasons, []int{1}) &&
-		len(info.Episodes) == 0 && len(info.AbsoluteEpisodes) == 0
+const sfrSeasonLabel = `(?:S\d{1,4}|(?:Seasons?|Saison|Stagione|Temporada)[ ._-]*\d{1,4}|\d{1,2}(?:st|nd|rd|th)[ ._-]+Season)`
+
+var (
+	sfrSeasonTags = regexp.MustCompile(`(?i)\b` + sfrSeasonLabel + `\b`)
+	sfrPackRange  = regexp.MustCompile(`(?i)\b(?:S\d{1,4}S\d{1,4}\b|` + sfrSeasonLabel + `\b[ ._()\[\]]*(?:[+&,/][ ._]*S?\d{1,3}|\d{1,3}[ ._]*(?:[-–—~]|to|à)[ ._]*\d{1,3})\b)`)
+)
+
+func sfrSeasonOnePackName(name string, info core.ReleaseInfo) bool {
+	if !info.FullSeason || !slices.Equal(info.Seasons, []int{1}) ||
+		len(info.Episodes) != 0 || len(info.AbsoluteEpisodes) != 0 || info.Cour != 0 || sfrPackRange.MatchString(name) {
+		return false
+	}
+	// The general parser keeps the first recognized season. Inspect every
+	// explicit season marker to catch lists such as S01+S02.
+	for _, tag := range sfrSeasonTags.FindAllString(name, -1) {
+		if !slices.Equal(releaseparse.Parse("Series."+tag).Seasons, []int{1}) {
+			return false
+		}
+	}
+	return true
+}
+
+func sfrPackSeriesConfirmed(q core.SearchRequest, name string, info core.ReleaseInfo) bool {
+	info = releaseparse.PSETitleWithNumber(info, append([]string{q.Title, q.OriginalTitle, q.EnglishTitle}, q.AlternativeTitles...)...)
+	return q.SeriesIdentityChecked || releaseparse.PSEEpisodeSeriesYear(name, info) != 0
 }
 
 func (p *pgxSFR) packs(ctx context.Context, after string, private bool, limit int) ([]sfrRow, error) {

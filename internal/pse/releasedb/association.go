@@ -176,12 +176,13 @@ func AuditAssociations(ctx context.Context, db *sql.DB, open func(string) (strin
 					}
 					label = rel.Indexer
 				} else if source == SFRSourceID && protocol == core.ProtocolTorrent && q.Type == core.TypeShow && season == 1 && episode == 0 {
-					if sfrSeasonOnePackName(releaseparse.Parse(raw)) {
+					info := releaseparse.Parse(raw)
+					if !sfrSeasonOnePackName(raw, info) {
+						reason = "episode_conflict"
+					} else if sfrPackSeriesConfirmed(q, raw, info) {
 						// The importer matched the SFR TMDB to this catalogue key.
 						// Metadata rows retain the key, without the reported TMDB.
 						rel.TitleIDs.TMDB = q.IDs.TMDB
-					} else {
-						reason = "episode_conflict"
 					}
 				}
 				if reason == "" {
