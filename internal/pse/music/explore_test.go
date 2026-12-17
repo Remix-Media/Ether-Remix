@@ -214,3 +214,30 @@ func TestDeezerEmbeddedTracksFallbackAndQuota(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func TestDeezerAlbumNumbersSingleTracks(t *testing.T) {
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/album/904902112" {
+			t.Errorf("appel Deezer inattendu : %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Write([]byte(`{"id":904902112,"title":"What Is Love","nb_tracks":4,"tracks":{"data":[{"id":10},{"id":11},{"id":12,"track_position":7,"disk_number":2},{"id":13}]}}`))
+	}))
+	defer remote.Close()
+	dz := NewDeezerSource(nil, remote.Client())
+	dz.API = remote.URL
+
+	_, tracks, err := dz.Album(context.Background(), 904902112)
+	if err != nil || len(tracks) != 4 {
+		t.Fatalf("pistes de l’album : %v, %v", tracks, err)
+	}
+	for i, want := range []int{1, 2, 7, 4} {
+		if tracks[i].ID != int64(10+i) || tracks[i].Number != want {
+			t.Errorf("piste %d : id=%d, numéro=%d, numéro attendu=%d", i+1, tracks[i].ID, tracks[i].Number, want)
+		}
+	}
+	if tracks[2].Volume != 2 {
+		t.Errorf("disque = %d, attendu 2", tracks[2].Volume)
+	}
+}

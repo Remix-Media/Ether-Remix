@@ -251,7 +251,8 @@ func (d *DeezerSource) Album(ctx context.Context, id int64) (Album, []Track, err
 		return Album{}, nil, err
 	}
 	var r struct{ Data []dzTrack }
-	if a.Tracks != nil && a.Tracks.Next == "" && len(a.Tracks.Data) == a.NbTracks && a.NbTracks > 0 {
+	embeddedTracks := a.Tracks != nil && a.Tracks.Next == "" && len(a.Tracks.Data) == a.NbTracks && a.NbTracks > 0
+	if embeddedTracks {
 		r.Data = a.Tracks.Data
 	} else if err := d.get(ctx, "/album/"+strconv.FormatInt(id, 10)+"/tracks", url.Values{"limit": {"500"}}, &r); err != nil {
 		return Album{}, nil, err
@@ -260,6 +261,10 @@ func (d *DeezerSource) Album(ctx context.Context, id int64) (Album, []Track, err
 	tracks := make([]Track, 0, len(r.Data))
 	for i := range r.Data {
 		t := r.Data[i].conv()
+		// La liste intégrée est dans l'ordre de l'album, même sans track_position.
+		if embeddedTracks && t.Number <= 0 {
+			t.Number = i + 1
+		}
 		t.Album = album
 		if t.Artist.ID == 0 {
 			t.Artist = album.Artist
