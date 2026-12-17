@@ -328,6 +328,8 @@ type Metadata struct {
 	OnDeck *OnDeck `plex:"OnDeck,object"`
 	// Children inside a detail response (includeChildren=1).
 	Children *Children `plex:"Children,object"`
+	// PSE-HOOK: titres populaires de la musique — voir docs/pse/FORK.fr.md
+	PopularLeaves *PopularLeaves `plex:"PopularLeaves,object"`
 }
 
 // SetElement overrides the XML element name.
@@ -362,6 +364,13 @@ type OnDeck struct {
 }
 
 type Children struct {
+	Size     int        `plex:"size"`
+	Metadata []Metadata `plex:"Metadata"`
+}
+
+// PSE-HOOK: modèle des titres populaires de la musique — voir docs/pse/FORK.fr.md
+type PopularLeaves struct {
+	Key      string     `plex:"key"`
 	Size     int        `plex:"size"`
 	Metadata []Metadata `plex:"Metadata"`
 }

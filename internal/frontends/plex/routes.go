@@ -215,6 +215,7 @@ func (s *Server) routesWithWildcardObserver(observe func(string)) chi.Router {
 		get("/library/metadata/{key}/grandchildren", directLookup(s.handleAllLeaves))
 		get("/library/metadata/{key}/related", s.handleMetadataHubs)
 		get("/library/metadata/{key}/similar", s.handleSimilar)
+		get("/library/metadata/{key}/popular", s.handleUnknown) // PSE-HOOK: titres populaires de la musique — voir docs/pse/FORK.fr.md
 		get("/library/metadata/{key}/onDeck", directLookup(s.handleItemOnDeck))
 		get("/library/metadata/{key}/subscription/modes", directLookup(s.handleSubscriptionModes))
 		get("/library/metadata/{key}/parent", directLookup(s.handleParent))

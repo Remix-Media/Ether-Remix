@@ -682,6 +682,13 @@ func (q *psemReq) metadata(segs []string) bool {
 			for _, a := range q.m.Similar(q.ctx(), first.id, 20) {
 				out[0].Similar = append(out[0].Similar, model.Tag{Tag: a.Name})
 			}
+			if v := q.r.URL.Query().Get("includePopularLeaves"); v == "1" || strings.EqualFold(v, "true") {
+				if top := q.popularTracks(first.id, 10); len(top) > 0 {
+					out[0].PopularLeaves = &model.PopularLeaves{
+						Key: "/library/metadata/" + out[0].RatingKey + "/popular", Size: len(top), Metadata: top,
+					}
+				}
+			}
 			if v := q.r.URL.Query().Get("includeRelated"); v == "1" || strings.EqualFold(v, "true") {
 				if hubs := q.relatedHubList(first.kind, first.id); len(hubs) > 0 {
 					out[0].Related = &model.Related{Hub: hubs}
@@ -693,6 +700,12 @@ func (q *psemReq) metadata(segs []string) bool {
 		return q.relatedHubs(segs[0])
 	case "similar":
 		q.similarArtists(first.kind, first.id)
+	case "popular":
+		var out []model.Metadata
+		if first.kind == psemArtist {
+			out = q.popularTracks(first.id, 50)
+		}
+		q.p.Write(q.w, q.r, q.container(out, ""))
 	case "children":
 		var out []model.Metadata
 		mc := (*model.MediaContainer)(nil)

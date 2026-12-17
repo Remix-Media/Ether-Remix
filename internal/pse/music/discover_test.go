@@ -3,6 +3,7 @@ package music
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -54,7 +55,11 @@ func fakeDiscoverDeezer(t *testing.T) *httptest.Server {
 		reply(w, map[string]any{"data": []any{tr(781, "Basique", 78, "Orelsan")}})
 	})
 	mux.HandleFunc("/artist/5/top", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]any{"data": []any{tr(1, "Ta fête", 5, "Stromae")}})
+		data := []any{tr(1, "Ta fête", 5, "Stromae")}
+		for i := 2; i <= 50; i++ {
+			data = append(data, tr(int64(i), fmt.Sprintf("Titre %d", i), 5, "Stromae"))
+		}
+		reply(w, map[string]any{"data": data})
 	})
 	mux.HandleFunc("/artist/5", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]any{"id": 5, "name": "Stromae"})
@@ -183,8 +188,12 @@ func TestDiscovery(t *testing.T) {
 	jf("/Songs/" + JellyfinGUID(guidTrack, 1) + "/InstantMix")
 
 	// Plex
-	env := frontend.PSEMusicPlex{Write: func(w http.ResponseWriter, _ *http.Request, v any) {
-		b, err := model.Marshal(v, model.XML)
+	env := frontend.PSEMusicPlex{Write: func(w http.ResponseWriter, r *http.Request, v any) {
+		format := model.XML
+		if r.Header.Get("Accept") == "application/json" {
+			format = model.JSON
+		}
+		b, err := model.Marshal(v, format)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -215,7 +224,35 @@ func TestDiscovery(t *testing.T) {
 	}
 	plex(artist+"/similar", `title="Angèle"`, `title="Orelsan"`)
 	plex(artist+"?includeRelated=1", `<Similar tag="Angèle"`, `<Related>`, `title="Dans le même esprit"`)
-	if body := plex(artist, `<Similar tag="Angèle"`); strings.Contains(body, "<Related") {
-		t.Fatalf("Related sans includeRelated : %s", body)
+	if body := plex(artist, `<Similar tag="Angèle"`); strings.Contains(body, "<Related") || strings.Contains(body, "<PopularLeaves") {
+		t.Fatalf("fiche sans option : %s", body)
+	}
+	if body := plex(artist+"?includePopularLeaves=1", `<PopularLeaves key="`+artist+`/popular" size="10"`, `title="Ta fête"`); strings.Contains(body, `title="Titre 11"`) {
+		t.Fatalf("plus de 10 titres populaires dans la fiche : %s", body)
+	}
+	plex(artist+"/popular", `size="50"`, `title="Ta fête"`, `title="Titre 50"`)
+
+	req := httptest.NewRequest("GET", artist+"?includePopularLeaves=1", nil)
+	req.Header.Set("Accept", "application/json")
+	rec = httptest.NewRecorder()
+	if !s.ServePlex(rec, req, viewer, env) || rec.Code != 200 {
+		t.Fatalf("fiche JSON : %d", rec.Code)
+	}
+	var response struct {
+		MediaContainer struct {
+			Metadata []struct {
+				PopularLeaves struct {
+					Key      string
+					Size     int
+					Metadata []json.RawMessage
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || len(response.MediaContainer.Metadata) != 1 {
+		t.Fatalf("fiche JSON invalide : %v, %s", err, rec.Body.String())
+	}
+	if top := response.MediaContainer.Metadata[0].PopularLeaves; top.Key != artist+"/popular" || top.Size != 10 || len(top.Metadata) != 10 {
+		t.Fatalf("PopularLeaves JSON : %s", rec.Body.String())
 	}
 }

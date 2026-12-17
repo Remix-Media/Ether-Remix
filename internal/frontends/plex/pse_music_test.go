@@ -174,3 +174,25 @@ func TestPlexampLevelsRoute(t *testing.T) {
 		}
 	}
 }
+
+type plexPopularFake struct{ pseFakeMusic }
+
+const plexPopularPath = "/library/metadata/50000000000000042/popular"
+
+func (*plexPopularFake) ServePlex(w http.ResponseWriter, r *http.Request, _ int64, _ frontend.PSEMusicPlex) bool {
+	if r.URL.Path != plexPopularPath {
+		return false
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return true
+}
+
+func TestPSEMusicPopularRoute(t *testing.T) {
+	frontend.SetPSEMusic(&plexPopularFake{})
+	t.Cleanup(func() { frontend.SetPSEMusic(nil) })
+	f := newFixture()
+	defer f.srv.Close()
+	if got := f.get(t, plexPopularPath, jsonAccept...).Code; got != http.StatusNoContent {
+		t.Fatalf("route musicale : %d", got)
+	}
+}

@@ -139,3 +139,12 @@ func (q *psemReq) similarArtists(kind int, id int64) {
 	}
 	q.p.Write(q.w, q.r, q.container(out, ""))
 }
+
+func (q *psemReq) popularTracks(id int64, limit int) []model.Metadata {
+	tracks := q.m.TopTracks(q.ctx(), id, limit)
+	out := make([]model.Metadata, 0, len(tracks))
+	for _, track := range tracks {
+		out = append(out, q.trackMD(track))
+	}
+	return out
+}
