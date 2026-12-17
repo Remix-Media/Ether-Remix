@@ -219,7 +219,7 @@ Les connecteurs torrent, XDCC, FTP/SFTP, aMule et slskd sont désactivés par d�
 | **Silo** | Clients ordinateur, mobile et TV. |
 | **Vela** | Le serveur installe le client web signé compatible avec la version d’Ether intégrée à Remix. |
 | **Stremio** | Extension personnelle HTTPS, avec catalogues ou fichiers seuls ; choix des versions et qualités. |
-| **Nuvio** | Liaison par spectateur, installation du lien Stremio, reprise et historique synchronisés dans les deux sens. |
+| **Nuvio** | Liaison par spectateur (ligne **Connecter des applications**, panneau latéral en deux étapes : connexion puis profil), installation du lien Stremio, reprise et historique synchronisés dans les deux sens. |
 | **WebDAV** | Infuse, VLC, Kodi et rclone. |
 | **IPTV / réseau local** | M3U, XMLTV, Xtream et DLNA, selon les accès activés. |
 | **Subsonic** | Naviamp, Symfonium, Feishin, Supersonic, DSub et autres clients musicaux compatibles. |

@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-17-musique-plex-packs-sfr",
+    id: "2026-12-17-nuvio-connecter-apps",
     version: "current",
+    date: "2026-12-17",
+    title: ["Nuvio dans Connecter des applications", "Nuvio in Connect apps"],
+    items: [
+      [
+        "Profil d’un spectateur › Connexion et appareils › Accès et appareils : Nuvio rejoint Plex, Jellyfin et Stremio dans « Connecter des applications », avec son logo, son statut, le profil lié et un bouton Connecter ou Configurer. Il quitte « Comptes connectés ».",
+        "Viewer profile › Sign-in & devices › Access & devices: Nuvio joins Plex, Jellyfin and Stremio in “Connect apps”, with its logo, status, linked profile and a Connect or Configure button. It leaves “Connected accounts”.",
+      ],
+      [
+        "Le bouton ouvre un panneau latéral en trois sections : Connexion (liaison en deux étapes, profil, « Délier » confirmé), Synchronisation (état, dernier cycle, compteurs avec infobulle, interrupteurs Nuvio → Ether et Ether → Nuvio, récupération manuelle dans les paramètres avancés) et Installation de l’addon (type de lien et affichage Direct, Compact ou Détaillé en sélecteurs segmentés avec un seul aperçu, QR code à la demande).",
+        "The button opens a side panel in three sections: Connection (two-step linking, profile, confirmed “Unlink”), Sync (state, last cycle, counters with a tooltip, Nuvio → Ether and Ether → Nuvio switches, manual fetch under advanced settings) and Add-on install (link type and Direct, Compact or Detailed display as segmented controls with a single preview, QR code on demand).",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-17-musique-plex-packs-sfr",
+    version: "0.2.37-remix.231.1",
     date: "2026-12-17",
     title: [
       "Musique Plex, packs StreamFusion et stabilité",
@@ -1115,8 +1131,8 @@ export const REMIX_UPDATES = [
     title: ["Recommandations et synchronisation Ether", "Recommendations and Ether sync"],
     items: [
       [
-        "Nuvio : chaque spectateur peut relier son profil Nuvio (Profil › Connexion et appareils › Nuvio). La reprise et l'historique se synchronisent dans les deux sens (toutes les 5 minutes, réglable), et le lien Stremio du spectateur s'installe dans Nuvio en un clic. L'addon Ether déclare aussi les ressources Stremio « player » et « library » : Nuvio TV (1.2.0-beta.2 ou plus) y signale la lecture, la liste de suivi et les titres vus.",
-        "Nuvio: each viewer can link their Nuvio profile (Profile › Sign-in & devices › Nuvio). Resume points and history sync both ways (every 5 minutes, adjustable), and the viewer's Stremio link installs into Nuvio in one click. The Ether addon also declares the Stremio “player” and “library” resources: Nuvio TV (1.2.0-beta.2 or later) reports playback, watchlist and watched titles through them.",
+        "Nuvio : chaque spectateur peut relier son profil Nuvio (Profil › Connexion et appareils › Accès et appareils › Connecter des applications). La reprise et l'historique se synchronisent dans les deux sens (toutes les 5 minutes, réglable), et le lien Stremio du spectateur s'installe dans Nuvio en un clic. L'addon Ether déclare aussi les ressources Stremio « player » et « library » : Nuvio TV (1.2.0-beta.2 ou plus) y signale la lecture, la liste de suivi et les titres vus.",
+        "Nuvio: each viewer can link their Nuvio profile (Profile › Sign-in & devices › Access & devices › Connect apps). Resume points and history sync both ways (every 5 minutes, adjustable), and the viewer's Stremio link installs into Nuvio in one click. The Ether addon also declares the Stremio “player” and “library” resources: Nuvio TV (1.2.0-beta.2 or later) reports playback, watchlist and watched titles through them.",
       ],
       [
         "Stremio : deux liens au choix par profil. « Avec les catalogues du profil » publie aussi une rangée par collection des bibliothèques Remix accordées (contrôle parental et langue respectés) ; « Uniquement les fichiers » ne publie aucun catalogue et ne sert qu’à lire. Les liens déjà installés gagnent les catalogues Remix.",

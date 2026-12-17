@@ -201,7 +201,7 @@ Turn access on under **Console → Apps**. Each viewer finds their links and app
 
 **Stremio** — Personal addon; requires an HTTPS address. Two links per profile: with catalogues (Movies, Shows and one row per collection of the granted Remix libraries) or files only (playback only). Display (Direct, Compact, Detailed) and number of versions per quality (4K, 1080p, 720p) set per link: the Auto stream then the best ranked releases of each quality.
 
-**Nuvio** — Per-viewer link (Profile › Sign-in & devices › Nuvio): code sign-in, Nuvio profile choice, resume points and history synced both ways (Nuvio → Ether every 5 minutes, adjustable; Ether → Nuvio when a playback stops or a title is marked watched), one-click install of the viewer's Stremio link in Nuvio. The addon also declares the Stremio `player` and `library` resources for Nuvio TV 1.2.0-beta.2 or later. An account's history is kept in full: parental controls only apply to playback, not to the import.
+**Nuvio** — Per-viewer link (Profile › Sign-in & devices › Access & devices › Connect apps › Nuvio: row with logo, status and profile, Connect/Configure button opening a side panel): code sign-in, Nuvio profile choice, resume points and history synced both ways (Nuvio → Ether every 5 minutes, adjustable; Ether → Nuvio when a playback stops or a title is marked watched), one-click install of the viewer's Stremio link in Nuvio. The addon also declares the Stremio `player` and `library` resources for Nuvio TV 1.2.0-beta.2 or later. An account's history is kept in full: parental controls only apply to playback, not to the import.
 
 ### Plugin libraries
 

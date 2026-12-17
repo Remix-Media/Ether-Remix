@@ -219,7 +219,7 @@ Torrent, XDCC, FTP/SFTP, aMule and slskd connectors are off by default. **Priori
 | **Silo** | Desktop, mobile and TV clients. |
 | **Vela** | The server installs the signed web client compatible with the Ether version integrated into Remix. |
 | **Stremio** | Personal HTTPS addon, with catalogues or files only; version and quality choices. |
-| **Nuvio** | Per-viewer linking, Stremio link installation, two-way resume and history synchronization. |
+| **Nuvio** | Per-viewer linking (**Connect apps** row, side panel in two steps: sign-in then profile), Stremio link installation, two-way resume and history synchronization. |
 | **WebDAV** | Infuse, VLC, Kodi and rclone. |
 | **IPTV / local network** | M3U, XMLTV, Xtream and DLNA, depending on enabled access. |
 | **Subsonic** | Naviamp, Symfonium, Feishin, Supersonic, DSub and other compatible music clients. |

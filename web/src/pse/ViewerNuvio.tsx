@@ -1,9 +1,10 @@
-import { Button, SettingsSection, Spinner, toast } from "@braedonsaunders/appkit-ui";
+import { Badge, Button, Select, Spinner, Switch, Tooltip, toast } from "@braedonsaunders/appkit-ui";
+import { Info, Unlink } from "lucide-react";
 import { useEffect, useState } from "react";
-import { SettingsRow } from "../components/SettingsRow";
+import { ActionMenu } from "../components/ActionMenu";
 import { getLocale } from "../i18n";
 import { apiFetch, errorMessage } from "../lib/api";
-import { useAsync } from "../lib/hooks";
+import type { AsyncState } from "../lib/hooks";
 import {
   DEFAULT_STREMIO_OPTIONS,
   StremioLinkChoice,
@@ -13,9 +14,10 @@ import {
 } from "./StremioLinkChoice";
 
 /**
- * Carte Nuvio d'un spectateur (Connexion et appareils), sous Trakt : liaison à
- * un profil Nuvio, reprise et historique synchronisés dans les deux sens, et
- * installation du lien Stremio du spectateur dans Nuvio
+ * Contenu Nuvio d'un spectateur, affiché dans le panneau latéral de la ligne
+ * Nuvio de « Connecter des applications » (NuvioAppRow) : liaison en deux
+ * étapes (connexion, choix du profil), reprise et historique synchronisés dans
+ * les deux sens, installation du lien Stremio du spectateur dans Nuvio
  * (internal/pse/nuvio). Voir docs/pse/FORK.fr.md.
  */
 
@@ -45,7 +47,8 @@ export type NuvioStatus = {
 };
 type Connection = StremioLinks & { url: string };
 
-const api = (id: number, tail = "") => `/pse/viewers/${id}/nuvio${tail}`;
+export const nuvioApi = (id: number, tail = "") => `/pse/viewers/${id}/nuvio${tail}`;
+const api = nuvioApi;
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
 /** Seul un lien nuvio.tv en https est proposé à l'ouverture. */
@@ -68,10 +71,57 @@ function when(ts: number): string {
   return new Date(ts * 1000).toLocaleString(getLocale());
 }
 
-export function ViewerNuvio({ viewerId }: { viewerId: number }) {
-  const status = useAsync((signal) => apiFetch<NuvioStatus>(api(viewerId), { signal }), [viewerId]);
+/** « il y a 5 min » ; la date complète reste en infobulle. */
+function ago(ts: number): string {
+  const diff = ts - Date.now() / 1000;
+  const rtf = new Intl.RelativeTimeFormat(getLocale(), { numeric: "auto" });
+  const abs = Math.abs(diff);
+  if (abs < 60) return rtf.format(0, "second");
+  if (abs < 3600) return rtf.format(Math.round(diff / 60), "minute");
+  if (abs < 86400) return rtf.format(Math.round(diff / 3600), "hour");
+  return rtf.format(Math.round(diff / 86400), "day");
+}
+
+function Stat({ value, label, hint }: { value: number | null; label: string; hint?: string }) {
+  const body = (
+    <>
+      <div className="text-base font-semibold text-fg tabular-nums">{value ?? "–"}</div>
+      <div className="flex items-center justify-center gap-1 text-xs text-fg-muted">
+        {label}
+        {hint ? <Info size={12} aria-hidden="true" /> : null}
+      </div>
+    </>
+  );
+  return hint ? (
+    <Tooltip content={hint} className="w-64 max-w-xs whitespace-normal">
+      <button
+        type="button"
+        aria-label={`${label} : ${value ?? "–"}. ${hint}`}
+        className="w-full rounded-lg bg-bg-subtle px-3 py-2 text-center"
+      >
+        {body}
+      </button>
+    </Tooltip>
+  ) : (
+    <div className="rounded-lg bg-bg-subtle px-3 py-2 text-center">{body}</div>
+  );
+}
+
+/**
+ * `status` : état Nuvio du spectateur, détenu par la ligne de l'application
+ * (NuvioAppRow) pour qu'elle et le panneau lisent et modifient la même copie ;
+ */
+export function ViewerNuvio({
+  viewerId,
+  status,
+}: {
+  viewerId: number;
+  status: AsyncState<NuvioStatus>;
+}) {
   const [login, setLogin] = useState<Login | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [showQr, setShowQr] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);
   const [profile, setProfile] = useState<number | null>(null);
   const [pull, setPull] = useState<boolean | null>(null);
@@ -151,6 +201,7 @@ export function ViewerNuvio({ viewerId }: { viewerId: number }) {
           }),
         });
         status.setData(next);
+        setConfirming(false);
         setProfile(null);
         setPull(null);
         setPush(null);
@@ -221,13 +272,11 @@ export function ViewerNuvio({ viewerId }: { viewerId: number }) {
       L("Installation dans Nuvio impossible", "Could not install in Nuvio"),
     );
 
-  if (status.error) {
+  if (status.error && !st) {
     return (
-      <SettingsSection title="Nuvio">
-        <p role="alert" className="text-sm text-fg-muted">
-          {L("Nuvio est indisponible.", "Nuvio is unavailable.")}
-        </p>
-      </SettingsSection>
+      <p role="alert" className="text-sm text-fg-muted">
+        {L("Nuvio est indisponible.", "Nuvio is unavailable.")}
+      </p>
     );
   }
   if (!st) {
@@ -240,203 +289,314 @@ export function ViewerNuvio({ viewerId }: { viewerId: number }) {
 
   const webUrl = safeNuvioUrl(login?.webUrl);
   const profiles = st.profiles ?? [];
+  const step = !st.linked ? 1 : !chosen ? 2 : 3;
+  const synced = Boolean(link?.lastCycle);
+  const failed = Boolean(link?.lastError);
+  const paused = Boolean(link) && !(pull ?? link?.pull) && !(push ?? link?.push);
+  const profileSelect = (
+    <Select
+      aria-label={L("Profil Nuvio", "Nuvio profile")}
+      className="w-full sm:w-56"
+      triggerClassName="text-base"
+      placeholder={L("Choisir un profil", "Choose a profile")}
+      disabled={busy || profiles.length === 0}
+      value={String(profile ?? (chosen ? link?.profileIndex : "") ?? "")}
+      onChange={(e) => {
+        if (e.currentTarget.value === "") return; // jamais de profil implicite
+        const index = Number(e.currentTarget.value);
+        setProfile(index);
+        void save({ profile: index });
+      }}
+    >
+      {profiles.map((p) => (
+        <option key={p.profileIndex} value={p.profileIndex}>
+          {p.name || `${L("Profil", "Profile")} ${p.profileIndex}`}
+        </option>
+      ))}
+    </Select>
+  );
+
+  const directions = [
+    {
+      key: "pull",
+      label: "Nuvio → Ether",
+      hint: L(
+        "Reprend la progression et les titres vus.",
+        "Brings in progress and watched titles.",
+      ),
+      on: pull ?? link?.pull ?? true,
+      set: (v: boolean) => {
+        setPull(v);
+        void save({ pull: v });
+      },
+    },
+    {
+      key: "push",
+      label: "Ether → Nuvio",
+      hint: L(
+        "Envoie les lectures arrêtées et les titres vus ailleurs.",
+        "Sends stopped playbacks and titles watched elsewhere.",
+      ),
+      on: push ?? link?.push ?? true,
+      set: (v: boolean) => {
+        setPush(v);
+        void save({ push: v });
+      },
+    },
+  ];
+  const syncState = failed
+    ? {
+        badge: <Badge variant="destructive">{L("Erreur", "Error")}</Badge>,
+        text: null,
+      }
+    : paused
+      ? {
+          badge: <Badge variant="secondary">{L("Désactivée", "Off")}</Badge>,
+          text: L(
+            "Les deux sens sont désactivés : rien n'est échangé.",
+            "Both directions are off: nothing is exchanged.",
+          ),
+        }
+      : synced
+        ? {
+            badge: <Badge variant="success">{L("À jour", "Up to date")}</Badge>,
+            text: null,
+          }
+        : {
+            badge: (
+              <Badge variant="info">{L("Premier cycle à venir", "First cycle pending")}</Badge>
+            ),
+            text: L(
+              "Le premier cycle démarre automatiquement.",
+              "The first cycle starts automatically.",
+            ),
+          };
+
+  const head = (id: string, title: string, right?: React.ReactNode) => (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 id={id} className="text-sm font-semibold text-fg">
+        {title}
+      </h3>
+      {right}
+    </div>
+  );
 
   return (
-    <SettingsSection
-      title="Nuvio"
-      description={L(
-        "Synchronise la reprise et l'historique de ce spectateur avec un profil Nuvio.",
-        "Syncs this viewer's resume points and history with a Nuvio profile.",
-      )}
-    >
-      {!st.linked ? (
-        <>
-          <SettingsRow
-            title={L("Connexion", "Connection")}
-            description={L("Non relié", "Not linked")}
-            control={
-              <Button variant="outline" disabled={busy} onClick={() => void start()}>
+    <div className="divide-y divide-border *:py-4 *:first:pt-0 *:last:pb-0">
+      <section aria-labelledby="nuvio-conn" className="space-y-3">
+        {head(
+          "nuvio-conn",
+          L("Connexion", "Connection"),
+          step === 1 ? (
+            <Badge variant="secondary">{L("Non relié", "Not linked")}</Badge>
+          ) : step === 2 ? (
+            <Badge variant="warning">{L("Profil à choisir", "Pick a profile")}</Badge>
+          ) : (
+            <Badge variant="success">{L("Connecté", "Connected")}</Badge>
+          ),
+        )}
+        {step === 1 ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm text-fg-muted">
+                {L("Aucun compte Nuvio relié", "No Nuvio account linked")}
+              </span>
+              <Button disabled={busy} onClick={() => void start()}>
                 {L("Relier", "Link")}
               </Button>
-            }
-          />
-          {login ? (
-            <div className="space-y-3 rounded-xl border border-border bg-bg-subtle p-5">
-              <p className="text-xs font-medium tracking-wide text-fg-muted uppercase">
-                {L("Code de connexion", "Sign-in code")}
-              </p>
-              <code className="font-mono text-2xl font-semibold tracking-[0.2em] text-fg">
-                {login.code}
-              </code>
-              <p className="text-sm text-fg">
-                {L("Approuvez la connexion sur ", "Approve the sign-in on ")}
-                {webUrl ? (
-                  <a
-                    href={webUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-medium text-primary hover:underline"
-                  >
-                    {webUrl}
-                  </a>
-                ) : (
-                  "nuvio.tv/tv-login"
+            </div>
+            {login ? (
+              <div className="space-y-2 rounded-lg bg-bg-subtle p-3">
+                <p className="text-xs font-medium tracking-wide text-fg-muted uppercase">
+                  {L("Code de connexion", "Sign-in code")}
+                </p>
+                <code className="font-mono text-2xl font-semibold tracking-[0.2em] text-fg">
+                  {login.code}
+                </code>
+                <p className="text-sm text-fg">
+                  {L("Approuvez la connexion sur ", "Approve the sign-in on ")}
+                  {webUrl ? (
+                    <a
+                      href={webUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-primary hover:underline"
+                    >
+                      {webUrl}
+                    </a>
+                  ) : (
+                    "nuvio.tv/tv-login"
+                  )}
+                </p>
+                <div className="flex items-center gap-2 text-sm text-fg-muted" role="status">
+                  <Spinner size={14} label={L("En attente de Nuvio…", "Waiting for Nuvio…")} />
+                  <span>
+                    {L("En attente de l'approbation sur Nuvio…", "Waiting for approval on Nuvio…")}
+                  </span>
+                </div>
+              </div>
+            ) : null}
+            {outcome ? (
+              <p role="alert" className="text-sm text-fg-muted">
+                {L(
+                  "La connexion a expiré ou a été refusée. Relancez la liaison.",
+                  "The sign-in expired or was declined. Start the link again.",
                 )}
               </p>
-              <div className="flex items-center gap-2 text-sm text-fg-muted" role="status">
-                <Spinner size={14} label={L("En attente de Nuvio…", "Waiting for Nuvio…")} />
-                <span>
-                  {L("En attente de l'approbation sur Nuvio…", "Waiting for approval on Nuvio…")}
-                </span>
-              </div>
+            ) : null}
+          </>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm text-fg-muted">{L("Profil Nuvio", "Nuvio profile")}</span>
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              {profileSelect}
+              <ActionMenu
+                label={L("Actions Nuvio", "Nuvio actions")}
+                items={[
+                  {
+                    key: "unlink",
+                    label: L("Délier Nuvio…", "Unlink Nuvio…"),
+                    icon: Unlink,
+                    danger: true,
+                    disabled: busy,
+                    onSelect: () => setConfirming(true),
+                  },
+                ]}
+              />
             </div>
-          ) : null}
-          {outcome ? (
-            <p role="alert" className="text-sm text-fg-muted">
+          </div>
+        )}
+        {confirming ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-danger/5 px-3 py-2"
+          >
+            <p className="min-w-0 flex-1 basis-56 text-sm text-fg">
               {L(
-                "La connexion a expiré ou a été refusée. Relancez la liaison.",
-                "The sign-in expired or was declined. Start the link again.",
+                "Délier Nuvio ? Les jetons de ce spectateur sont effacés et la synchronisation s'arrête ; l'historique déjà importé reste.",
+                "Unlink Nuvio? This viewer's tokens are deleted and syncing stops; history already imported stays.",
               )}
             </p>
-          ) : null}
-        </>
-      ) : (
-        <>
-          <SettingsRow
-            title={L("Profil Nuvio", "Nuvio profile")}
-            description={
-              chosen
-                ? L(`Relié à « ${link?.profileName} »`, `Linked to “${link?.profileName}”`)
-                : L("Choisissez le profil à synchroniser.", "Choose the profile to sync.")
-            }
-            control={
-              <select
-                aria-label={L("Profil Nuvio", "Nuvio profile")}
-                className="rounded-md border border-border bg-transparent px-2 py-1"
-                disabled={busy || profiles.length === 0}
-                value={profile ?? (chosen ? link?.profileIndex : "") ?? ""}
-                onChange={(e) => {
-                  const index = Number(e.target.value);
-                  setProfile(index);
-                  void save({ profile: index });
+            <div className="flex gap-2">
+              <Button autoFocus size="sm" variant="outline" onClick={() => setConfirming(false)}>
+                {L("Annuler", "Cancel")}
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={busy}
+                onClick={() => {
+                  setConfirming(false);
+                  void unlink();
                 }}
               >
-                {!chosen ? <option value="">{L("— Choisir —", "— Choose —")}</option> : null}
-                {profiles.map((p) => (
-                  <option key={p.profileIndex} value={p.profileIndex}>
-                    {p.name || `${L("Profil", "Profile")} ${p.profileIndex}`}
-                  </option>
-                ))}
-              </select>
-            }
-          />
-          {chosen && link ? (
-            <>
-              <SettingsRow
-                title={L("Nuvio → Ether", "Nuvio → Ether")}
-                description={L(
-                  "Reprend la progression et les titres vus dans Nuvio.",
-                  "Brings Nuvio's progress and watched titles into Ether.",
+                {L("Délier", "Unlink")}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </section>
+      {step === 3 && link ? (
+        <>
+          <section aria-labelledby="nuvio-sync" className="space-y-3">
+            {head("nuvio-sync", L("Synchronisation", "Sync"), syncState.badge)}
+            {failed ? (
+              <p role="alert" className="text-sm text-danger">
+                {link.lastError}
+              </p>
+            ) : syncState.text ? (
+              <p className="text-sm text-fg-muted">{syncState.text}</p>
+            ) : null}
+            {synced ? (
+              <p className="text-sm text-fg-muted" title={when(link.lastCycle)}>
+                {L(`Dernier cycle ${ago(link.lastCycle)}`, `Last cycle ${ago(link.lastCycle)}`)}
+              </p>
+            ) : null}
+            <div className="grid grid-cols-3 gap-2">
+              <Stat value={synced ? link.imported : null} label={L("importés", "imported")} />
+              <Stat value={synced ? link.sent : null} label={L("envoyés", "sent")} />
+              <Stat
+                value={synced ? link.unknown : null}
+                label={L("non reconnus", "not recognised")}
+                hint={L(
+                  "Titres de Nuvio absents du catalogue d'Ether ou qui n'ont pas pu être appliqués (droits, erreur). Seul leur nombre est conservé.",
+                  "Nuvio titles missing from Ether's catalogue or that could not be applied (access, error). Only their count is kept.",
                 )}
-                control={
-                  <input
-                    type="checkbox"
-                    aria-label="Nuvio → Ether"
-                    checked={pull ?? link.pull}
-                    disabled={busy}
-                    onChange={(e) => {
-                      setPull(e.target.checked);
-                      void save({ pull: e.target.checked });
-                    }}
-                  />
-                }
               />
-              <SettingsRow
-                title={L("Ether → Nuvio", "Ether → Nuvio")}
-                description={L(
-                  "Envoie à Nuvio les lectures arrêtées et les titres vus dans les autres lecteurs.",
-                  "Sends stopped playbacks and watched titles from other players to Nuvio.",
+            </div>
+            <div className="divide-y divide-border">
+              {directions.map((d) => (
+                <div
+                  key={d.key}
+                  className="flex items-center justify-between gap-4 py-2 first:pt-0 last:pb-0"
+                >
+                  <label htmlFor={`nuvio-${d.key}`} className="min-w-0">
+                    <span className="block text-sm font-medium text-fg">{d.label}</span>
+                    <span className="block text-xs text-fg-muted">{d.hint}</span>
+                  </label>
+                  <Switch
+                    id={`nuvio-${d.key}`}
+                    aria-label={d.label}
+                    checked={d.on}
+                    disabled={busy}
+                    onChange={(e) => d.set(e.target.checked)}
+                  />
+                </div>
+              ))}
+            </div>
+            <details>
+              <summary className="cursor-pointer text-sm font-medium text-fg-muted hover:text-fg">
+                {L("Paramètres avancés", "Advanced settings")}
+              </summary>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
+                {link.pull ? null : (
+                  <p className="min-w-0 flex-1 basis-48 text-sm text-fg-muted">
+                    {L(
+                      "Activez « Nuvio → Ether » pour récupérer l'historique.",
+                      "Turn on “Nuvio → Ether” to fetch the history.",
+                    )}
+                  </p>
                 )}
-                control={
-                  <input
-                    type="checkbox"
-                    aria-label="Ether → Nuvio"
-                    checked={push ?? link.push}
-                    disabled={busy}
-                    onChange={(e) => {
-                      setPush(e.target.checked);
-                      void save({ push: e.target.checked });
-                    }}
-                  />
-                }
-              />
-              <SettingsRow
-                title={L("État", "Status")}
-                description={
-                  <span className="block space-y-1">
-                    <span className="block">
-                      {L("Dernier cycle", "Last cycle")} : {when(link.lastCycle)}
-                    </span>
-                    <span className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                      <span>
-                        <strong className="text-fg">{link.imported}</strong>{" "}
-                        {L("importés", "imported")}
-                      </span>
-                      <span>
-                        <strong className="text-fg">{link.sent}</strong> {L("envoyés", "sent")}
-                      </span>
-                      <span>
-                        <strong className="text-fg">{link.unknown}</strong>{" "}
-                        {L("non reconnus", "not recognised")}
-                      </span>
-                    </span>
-                    {!link.pull ? (
-                      <span className="block text-xs">
-                        {L(
-                          "Activez « Nuvio → Ether » pour récupérer l'historique.",
-                          "Turn on “Nuvio → Ether” to fetch the history.",
-                        )}
-                      </span>
-                    ) : null}
-                    {link.lastError ? (
-                      <span role="alert" className="block text-danger">
-                        {link.lastError}
-                      </span>
-                    ) : null}
-                  </span>
-                }
-                control={
+                <Button
+                  variant="outline"
+                  className="ml-auto"
+                  disabled={busy || !link.pull}
+                  onClick={() => void sync()}
+                >
+                  {L("Récupérer depuis Nuvio", "Fetch from Nuvio")}
+                </Button>
+              </div>
+            </details>
+          </section>
+          <section aria-labelledby="nuvio-install" className="space-y-3">
+            {head("nuvio-install", L("Installation de l'addon", "Add-on install"))}
+            {shown ? (
+              <>
+                <StremioLinkChoice
+                  compact
+                  connection={shown}
+                  filesOnly={filesOnly}
+                  onChange={setFilesOnly}
+                  options={options}
+                  onOptionsChange={setOptions}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button disabled={busy} onClick={() => void install()}>
+                    {L("Installer dans Nuvio", "Install in Nuvio")}
+                  </Button>
                   <Button
                     variant="outline"
-                    disabled={busy || !link.pull}
-                    onClick={() => void sync()}
+                    disabled={!shown.qr}
+                    aria-expanded={showQr && Boolean(shown.qr)}
+                    onClick={() => setShowQr((v) => !v)}
                   >
-                    {L("Récupérer depuis Nuvio", "Fetch from Nuvio")}
+                    {showQr && shown.qr
+                      ? L("Masquer le QR code", "Hide the QR code")
+                      : L("Afficher le QR code", "Show the QR code")}
                   </Button>
-                }
-              />
-              <SettingsRow
-                title={L("Lien Stremio", "Stremio link")}
-                description={L(
-                  "Installe Ether dans ce profil Nuvio avec le lien Stremio de ce spectateur.",
-                  "Installs Ether in this Nuvio profile using this viewer's Stremio link.",
-                )}
-                control={
-                  <Button variant="outline" disabled={busy} onClick={() => void prepareLink()}>
-                    {L("Préparer le lien", "Prepare the link")}
-                  </Button>
-                }
-              />
-              {shown ? (
-                <div className="space-y-4">
-                  <StremioLinkChoice
-                    connection={shown}
-                    filesOnly={filesOnly}
-                    onChange={setFilesOnly}
-                    options={options}
-                    onOptionsChange={setOptions}
-                  />
-                  {shown.qr ? (
+                </div>
+                {shown.qr ? (
+                  showQr ? (
                     <img
                       src={shown.qr}
                       alt={L("QR code du lien Stremio", "Stremio link QR code")}
@@ -444,28 +604,24 @@ export function ViewerNuvio({ viewerId }: { viewerId: number }) {
                       height={160}
                       className="rounded-md bg-white p-2"
                     />
-                  ) : null}
-                  <Button disabled={busy} onClick={() => void install()}>
-                    {L("Installer dans Nuvio", "Install in Nuvio")}
-                  </Button>
-                </div>
-              ) : null}
-            </>
-          ) : null}
-          <SettingsRow
-            title={L("Délier", "Unlink")}
-            description={L(
-              "Efface les jetons Nuvio de ce spectateur ; l'historique déjà importé reste.",
-              "Deletes this viewer's Nuvio tokens; history already imported stays.",
-            )}
-            control={
-              <Button variant="outline" disabled={busy} onClick={() => void unlink()}>
-                {L("Délier", "Unlink")}
+                  ) : null
+                ) : (
+                  <p className="text-xs text-fg-muted">
+                    {L(
+                      "Pas de QR code pour ce choix ; l'installation dans Nuvio fonctionne quand même.",
+                      "No QR code for this choice; installing in Nuvio still works.",
+                    )}
+                  </p>
+                )}
+              </>
+            ) : (
+              <Button disabled={busy} onClick={() => void prepareLink()}>
+                {L("Générer le lien Stremio", "Generate the Stremio link")}
               </Button>
-            }
-          />
+            )}
+          </section>
         </>
-      )}
-    </SettingsSection>
+      ) : null}
+    </div>
   );
 }

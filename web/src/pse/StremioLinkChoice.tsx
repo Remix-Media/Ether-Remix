@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { Segmented } from "../components/fields";
 import { getLocale } from "../i18n";
 
 const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
@@ -66,6 +67,55 @@ const SAMPLE_DETAILED = [
   "📁 Film.2160p.REMUX.DV.MULTI-FLUX.mkv",
 ].join("\n");
 
+function QuotaFields({
+  options,
+  onOptionsChange,
+}: {
+  options: StremioOptions;
+  onOptionsChange: (options: StremioOptions) => void;
+}) {
+  return (
+    <div className="space-y-1 text-sm">
+      <span className="block font-medium">
+        {L("Versions par qualité (0 = aucune)", "Versions per quality (0 = none)")}
+      </span>
+      <span className="flex flex-wrap gap-3">
+        {(
+          [
+            ["q2160", "4K"],
+            ["q1080", "1080p"],
+            ["q720", "720p"],
+          ] as const
+        ).map(([key, label]) => (
+          <label key={key} className="flex items-center gap-1">
+            <span>{label}</span>
+            <input
+              type="number"
+              min={0}
+              max={5}
+              aria-label={label}
+              value={options[key]}
+              onChange={(event) =>
+                onOptionsChange({
+                  ...options,
+                  [key]: clampQuota(Number(event.target.value)),
+                })
+              }
+              className="w-16 rounded-md border border-border bg-transparent px-2 py-1 text-base sm:text-sm"
+            />
+          </label>
+        ))}
+      </span>
+      <span className="block text-fg-muted">
+        {L(
+          "Le flux Auto vient toujours en premier, en plus de ces versions.",
+          "The Auto stream always comes first, on top of these versions.",
+        )}
+      </span>
+    </div>
+  );
+}
+
 // Deux liens Stremio pour un même profil : avec les catalogues de ses
 // bibliothèques, ou uniquement les fichiers (flux de lecture).
 export function StremioLinkChoice({
@@ -74,12 +124,15 @@ export function StremioLinkChoice({
   onChange,
   options = DEFAULT_STREMIO_OPTIONS,
   onOptionsChange,
+  compact = false,
 }: {
   connection: StremioLinks;
   filesOnly: boolean;
   onChange: (filesOnly: boolean) => void;
   options?: StremioOptions;
   onOptionsChange?: (options: StremioOptions) => void;
+  /** Sélecteurs segmentés et un seul aperçu (panneau Nuvio) au lieu des boutons radio décrits. */
+  compact?: boolean;
 }) {
   const name = useId();
   const formatName = useId();
@@ -125,6 +178,57 @@ export function StremioLinkChoice({
       SAMPLE_DETAILED,
     ],
   ];
+  if (compact) {
+    const current = formats.find(([value]) => value === options.format) ?? formats[0]!;
+    return (
+      <div className="min-w-0 space-y-3">
+        <div className="space-y-1">
+          <Segmented<"catalogue" | "files">
+            ariaLabel={L("Type de lien", "Link type")}
+            size="sm"
+            value={filesOnly ? "files" : "catalogue"}
+            onChange={(v) => onChange(v === "files")}
+            options={[
+              { value: "catalogue", label: L("Catalogues et lecture", "Catalogues and playback") },
+              { value: "files", label: L("Fichiers seuls", "Files only") },
+            ]}
+          />
+          <p className="text-xs text-fg-muted">
+            {filesOnly
+              ? L(
+                  "Aucun catalogue : Ether répond seulement à « Lire ».",
+                  "No catalogue: Ether only answers “Play”.",
+                )
+              : L(
+                  "Films, séries et rangées de ce profil, plus la lecture.",
+                  "This profile's movies, series and rows, plus playback.",
+                )}
+          </p>
+        </div>
+        {onOptionsChange && (
+          <div className="space-y-2">
+            <Segmented<StremioFormat>
+              ariaLabel={L("Affichage", "Display")}
+              size="sm"
+              value={options.format}
+              onChange={(format) => onOptionsChange({ ...options, format })}
+              options={formats.map(([value, label]) => ({ value, label }))}
+            />
+            <div className="rounded-md border border-border bg-surface-muted p-2 text-xs">
+              {current[3] ? (
+                <pre className="overflow-x-auto whitespace-pre-wrap">{current[3]}</pre>
+              ) : (
+                <p className="text-fg-muted">{current[2]}</p>
+              )}
+            </div>
+            {options.format !== "direct" && (
+              <QuotaFields options={options} onOptionsChange={onOptionsChange} />
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="min-w-0 space-y-4">
       <fieldset className="min-w-0 space-y-2">
@@ -169,44 +273,7 @@ export function StremioLinkChoice({
             </label>
           ))}
           {options.format !== "direct" && (
-            <div className="space-y-1 text-sm">
-              <span className="block font-medium">
-                {L("Versions par qualité (0 = aucune)", "Versions per quality (0 = none)")}
-              </span>
-              <span className="flex flex-wrap gap-3">
-                {(
-                  [
-                    ["q2160", "4K"],
-                    ["q1080", "1080p"],
-                    ["q720", "720p"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <label key={key} className="flex items-center gap-1">
-                    <span>{label}</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={5}
-                      aria-label={label}
-                      value={options[key]}
-                      onChange={(event) =>
-                        onOptionsChange({
-                          ...options,
-                          [key]: clampQuota(Number(event.target.value)),
-                        })
-                      }
-                      className="w-16 rounded-md border border-border bg-transparent px-2 py-1"
-                    />
-                  </label>
-                ))}
-              </span>
-              <span className="block text-fg-muted">
-                {L(
-                  "Le flux Auto vient toujours en premier, en plus de ces versions.",
-                  "The Auto stream always comes first, on top of these versions.",
-                )}
-              </span>
-            </div>
+            <QuotaFields options={options} onOptionsChange={onOptionsChange} />
           )}
         </fieldset>
       )}

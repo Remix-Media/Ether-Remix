@@ -2,6 +2,7 @@
 
 ## Ether-Remix — 2026-12-17
 
+- Nuvio rejoint Plex, Jellyfin et Stremio dans « Connecter des applications » (profil d’un spectateur › Connexion et appareils › Accès et appareils), avec son logo, son statut et le profil lié. Un panneau latéral réunit la liaison en deux étapes, la synchronisation (état, dernier cycle, compteurs, interrupteurs), l’installation d’Ether dans Nuvio (type de lien, affichage Direct, Compact ou Détaillé, QR code à la demande) et « Délier » avec confirmation. Aucune action requise : la liaison existante est conservée.
 - Plex affiche les artistes similaires, les titres populaires et, selon les données disponibles, une fiche enrichie pour les artistes Deezer. Les pistes des singles et EP sans position sont numérotées dans l’ordre (#344).
 - Avec Deezer Premium et une ARL active, OpenDeezer peut demander le FLAC et revenir au MP3 si nécessaire. Activez `PSE_MUSIC_OPENDEEZER_FLAC` pour utiliser cette option, désactivée par défaut (#344).
 - StreamFusion Reborn indexe aussi les séries disponibles uniquement sous forme de pack de première saison. Remix associe les épisodes aux fichiers numérotés du pack (#344).

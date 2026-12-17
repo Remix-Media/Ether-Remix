@@ -659,8 +659,8 @@ export function RemixWizard() {
               <div className="space-y-2">
                 <p>
                   {L(
-                    "Dans le profil du spectateur, Connexion et appareils → Nuvio, liez son compte et installez son lien Stremio dans Nuvio. La reprise et l’historique se synchronisent dans les deux sens ; cette liaison est distincte des addons utilisés comme sources.",
-                    "In the viewer profile, Sign-in & devices → Nuvio, link their account and install their Stremio link in Nuvio. Resume and history sync both ways; this link is separate from add-ons used as sources.",
+                    "Dans le profil du spectateur, Connexion et appareils → Accès et appareils → Connecter des applications → Nuvio, liez son compte et installez son lien Stremio dans Nuvio. La reprise et l’historique se synchronisent dans les deux sens ; cette liaison est distincte des addons utilisés comme sources.",
+                    "In the viewer profile, Sign-in & devices → Access & devices → Connect apps → Nuvio, link their account and install their Stremio link in Nuvio. Resume and history sync both ways; this link is separate from add-ons used as sources.",
                   )}
                 </p>
                 <SettingsLink to="/viewers">

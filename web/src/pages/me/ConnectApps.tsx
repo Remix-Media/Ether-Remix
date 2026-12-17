@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"; // PSE-HOOK: ligne Nuvio dans Connecter des applications — voir docs/pse/FORK.fr.md
 import { ConsoleImage } from "../../components/ConsoleImage";
 import { CopyButton } from "../../components/CopyButton";
 import { Drawer } from "../../components/Drawer";
@@ -56,7 +57,14 @@ function isSafeLogo(logo?: string): logo is string {
   return typeof logo === "string" && /^(https?:|data:image\/|\/)/.test(logo);
 }
 
-export function ConnectApps(props: { base: string; token: string; manageLogins?: boolean }) {
+export function ConnectApps(props: {
+  // PSE-HOOK: ligne Nuvio dans Connecter des applications — voir docs/pse/FORK.fr.md
+  base: string; // PSE-HOOK: ligne Nuvio dans Connecter des applications — voir docs/pse/FORK.fr.md
+  token: string; // PSE-HOOK: ligne Nuvio dans Connecter des applications — voir docs/pse/FORK.fr.md
+  manageLogins?: boolean; // PSE-HOOK: ligne Nuvio dans Connecter des applications — voir docs/pse/FORK.fr.md
+  extraRows?: ReactNode; // PSE-HOOK: ligne Nuvio dans Connecter des applications — voir docs/pse/FORK.fr.md
+}) {
+  // PSE-HOOK: ligne Nuvio dans Connecter des applications — voir docs/pse/FORK.fr.md
   // A secret belongs to one viewer, even if a mint finishes after navigation.
   return <ConnectAppsSession key={`${props.base}\u0000${props.token}`} {...props} />;
 }
@@ -65,10 +73,12 @@ function ConnectAppsSession({
   base,
   token,
   manageLogins = false,
+  extraRows, // PSE-HOOK: ligne Nuvio dans Connecter des applications — voir docs/pse/FORK.fr.md
 }: {
   base: string;
   token: string;
   manageLogins?: boolean;
+  extraRows?: ReactNode; // PSE-HOOK: ligne Nuvio dans Connecter des applications — voir docs/pse/FORK.fr.md
 }) {
   const [apps, setApps] = useState<string[]>([]);
   const [adapters, setAdapters] = useState<Record<string, AdapterMeta>>({});
@@ -190,7 +200,7 @@ function ConnectAppsSession({
       Boolean(names[id] || adapters[id] || id.startsWith("plugin:")) &&
       !(manageLogins && (id === "xtream" || adapters[id]?.auth === "query_credentials")),
   );
-  if (!visibleApps.length && !error) return null;
+  if (!visibleApps.length && !error && !extraRows) return null; // PSE-HOOK: ligne Nuvio dans Connecter des applications — voir docs/pse/FORK.fr.md
   return (
     <section className="space-y-3">
       <div className="space-y-1">
@@ -284,6 +294,8 @@ function ConnectAppsSession({
             ))}
           </li>
         ))}
+        {extraRows}
+        {/* PSE-HOOK: ligne Nuvio dans Connecter des applications — voir docs/pse/FORK.fr.md */}
       </ul>
       <Drawer
         open={!!connection}
@@ -321,7 +333,9 @@ function ConnectAppsSession({
                 token={token}
               />
             )}
-            {(shown?.qr ?? connection.qr) && <ConnectionQR key={(shown?.qr ?? connection.qr)} src={(shown?.qr ?? connection.qr)!} />}
+            {(shown?.qr ?? connection.qr) && (
+              <ConnectionQR key={shown?.qr ?? connection.qr} src={(shown?.qr ?? connection.qr)!} />
+            )}
             {connection.surface === "stremio" && (
               <a
                 className={buttonVariants({ variant: "outline" })}

@@ -22,6 +22,7 @@ import { t } from "../../i18n";
 import SignInMethods from "../me/SignInMethods";
 import { FavoritesMirror } from "../me/FavoritesMirror";
 import { ConnectApps } from "../me/ConnectApps";
+import { NuvioAppRow } from "../../pse/NuvioAppRow"; // PSE-HOOK: ligne Nuvio dans Connecter des applications — voir docs/pse/FORK.fr.md
 import { FavoriteEpisodeAlerts } from "../me/FavoriteEpisodeAlerts";
 import { NotInterested, type NotInterestedEntry } from "../me/NotInterested";
 import { getToken } from "../../lib/api";
@@ -353,7 +354,12 @@ export default function ViewerProfile() {
               }
               beforeDevices={
                 serverAccess ? (
-                  <ConnectApps base={`/viewers/${id}`} token={getToken()} manageLogins />
+                  <ConnectApps // PSE-HOOK: ligne Nuvio — voir docs/pse/FORK.fr.md
+                    base={`/viewers/${id}`} // PSE-HOOK: ligne Nuvio — voir docs/pse/FORK.fr.md
+                    token={getToken()} // PSE-HOOK: ligne Nuvio — voir docs/pse/FORK.fr.md
+                    manageLogins // PSE-HOOK: ligne Nuvio — voir docs/pse/FORK.fr.md
+                    extraRows={<NuvioAppRow viewerId={id} />} // PSE-HOOK: ligne Nuvio — voir docs/pse/FORK.fr.md
+                  /> // PSE-HOOK: ligne Nuvio — voir docs/pse/FORK.fr.md
                 ) : null
               }
             />
