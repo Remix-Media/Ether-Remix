@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,6 +13,39 @@ import (
 	"github.com/braedonsaunders/ether/internal/frontends/plex/model"
 	"github.com/braedonsaunders/ether/internal/store"
 )
+
+func TestPlexMusicArtistPhotoNested(t *testing.T) {
+	const ref = "f2bc007e9133c946ac3c3907ddc5d2ea"
+	const photo = "jpeg-artiste"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/images/artist/"+ref+"/", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(photo))
+	})
+	images := httptest.NewServer(mux)
+	t.Cleanup(images.Close)
+	src := NewDeezerSource(nil, images.Client())
+	src.Images = images.URL + "/images"
+	s := NewServer(Options{Source: src, Media: images.Client()})
+
+	target := "/library/metadata/" + psemKey(psemArtist, 27) + "/thumb/p" + ref
+	for depth := 0; depth <= 4; depth++ {
+		target = "/photo/:/transcode?width=284&height=284&format=jpeg&url=" + url.QueryEscape(target)
+		t.Run(strconv.Itoa(depth), func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, target, nil)
+			if !s.ServePlex(rec, req, 7, frontend.PSEMusicPlex{}) {
+				http.NotFound(rec, req)
+			}
+			if depth == 4 {
+				if rec.Code != http.StatusNotFound {
+					t.Fatalf("code = %d, attendu 404", rec.Code)
+				}
+			} else if rec.Code != http.StatusOK || rec.Body.String() != photo {
+				t.Fatalf("photo d'artiste : code = %d, corps = %q", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
 
 // Parcours d'un client Plex (Plexamp) dans la bibliothèque Musique.
 func TestPlexMusicLibrary(t *testing.T) {

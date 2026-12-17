@@ -813,12 +813,28 @@ func (q *psemReq) image(kind int, id int64, tag string, size int) {
 	http.Error(q.w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 }
 
+// psemPhotoPath déroule jusqu'à trois URL de transcodage imbriquées
+// par Plexamp sur Mac avant de renvoyer le chemin de l'image.
+func psemPhotoPath(raw string) string {
+	for depth := 0; ; depth++ {
+		u, err := url.Parse(raw)
+		if err != nil || u.Path == "" {
+			return raw
+		}
+		if depth == 3 || u.Path != "/photo/:/transcode" {
+			return u.Path
+		}
+		nested := u.Query().Get("url")
+		if nested == "" {
+			return u.Path
+		}
+		raw = nested
+	}
+}
+
 // photo traite /photo/:/transcode?url=/library/metadata/{rk}/thumb/{tag}.
 func (q *psemReq) photo(v url.Values) bool {
-	raw := v.Get("url")
-	if u, err := url.Parse(raw); err == nil && u.Path != "" {
-		raw = u.Path
-	}
+	raw := psemPhotoPath(v.Get("url"))
 	if m := psemPlaylistRe.FindStringSubmatch(raw); m != nil && strings.HasPrefix(raw, "/playlists/") {
 		kind, id, ok := psemParse(m[1])
 		if !ok || kind != psemPlaylist {
