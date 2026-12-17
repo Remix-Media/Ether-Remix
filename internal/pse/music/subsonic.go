@@ -40,6 +40,10 @@ type Options struct {
 	// Playlists : playlists importées de Deezer et Last.fm (facultatif).
 	Playlists *Playlists
 	Logger    *slog.Logger
+	// ArtistLanguage fournit la langue du catalogue pour les fiches Plex.
+	// Une fonction nil désactive l'enrichissement. ArtistARL est facultatif.
+	ArtistLanguage func() string
+	ArtistARL      string
 }
 
 // Server sert l'API Subsonic sous /rest/.
@@ -58,7 +62,8 @@ type Server struct {
 	searches *memo
 	lyrics   *lyricsClient
 	// fresh : « Nouveautés de vos artistes », par spectateur.
-	fresh freshCache
+	fresh      freshCache
+	artistMeta *artistInfoClient
 }
 
 // NewServer prépare le serveur Subsonic.
@@ -80,8 +85,12 @@ func NewServer(o Options) *Server {
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &Server{lyrics: newLyricsClient(), o: o, auth: newAuthCache(), clock: time.Now,
+	s := &Server{lyrics: newLyricsClient(), o: o, auth: newAuthCache(), clock: time.Now,
 		cache: newMemo(10*time.Minute, 2000), charts: newMemo(time.Hour, 16), discover: newMemo(discoverTTL, 1000), searches: newMemo(2*time.Minute, 500)}
+	if o.ArtistLanguage != nil {
+		s.artistMeta = newArtistInfoClient(o.ArtistARL, o.ArtistLanguage)
+	}
+	return s
 }
 
 type call struct {

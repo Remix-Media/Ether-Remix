@@ -62,6 +62,10 @@ func (a *App) newPSEMusic(cfg music.Settings) *music.Server {
 	}
 	a.ownedMedia()
 	rt := pseRuntimeOf(a)
+	var artistARL string
+	if cfg.OpenDeezer {
+		artistARL = cfg.OpenDeezerARL
+	}
 	return music.NewServer(music.Options{
 		Source:    &music.OwnedSource{Remote: cfg.NewSource(a.newPSEMusicDebrid()), DB: a.db, Local: rt.local, IB: rt.ib, Account: a.ibAccount},
 		Library:   music.NewLibrary(a.db),
@@ -74,6 +78,13 @@ func (a *App) newPSEMusic(cfg music.Settings) *music.Server {
 		Quality:   cfg.Quality,
 		LossyOnly: cfg.LossyOnly(),
 		Logger:    a.log.With("component", "pse-music"),
+		ArtistARL: artistARL,
+		ArtistLanguage: func() string {
+			if a.cfg == nil {
+				return ""
+			}
+			return a.cfg.Read().Catalog.Language
+		},
 	})
 }
 
