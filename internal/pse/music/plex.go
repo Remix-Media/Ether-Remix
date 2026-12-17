@@ -676,7 +676,23 @@ func (q *psemReq) metadata(segs []string) bool {
 			http.Error(q.w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 			return true
 		}
+		// Fiche détaillée d'un artiste : artistes proches (étiquettes
+		// Similar, et rangées Related si le client les demande).
+		if len(refs) == 1 && first.kind == psemArtist {
+			for _, a := range q.m.Similar(q.ctx(), first.id, 20) {
+				out[0].Similar = append(out[0].Similar, model.Tag{Tag: a.Name})
+			}
+			if v := q.r.URL.Query().Get("includeRelated"); v == "1" || strings.EqualFold(v, "true") {
+				if hubs := q.relatedHubList(first.kind, first.id); len(hubs) > 0 {
+					out[0].Related = &model.Related{Hub: hubs}
+				}
+			}
+		}
 		q.p.Write(q.w, q.r, q.container(out, ""))
+	case "related":
+		return q.relatedHubs(segs[0])
+	case "similar":
+		q.similarArtists(first.kind, first.id)
 	case "children":
 		var out []model.Metadata
 		mc := (*model.MediaContainer)(nil)

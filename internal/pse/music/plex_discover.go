@@ -84,23 +84,36 @@ func (q *psemReq) relatedHubs(key string) bool {
 	if !ok {
 		return false
 	}
-	artist := int64(0)
-	switch kind {
-	case psemArtist:
-		artist = id
-	case psemAlbum:
-		if a, _, err := q.m.o.Source.Album(q.ctx(), id); err == nil {
-			artist = a.Artist.ID
-		}
-	case psemTrack:
-		if t, err := q.m.o.Source.Track(q.ctx(), id); err == nil {
-			artist = t.Artist.ID
-		}
-	}
 	mc := psemContainer()
 	mc.LibrarySectionID = model.Ptr(pseMusicSection)
 	mc.LibrarySectionTitle = pseMusicTitle
 	mc.LibrarySectionUUID = pseMusicUUID
+	mc.Hub = q.relatedHubList(kind, id)
+	mc.Size = len(mc.Hub)
+	q.p.Write(q.w, q.r, mc)
+	return true
+}
+
+// relatedArtist renvoie l'artiste d'un artiste, d'un album ou d'un titre.
+func (q *psemReq) relatedArtist(kind int, id int64) int64 {
+	switch kind {
+	case psemArtist:
+		return id
+	case psemAlbum:
+		if a, _, err := q.m.o.Source.Album(q.ctx(), id); err == nil {
+			return a.Artist.ID
+		}
+	case psemTrack:
+		if t, err := q.m.o.Source.Track(q.ctx(), id); err == nil {
+			return t.Artist.ID
+		}
+	}
+	return 0
+}
+
+// relatedHubList : « Artistes similaires » et « Dans le même esprit ».
+func (q *psemReq) relatedHubList(kind int, id int64) []model.Hub {
+	artist := q.relatedArtist(kind, id)
 	var similar, radio []model.Metadata
 	for _, a := range q.m.Similar(q.ctx(), artist, 20) {
 		similar = append(similar, q.artistMD(a))
@@ -108,13 +121,21 @@ func (q *psemReq) relatedHubs(key string) bool {
 	for _, t := range q.m.Radio(q.ctx(), artist, 30) {
 		radio = append(radio, q.trackMD(t))
 	}
+	var hubs []model.Hub
 	if len(similar) > 0 {
-		mc.Hub = append(mc.Hub, psemHub("similar", "Artistes similaires", "artist", similar))
+		hubs = append(hubs, psemHub("similar", "Artistes similaires", "artist", similar))
 	}
 	if len(radio) > 0 {
-		mc.Hub = append(mc.Hub, psemHub("radio", "Dans le même esprit", "track", radio))
+		hubs = append(hubs, psemHub("radio", "Dans le même esprit", "track", radio))
 	}
-	mc.Size = len(mc.Hub)
-	q.p.Write(q.w, q.r, mc)
-	return true
+	return hubs
+}
+
+// similarArtists sert /library/metadata/{artiste}/similar.
+func (q *psemReq) similarArtists(kind int, id int64) {
+	var out []model.Metadata
+	for _, a := range q.m.Similar(q.ctx(), q.relatedArtist(kind, id), 20) {
+		out = append(out, q.artistMD(a))
+	}
+	q.p.Write(q.w, q.r, q.container(out, ""))
 }

@@ -56,6 +56,12 @@ func fakeDiscoverDeezer(t *testing.T) *httptest.Server {
 	mux.HandleFunc("/artist/5/top", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]any{"data": []any{tr(1, "Ta fête", 5, "Stromae")}})
 	})
+	mux.HandleFunc("/artist/5", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]any{"id": 5, "name": "Stromae"})
+	})
+	mux.HandleFunc("/artist/5/albums", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]any{"data": []any{map[string]any{"id": 1001, "title": "Racine carrée"}}})
+	})
 	mux.HandleFunc("/artist/5/radio", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]any{"data": []any{tr(781, "Basique", 78, "Orelsan")}})
 	})
@@ -184,7 +190,7 @@ func TestDiscovery(t *testing.T) {
 		}
 		_, _ = w.Write(b)
 	}}
-	plex := func(target string, want ...string) {
+	plex := func(target string, want ...string) string {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		if !s.ServePlex(rec, httptest.NewRequest("GET", target, nil), viewer, env) || rec.Code != 200 {
@@ -195,11 +201,21 @@ func TestDiscovery(t *testing.T) {
 				t.Fatalf("%s sans %q : %s", target, w, rec.Body.String())
 			}
 		}
+		return rec.Body.String()
 	}
 	sec := "/library/sections/5053"
 	plex(sec, `title="Par style"`)
 	plex(sec+"/genre", `title="Rap/Hip Hop"`)
 	plex(sec+"/all?type=9&genre=116", `title="Album rap"`)
 	plex("/hubs/sections/5053", `title="Découvertes · Ether-Remix"`, `title="Top France · Deezer"`)
-	plex("/hubs/metadata/"+psemKey(psemArtist, 5)+"/related", `title="Artistes similaires"`, `title="Angèle"`)
+	artist := "/library/metadata/" + psemKey(psemArtist, 5)
+	hubs := plex("/hubs/metadata/"+psemKey(psemArtist, 5)+"/related", `title="Artistes similaires"`, `title="Angèle"`, `title="Dans le même esprit"`)
+	if got := plex(artist + "/related?includeAugmentations=1&includeExternalMetadata=1&includeMeta=1"); got != hubs {
+		t.Fatalf("rangées de la fiche différentes de celles des hubs : %s", got)
+	}
+	plex(artist+"/similar", `title="Angèle"`, `title="Orelsan"`)
+	plex(artist+"?includeRelated=1", `<Similar tag="Angèle"`, `<Related>`, `title="Dans le même esprit"`)
+	if body := plex(artist, `<Similar tag="Angèle"`); strings.Contains(body, "<Related") {
+		t.Fatalf("Related sans includeRelated : %s", body)
+	}
 }
