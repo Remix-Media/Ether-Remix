@@ -13,11 +13,12 @@ func TestSFRCandidatesEpisodeAndPacks(t *testing.T) {
 		{Hash: strings.Repeat("b", 40), Name: "Show.S02.FRENCH.1080p", Seasons: "[2]", Episodes: "[]"},
 		{Hash: strings.Repeat("c", 40), Name: "Show.S01E03.FRENCH.1080p", Seasons: "[1]", Episodes: "[3]"},
 		{Hash: strings.Repeat("d", 40), Name: "Show.S02E04.FRENCH.1080p", Seasons: "[2]", Episodes: "[4]"},
+		{Hash: strings.Repeat("e", 40), Name: "Show.S02.FRENCH.2160p", Seasons: "[2]", Episodes: "null"},
 		{Hash: "bad", Name: "Show.S02E03.FRENCH.1080p"},
 	}
 	rows = append(rows, rows[0])
 	got := sfrCandidates(rows, core.SearchRequest{Type: core.TypeEpisode, Season: 2, Episode: 3})
-	if len(got) != 2 {
+	if len(got) != 3 {
 		t.Fatalf("episode/pack candidates: %+v", got)
 	}
 	for _, r := range got {

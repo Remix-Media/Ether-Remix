@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,11 +13,28 @@ import (
 )
 
 type sfrFake struct {
-	rows      []sfrRow
-	since     []int64
-	asked     [][]int64
-	titlesErr error
-	onTitles  func()
+	rows          []sfrRow
+	since         []int64
+	asked         [][]int64
+	titlesErr     error
+	onTitles      func()
+	packReads     []string
+	packsFailFrom string
+}
+
+func (f *sfrFake) packs(_ context.Context, after string, _ bool, limit int) ([]sfrRow, error) {
+	f.packReads = append(f.packReads, after)
+	if f.packsFailFrom != "" && after == f.packsFailFrom {
+		return nil, errors.New("page indisponible")
+	}
+	var out []sfrRow
+	for _, r := range f.rows {
+		if r.ID > after && r.Media == "tv" && slices.Equal(sfrNumbers(r.Seasons), []int{1}) &&
+			len(sfrNumbers(r.Episodes)) == 0 && len(out) < limit {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 func (f *sfrFake) close() {}
@@ -181,27 +199,135 @@ func TestSFRCheckedTitleWaitsForRecheck(t *testing.T) {
 	}
 }
 
-func TestSFRCatchUpKeepsFirstEpisodeOnly(t *testing.T) {
+func TestSFRCatchUpKeepsFirstEpisodeAndSeasonPack(t *testing.T) {
 	e := newFreshEnv(t)
 	show := core.ShowKey(9)
 	sfrCatalog(t, e, "show", show)
 	fake := &sfrFake{rows: []sfrRow{
 		{ID: "a", Name: "Serie.S02E03.MULTi.1080p.WEB.x264-GRP", Hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Media: "tv", TMDB: 9, Stamp: 1, Seasons: "[2]", Episodes: "[3]"},
-		{ID: "b", Name: "Serie.S01E01.MULTi.1080p.WEB.x264-GRP", Hash: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Media: "tv", TMDB: 9, Stamp: 1, Seasons: "[1]", Episodes: "[1]"},
+		{ID: "b", Name: "Serie.2020.S01E01.MULTi.1080p.WEB.x264-GRP", Hash: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Media: "tv", TMDB: 9, Stamp: 1, Seasons: "[1]", Episodes: "[1]"},
 		{ID: "c", Name: "Serie.S01.MULTi.1080p.WEB.x264-GRP", Hash: "cccccccccccccccccccccccccccccccccccccccc", Media: "tv", TMDB: 9, Stamp: 1, Seasons: "[1]"},
 		{ID: "d", Name: "Serie.S01E02.MULTi.1080p.WEB.x264-GRP", Hash: "dddddddddddddddddddddddddddddddddddddddd", Media: "tv", TMDB: 9, Stamp: 1, Seasons: "[1]", Episodes: "[2]"},
+		{ID: "e", Name: "Autre.S01.FRENCH.1080p", Hash: strings.Repeat("e", 40), Media: "tv", TMDB: 9, Seasons: "[1]"},
+		{ID: "f", Name: "Serie.S02.FRENCH.1080p", Hash: strings.Repeat("f", 40), Media: "tv", TMDB: 9, Seasons: "[1]"},
+		{ID: "g", Name: "Serie.S01.FRENCH.1080p", Hash: strings.Repeat("1", 40), Media: "tv", TMDB: 9, Seasons: "[2]"},
+		{ID: "h", Name: "Serie.S01-S02.FRENCH.1080p", Hash: strings.Repeat("2", 40), Media: "tv", TMDB: 9, Seasons: "[1,2]"},
+		{ID: "i", Name: "Serie.S01.FRENCH.1080p", Hash: strings.Repeat("3", 40), Media: "tv", TMDB: 9, Seasons: "[1]", Episodes: "[1]"},
 	}}
+	var remembered []core.Release
+	e.s.d.Remember = func(_ context.Context, _ core.RatingKey, rs []core.Release) {
+		remembered = append(remembered, rs...)
+	}
 	// Le passage incrémental ne voit rien : seul le rattrapage importe.
 	if err := e.s.sfrCatchUp(e.ctx, fake, SFRSettings{}); err != nil {
 		t.Fatal(err)
 	}
 	rels, err := e.s.st.Releases(e.ctx, show, Filter{})
-	if err != nil || len(rels) != 1 {
+	if err != nil || len(rels) != 2 {
 		t.Fatalf("releases %v %v", rels, err)
 	}
+	want := map[string]int{fake.rows[1].Name: 1, fake.rows[2].Name: 0}
 	for _, r := range rels {
-		if r.Season != 1 || r.Episode != 1 {
+		if ep, ok := want[r.Name]; !ok || r.TitleKey != show || r.Season != 1 || r.Episode != ep {
 			t.Fatalf("release %+v", r)
+		}
+	}
+	if len(remembered) != 1 || remembered[0].Name != fake.rows[1].Name {
+		t.Fatalf("références conservées : %+v", remembered)
+	}
+	// Le même hash, présenté ensuite comme pack, garde sa portée initiale.
+	reclassified := fake.rows[2]
+	reclassified.Hash = fake.rows[1].Hash
+	if _, err := e.s.sfrSave(e.ctx, append(fake.rows, reclassified)); err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := e.s.st.Releases(e.ctx, show, Filter{})
+	if err != nil || !slices.EqualFunc(rels, replayed, func(a, b Release) bool {
+		return a.ID == b.ID && a.Name == b.Name && a.Season == b.Season && a.Episode == b.Episode && a.FirstSeen.Equal(b.FirstSeen)
+	}) {
+		t.Fatalf("rejeu : %v %v", replayed, err)
+	}
+	report, err := AuditAssociations(e.ctx, e.s.st.db, nil, false)
+	if err != nil || report.Sources["pse_releases:"+sfrName]["confirmed"] != 2 {
+		t.Fatalf("audit du pack sans année : %+v %v", report, err)
+	}
+}
+
+func TestSFRPackOnlyMeetsCatalogueThresholdUntilCacheExpires(t *testing.T) {
+	e := newFreshEnv(t)
+	key := core.ShowKey(42)
+	sfrCatalog(t, e, "show", key)
+	t.Cleanup(OverridePlayable(NewPlayable(2, "lang=fr;min=1080;cached=1", false)))
+	rows := []sfrRow{
+		{ID: "a", TMDB: 42, Media: "tv", Seasons: "[1]", Episodes: "[]", Hash: strings.Repeat("a", 40), Name: "Serie.S01.FRENCH.1080p.WEB"},
+		{ID: "b", TMDB: 42, Media: "tv", Seasons: "[1]", Episodes: "null", Hash: strings.Repeat("b", 40), Name: "Serie.S01.FRENCH.2160p.WEB"},
+	}
+	for i := range rows {
+		rows[i].Cached = []string{"realdebrid"}
+		rows[i].CacheUntil = e.now.Add(time.Duration(i+1) * time.Minute).Unix()
+	}
+	fake := &sfrFake{rows: rows}
+	if err := e.s.sfrCycle(e.ctx, sfrUse(e, fake)); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.s.st.LoadSFRStatus(e.ctx); st.Titles != 1 || st.Releases != 2 {
+		t.Fatalf("série indexée uniquement par ses packs : %+v", st)
+	}
+	clause, args := Playable().PlayableSQL("key", false)
+	for _, want := range []bool{true, false} {
+		var got bool
+		err := e.s.st.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM catalog_titles WHERE `+clause+`) `, args...).Scan(&got)
+		if err != nil || got != want {
+			t.Fatalf("catalogue visible = %v, attendu %v (%v)", got, want, err)
+		}
+		e.now = e.now.Add(time.Minute)
+		if err := e.s.expireSFRCache(e.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSFRBackfillsHistoricalPacksForAlreadyIndexedShows(t *testing.T) {
+	e := newFreshEnv(t)
+	key := core.ShowKey(42)
+	sfrCatalog(t, e, "show", key)
+	individual := sfrRow{ID: "a", Name: "Serie.S01E01.FRENCH.1080p", Hash: strings.Repeat("a", 40), TMDB: 42, Media: "tv", Seasons: "[1]", Episodes: "[1]", Stamp: 1}
+	historical := sfrRow{ID: "z", Name: "Serie.S01.FRENCH.1080p", Hash: strings.Repeat("b", 40), TMDB: 42, Media: "tv", Seasons: "[1]", Stamp: 1}
+	known := sfrRow{ID: "b", Name: "Serie.S01.FRENCH.2160p", Hash: strings.Repeat("c", 40), TMDB: 42, Media: "tv", Seasons: "[1]", Stamp: 1}
+	older := known
+	older.Name = "Serie.S01.FRENCH.720p"
+	fake := &sfrFake{rows: []sfrRow{individual, older}}
+	for i := range sfrPage - 1 {
+		fake.rows = append(fake.rows, sfrRow{ID: fmt.Sprintf("p%04d", i), TMDB: 404, Media: "tv", Seasons: "[1]", Stamp: 1})
+	}
+	pageEnd := fake.rows[len(fake.rows)-1].ID
+	fake.rows = append(fake.rows, historical)
+	fake.packsFailFrom = pageEnd
+	cfg := sfrUse(e, fake)
+	if _, err := e.s.sfrSave(e.ctx, []sfrRow{individual, known}); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]string{"sfr_sig": sfrSignature(cfg), "sfr_cursor": "1000000"} {
+		if err := e.s.st.sfrSet(e.ctx, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.s.sfrCycle(e.ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	fake.packsFailFrom = ""
+	for range 2 {
+		if err := e.s.sfrCycle(e.ctx, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rs, err := e.s.st.Releases(e.ctx, key, Filter{})
+	if err != nil || len(rs) != 3 || len(fake.asked) != 0 || !slices.Equal(fake.packReads, []string{"", pageEnd, pageEnd}) {
+		t.Fatalf("rejeu historique : releases %v, lectures %v, rattrapage %v, erreur %v", rs, fake.packReads, fake.asked, err)
+	}
+	for _, row := range []sfrRow{individual, known, historical} {
+		if !slices.ContainsFunc(rs, func(r Release) bool { return r.Name == row.Name }) {
+			t.Fatalf("release manquante après le rejeu : %s", row.Name)
 		}
 	}
 }

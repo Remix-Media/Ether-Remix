@@ -138,9 +138,9 @@ func AuditAssociations(ctx context.Context, db *sql.DB, open func(string) (strin
 		}
 		var after int64
 		for {
-			query := `SELECT rowid,title_key,0,0,source_id,'',payload FROM pse_release_library WHERE rowid>? ORDER BY rowid LIMIT 500`
+			query := `SELECT rowid,title_key,0,0,source_id,'','',payload FROM pse_release_library WHERE rowid>? ORDER BY rowid LIMIT 500`
 			if table == "pse_releases" {
-				query = `SELECT rowid,title_key,season,episode,source_id,source_name,name FROM pse_releases WHERE rowid>? ORDER BY rowid LIMIT 500`
+				query = `SELECT rowid,title_key,season,episode,source_id,source_name,protocol,name FROM pse_releases WHERE rowid>? ORDER BY rowid LIMIT 500`
 			}
 			rows, e := db.QueryContext(ctx, query, after)
 			if e != nil {
@@ -157,8 +157,8 @@ func AuditAssociations(ctx context.Context, db *sql.DB, open func(string) (strin
 				var id int64
 				var key core.RatingKey
 				var season, episode int
-				var source, label, raw string
-				if e = rows.Scan(&id, &key, &season, &episode, &source, &label, &raw); e != nil {
+				var source, label, protocol, raw string
+				if e = rows.Scan(&id, &key, &season, &episode, &source, &label, &protocol, &raw); e != nil {
 					break
 				}
 				after = id
@@ -175,6 +175,14 @@ func AuditAssociations(ctx context.Context, db *sql.DB, open func(string) (strin
 						reason = "invalid_descriptor"
 					}
 					label = rel.Indexer
+				} else if source == SFRSourceID && protocol == core.ProtocolTorrent && q.Type == core.TypeShow && season == 1 && episode == 0 {
+					if sfrSeasonOnePackName(releaseparse.Parse(raw)) {
+						// The importer matched the SFR TMDB to this catalogue key.
+						// Metadata rows retain the key, without the reported TMDB.
+						rel.TitleIDs.TMDB = q.IDs.TMDB
+					} else {
+						reason = "episode_conflict"
+					}
 				}
 				if reason == "" {
 					if !known {

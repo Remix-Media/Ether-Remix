@@ -99,6 +99,7 @@ type sfrRow struct {
 type sfrReader interface {
 	page(ctx context.Context, after string, since int64, private bool, limit int) ([]sfrRow, error)
 	titles(ctx context.Context, ids []int64, after string, private bool, limit int) ([]sfrRow, error)
+	packs(ctx context.Context, after string, private bool, limit int) ([]sfrRow, error)
 	close()
 }
 
@@ -315,6 +316,10 @@ ON CONFLICT(title_key) DO UPDATE SET checked_at=excluded.checked_at`, int64(t.Ke
 
 // sfrSave enregistre une page et renvoie le nombre de releases gardées.
 func (s *Service) sfrSave(ctx context.Context, rows []sfrRow) (int, error) {
+	return s.sfrSaveRows(ctx, rows, false)
+}
+
+func (s *Service) sfrSaveRows(ctx context.Context, rows []sfrRow, packsOnly bool) (int, error) {
 	ids := map[core.MediaType][]int64{}
 	for _, r := range rows {
 		typ := core.TypeMovie
@@ -351,11 +356,8 @@ func (s *Service) sfrSave(ctx context.Context, rows []sfrRow) (int, error) {
 	}
 	now := s.d.Now()
 	batch := make([]Release, 0, len(rows))
-	type target struct {
-		key core.RatingKey
-		typ core.MediaType
-	}
-	found := map[target]int{}
+	found := map[core.RatingKey]bool{}
+	savedIDs := map[string]bool{}
 	references := map[core.RatingKey][]core.Release{}
 	for _, r := range rows {
 		typ, season, episode := core.TypeMovie, 0, 0
@@ -378,14 +380,50 @@ func (s *Service) sfrSave(ctx context.Context, rows []sfrRow) (int, error) {
 			rel.StreamURL, rel.StreamDebrid = r.AlkoURL, "alldebrid"
 			rel.ID, rel.Protocol, rel.Indexer = "sfr-alko:"+r.ID, core.ProtocolHTTP, "StreamFusion Reborn (Alkodiques)"
 		}
+		pack := typ == core.TypeShow && rel.Protocol == core.ProtocolTorrent && sfrSeasonOnePack(r, rel.Info)
+		if packsOnly && !pack {
+			continue
+		}
+		if pack {
+			episode = 0
+		}
 		request, known := AssociationRequest(requests, key, season, episode)
 		if !known || releaseparse.AssociationReason(request, rel) != "" || releaseparse.ReferenceReason(rel) != "" {
 			continue
 		}
-		saved := FromCore(core.Title{Key: key, Type: typ}, season, episode, SFRSourceID, rel, r.Cached)
+		title := core.Title{Key: key, Type: typ}
+		saved := FromCore(title, season, episode, SFRSourceID, rel, r.Cached)
+		if typ == core.TypeShow && rel.Protocol == core.ProtocolTorrent {
+			// A correction to SFR numbering must not count the same hash
+			// both as a season pack and as S01E01.
+			otherEpisode := 0
+			if pack {
+				otherEpisode = 1
+			}
+			otherID := FromCore(title, season, otherEpisode, SFRSourceID, rel, nil).ID
+			if savedIDs[otherID] {
+				continue
+			}
+			var otherExists, alreadySaved bool
+			if err := s.st.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pse_releases WHERE id=?),
+EXISTS(SELECT 1 FROM pse_releases WHERE id=?)`, otherID, saved.ID).Scan(&otherExists, &alreadySaved); err != nil {
+				return 0, err
+			}
+			if otherExists {
+				continue
+			}
+			if packsOnly && alreadySaved {
+				// Recompute availability if a previous attempt saved the pack
+				// but stopped before updating the catalogue.
+				found[key] = true
+				continue
+			}
+		}
 		saved.CacheUntil = r.CacheUntil
 		batch = append(batch, saved)
-		if s.d.Remember != nil && LibraryEnabled() {
+		savedIDs[saved.ID] = true
+		// Season packs are resolved by the episode-specific SFR search.
+		if !pack && s.d.Remember != nil && LibraryEnabled() {
 			request := core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{TMDB: r.TMDB}, Season: season, Episode: episode}
 			referenceKey := key
 			if typ == core.TypeShow {
@@ -400,11 +438,11 @@ func (s *Service) sfrSave(ctx context.Context, rows []sfrRow) (int, error) {
 			}
 			references[referenceKey] = append(references[referenceKey], rs...)
 		}
-		found[target{key, typ}]++
+		found[key] = true
 	}
 	touched := make([]core.RatingKey, 0, len(found))
-	for t := range found {
-		touched = append(touched, t.key)
+	for key := range found {
+		touched = append(touched, key)
 	}
 	if err := publishBatch(ctx, s.st, s.d.Remember, now, batch, references, touched); err != nil {
 		return 0, err
@@ -476,7 +514,7 @@ func (s *Service) sfrForget(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return s.st.sfrSet(ctx, sfrPackProgress, "done")
 }
 
 // sfrAlkoPostgres : lire les Alkodiques par PostgreSQL. Ignoré quand la source
@@ -667,6 +705,12 @@ func (s *Service) sfrCycle(ctx context.Context, cfg SFRSettings) error {
 			return ctx.Err()
 		}
 		s.d.Logger.Warn("pse streamfusion catch-up failed", "err", err)
+	}
+	if err := s.sfrBackfillPacks(ctx, reader, cfg); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		s.d.Logger.Warn("pse streamfusion pack backfill failed", "err", err)
 	}
 	// Source Alkodiques par l'API active : mêmes fichiers (mêmes playback_id),
 	// lus par internal/pse/alko ; ce chemin PostgreSQL est ignoré.
