@@ -147,7 +147,7 @@ func (s *Service) readPluginList(parent context.Context, sig string, sp core.Col
 	defer cancel()
 	res, err := s.evaluate(ctx, sp, evalOptions{seed: sig, persist: true})
 	var keys []core.RatingKey
-	if res != nil {
+	if res != nil { // PSE-HOOK: ne pas lire le résultat d’une évaluation en échec (#341) — voir docs/pse/FORK.fr.md
 		keys = res.keys
 	}
 	if len(keys) > listRowLimit {

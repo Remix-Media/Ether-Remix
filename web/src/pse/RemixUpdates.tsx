@@ -29,7 +29,10 @@ export const REMIX_UPDATES = [
     id: "2026-12-17-musique-plex-packs-sfr",
     version: "current",
     date: "2026-12-17",
-    title: ["Musique Plex, packs StreamFusion et stabilité", "Plex music, StreamFusion packs and stability"],
+    title: [
+      "Musique Plex, packs StreamFusion et stabilité",
+      "Plex music, StreamFusion packs and stability",
+    ],
     items: [
       [
         "Musique Plex : les titres d’un single ou d’un EP sont numérotés dans l’ordre au lieu d’afficher 0.",
@@ -40,19 +43,19 @@ export const REMIX_UPDATES = [
         "Artist page in Plex Web: “Similar artists” and “In the same spirit” are shown, and popular tracks appear above the albums.",
       ],
       [
-        "La fiche d’un artiste affiche une biographie, des genres, un pays et une image de fond (Deezer, Wikipédia, Wikidata, MusicBrainz), gardés 24 heures. Chaque source est facultative.",
-        "An artist’s page shows a biography, genres, a country and a background image (Deezer, Wikipedia, Wikidata, MusicBrainz), cached for 24 hours. Each source is optional.",
+        "Pour les artistes Deezer, la fiche affiche, selon les données disponibles, une biographie, des genres, un pays et une image de fond (Deezer, Wikipédia, Wikidata, MusicBrainz), gardés 24 heures. Chaque source est facultative.",
+        "For Deezer artists, the page shows, depending on available data, a biography, genres, a country and a background image (Deezer, Wikipedia, Wikidata, MusicBrainz), cached for 24 hours. Each source is optional.",
       ],
       [
         "Plexamp sur Mac : la photo ronde de l’artiste s’affiche de nouveau.",
         "Plexamp on Mac: the round artist photo shows up again.",
       ],
       [
-        "OpenDeezer peut lire en FLAC avec un abonnement Premium (réglage PSE_MUSIC_OPENDEEZER_FLAC, désactivé par défaut). Si le titre ou le compte n’a pas le FLAC, la lecture se fait en MP3.",
+        "OpenDeezer (avec son ARL) peut lire en FLAC avec un abonnement Premium (réglage PSE_MUSIC_OPENDEEZER_FLAC, désactivé par défaut). Si le titre ou le compte n’a pas le FLAC, la lecture se fait en MP3.",
         "OpenDeezer can play FLAC with a Premium subscription (setting PSE_MUSIC_OPENDEEZER_FLAC, off by default). If the track or the account has no FLAC, playback falls back to MP3.",
       ],
       [
-        "Base StreamFusion Reborn : une série qui n’existe qu’en pack de saison 1 est désormais indexée, comme l’annonce la documentation. Les packs multi-saisons ou partiels restent écartés, et chaque épisode lit le bon fichier du pack.",
+        "Base StreamFusion Reborn : une série qui n’existe qu’en pack de la seule saison 1 est désormais indexée, comme l’annonce la documentation. Les packs multi-saisons ou partiels restent écartés, et chaque épisode lit le bon fichier du pack.",
         "StreamFusion Reborn database: a series that only exists as a season 1 pack is now indexed, as the documentation says. Multi-season or partial packs stay excluded, and each episode plays the right file of the pack.",
       ],
       [

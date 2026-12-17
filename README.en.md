@@ -91,8 +91,9 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 ### <img src="docs/assets/icons/vinyl.svg" width="24" height="24" alt=""> Listen, explore and create playlists
 
 - **Your music together**: the Deezer catalogue, local files and iBroadcast accounts, depending on configured sources.
-- **Plexamp** sees remote tracks as MP3 when only OpenDeezer or Audius is enabled. The waveform stays flat. With a Deezer Premium subscription, `PSE_MUSIC_OPENDEEZER_FLAC` enables FLAC. [Compatibility and limits](docs/pse/MUSIC-FLOWS.en.md#plexamp).
-- An artist page shows similar artists, popular tracks and an enriched profile (biography, genres, country, background image).
+- **Plexamp** sees remote tracks as MP3 when only OpenDeezer or Audius is enabled. The waveform stays flat. With a Deezer Premium subscription and an active OpenDeezer source (with its ARL), `PSE_MUSIC_OPENDEEZER_FLAC` enables FLAC; the announced format still follows `PSE_MUSIC_QUALITY`. [Compatibility and limits](docs/pse/MUSIC-FLOWS.en.md#plexamp).
+- An artist page shows similar artists, popular tracks and, for Deezer artists, an enriched profile based on available data (biography, genres, country, background image, in the catalogue language).
+- Series that only exist as a season 1 pack in the StreamFusion Reborn database are indexed; a crash when loading a plugin list is fixed.
 - **Discovery**: genres, country charts, new releases and similar artists; optional AudioMuse and Digarr recommendations.
 - **Personal playlists**: Deezer, Spotify, ListenBrainz and CSV/XSPF imports; scheduled syncs and mixes per viewer.
 - **Subsonic access**: named credentials per viewer, individual revocation and Naviamp-compatible portraits. [Settings and compatibility](docs/pse/SUBSONIC-RADIO-SONIC.en.md).
