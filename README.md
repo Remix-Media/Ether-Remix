@@ -92,7 +92,8 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 ### <img src="docs/assets/icons/vinyl.svg" width="24" height="24" alt=""> Écouter, explorer et créer des playlists
 
 - **Votre musique au même endroit** : catalogue Deezer, fichiers locaux et comptes iBroadcast, selon les sources configurées.
-- Les pistes distantes sont annoncées en MP3 dans **Plexamp** quand seuls OpenDeezer ou Audius sont actifs. La forme d’onde reste plate. [Compatibilité et limites](docs/pse/MUSIC-FLOWS.fr.md#plexamp).
+- Les pistes distantes sont annoncées en MP3 dans **Plexamp** quand seuls OpenDeezer ou Audius sont actifs. La forme d’onde reste plate. Avec un abonnement Deezer Premium, `PSE_MUSIC_OPENDEEZER_FLAC` permet le FLAC. [Compatibilité et limites](docs/pse/MUSIC-FLOWS.fr.md#plexamp).
+- La page d’un artiste affiche ses artistes similaires, ses titres populaires et une fiche enrichie (biographie, genres, pays, image de fond).
 - **Découvertes** : genres, tops par pays, nouveautés et artistes similaires ; recommandations AudioMuse et Digarr facultatives.
 - **Playlists personnelles** : imports Deezer, Spotify, ListenBrainz, CSV/XSPF ; synchronisations et mixes programmés par spectateur.
 - **Accès Subsonic** : identifiants nommés par spectateur, révocation individuelle et portraits compatibles avec Naviamp. [Réglages et compatibilité](docs/pse/SUBSONIC-RADIO-SONIC.fr.md).

@@ -38,4 +38,4 @@ Pour les recommandations d’artistes et d’albums d’un service externe, cons
 
 Les éléments de chaque file utilisent des identifiants signés sur 32 bits. La limite est d’un million de titres par file. Au-delà, le serveur renvoie HTTP 413. Pour les pistes musicales, `levels` fournit des niveaux constants de −20, sans analyse du signal. Le paramètre `subsample` vaut 128 par défaut et ne dépasse pas 4 096.
 
-Avec OpenDeezer et/ou Audius comme seules sources, le format distant par défaut est MP3 (`audio/mpeg`). Les fichiers locaux conservent leur format connu. Les configurations mixtes conservent le réglage de qualité.
+Avec OpenDeezer et/ou Audius comme seules sources, le format distant par défaut est MP3 (`audio/mpeg`), sauf si `PSE_MUSIC_OPENDEEZER_FLAC` est activé. Les fichiers locaux conservent leur format connu. Les configurations mixtes conservent le réglage de qualité.
