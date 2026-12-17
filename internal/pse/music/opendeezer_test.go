@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -58,6 +59,7 @@ type mockDeezerServer struct {
 	plain    []byte
 	cipher   []byte
 	premium  bool // le compte annonce web_hq
+	lossless bool // le compte annonce web_lossless
 	preview  bool // pas de flux complet : aperçu seulement
 	cutOnce  atomic.Bool
 	cutAt    int
@@ -100,7 +102,7 @@ func (f *mockDeezerServer) handle(w http.ResponseWriter, r *http.Request) {
 				fmt.Fprint(w, `{"error":[],"results":{"checkForm":"","USER":{"USER_ID":0}}}`)
 				return
 			}
-			fmt.Fprintf(w, `{"error":[],"results":{"checkForm":"api","USER":{"USER_ID":42,"BLOG_NAME":"Test","OPTIONS":{"license_token":"lic","web_hq":%v}},"OFFERS":[]}}`, f.premium)
+			fmt.Fprintf(w, `{"error":[],"results":{"checkForm":"api","USER":{"USER_ID":42,"BLOG_NAME":"Test","OPTIONS":{"license_token":"lic","web_hq":%v,"web_lossless":%v}},"OFFERS":[]}}`, f.premium, f.lossless)
 		case "song.getData":
 			fmt.Fprint(w, `{"error":[],"results":{"TRACK_TOKEN":"tt","GAIN":"-6.5"}}`)
 		case "log.listen":
@@ -117,10 +119,14 @@ func (f *mockDeezerServer) handle(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_ = json.Unmarshal(body, &req)
+		format := "MP3_128"
 		f.mu.Lock()
 		for _, m := range req.Media {
 			for _, ft := range m.Formats {
 				f.formats = append(f.formats, ft.Format)
+				if ft.Format == "FLAC" && f.lossless {
+					format = "FLAC"
+				}
 			}
 		}
 		f.mu.Unlock()
@@ -128,7 +134,7 @@ func (f *mockDeezerServer) handle(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `{"data":[{"errors":[{"code":2002,"message":"Track not entitled"}]}]}`)
 			return
 		}
-		fmt.Fprintf(w, `{"data":[{"media":[{"format":"MP3_128","sources":[{"url":"https://cdn.deezer.test/full.mp3"}]}]}]}`)
+		fmt.Fprintf(w, `{"data":[{"media":[{"format":%q,"sources":[{"url":"https://cdn.deezer.test/full"}]}]}]}`, format)
 	case strings.HasPrefix(host, "api.deezer.com"):
 		fmt.Fprint(w, `{"preview":"https://cdn.deezer.test/preview.mp3"}`)
 	case strings.HasPrefix(host, "cdn.deezer.test"):
@@ -179,6 +185,62 @@ func TestOpenDeezerEncryptionHelperMatchesSDK(t *testing.T) {
 	got, err := dz.DecryptBytes("77", odEncrypt(t, "77", plain))
 	if err != nil || !bytes.Equal(got, plain) {
 		t.Fatal("le chiffrement de test ne correspond pas au SDK")
+	}
+}
+
+func TestOpenDeezerFLACSetting(t *testing.T) {
+	for _, tc := range []struct {
+		name, setting, order, mime string
+		lossless, lossyOnly        bool
+	}{
+		{"défaut", "", "last", "audio/mpeg", true, true},
+		{"FLAC en priorité", "on", "first", "audio/flac", true, false},
+		{"FLAC en secours", "on", "last", "audio/flac", true, false},
+		{"compte gratuit", "on", "last", "audio/mpeg", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("PSE_MUSIC_OPENDEEZER", "on")
+			t.Setenv("PSE_MUSIC_OPENDEEZER_ARL", odARL)
+			t.Setenv("PSE_MUSIC_OPENDEEZER_ORDER", tc.order)
+			t.Setenv("PSE_MUSIC_OPENDEEZER_FLAC", tc.setting)
+			cfg := LoadSettings()
+			if got := cfg.LossyOnly(); got != tc.lossyOnly {
+				t.Errorf("LossyOnly() = %v, attendu %v", got, tc.lossyOnly)
+			}
+
+			f := newMockDeezer(t, "7", 200_000)
+			f.premium, f.lossless = tc.lossless, tc.lossless
+			playback := cfg.NewSource(nil).(*DeezerSource).Streams
+			diagnosis, _ := chain(cfg, nil, nil)
+			for _, entry := range []struct {
+				name string
+				r    Resolver
+			}{
+				{"lecture", playback},
+				{"diagnostic", diagnosis[0].r},
+			} {
+				f.mu.Lock()
+				f.formats = nil
+				f.mu.Unlock()
+				stream, err := entry.r.Resolve(WithCachedOnly(t.Context()), Track{ID: 7})
+				if err != nil {
+					t.Fatalf("%s : %v", entry.name, err)
+				}
+				reader, _, err := stream.Open()
+				if err != nil {
+					t.Fatalf("%s : %v", entry.name, err)
+				}
+				reader.Close()
+				if stream.Mime != tc.mime {
+					t.Errorf("%s : MIME %q, attendu %q", entry.name, stream.Mime, tc.mime)
+				}
+				f.mu.Lock()
+				if slices.Contains(f.formats, "FLAC") != (tc.mime == "audio/flac") {
+					t.Errorf("%s : formats demandés %v, MIME attendu %q", entry.name, f.formats, tc.mime)
+				}
+				f.mu.Unlock()
+			}
+		})
 	}
 }
 

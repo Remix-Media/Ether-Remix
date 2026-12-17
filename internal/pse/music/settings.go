@@ -31,9 +31,10 @@ type Settings struct {
 	// OpenDeezer : lecture directe avec la session Deezer (ARL) du
 	// compte de l'administrateur. Désactivé par défaut ; OpenDeezerOrder :
 	// "last" (secours après les autres sources, défaut) ou "first".
-	OpenDeezer      bool
-	OpenDeezerARL   string
-	OpenDeezerOrder string
+	OpenDeezer         bool
+	OpenDeezerARL      string
+	OpenDeezerOrder    string
+	OpenDeezerLossless bool // Demande le FLAC pour les comptes Deezer compatibles.
 }
 
 // TorrentSource est la source « client torrent » de Remix.
@@ -41,6 +42,9 @@ const TorrentSource = "torrent"
 
 // LossyOnly indique que tous les fournisseurs distants actifs servent du MP3.
 func (s Settings) LossyOnly() bool {
+	if s.openDeezerEnabled() && s.OpenDeezerLossless {
+		return false
+	}
 	if !s.audiusEnabled() && !s.openDeezerEnabled() {
 		return false
 	}
@@ -79,20 +83,21 @@ func (s Settings) Mode() string {
 // LoadSettings lit l'environnement.
 func LoadSettings() Settings {
 	s := Settings{
-		Peers:           peerclient.Load("amule").Enabled || peerclient.Load("slskd").Enabled,
-		EclipseURLs:     strings.Join(ParseEclipseURLs(pseenv.Get("PSE_MUSIC_ECLIPSE_URL")), " "),
-		HiFiURL:         strings.TrimSpace(pseenv.Get("PSE_MUSIC_HIFI_URL")),
-		Quality:         strings.ToUpper(strings.TrimSpace(pseenv.Get("PSE_MUSIC_QUALITY"))),
-		CoverBase:       strings.TrimSpace(pseenv.Get("PSE_MUSIC_COVERS_URL")),
-		Audius:          strings.ToLower(strings.TrimSpace(pseenv.Get("PSE_MUSIC_AUDIUS"))),
-		Debrid:          on(pseenv.Get("PSE_MUSIC_ALLDEBRID")),
-		OpenDeezer:      on(pseenv.Get("PSE_MUSIC_OPENDEEZER")),
-		OpenDeezerARL:   strings.TrimSpace(pseenv.Get("PSE_MUSIC_OPENDEEZER_ARL")),
-		OpenDeezerOrder: strings.ToLower(strings.TrimSpace(pseenv.Get("PSE_MUSIC_OPENDEEZER_ORDER"))),
-		RealDebrid:      on(pseenv.Get("PSE_MUSIC_REALDEBRID")),
-		DMMURL:          pseenv.Get("PSE_MUSIC_DMM_URL"),
-		DMM:             on(pseenv.Get("PSE_MUSIC_DMM")),
-		TorBox:          on(pseenv.Get("PSE_MUSIC_TORBOX")),
+		Peers:              peerclient.Load("amule").Enabled || peerclient.Load("slskd").Enabled,
+		EclipseURLs:        strings.Join(ParseEclipseURLs(pseenv.Get("PSE_MUSIC_ECLIPSE_URL")), " "),
+		HiFiURL:            strings.TrimSpace(pseenv.Get("PSE_MUSIC_HIFI_URL")),
+		Quality:            strings.ToUpper(strings.TrimSpace(pseenv.Get("PSE_MUSIC_QUALITY"))),
+		CoverBase:          strings.TrimSpace(pseenv.Get("PSE_MUSIC_COVERS_URL")),
+		Audius:             strings.ToLower(strings.TrimSpace(pseenv.Get("PSE_MUSIC_AUDIUS"))),
+		Debrid:             on(pseenv.Get("PSE_MUSIC_ALLDEBRID")),
+		OpenDeezer:         on(pseenv.Get("PSE_MUSIC_OPENDEEZER")),
+		OpenDeezerARL:      strings.TrimSpace(pseenv.Get("PSE_MUSIC_OPENDEEZER_ARL")),
+		OpenDeezerOrder:    strings.ToLower(strings.TrimSpace(pseenv.Get("PSE_MUSIC_OPENDEEZER_ORDER"))),
+		OpenDeezerLossless: on(pseenv.Get("PSE_MUSIC_OPENDEEZER_FLAC")),
+		RealDebrid:         on(pseenv.Get("PSE_MUSIC_REALDEBRID")),
+		DMMURL:             pseenv.Get("PSE_MUSIC_DMM_URL"),
+		DMM:                on(pseenv.Get("PSE_MUSIC_DMM")),
+		TorBox:             on(pseenv.Get("PSE_MUSIC_TORBOX")),
 		Torrent: on(pseenv.Get("PSE_TORRENT")) && strings.TrimSpace(pseenv.Get("PSE_TORRENT_URL")) != "" &&
 			!off(pseenv.Get("PSE_TORRENT_MUSIC")),
 	}
@@ -122,7 +127,7 @@ func (s Settings) NewSource(debrid DebridSources) Source {
 	case "debrid", "eclipse", "alldebrid", "eclipse+alldebrid", "audius", "opendeezer":
 		var rs Resolvers
 		if s.openDeezerEnabled() && s.OpenDeezerOrder == "first" {
-			rs = append(rs, NewOpenDeezer(s.OpenDeezerARL, nil))
+			rs = append(rs, NewOpenDeezerQuality(s.OpenDeezerARL, nil, s.OpenDeezerLossless))
 		}
 		if s.Audius == "first" {
 			rs = append(rs, NewAudius(nil))
@@ -139,7 +144,7 @@ func (s Settings) NewSource(debrid DebridSources) Source {
 			rs = append(rs, NewAudius(nil))
 		}
 		if s.openDeezerEnabled() && s.OpenDeezerOrder != "first" {
-			rs = append(rs, NewOpenDeezer(s.OpenDeezerARL, nil))
+			rs = append(rs, NewOpenDeezerQuality(s.OpenDeezerARL, nil, s.OpenDeezerLossless))
 		}
 		return NewDeezerSource(rs, nil)
 	case "hifi":

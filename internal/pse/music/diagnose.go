@@ -115,7 +115,7 @@ func chain(cfg Settings, debrid DebridSources, hc *http.Client) ([]namedResolver
 		plan = append(plan, PlanEntry{Name: name, Kind: kind, Reason: reason})
 	}
 	if cfg.openDeezerEnabled() && cfg.OpenDeezerOrder == "first" {
-		add(namedResolver{"OpenDeezer", "opendeezer", NewOpenDeezer(cfg.OpenDeezerARL, nil)})
+		add(namedResolver{"OpenDeezer", "opendeezer", NewOpenDeezerQuality(cfg.OpenDeezerARL, nil, cfg.OpenDeezerLossless)})
 	}
 	if cfg.Audius == "first" {
 		add(namedResolver{"Audius", "audius", NewAudius(hc)})
@@ -170,7 +170,7 @@ func chain(cfg Settings, debrid DebridSources, hc *http.Client) ([]namedResolver
 		off("Audius", "audius", "Désactivé")
 	}
 	if cfg.openDeezerEnabled() && cfg.OpenDeezerOrder != "first" {
-		add(namedResolver{"OpenDeezer", "opendeezer", NewOpenDeezer(cfg.OpenDeezerARL, nil)})
+		add(namedResolver{"OpenDeezer", "opendeezer", NewOpenDeezerQuality(cfg.OpenDeezerARL, nil, cfg.OpenDeezerLossless)})
 	}
 	switch {
 	case !cfg.OpenDeezer:

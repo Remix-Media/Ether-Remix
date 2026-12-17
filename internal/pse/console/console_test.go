@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -110,6 +111,27 @@ func TestConsoleGetPut(t *testing.T) {
 	code, _ = do(t, h, "PUT", "/", `{"values":{"PSE_FRENCH_COUNTRIES":null}}`)
 	if code != 200 || pseenv.Get("PSE_FRENCH_COUNTRIES") != "FR,BE" || pseenv.Source("PSE_FRENCH_COUNTRIES") != "env" {
 		t.Fatalf("réinitialisation: %d %q", code, pseenv.Get("PSE_FRENCH_COUNTRIES"))
+	}
+}
+
+func TestConsoleOpenDeezerFLACToggle(t *testing.T) {
+	const key = "PSE_MUSIC_OPENDEEZER_FLAC"
+	t.Setenv(key, "")
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatal(err)
+	}
+	h, applied, _ := newHandler(t)
+
+	code, out := do(t, h, "GET", "/", "")
+	if code != http.StatusOK {
+		t.Fatalf("GET : %d", code)
+	}
+	if f := field(t, out, key); f["kind"] != "toggle" || f["value"] != "off" {
+		t.Fatalf("interrupteur FLAC par défaut : %v", f)
+	}
+	code, out = do(t, h, "PUT", "/", `{"values":{"PSE_MUSIC_OPENDEEZER_FLAC":"on"}}`)
+	if code != http.StatusOK || *applied != 1 || pseenv.Get(key) != "on" {
+		t.Fatalf("enregistrement FLAC : %d %v (apply %d)", code, out, *applied)
 	}
 }
 

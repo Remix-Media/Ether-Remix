@@ -62,8 +62,14 @@ type OpenDeezer struct {
 	logged  bool
 }
 
-// NewOpenDeezer prépare le résolveur ; hc sert au CDN (nil : défaut).
+// NewOpenDeezer prépare le résolveur en MP3 ; hc sert au CDN (nil : défaut).
 func NewOpenDeezer(arl string, hc *http.Client) *OpenDeezer {
+	return NewOpenDeezerQuality(arl, hc, false)
+}
+
+// NewOpenDeezerQuality demande le FLAC si lossless est vrai.
+// Le SDK utilise le MP3 si le compte ou le titre ne permet pas le FLAC.
+func NewOpenDeezerQuality(arl string, hc *http.Client, lossless bool) *OpenDeezer {
 	if hc == nil {
 		var rt http.RoundTripper = http.DefaultTransport
 		if tr, ok := rt.(*http.Transport); ok {
@@ -76,7 +82,11 @@ func NewOpenDeezer(arl string, hc *http.Client) *OpenDeezer {
 	o := &OpenDeezer{arl: strings.TrimSpace(arl), hc: hc}
 	if o.arl != "" {
 		c := dz.New(o.arl)
-		c.SetQuality(dz.QualityHigh) // jamais FLAC : le SDK ne demande que les formats autorisés
+		quality := dz.QualityHigh
+		if lossless {
+			quality = dz.QualityLossless
+		}
+		c.SetQuality(quality)
 		o.sess = sdkSession{c}
 	}
 	return o
