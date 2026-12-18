@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix — 2026-12-18
+
+- StreamFusion Reborn : la lecture d’un épisode propose désormais les packs de saison 1 de la base, qui étaient écartés avant le résolveur et faisaient échouer la lecture (« not cached by any debrid provider »). Chaque épisode lit le fichier numéroté du pack ; les packs multi-saisons ou partiels, une autre saison ou une autre série restent écartés (#342).
+
 ## Ether-Remix — 2026-12-17
 
 - Nuvio rejoint Plex, Jellyfin et Stremio dans « Connecter des applications » (profil d’un spectateur › Connexion et appareils › Accès et appareils), avec son logo, son statut et le profil lié. Un panneau latéral réunit la liaison en deux étapes, la synchronisation (état, dernier cycle, compteurs, interrupteurs), l’installation d’Ether dans Nuvio (type de lien, affichage Direct, Compact ou Détaillé, QR code à la demande) et « Délier » avec confirmation. Aucune action requise : la liaison existante est conservée.

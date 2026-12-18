@@ -93,7 +93,7 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 - **Your music together**: the Deezer catalogue, local files and iBroadcast accounts, depending on configured sources.
 - **Plexamp** reports remote tracks as MP3 by default when the only active sources are OpenDeezer, Audius or both. With an OpenDeezer ARL and a Deezer Premium subscription, enable `PSE_MUSIC_OPENDEEZER_FLAC` to request FLAC. The reported format then follows `PSE_MUSIC_QUALITY`, even when OpenDeezer falls back to MP3 because FLAC is unavailable. The waveform stays flat. [Compatibility and limits](docs/pse/MUSIC-FLOWS.en.md#plexamp).
 - An artist page shows similar artists, popular tracks and, for Deezer artists, an enriched profile based on available data (biography, genres, country, background image, in the catalogue language).
-- Series that only exist as a season 1 pack in the StreamFusion Reborn database are indexed; a crash when loading a plugin list is fixed.
+- Series that only exist as a season 1 pack in the StreamFusion Reborn database are indexed and play episode by episode: each episode plays the numbered file of the pack; a crash when loading a plugin list is fixed.
 - **Discovery**: genres, country charts, new releases and similar artists; optional AudioMuse and Digarr recommendations.
 - **Personal playlists**: Deezer, Spotify, ListenBrainz and CSV/XSPF imports; scheduled syncs and mixes per viewer.
 - **Subsonic access**: named credentials per viewer, individual revocation and Naviamp-compatible portraits. [Settings and compatibility](docs/pse/SUBSONIC-RADIO-SONIC.en.md).

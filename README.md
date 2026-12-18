@@ -94,7 +94,7 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 - **Votre musique au même endroit** : catalogue Deezer, fichiers locaux et comptes iBroadcast, selon les sources configurées.
 - **Plexamp** annonce les pistes distantes en MP3 par défaut si les seules sources actives sont OpenDeezer, Audius ou les deux. Avec OpenDeezer configuré (ARL) et un abonnement Deezer Premium, activez `PSE_MUSIC_OPENDEEZER_FLAC` pour demander le FLAC. Le format annoncé suit alors `PSE_MUSIC_QUALITY`, même si OpenDeezer se rabat sur le MP3 faute de FLAC disponible. La forme d’onde reste plate. [Compatibilité et limites](docs/pse/MUSIC-FLOWS.fr.md#plexamp).
 - La page d’un artiste affiche ses artistes similaires, ses titres populaires et, pour les artistes Deezer, une fiche enrichie selon les données disponibles (biographie, genres, pays, image de fond, dans la langue du catalogue).
-- Les séries qui n’existent qu’en pack de saison 1 dans la base StreamFusion Reborn sont indexées ; un plantage au chargement d’une liste de plugin est corrigé.
+- Les séries qui n’existent qu’en pack de saison 1 dans la base StreamFusion Reborn sont indexées et se lisent épisode par épisode : chaque épisode lit le fichier numéroté du pack ; un plantage au chargement d’une liste de plugin est corrigé.
 - **Découvertes** : genres, tops par pays, nouveautés et artistes similaires ; recommandations AudioMuse et Digarr facultatives.
 - **Playlists personnelles** : imports Deezer, Spotify, ListenBrainz, CSV/XSPF ; synchronisations et mixes programmés par spectateur.
 - **Accès Subsonic** : identifiants nommés par spectateur, révocation individuelle et portraits compatibles avec Naviamp. [Réglages et compatibilité](docs/pse/SUBSONIC-RADIO-SONIC.fr.md).

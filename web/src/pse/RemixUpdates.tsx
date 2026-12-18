@@ -26,8 +26,23 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-17-nuvio-connecter-apps",
+    id: "2026-12-18-packs-sfr-lecture-episode",
     version: "current",
+    date: "2026-12-18",
+    title: [
+      "Packs StreamFusion lisibles épisode par épisode",
+      "StreamFusion packs play episode by episode",
+    ],
+    items: [
+      [
+        "Base StreamFusion Reborn : une série qui n’existe qu’en pack de la saison 1 se lit maintenant depuis chaque épisode. Le pack est proposé à la lecture et Ether choisit le fichier portant le bon numéro d’épisode. Les packs multi-saisons ou partiels restent écartés.",
+        "StreamFusion Reborn database: a series that only exists as a season 1 pack now plays from each episode. The pack is offered for playback and Ether picks the file with the right episode number. Multi-season or partial packs stay excluded.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-17-nuvio-connecter-apps",
+    version: "0.2.37-remix.233.1",
     date: "2026-12-17",
     title: ["Nuvio dans Connecter des applications", "Nuvio in Connect apps"],
     items: [
