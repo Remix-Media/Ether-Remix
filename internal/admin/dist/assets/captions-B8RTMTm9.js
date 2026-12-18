@@ -1,1 +1,0 @@
-import{id as e}from"./index-DvvSm_sC.js";var t={name:`captions`,size:24,node:[[`rect`,{width:`18`,height:`14`,x:`3`,y:`5`,rx:`2`,ry:`2`,key:`12ruh7`}],[`path`,{d:`M7 15h4m4 0h2M7 11h2m4 0h4`,key:`to4pha`}]],aliases:[`subtitles`]};t.node;var n=e(t);export{n as t};
