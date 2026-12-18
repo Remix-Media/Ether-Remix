@@ -367,10 +367,17 @@ func TestDiskCachePrunesAndIgnoresCorruption(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, ok := s.readDisk(BaseURL, "invalid"); ok {
+	tmp := dir + "/." + strings.Repeat("a", 64) + ".json.123.tmp"
+	if err := os.WriteFile(tmp, []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.readDisk(BaseURL, "invalid", 0); ok {
 		t.Fatal("corrupt entry accepted")
 	}
-	if err := s.writeDisk(BaseURL, "new", []Version{{Size: 123}}, now); err != nil {
+	if _, err := os.Stat(tmp); !os.IsNotExist(err) {
+		t.Fatal("temporary file not reclaimed")
+	}
+	if err := s.writeDisk(BaseURL, "new", []Version{{Size: 123}}, now, 0); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"expired", "large"} {
@@ -378,13 +385,16 @@ func TestDiskCachePrunesAndIgnoresCorruption(t *testing.T) {
 			t.Fatalf("%s not pruned: %v", id, err)
 		}
 	}
-	if _, ok := s.readDisk(BaseURL, "new"); !ok {
+	if _, ok := s.readDisk(BaseURL, "new", 0); !ok {
 		t.Fatal("fresh entry lost")
 	}
-	if err := s.writeDisk(BaseURL, "new", nil, now); err != nil {
+	if _, ok := s.readDisk(BaseURL, "new", 1); ok {
+		t.Fatal("previous generation reused")
+	}
+	if err := s.writeDisk(BaseURL, "new", nil, now, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.readDisk(BaseURL, "new"); ok {
+	if _, ok := s.readDisk(BaseURL, "new", 0); ok {
 		t.Fatal("empty refresh kept old entry")
 	}
 }

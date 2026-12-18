@@ -1034,6 +1034,12 @@ func TestRemuxDBAudioRanking(t *testing.T) {
 	}
 	cfg.RemuxDB.RankAudio = true
 	svc.UpdateConfig(cfg)
+	req.Client.BroadcastBitrateKbps = 100000
+	first()
+	if calls != 0 {
+		t.Fatal("TV readiness must not schedule RemuxDB requests")
+	}
+	req.Client.BroadcastBitrateKbps = 0
 	if first() == baseline {
 		t.Fatalf("French track did not lead (%d lookups)", calls)
 	}

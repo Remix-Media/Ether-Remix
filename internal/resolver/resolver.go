@@ -3506,6 +3506,8 @@ func (s *Service) rankPass(ctx context.Context, env rankEnv, req core.ResolveReq
 	s.cfgMu.RLock()
 	directAccounts := s.directSourceAccounts
 	lookup, rankAudio := s.remuxLookup, s.rankAudio
+	// TV substitute readiness must stay local, including on cold titles.
+	rankAudio = rankAudio && req.Client.BroadcastBitrateKbps == 0 && !channelAvailabilityCheck(ctx)
 	s.cfgMu.RUnlock()
 	addon := core.SingleOnDemandAddon(results)
 	inferAddonOrder := addon != "" && !directAccounts

@@ -168,7 +168,7 @@ func (s *Service) variants(ctx context.Context, req core.ResolveRequest, max int
 	}) {
 		played = ""
 	}
-	if played != "" && lead.trackPreference > 0 && !slices.ContainsFunc(pool, func(c candidate) bool {
+	if played != "" && (lead.trackPreference > 0 || lead.verifiedAudioRank > 0) && !slices.ContainsFunc(pool, func(c candidate) bool {
 		return c.rel.ID == played && !weakerPlaybackPreference(c, lead)
 	}) {
 		played = ""

@@ -809,8 +809,9 @@ default to off and require RemuxDB to be enabled.
   `cache/remuxdb` under the data directory. Each instance has separate keys.
   Results are fresh for six hours. During a refresh or an outage, results
   less than 30 days old remain usable. Writes prune old files and keep up
-  to 128 MiB. Turning the switch off stops disk access and leaves existing
-  files in place. To erase them, stop Remix and remove that subdirectory.
+  to 128 MiB. Turning the switch off stops new disk work. An operation already
+  in progress may finish. Existing files remain on disk, but toggling
+  persistence off in the console invalidates them for future lookups. To erase them, stop Remix and remove that subdirectory.
 - **Rank by audio tracks** (`remuxdb.rankAudio`) uses the existing audio
   preference order and favors matching tracks among eligible releases.
   A local probe takes precedence. Missing data gives no bonus. Existing

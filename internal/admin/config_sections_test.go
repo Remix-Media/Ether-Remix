@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/braedonsaunders/ether/internal/config"
@@ -55,6 +56,22 @@ func TestTelemetrySectionValidation(t *testing.T) {
 		errs := ValidateConfigSections(cfg, []string{"telemetry"})
 		if len(errs) == 0 || errs[0].Field != "telemetry.endpoint" {
 			t.Fatalf("ValidateConfigSections(%q) = %v, want telemetry.endpoint error", bad, errs)
+		}
+	}
+}
+
+func TestRemuxDBDisabledOptionsReturned(t *testing.T) {
+	raw, err := json.Marshal(config.RemuxDB{Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]bool
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"persistentCache", "rankAudio"} {
+		if value, ok := fields[key]; !ok || value {
+			t.Errorf("%s must be explicitly false in %s", key, raw)
 		}
 	}
 }

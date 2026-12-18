@@ -57,10 +57,11 @@ type Service struct {
 	queue     chan string
 	wg        sync.WaitGroup
 
-	diskMu  sync.Mutex
-	mu      sync.Mutex
-	titles  *lru.Cache[string, entry]
-	pending map[string]bool
+	diskChecked bool
+	diskMu      sync.Mutex
+	mu          sync.Mutex
+	titles      *lru.Cache[string, entry]
+	pending     map[string]bool
 }
 
 // New starts the background workers. They stay idle until the owner turns
@@ -194,7 +195,7 @@ func (s *Service) fetch(id string) {
 	cached, exists := s.titles.Peek(id)
 	s.mu.Unlock()
 	if disk && (!exists || cached.baseURL != base || len(cached.versions) == 0) {
-		if d, ok := s.readDisk(base, id); ok {
+		if d, ok := s.readDisk(base, id, cfg.CacheGeneration); ok {
 			fresh := s.opts.Now().Before(d.Saved.Add(hitTTL))
 			s.mu.Lock()
 			restored := s.titles.Add(id, entry{baseURL: base, versions: d.Versions, expires: d.Saved.Add(hitTTL), saved: d.Saved})
@@ -217,7 +218,7 @@ func (s *Service) fetch(id string) {
 		return
 	}
 	if disk && current.PersistentCache && err == nil {
-		if writeErr := s.writeDisk(base, id, compact, now); writeErr != nil {
+		if writeErr := s.writeDisk(base, id, compact, now, cfg.CacheGeneration); writeErr != nil {
 			slog.Warn("remuxdb cache write failed", "err", writeErr)
 		}
 	}
