@@ -121,6 +121,9 @@ func strictReferenceAdmission(req core.SearchRequest, r core.Release) string {
 	if req.Type != core.TypeMovie && req.Type != core.TypeEpisode && req.Type != core.TypeShow {
 		return ""
 	}
+	if pack, ok := releasedb.SFRPackRequest(req, r); ok { // PSE-HOOK: packs S01 SFR admis pour un épisode — voir docs/pse/FORK.fr.md
+		req = pack
+	}
 	if reason := releaseparse.AssociationReason(req, r); reason != "" {
 		return reason
 	}
