@@ -870,7 +870,26 @@ export const REMUXDB: FieldGroup[] = localized(() => [
     description: t(
       "Fills in real video, audio and subtitle tracks before Play, sending only the IMDb ID (with season and episode) and a random ID per start.",
     ),
-    fields: [],
+    fields: [
+      {
+        key: "persistentCache",
+        kind: "bool",
+        label: getLocale().startsWith("fr") ? "Cache persistant" : "Persistent cache",
+        help: getLocale().startsWith("fr")
+          ? "Conserve les analyses sur disque après redémarrage (128 Mio). En cas de panne, les analyses de moins de 30 jours restent utilisables."
+          : "Keep analyses on disk across restarts (128 MiB). During outages, analyses under 30 days old remain available.",
+      },
+      {
+        key: "rankAudio",
+        kind: "bool",
+        label: getLocale().startsWith("fr")
+          ? "Classer selon les pistes audio"
+          : "Rank by audio tracks",
+        help: getLocale().startsWith("fr")
+          ? "Favorise les sources dont les pistes correspondent aux langues préférées. Une analyse locale reste prioritaire."
+          : "Prefer sources with tracks matching preferred languages. Local analysis takes precedence.",
+      },
+    ],
   },
   {
     id: "remuxdb-advanced",

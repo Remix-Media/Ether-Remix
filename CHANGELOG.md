@@ -2,6 +2,8 @@
 
 ## Ether-Remix — 2026-12-18
 
+- Dans Intégrations > RemuxDB, deux options indépendantes permettent de conserver les analyses sur disque et de favoriser les sources avec une piste audio dans vos langues préférées. Elles sont désactivées par défaut.
+
 - StreamFusion Reborn : la lecture d’un épisode propose désormais les packs de saison 1 de la base, qui étaient écartés avant le résolveur et faisaient échouer la lecture (« not cached by any debrid provider »). Chaque épisode lit le fichier numéroté du pack ; les packs multi-saisons ou partiels, une autre saison ou une autre série restent écartés (#342).
 
 ## Ether-Remix — 2026-12-17

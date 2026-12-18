@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-18-packs-sfr-lecture-episode",
+    id: "2026-12-18-remuxdb-cache-audio",
     version: "current",
+    date: "2026-12-18",
+    title: ["Cache et langues audio de RemuxDB", "RemuxDB cache and audio languages"],
+    items: [
+      [
+        "Dans Intégrations > RemuxDB, vous pouvez conserver les analyses sur disque et favoriser les sources avec une piste audio dans vos langues préférées. Les deux options sont indépendantes et désactivées par défaut.",
+        "In Integrations > RemuxDB, you can keep analyses on disk and favor sources with audio in your preferred languages. Both options are independent and off by default.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-18-packs-sfr-lecture-episode",
+    version: "0.2.37-remix.236.1",
     date: "2026-12-18",
     title: [
       "Packs StreamFusion lisibles épisode par épisode",

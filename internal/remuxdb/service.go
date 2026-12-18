@@ -28,6 +28,7 @@ const (
 
 // Options configures a Service.
 type Options struct {
+	CacheDir string
 	// Config returns the current settings; lookups follow changes at once.
 	Config func() config.RemuxDB
 	// Client defaults to Ether's metadata egress client.
@@ -42,6 +43,7 @@ type entry struct {
 	baseURL  string
 	versions []Version
 	expires  time.Time
+	saved    time.Time
 }
 
 // Service answers lookups from memory and fetches cold titles in the
@@ -55,9 +57,11 @@ type Service struct {
 	queue     chan string
 	wg        sync.WaitGroup
 
-	mu      sync.Mutex
-	titles  *lru.Cache[string, entry]
-	pending map[string]bool
+	diskChecked bool
+	diskMu      sync.Mutex
+	mu          sync.Mutex
+	titles      *lru.Cache[string, entry]
+	pending     map[string]bool
 }
 
 // New starts the background workers. They stay idle until the owner turns
@@ -137,7 +141,7 @@ func (s *Service) Lookup(title *core.Title, rel core.Release, filePath string) (
 	if !ok || !s.opts.Now().Before(e.expires) {
 		s.schedule(id)
 	}
-	if !ok {
+	if !ok || (!e.saved.IsZero() && s.opts.Now().Sub(e.saved) >= maxAge) {
 		return core.MediaInfo{}, false
 	}
 	var fileIdx *int
@@ -180,23 +184,55 @@ func (s *Service) work() {
 }
 
 func (s *Service) fetch(id string) {
-	base := normBaseURL(s.opts.Config().BaseURL)
+	cfg := s.opts.Config()
+	base := normBaseURL(cfg.BaseURL)
+	defer func() { s.mu.Lock(); delete(s.pending, id); s.mu.Unlock() }()
+	if !cfg.Enabled {
+		return
+	}
+	disk := cfg.PersistentCache && s.opts.CacheDir != ""
+	s.mu.Lock()
+	cached, exists := s.titles.Peek(id)
+	s.mu.Unlock()
+	if disk && (!exists || cached.baseURL != base || len(cached.versions) == 0) {
+		if d, ok := s.readDisk(base, id, cfg.CacheGeneration); ok {
+			fresh := s.opts.Now().Before(d.Saved.Add(hitTTL))
+			s.mu.Lock()
+			restored := s.titles.Add(id, entry{baseURL: base, versions: d.Versions, expires: d.Saved.Add(hitTTL), saved: d.Saved})
+			s.mu.Unlock()
+			if restored && s.opts.OnUpdate != nil {
+				s.opts.OnUpdate()
+			}
+			if restored && fresh {
+				return
+			}
+		}
+	}
 	ctx, cancel := context.WithTimeout(s.ctx, fetchTimeout)
 	defer cancel()
 	versions, err := Fetch(ctx, s.opts.Client, base, s.clientID, id)
 	compact := compactVersions(versions)
 	now := s.opts.Now()
+	current := s.opts.Config()
+	if !current.Enabled || normBaseURL(current.BaseURL) != base {
+		return
+	}
+	if disk && current.PersistentCache && err == nil {
+		if writeErr := s.writeDisk(base, id, compact, now, cfg.CacheGeneration); writeErr != nil {
+			slog.Warn("remuxdb cache write failed", "err", writeErr)
+		}
+	}
 	stored := false
 	s.mu.Lock()
-	delete(s.pending, id)
+	previous, hadPrevious := s.titles.Peek(id)
+	removed := hadPrevious && previous.baseURL == base && len(previous.versions) > 0 && len(compact) == 0
 	switch {
 	case err != nil:
 		// Keep what an earlier lookup from the same instance found and try again soon.
-		prev, ok := s.titles.Peek(id)
-		if !ok || prev.baseURL != base {
-			prev = entry{}
+		if !hadPrevious || previous.baseURL != base {
+			previous = entry{}
 		}
-		if !s.titles.Add(id, entry{baseURL: base, versions: prev.versions, expires: now.Add(errorTTL)}) {
+		if !s.titles.Add(id, entry{baseURL: base, versions: previous.versions, saved: previous.saved, expires: now.Add(errorTTL)}) {
 			s.titles.Add(id, entry{baseURL: base, expires: now.Add(errorTTL)})
 		}
 	case len(versions) == 0:
@@ -204,7 +240,7 @@ func (s *Service) fetch(id string) {
 	case len(compact) == 0:
 		s.titles.Add(id, entry{baseURL: base, expires: now.Add(hitTTL)})
 	default:
-		stored = s.titles.Add(id, entry{baseURL: base, versions: compact, expires: now.Add(hitTTL)})
+		stored = s.titles.Add(id, entry{baseURL: base, versions: compact, saved: now, expires: now.Add(hitTTL)})
 		if !stored {
 			s.titles.Add(id, entry{baseURL: base, expires: now.Add(errorTTL)})
 		}
@@ -216,7 +252,7 @@ func (s *Service) fetch(id string) {
 		}
 		return
 	}
-	if stored && s.opts.OnUpdate != nil {
+	if (stored || removed) && s.opts.OnUpdate != nil {
 		s.opts.OnUpdate()
 	}
 }

@@ -379,6 +379,10 @@ func (s *Store) prepareUpdate(raw Config, edit func(*Config) error) (Config, err
 	if err := edit(&next); err != nil {
 		return Config{}, err
 	}
+	next.RemuxDB.CacheGeneration = base.RemuxDB.CacheGeneration
+	if base.RemuxDB.PersistentCache && !next.RemuxDB.PersistentCache {
+		next.RemuxDB.CacheGeneration++
+	}
 	if _, set := EnvReleaseHealthHubURL(); set && next.Usenet.ReleaseHealth.HubURL != base.Usenet.ReleaseHealth.HubURL {
 		return Config{}, &OperatorLockError{Path: "usenet.releaseHealth.hubUrl"}
 	}

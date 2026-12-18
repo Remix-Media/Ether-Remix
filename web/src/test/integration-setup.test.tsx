@@ -414,6 +414,11 @@ it("defaults RemuxDB off, toggles on from its card, edits Base URL under Advance
     "aria-selected",
     "true",
   );
+  for (const name of ["Persistent cache", "Rank by audio tracks"]) {
+    const field = screen.getByRole("switch", { name });
+    expect(field).not.toBeChecked();
+    fireEvent.click(field);
+  }
   expect(screen.queryByLabelText("Base URL")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
   fireEvent.change(screen.getByLabelText("Base URL"), {
@@ -422,6 +427,7 @@ it("defaults RemuxDB off, toggles on from its card, edits Base URL under Advance
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(fake.state.config.remuxdb?.baseUrl).toBe("https://remux.example"));
 
+  expect(fake.state.config.remuxdb).toMatchObject({ persistentCache: true, rankAudio: true });
   cleanup();
   renderApp("/services/overview", {}, (f) => {
     f.state.config.remuxdb = { enabled: false, baseUrl: "" };

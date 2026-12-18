@@ -134,6 +134,10 @@ func compareCandidateRanks(a, b candidate, chapterTiebreak bool) bool {
 	if a.preferredStereo != b.preferredStereo {
 		return a.preferredStereo
 	}
+	// Favor known tracks within the same source band and eligibility tier.
+	if a.verifiedAudioRank != b.verifiedAudioRank {
+		return a.verifiedAudioRank > b.verifiedAudioRank
+	}
 	// Radarr/Sonarr.
 	if x.position != y.position {
 		return x.position > y.position
@@ -487,11 +491,14 @@ func weakerPlaybackPreference(played, lead candidate) bool {
 	if played.trackPreference != lead.trackPreference {
 		return played.trackPreference < lead.trackPreference
 	}
+	if played.verifiedAudioRank != lead.verifiedAudioRank {
+		return played.verifiedAudioRank < lead.verifiedAudioRank
+	}
 	return cachedUsenetPrecedes(lead, played)
 }
 
 func samePreferenceTier(a, b candidate) bool {
-	return a.preferredStereo == b.preferredStereo && a.audioEvidence == b.audioEvidence && a.seasonEvidence == b.seasonEvidence && a.rangeFit == b.rangeFit && a.videoPenalty == b.videoPenalty && a.audioPenalty == b.audioPenalty && a.trackPreference == b.trackPreference && a.audioUnverified == b.audioUnverified && a.localFirst == b.localFirst && a.belowScore == b.belowScore && a.fallback == b.fallback &&
+	return a.verifiedAudioRank == b.verifiedAudioRank && a.preferredStereo == b.preferredStereo && a.audioEvidence == b.audioEvidence && a.seasonEvidence == b.seasonEvidence && a.rangeFit == b.rangeFit && a.videoPenalty == b.videoPenalty && a.audioPenalty == b.audioPenalty && a.trackPreference == b.trackPreference && a.audioUnverified == b.audioUnverified && a.localFirst == b.localFirst && a.belowScore == b.belowScore && a.fallback == b.fallback &&
 		(!a.belowScore || a.counted == b.counted) && (!a.fallback || a.keys.height == b.keys.height)
 }
 

@@ -271,7 +271,7 @@ func preferMobileAudioCopy(cands []candidate) {
 }
 
 func sameDevicePreferenceBand(a, b candidate, only bool) bool {
-	return a.preferredStereo == b.preferredStereo && a.localFirst == b.localFirst && a.identityWeak == b.identityWeak && a.audioUnverified == b.audioUnverified && a.audioEvidence == b.audioEvidence && a.trackPreference == b.trackPreference &&
+	return a.verifiedAudioRank == b.verifiedAudioRank && a.preferredStereo == b.preferredStereo && a.localFirst == b.localFirst && a.identityWeak == b.identityWeak && a.audioUnverified == b.audioUnverified && a.audioEvidence == b.audioEvidence && a.trackPreference == b.trackPreference &&
 		(only || a.policy.Fallback == b.policy.Fallback && a.langOK == b.langOK && a.bandwidth == b.bandwidth)
 }
 

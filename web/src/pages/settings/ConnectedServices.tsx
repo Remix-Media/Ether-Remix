@@ -538,6 +538,8 @@ function mergeSection(
       return {
         ...base,
         remuxdb: {
+          persistentCache: boolField(section, "persistentCache", prev.persistentCache ?? false),
+          rankAudio: boolField(section, "rankAudio", prev.rankAudio ?? false),
           enabled: boolField(section, "enabled", prev.enabled),
           baseUrl: textField(section, "baseUrl", prev.baseUrl ?? ""),
         },

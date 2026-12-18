@@ -1002,3 +1002,61 @@ func TestAutoRemuxScoreOutranksViewerSubtitles(t *testing.T) {
 		})
 	}
 }
+
+func TestRemuxDBAudioRanking(t *testing.T) {
+	cfg := testCfg()
+	cfg.RemuxDB.Enabled = true
+	svc := New(&fakeIndexer{}, fakeHealth{}, nil, cfg, Options{Now: func() time.Time { return corpusNow }})
+	defer svc.Close()
+	title := matrixTitle()
+	req := core.ResolveRequest{Title: title, Client: appleTV4K(), User: &core.User{AudioLanguages: []string{"fr", "en"}}}
+	profile := SelectProfileForMedia(cfg.Quality, req.Client, req.User, titleMedia(title))
+	pool := []core.Release{withParsed(rel("a", "The.Signal.1999.MULTi.1080p.WEB-DL.H264-AAA", 4000)), withParsed(rel("b", "The.Signal.1999.MULTi.1080p.WEB-DL.H264-BBB", 4000))}
+	first := func() string {
+		t.Helper()
+		c, _, err := svc.rankCandidates(context.Background(), req, searchRequestFor(title), profile, slices.Clone(pool), &Trace{}, "")
+		if err != nil || len(c) != 2 {
+			t.Fatalf("ranked %d: %v", len(c), err)
+		}
+		return c[0].rel.ID
+	}
+	baseline := first()
+	calls := 0
+	svc.SetRemuxLookup(func(_ *core.Title, r core.Release, _ string) (core.MediaInfo, bool) {
+		calls++
+		if r.ID == baseline {
+			return core.MediaInfo{}, false
+		}
+		return core.MediaInfo{Estimated: true, Streams: []core.StreamInfo{{Type: "audio", Language: "fra"}}}, true
+	})
+	if first() != baseline || calls != 0 {
+		t.Fatal("disabled ranking used shared tracks")
+	}
+	cfg.RemuxDB.RankAudio = true
+	svc.UpdateConfig(cfg)
+	req.Client.BroadcastBitrateKbps = 100000
+	first()
+	if calls != 0 {
+		t.Fatal("TV readiness must not schedule RemuxDB requests")
+	}
+	req.Client.BroadcastBitrateKbps = 0
+	if first() == baseline {
+		t.Fatalf("French track did not lead (%d lookups)", calls)
+	}
+	svc.SetProbedMedia(func(r core.Release) (core.MediaInfo, bool) {
+		lang := "en"
+		if r.ID == baseline {
+			lang = "fr"
+		}
+		return core.MediaInfo{Streams: []core.StreamInfo{{Type: "audio", Language: lang}}}, true
+	})
+	if first() != baseline {
+		t.Fatal("local audio should win")
+	}
+	svc.SetProbedMedia(nil)
+	cfg.RemuxDB.Enabled = false
+	svc.UpdateConfig(cfg)
+	if first() != baseline {
+		t.Fatal("disabled RemuxDB changed order")
+	}
+}

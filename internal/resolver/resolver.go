@@ -387,6 +387,8 @@ type Service struct {
 	debridCachedOnly        bool
 	videoTranscodingOff     bool
 	remoteMaxBitrateKbps    int
+	remuxLookup             func(*core.Title, core.Release, string) (core.MediaInfo, bool)
+	rankAudio               bool
 	probedMedia             func(core.Release) (core.MediaInfo, bool)
 	localCacheHas           func(releaseID string) bool
 	localCacheStates        func(context.Context, []string) map[string]core.ReleaseCacheState
@@ -541,6 +543,13 @@ func New(indexer core.Indexer, health core.HealthChecker, db *sql.DB, cfg config
 	return s
 }
 
+// SetRemuxLookup shares the detail page cache with the ranker.
+func (s *Service) SetRemuxLookup(fn func(*core.Title, core.Release, string) (core.MediaInfo, bool)) {
+	s.cfgMu.Lock()
+	s.remuxLookup = fn
+	s.cfgMu.Unlock()
+}
+
 // SetProbedMedia wires a zero-I/O lookup returning cached probed container
 // MediaInfo for a release so ranking and version lists use real tracks when
 // available.
@@ -619,6 +628,7 @@ func (s *Service) UpdateConfig(cfg config.Config) {
 	s.cfgMu.Lock()
 	s.rcfg = cfg.Resolver
 	s.quality = cfg.Quality
+	s.rankAudio = cfg.RemuxDB.Enabled && cfg.RemuxDB.RankAudio
 	s.catalogLang = cfg.Catalog.Language
 	s.debridCachedOnly = cfg.Debrid.CachedOnly
 	s.directSourceAccounts = slices.ContainsFunc(cfg.Debrid.Providers, func(p config.DebridProvider) bool { return p.Enabled }) ||
@@ -3495,6 +3505,9 @@ func (s *Service) rankPass(ctx context.Context, env rankEnv, req core.ResolveReq
 	rc := s.rankContext(profile, t, rcfg, now)
 	s.cfgMu.RLock()
 	directAccounts := s.directSourceAccounts
+	lookup, rankAudio := s.remuxLookup, s.rankAudio
+	// TV substitute readiness must stay local, including on cold titles.
+	rankAudio = rankAudio && req.Client.BroadcastBitrateKbps == 0 && !channelAvailabilityCheck(ctx)
 	s.cfgMu.RUnlock()
 	addon := core.SingleOnDemandAddon(results)
 	inferAddonOrder := addon != "" && !directAccounts
@@ -3537,6 +3550,10 @@ func (s *Service) rankPass(ctx context.Context, env rankEnv, req core.ResolveReq
 				withinCeiling = true
 			}
 		}
+	}
+	audioOrder := wanted
+	if preferOriginal {
+		audioOrder = append([]string{original}, wanted...)
 	}
 	langActive := viewerLanguageActiveFor(wanted, profile, t)
 	prefLang := profilePreferredLanguage(profile)
@@ -3736,6 +3753,23 @@ func (s *Service) rankPass(ctx context.Context, env rankEnv, req core.ResolveReq
 			continue
 		}
 		langOK := audioAcceptable(langRel.Info, rel.SourceLanguage, accepted, t)
+		// Shared tracks are ranking hints only. Never feed them to exclusions,
+		// verification, local probe caches or playback validation.
+		audioRank := 0
+		if rankAudio && lookup != nil && len(audioOrder) > 0 {
+			langs := probedLangs
+			if !probed {
+				if shared, ok := lookup(t, rel, ""); ok {
+					langs = releasepolicy.ProbedAudioLanguages(shared.Streams)
+				}
+			}
+			for i, lang := range audioOrder {
+				if languageCovered(langs, lang) {
+					audioRank = len(audioOrder) - i
+					break
+				}
+			}
+		}
 		localFirst := preferLocal && ruleFallback == 0 && (langOK || audioUnverified)
 		var langMatch viewerLanguageMatch
 		if langOK {
@@ -3903,7 +3937,7 @@ func (s *Service) rankPass(ctx context.Context, env rankEnv, req core.ResolveReq
 		if addonOrdered {
 			cf = 0
 		}
-		cands = append(cands, candidate{audioEvidence: core.PlaybackAudioSearch(ctx).Evidence(rel, probe), media: probe, rangeFit: ct.rangeFit, preferredStereo: videoPenalty == 0 && autoStereo, videoPenalty: videoPenalty, videoProbed: probed && probe.Video() != nil, audio: audio, localFirst: localFirst, seasonEvidence: seasonEvidence, identityWeak: identity.ambiguous(rel, t, candidateReq), identityConflict: namesake && identityEv == "" && episodeRegionConflict(rel, t), audioUnverified: audioUnverified, unverifiedLangs: unverifiedLangs, fallback: belowQuality, belowScore: belowScore, counted: sc.counted, policy: policyResult, rel: rel, trace: tr, verified: verified, langOK: langOK, hasViewerSubtitles: hasSubs, trackPreference: trackPreference, langRank: langRank, starved: starved, bandwidth: bandwidth, preDeliveryBandwidth: baseBandwidth, deliveryDemotion: deliveryDemotion, delivery: delivery, yearGuessed: yearGuessed, cf: cf, keys: keys})
+		cands = append(cands, candidate{verifiedAudioRank: audioRank, audioEvidence: core.PlaybackAudioSearch(ctx).Evidence(rel, probe), media: probe, rangeFit: ct.rangeFit, preferredStereo: videoPenalty == 0 && autoStereo, videoPenalty: videoPenalty, videoProbed: probed && probe.Video() != nil, audio: audio, localFirst: localFirst, seasonEvidence: seasonEvidence, identityWeak: identity.ambiguous(rel, t, candidateReq), identityConflict: namesake && identityEv == "" && episodeRegionConflict(rel, t), audioUnverified: audioUnverified, unverifiedLangs: unverifiedLangs, fallback: belowQuality, belowScore: belowScore, counted: sc.counted, policy: policyResult, rel: rel, trace: tr, verified: verified, langOK: langOK, hasViewerSubtitles: hasSubs, trackPreference: trackPreference, langRank: langRank, starved: starved, bandwidth: bandwidth, preDeliveryBandwidth: baseBandwidth, deliveryDemotion: deliveryDemotion, delivery: delivery, yearGuessed: yearGuessed, cf: cf, keys: keys})
 		markVerifiedFile(&cands[len(cands)-1], vfMode)
 		if trace != nil && tr >= 0 && cands[len(cands)-1].vfFirst {
 			trace.Candidates[tr].Route = "verified file (Alkodiques): ahead of other sources"
