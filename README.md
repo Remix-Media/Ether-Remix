@@ -174,6 +174,13 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 
 ## Sources et intégrations
 
+**RemuxDB** — Dans Intégrations > RemuxDB, activez le service puis choisissez les options voulues. Les deux sont désactivées par défaut.
+
+- **Cache persistant** conserve les analyses de torrents après redémarrage (128 Mio, actualisation après 6 h, réutilisation jusqu’à 30 jours en cas de panne).
+- **Classer selon les pistes audio** favorise les sources dont les pistes correspondent aux langues préférées du profil ou du spectateur. Une analyse locale prime. Les sources sans analyse restent candidates.
+
+Les recherches en arrière-plan transmettent à l’instance RemuxDB l’identifiant IMDb, la saison et l’épisode éventuels et un identifiant aléatoire renouvelé au démarrage. [Fonctionnement et configuration](docs/user-guide.md#track-details-from-remuxdb).
+
 **Jackett et NZBHydra2** : en mode Expert, ouvrez Sources > Indexeurs. Utilisez **Ajouter un tracker Jackett** avec l’URL Torznab du tracker et la clé API Jackett (un ajout par tracker, sans import automatique), ou **Ajouter NZBHydra2** avec son URL API et sa clé. Les protocoles sont présélectionnés. Ces choix existent aussi dans **Ajouter une source** ; la recherche de réglages retrouve ces services par leur nom. Prowlarr conserve son import dédié.
 
 Les sources de catalogue décrivent les contenus ; une source de lecture fournit leur accès. Choisissez uniquement les intégrations utiles à votre installation.

@@ -731,6 +731,8 @@ export interface EtherConfig {
   mdblist?: { enabled: boolean };
   plexServers?: { enabled: boolean };
   remuxdb?: {
+    persistentCache?: boolean;
+    rankAudio?: boolean;
     enabled: boolean;
     baseUrl?: string;
   };

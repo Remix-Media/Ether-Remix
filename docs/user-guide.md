@@ -801,6 +801,23 @@ service; lookups run in the background without holding up detail pages, and
 their tracks stay estimates while Ether's open-time checks still use only its
 own probe.
 
+Remix adds two independent switches under Integrations > RemuxDB. Both
+default to off and require RemuxDB to be enabled.
+
+- **Persistent cache** (`remuxdb.persistentCache`) stores compact torrent
+  analyses, including filenames, hashes and track metadata, in
+  `cache/remuxdb` under the data directory. Each instance has separate keys.
+  Results are fresh for six hours. During a refresh or an outage, results
+  less than 30 days old remain usable. Writes prune old files and keep up
+  to 128 MiB. Turning the switch off stops disk access and leaves existing
+  files in place. To erase them, stop Remix and remove that subdirectory.
+- **Rank by audio tracks** (`remuxdb.rankAudio`) uses the existing audio
+  preference order and favors matching tracks among eligible releases.
+  A local probe takes precedence. Missing data gives no bonus. Existing
+  language requirements and playback checks still apply. Ranking can
+  trigger background lookups even before you open version details.
+  A cold lookup can affect the next ranking once the result arrives.
+
 Plex may check whether these versions are available before Play. These checks
 keep the existing 2-second default so slow sources do not hold up detail pages.
 For unusual backends that need more time, set `plex.fileCheckTimeout` in

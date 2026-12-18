@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -310,4 +311,80 @@ func waitIdle(t *testing.T, svc *Service) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("lookups did not finish")
+}
+
+func TestPersistentCacheRestartAndOutage(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			_, _ = w.Write([]byte(episodeAnswer))
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	start := time.Now()
+	check := func(age time.Duration, enabled bool, base string, want bool, n int32) {
+		t.Helper()
+		svc := New(Options{CacheDir: dir, Client: srv.Client(), Now: func() time.Time { return start.Add(age) }, Config: func() config.RemuxDB { return config.RemuxDB{Enabled: true, PersistentCache: enabled, BaseURL: base} }})
+		defer svc.Close()
+		r := core.Release{InfoHash: packHash}
+		svc.Lookup(episodeTitle(), r, "")
+		waitIdle(t, svc)
+		if _, ok := svc.Lookup(episodeTitle(), r, ""); ok != want || calls.Load() != n {
+			t.Fatalf("age=%v persistent=%t match=%t calls=%d, want %t/%d", age, enabled, ok, calls.Load(), want, n)
+		}
+	}
+	check(0, true, srv.URL, true, 1)
+	check(time.Hour, true, srv.URL+"/", true, 1)
+	check(time.Hour, false, srv.URL, false, 2)
+	check(time.Hour, true, srv.URL+"/other", false, 3)
+	check(hitTTL+time.Hour, true, srv.URL, true, 4)
+	check(maxAge, true, srv.URL, false, 5)
+}
+
+func TestDiskCachePrunesAndIgnoresCorruption(t *testing.T) {
+	dir := t.TempDir()
+	s := &Service{opts: Options{CacheDir: dir, Now: time.Now}}
+	now := time.Now()
+	for _, id := range []string{"expired", "large", "invalid"} {
+		path := s.diskPath(BaseURL, id)
+		if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		age := time.Hour
+		if id == "expired" {
+			age = maxAge + time.Hour
+		}
+		if id == "large" {
+			age = 2 * time.Hour
+			if err := os.Truncate(path, diskLimit); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := s.readDisk(BaseURL, "invalid"); ok {
+		t.Fatal("corrupt entry accepted")
+	}
+	if err := s.writeDisk(BaseURL, "new", []Version{{Size: 123}}, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"expired", "large"} {
+		if _, err := os.Stat(s.diskPath(BaseURL, id)); !os.IsNotExist(err) {
+			t.Fatalf("%s not pruned: %v", id, err)
+		}
+	}
+	if _, ok := s.readDisk(BaseURL, "new"); !ok {
+		t.Fatal("fresh entry lost")
+	}
+	if err := s.writeDisk(BaseURL, "new", nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.readDisk(BaseURL, "new"); ok {
+		t.Fatal("empty refresh kept old entry")
+	}
 }
