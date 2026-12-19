@@ -104,6 +104,16 @@ Audnexus peut être auto-hébergé avec MongoDB ; Redis et des identifiants de p
 
 Captures de la console : [options](../assets/screenshots/audiobook-options.jpg) et [correction manuelle](../assets/screenshots/audiobook-correction.jpg). Cette dernière utilise un fichier de silence synthétique pour vérifier le mécanisme ; elle ne prouve pas l'identification du contenu réel.
 
+## EbookRequest et Piper local
+
+Cette connexion facultative utilise l’API d’[EbookRequest](https://github.com/zlimteck/ebookrequest_app) 1.7.5. Elle est réservée à l’administrateur Remix et indépendante de ReadMeABook et Shelfmark.
+
+1. Dans Sources > Livres audio, installez Piper local. Ouvrez "Configurer EbookRequest". Indiquez l’URL de base de votre instance sans suffixe API et son jeton personnel, disponible dans Paramètres > Token d'accès. Utilisez un compte dédié. HTTPS est obligatoire hors boucle locale. Changer d’instance exige de saisir un nouveau jeton.
+2. Faites la demande dans EbookRequest. Les connecteurs, la recherche externe et le stockage du fichier restent gérés par cette instance. Aucune relève périodique ne s’exécute dans Remix.
+3. Dans Contenus > Livres audio, ouvrez la conversion, testez la connexion à Piper et choisissez la voix. Cliquez sur "Lister mes EPUB EbookRequest". Le filtre titre ou auteur agit sur les demandes terminées du compte. Les liens externes, PDF et demandes sans fichier EPUB joint sont exclus.
+4. Choisissez un livre que vous êtes autorisé à convertir puis cliquez sur "Importer et convertir avec Piper". Les téléchargements de livres doivent être autorisés. EbookRequest enregistre le téléchargement. Remix vérifie à nouveau la sélection puis transfère le fichier en mémoire au moteur local, sans suivre les redirections. Limites de 25 Mio par EPUB et 4 Mio pour la réponse listant les demandes.
+5. Contrôlez les chapitres et lancez l’export M4B. Le fichier EPUB original reste dans le stockage EbookRequest. Aucun volume commun n’est requis. Les tâches, le texte extrait, les segments et les exports de Piper local se trouvent dans `audiobook-tts/data` sous le répertoire de données Remix. Téléchargez le M4B pour le conserver avant le nettoyage automatique des tâches terminées. Déconnecter EbookRequest retire la connexion et le jeton sans supprimer les tâches existantes.
+
 ## Conversion EPUB en audio
 
 Dans Sources > Livres audio, activez Piper local depuis la console ou configurez le worker Docker externe facultatif. Le panneau de conversion est accessible dans Contenus > Livres audio, Lecture > Audio et Activité > Écoute. [Guide du worker](../../workers/audiobook-tts/README.md) : installation, voix FR/EN, reprise, export, ressources, consentement distant et budgets estimatifs.
@@ -117,7 +127,7 @@ La minuterie locale propose 5 à 120 minutes. Le recul automatique retire 10 sec
 
 Les suggestions portent sur un échantillon borné de la bibliothèque accessible et combinent auteurs, narrateurs, genres et douze livres récents du lecteur. Elles ne déclenchent aucune recherche distante. Les droits sont revérifiés pour la fiche, la progression et les flux ; les URLs audio utilisent les tickets temporaires existants, sans exposer de jeton fournisseur. L'API `/ether/api/audiobook-reader/` accepte les sessions de console et les sessions du portail spectateur, toujours dans les en-têtes ; l'interface actuelle est intégrée à la console. Les reprises spécialisées du lecteur ne sont pas promises comme synchronisées avec Vox, VyseTV ou un autre client ; la progression générale Ether est aussi alimentée quand les durées sont connues.
 
-Dans Sources > Livres audio, le guide mène aux réglages d'Ether Books Remix 1.2 : Littérature Audio, Archive/LibriVox, flux Audiocité/Radio France, Audiobookshelf et addons audiobook directs. Ces ajouts restent facultatifs. Les capacités et conditions de chaque source sont documentées dans le [plugin](https://github.com/Remix-Media/ether-plugin-books). AudioBookBay et Knaben utilisent exclusivement vos indexeurs Jackett/Prowlarr et la catégorie 3030.
+Ether Books 1.1 propose LibriVox. La [version 1.2 en préparation](https://github.com/Remix-Media/ether-plugin-books/pull/2) ajoute Littérature Audio, Archive/LibriVox, flux Audiocité/Radio France, Audiobookshelf et addons audiobook directs. Ces ajouts restent facultatifs. Les capacités et conditions de chaque source sont documentées dans le [plugin](https://github.com/Remix-Media/ether-plugin-books). AudioBookBay et Knaben utilisent exclusivement vos indexeurs Jackett/Prowlarr et la catégorie 3030.
 
 Merci à [Ether](https://github.com/braedonsaunders/ether) pour la résolution, les droits et les tickets de streaming réutilisés, et à [Vox](https://github.com/fspecii/vox-audiobooks) pour la référence fonctionnelle du lecteur. Aucun code client n'est copié et aucun fork de Vox ou VyseTV n'est nécessaire.
 

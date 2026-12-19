@@ -1,11 +1,13 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"github.com/braedonsaunders/ether/internal/egress"
 	"github.com/braedonsaunders/ether/internal/pse/audiobooktts"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -93,13 +95,68 @@ func (a *App) pseAudiobookTTSAPI(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(c)
 		return
 	}
-	if !ttsRoute.MatchString(path) {
+	if strings.HasPrefix(path, "/ebookrequest/") {
+		if path == "/ebookrequest/settings" && r.Method == http.MethodPut {
+			if !a.ebookConfigMu.TryLock() {
+				fail(409, "EbookRequest en cours d’utilisation, réessayez après la fin de l’opération")
+				return
+			}
+			defer a.ebookConfigMu.Unlock()
+		} else {
+			a.ebookConfigMu.RLock()
+			defer a.ebookConfigMu.RUnlock()
+		}
+		s.HTTP = egress.Client(egress.CapMetadata, 30*time.Second)
+		w.Header().Set("Content-Type", "application/json")
+		switch path {
+		case "/ebookrequest/settings":
+			if r.Method == http.MethodPut {
+				var input audiobooktts.EbookSettings
+				if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&input) != nil {
+					fail(400, "configuration EbookRequest invalide")
+					return
+				}
+				if err := s.SaveEbook(ctx, input); err != nil {
+					fail(400, "URL ou jeton EbookRequest invalide")
+					return
+				}
+			} else if r.Method != http.MethodGet {
+				w.WriteHeader(405)
+				return
+			}
+			settings, err := s.EbookSettings(ctx)
+			if err != nil {
+				fail(500, "configuration indisponible")
+				return
+			}
+			_ = json.NewEncoder(w).Encode(settings)
+			return
+		case "/ebookrequest/books":
+			if r.Method != http.MethodGet {
+				w.WriteHeader(405)
+				return
+			}
+			books, err := s.CompletedEPUBs(ctx)
+			if err != nil {
+				fail(400, err.Error())
+				return
+			}
+			_ = json.NewEncoder(w).Encode(books)
+			return
+		}
+	}
+	importBook := path == "/ebookrequest/jobs" && r.Method == http.MethodPost
+	if !importBook && !ttsRoute.MatchString(path) {
 		http.NotFound(w, r)
 		return
 	}
 	c, err := s.Connection(ctx)
 	if err != nil {
 		fail(409, "worker désactivé ou configuration indisponible")
+		return
+	}
+	if importBook && c.Mode != "local" {
+		fail(409, "Piper local requis")
 		return
 	}
 	client := *egress.Client(egress.CapMetadata, 35*time.Second)
@@ -127,7 +184,22 @@ func (a *App) pseAudiobookTTSAPI(w http.ResponseWriter, r *http.Request) {
 			query.Del(key)
 		}
 	}
-	body := http.MaxBytesReader(w, r.Body, 25<<20)
+	var body io.Reader = http.MaxBytesReader(w, r.Body, 25<<20)
+	if importBook {
+		var input struct{ ID, Voice, Revision string }
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&input) != nil || !audiobooktts.ValidVoice(input.Voice) {
+			fail(400, "livre ou voix invalide")
+			return
+		}
+		data, err := s.DownloadEPUB(ctx, input.ID, input.Revision)
+		if err != nil {
+			fail(400, err.Error())
+			return
+		}
+		body = bytes.NewReader(data)
+		path = "/jobs"
+		query = url.Values{"engine": {"piper"}, "voice": {input.Voice}, "remoteConsent": {"false"}, "budget": {"0"}}
+	}
 	req, err := http.NewRequestWithContext(ctx, r.Method, c.URL+path, body)
 	if err != nil {
 		fail(400, "requête invalide")
@@ -136,7 +208,9 @@ func (a *App) pseAudiobookTTSAPI(w http.ResponseWriter, r *http.Request) {
 	req.URL.RawQuery = query.Encode()
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Content-Type", r.Header.Get("Content-Type"))
-	if value := r.Header.Get("Range"); value != "" {
+	if importBook {
+		req.Header.Set("Content-Type", "application/epub+zip")
+	} else if value := r.Header.Get("Range"); value != "" {
 		req.Header.Set("Range", value)
 	}
 	resp, err := client.Do(req)

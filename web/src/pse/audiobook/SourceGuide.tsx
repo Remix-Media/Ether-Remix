@@ -9,8 +9,8 @@ export function AudiobookSourceGuide() {
       </h3>
       <p>
         {L(
-          "Le plugin Ether Books Remix 1.2 ajoute Littérature Audio, Internet Archive, Audiocité, les flux Radio France, Audiobookshelf et les addons audiobook directs, chacun désactivé par défaut. Les réglages, tests de connexion, langues, priorités et permissions réseau se trouvent dans le plugin.",
-          "Ether Books Remix 1.2 adds Littérature Audio, Internet Archive, Audiocité, Radio France feeds, Audiobookshelf and direct audiobook addons, each off by default. Configure sources, connection tests, languages, priorities and network permissions in the plugin.",
+          "Ether Books 1.1 propose LibriVox. La version 1.2 en préparation ajoute Littérature Audio, Internet Archive, Audiocité, les flux Radio France, Audiobookshelf et les addons audiobook directs, chacun désactivé par défaut. Les réglages, tests de connexion, langues, priorités et permissions réseau se trouvent dans le plugin.",
+          "Ether Books 1.1 offers LibriVox. The proposed 1.2 release adds Littérature Audio, Internet Archive, Audiocité, Radio France feeds, Audiobookshelf and direct audiobook addons, each off by default. Configure sources, connection tests, languages, priorities and network permissions in the plugin.",
         )}
       </p>
       <p>

@@ -1,3 +1,4 @@
+import { EbookRequestImport, EbookRequestSettings } from "./EbookRequest";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@braedonsaunders/appkit-ui";
 import { API_BASE, apiFetch, getToken, SESSION_HEADER } from "../lib/api";
@@ -401,6 +402,7 @@ export function AudiobookTTS({ settingsOnly = false }: { settingsOnly?: boolean 
           )}
         </form>
       )}
+      {settingsOnly && <EbookRequestSettings busy={busy} run={run} />}
       <Button disabled={busy || !settings.enabled || installing} onClick={() => void run(connect)}>
         {L("Tester et préparer la conversion", "Test and prepare conversion")}
       </Button>
@@ -522,6 +524,9 @@ export function AudiobookTTS({ settingsOnly = false }: { settingsOnly?: boolean 
               {L("Actualiser", "Refresh")}
             </Button>
           </div>
+          {settings.mode === "local" && voice?.engine === "piper" && !voice.remote && (
+            <EbookRequestImport busy={busy} run={run} voice={voice.voice} refresh={refresh} />
+          )}
           <ul className="space-y-2">
             {jobs.map((j) => (
               <li key={j.id}>

@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-19-musique-artiste-isrc",
+    id: "2026-12-19-ebookrequest-piper",
     version: "current",
+    date: "2026-12-19",
+    title: ["Convertir un EPUB depuis EbookRequest", "Convert an EPUB from EbookRequest"],
+    items: [
+      [
+        "Dans Sources > Livres audio, connectez EbookRequest et activez Piper local. Dans la conversion audio, sélectionnez un EPUB joint à une demande terminée et lancez son import.",
+        "Connect EbookRequest and enable local Piper in Sources > Audiobooks. In audio conversion, choose an EPUB attached to a completed request and start the import.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-19-musique-artiste-isrc",
+    version: "0.2.37-remix.240.1",
     date: "2026-12-19",
     title: ["Musique et identification des artistes", "Music and artist matching"],
     items: [

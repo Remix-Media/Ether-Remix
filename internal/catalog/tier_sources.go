@@ -185,6 +185,7 @@ var tierTouchSources = []touchSource{
 // listed, which is the whole mirror.
 var tierUntouchedTables = []string{
 	"pse_audiobook_tts_config",       // Worker connection settings, no catalogue title reference.
+	"pse_ebookrequest",               // Connection settings only, no catalogue title reference.
 	"audiobook_state",                // Plugin audiobook references, never film/series catalogue title keys.
 	"pse_association_audit",          // Audit counters, no viewer title references.
 	"pse_release_library_quarantine", // Rejected automatic associations, not viewer intent.
