@@ -979,7 +979,7 @@ function Control({
       return (
         <Input
           aria-label={label}
-          className="h-9 w-full min-w-48 sm:w-72"
+          className="h-9 w-full min-w-48 text-base sm:w-72 sm:text-base"
           placeholder={field.placeholder}
           value={value}
           spellCheck={false}

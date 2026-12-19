@@ -53,7 +53,6 @@ export function SourceNav({
       ) : null}
       <nav
         role="tablist"
-        aria-orientation="vertical"
         className="flex flex-wrap gap-x-6 gap-y-3 lg:flex-col lg:gap-y-4"
         aria-label={L("Catégories de sources", "Source categories")}
       >
