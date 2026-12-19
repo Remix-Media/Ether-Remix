@@ -23,20 +23,21 @@ const testSFRKey = "cle-factice"
 
 // fakeSFR simule l'API des torrents de StreamFusion (/etat, /titres, /recherche).
 type fakeSFR struct {
-	mu         sync.Mutex
-	srv        *httptest.Server
-	revision   string
-	cats       []string
-	etatStatus int
-	titres     []sfrapi.Titre
-	titresPage int // taille de page de /titres
-	titresFail int // numéro (1…) de l'appel /titres qui échoue
-	pages      [][]sfrapi.Release
-	rechFail   int // numéro (1…) de l'appel /recherche qui échoue
-	calls      map[string]int
-	queries    map[string][]string
-	bodies     []map[string]any
-	badKey     int
+	mu          sync.Mutex
+	srv         *httptest.Server
+	revision    string
+	cats        []string
+	etatStatus  int
+	etatPerFail bool // /etat avec périmètre (privés/inconnus) répond 503
+	titres      []sfrapi.Titre
+	titresPage  int // taille de page de /titres
+	titresFail  int // numéro (1…) de l'appel /titres qui échoue
+	pages       [][]sfrapi.Release
+	rechFail    int // numéro (1…) de l'appel /recherche qui échoue
+	calls       map[string]int
+	queries     map[string][]string
+	bodies      []map[string]any
+	badKey      int
 }
 
 func newFakeSFR(t *testing.T) *fakeSFR {
@@ -93,6 +94,10 @@ func (f *fakeSFR) handle(w http.ResponseWriter, r *http.Request) {
 	case "/etat":
 		if f.etatStatus != 0 {
 			http.Error(w, `{"detail":{"code":"refus"}}`, f.etatStatus)
+			return
+		}
+		if f.etatPerFail && r.URL.RawQuery != "" {
+			http.Error(w, `{"detail":{"code":"indispo"}}`, http.StatusServiceUnavailable)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(sfrapi.Etat{Version: 1, Revision: f.revision, CategoriesAutorisees: f.cats})
@@ -507,7 +512,9 @@ func TestSFRPurgeLegacyByBatches(t *testing.T) {
 	e := newFreshEnv(t)
 	insertLegacy(t, e, SFRSourceID, 5200) // plus d'un lot de 5000
 	insertLegacy(t, e, "autre", 3)
-	e.s.sfrPurgeLegacy(e.ctx)
+	if err := e.s.sfrPurgeLegacy(e.ctx); err != nil {
+		t.Fatal(err)
+	}
 	if n := countSource(t, e, SFRSourceID); n != 0 {
 		t.Fatalf("%d lignes sfr-db restantes", n)
 	}
@@ -597,5 +604,107 @@ func TestSearchSFRAPITruncationIsReported(t *testing.T) {
 	}
 	if len(*queries) != sfrAPIMaxPages || len(got) != sfrAPIMaxPages {
 		t.Fatalf("%d requêtes, %d résultats lus", len(*queries), len(got))
+	}
+}
+
+// Révocation partielle : « inconnu » retiré, privés toujours autorisés ; le
+// second /etat (avec périmètre) échoue, mais les résumés sont déjà vidés.
+func TestSFRAPISyncPartialRevocationClearsBeforeSecondEtat(t *testing.T) {
+	e := newFreshEnv(t)
+	f := newFakeSFR(t)
+	f.cats = []string{"public", "prive", "inconnu"}
+	f.titres = []sfrapi.Titre{apiTitre(1, "movie", 2)}
+	cfg := f.cfg()
+	cfg.Private, cfg.Unknown = true, true
+	cl := f.client(t)
+	if err := e.s.sfrAPISync(e.ctx, cl, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if n, _, _ := e.s.st.CountSourceTitles(e.ctx, SFRAPISourceID); n != 1 {
+		t.Fatalf("part initiale : %d", n)
+	}
+	f.mu.Lock()
+	f.cats, f.revision, f.etatPerFail = []string{"public", "prive"}, "r2", true
+	f.mu.Unlock()
+	if err := e.s.sfrAPISync(e.ctx, cl, cfg); err == nil {
+		t.Fatal("503 du second /etat attendu")
+	}
+	if n, _, _ := e.s.st.CountSourceTitles(e.ctx, SFRAPISourceID); n != 0 {
+		t.Fatalf("résumés non vidés : %d", n)
+	}
+	if sig, _ := e.s.st.sfrGet(e.ctx, sfrAPISigKey); sig != "" {
+		t.Fatalf("signature non effacée : %q", sig)
+	}
+}
+
+// Signature inchangée : la purge de l'ancien import reprend quand même, et son
+// échec remonte.
+func TestSFRAPISyncUnchangedSignatureResumesPurge(t *testing.T) {
+	e := newFreshEnv(t)
+	f := newFakeSFR(t)
+	f.titres = []sfrapi.Titre{apiTitre(1, "movie", 1)}
+	cl, cfg := f.client(t), f.cfg()
+	if err := e.s.sfrAPISync(e.ctx, cl, cfg); err != nil {
+		t.Fatal(err)
+	}
+	calls := f.count("/titres")
+	insertLegacy(t, e, SFRSourceID, 10)
+	insertLegacy(t, e, "autre", 2)
+	if err := e.s.sfrAPISync(e.ctx, cl, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if f.count("/titres") != calls {
+		t.Fatal("la branche « rien à relire » n'a pas été empruntée")
+	}
+	if n := countSource(t, e, SFRSourceID); n != 0 {
+		t.Fatalf("%d lignes sfr-db non purgées", n)
+	}
+	if n := countSource(t, e, "autre"); n != 2 {
+		t.Fatalf("autre source touchée : %d", n)
+	}
+	// Purge impossible : l'erreur remonte au lieu d'être ignorée.
+	if _, err := e.s.st.db.ExecContext(e.ctx, `ALTER TABLE pse_releases RENAME TO pse_releases_off`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.sfrAPISync(e.ctx, cl, cfg); err == nil {
+		t.Fatal("échec de purge attendu")
+	}
+}
+
+// Repli en public au milieu de la pagination : on repart de la première page,
+// sans curseur ni prives=true, et rien de la page privée n'est conservé.
+func TestSearchSFRAPIFallbackMidPaginationRestartsPublic(t *testing.T) {
+	type req struct{ query, apres string }
+	var mu sync.Mutex
+	var reqs []req
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		apres, _ := body["apres"].(string)
+		mu.Lock()
+		reqs = append(reqs, req{r.URL.RawQuery, apres})
+		mu.Unlock()
+		if strings.Contains(r.URL.RawQuery, "prives=true") {
+			if apres != "" {
+				http.Error(w, `{"detail":{"code":"refus"}}`, http.StatusForbidden)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"elements": []sfrapi.Release{apiRelease(1, "Film.2020.PRIVE.1080p")}, "suivant": "1"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"elements": []sfrapi.Release{apiRelease(2, "Film.2020.PUBLIC.1080p")}, "suivant": nil})
+	}))
+	t.Cleanup(srv.Close)
+	cfg := SFRSettings{Enabled: true, API: true, URL: srv.URL + "/api/torrents/v1", Key: testSFRKey, Private: true}
+	got, err := searchSFRAPI(context.Background(), cfg, core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{TMDB: 42}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reqs) != 3 || !strings.Contains(reqs[0].query, "prives=true") || !strings.Contains(reqs[1].query, "prives=true") || reqs[1].apres != "1" ||
+		strings.Contains(reqs[2].query, "prives=true") || reqs[2].apres != "" {
+		t.Fatalf("requêtes : %+v", reqs)
+	}
+	if len(got) != 1 || strings.Contains(got[0].Name, "PRIVE") {
+		t.Fatalf("résultats : %+v", got)
 	}
 }

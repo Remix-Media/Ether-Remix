@@ -74,8 +74,11 @@ func searchSFRAPI(ctx context.Context, cfg SFRSettings, req core.SearchRequest) 
 		}
 		res, err := cl.Recherche(ctx, per, q)
 		if errors.Is(err, sfrapi.ErrInterdit) && (per.Prives || per.Inconnus) {
-			// Option non autorisée côté StreamFusion : les torrents publics restent lisibles.
+			// Option non autorisée côté StreamFusion : les torrents publics restent
+			// lisibles. Le curseur et les résultats déjà lus dépendent du périmètre
+			// refusé : on repart de la première page, en public seulement.
 			per = sfrapi.Perimetre{}
+			rows, q.Apres, page = nil, nil, 0
 			res, err = cl.Recherche(ctx, per, q)
 		}
 		if err != nil {
@@ -171,6 +174,17 @@ func (s *Service) sfrAPISync(ctx context.Context, cl *sfrapi.Client, cfg SFRSett
 	per := sfrAPIPerimetre(cfg)
 	per.Prives = per.Prives && slices.Contains(base.CategoriesAutorisees, "prive")
 	per.Inconnus = per.Inconnus && slices.Contains(base.CategoriesAutorisees, "inconnu")
+	old, _ := s.st.sfrGet(ctx, sfrAPISigKey)
+	if sfrAPIPerimeterShrinks(old, per) {
+		// Catégorie retirée : ses titres disparaissent aussitôt, quoi qu'il arrive ensuite.
+		if err := s.st.ClearSourceTitles(ctx, SFRAPISourceID); err != nil {
+			return err
+		}
+		if err := s.st.sfrSet(ctx, sfrAPISigKey, ""); err != nil {
+			return err
+		}
+		old = ""
+	}
 	etat := base
 	if per.Prives || per.Inconnus {
 		if etat, err = cl.Etat(ctx, per); err != nil {
@@ -180,15 +194,11 @@ func (s *Service) sfrAPISync(ctx context.Context, cl *sfrapi.Client, cfg SFRSett
 	sum := sha256.Sum256([]byte(cfg.URL))
 	sig := fmt.Sprintf("%s|%t|%t|%s", etat.Revision, per.Prives, per.Inconnus, hex.EncodeToString(sum[:6]))
 	n, rel, _ := s.st.CountSourceTitles(ctx, SFRAPISourceID)
-	old, _ := s.st.sfrGet(ctx, sfrAPISigKey)
-	if sfrAPIPerimeterShrinks(old, per) {
-		// Catégorie retirée : ses titres disparaissent avant la reconstruction, même si elle échoue.
-		if err := s.st.ClearSourceTitles(ctx, SFRAPISourceID); err != nil {
+	if old == sig && n > 0 {
+		// Rien à relire ; une purge de l'ancien import interrompue reprend ici.
+		if err := s.sfrPurgeLegacy(ctx); err != nil {
 			return err
 		}
-		n, rel = 0, 0
-	}
-	if old == sig && n > 0 {
 		return s.st.sfrSetStatus(ctx, SFRStatus{State: "ok", Last: s.d.Now().Unix(), Releases: rel, Titles: n, API: true})
 	}
 	var rows []SourceTitle
@@ -219,7 +229,9 @@ func (s *Service) sfrAPISync(ctx context.Context, cl *sfrapi.Client, cfg SFRSett
 	if err := s.st.sfrSet(ctx, sfrAPISigKey, sig); err != nil {
 		return err
 	}
-	s.sfrPurgeLegacy(ctx)
+	if err := s.sfrPurgeLegacy(ctx); err != nil {
+		return err
+	}
 	n, rel, _ = s.st.CountSourceTitles(ctx, SFRAPISourceID)
 	s.d.Logger.Info("pse streamfusion api sync done", "titles", n, "releases", rel)
 	return s.st.sfrSetStatus(ctx, SFRStatus{State: "ok", Last: s.d.Now().Unix(), Releases: rel, Titles: n, API: true})
@@ -264,19 +276,25 @@ func (s *Service) sfrAPITitles(ctx context.Context, cl *sfrapi.Client, per sfrap
 
 // sfrPurgeLegacy retire par petits lots les releases de l'ancien import
 // PostgreSQL (source sfr-db), devenues inutiles en mode API. Elles ne comptent
-// déjà plus : la source n'est plus active (activeSourceIDs).
-func (s *Service) sfrPurgeLegacy(ctx context.Context) {
-	for ctx.Err() == nil {
+// déjà plus : la source n'est plus active (activeSourceIDs). Une interruption
+// reprend au cycle suivant.
+func (s *Service) sfrPurgeLegacy(ctx context.Context) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		res, err := s.st.db.ExecContext(ctx, `DELETE FROM pse_releases WHERE id IN (SELECT id FROM pse_releases WHERE source_id=? LIMIT 5000)`, SFRSourceID)
 		if err != nil {
-			s.d.Logger.Warn("pse streamfusion legacy purge failed", "err", "écriture impossible")
-			return
+			return errors.New("purge de l'ancien import impossible")
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
-			return
+			return nil
 		}
-		if err := store.WaitWALBudget(ctx, s.st.db); err != nil || !sleepCtx(ctx, sfrAPIPause) {
-			return
+		if err := store.WaitWALBudget(ctx, s.st.db); err != nil {
+			return err
+		}
+		if !sleepCtx(ctx, sfrAPIPause) {
+			return ctx.Err()
 		}
 	}
 }
