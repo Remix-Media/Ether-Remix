@@ -174,6 +174,10 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 
 ## Sources and integrations
 
+**Passive indexing without debrid**. In Remix > Indexing, pause automatic per-title searches and availability checks while keeping scheduled imports. Use "Add AIOSources" for a public or private Torznab connection. The Stremio tab links to [StremioFR](https://stremiofr.me/). [How it works and limitations](docs/pse/SETUP.en.md#passive-indexing).
+
+**Source setup**. My sources, My catalog and My playback offer four customizable profiles. Links then Usenet tries Alkodiques, Usenet, torrents through debrid, the BitTorrent client and finally Seedstrem.
+
 **RemuxDB** — Enable the service under Integrations > RemuxDB, then choose either or both options. Both default to off.
 
 - **Persistent cache** keeps torrent analyses across restarts (128 MiB, refresh after 6 hours, reuse for up to 30 days during outages).

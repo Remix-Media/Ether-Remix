@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/releaseparse"
 )
 
@@ -106,7 +107,14 @@ func (s *Service) syncFeed(parent context.Context, f core.ReleaseFeed, scheduled
 	// the previous head: new releases may have shifted every subsequent page.
 	canCheckpoint := old.target == ""
 	policy := s.policy()
+	// A passive poll observes the latest page without advancing a pending
+	// catch-up boundary or reporting it as fully synchronized.
+	passivePage := f.SinglePage && pseenv.Passive()
+	pending := c
 	finish := func() error {
+		if passivePage && (pending.target != "" || pending.head != "") {
+			return s.saveCheckpoint(parent, f, pending, "Passive poll complete; historical sync paused", count, false)
+		}
 		return s.saveCheckpoint(parent, f, feedCheckpoint{head: head}, "Feed is current within the recent-release window", count, true)
 	}
 	for page := 0; page < limit; page++ {

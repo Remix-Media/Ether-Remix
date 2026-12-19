@@ -42,7 +42,7 @@ func (s *Service) reusablePayload(ctx context.Context, rel core.Release) (Payloa
 		return Payload{}, false
 	}
 	e := s.entryByID(p.Provider)
-	if e == nil || e.refusesHash(p.InfoHash) {
+	if e == nil || (core.QuickSource(ctx) == "debrid" && (p.Kind == "plugin:remix-torrent" || isLocalProvider(e.p))) || e.refusesHash(p.InfoHash) {
 		return Payload{}, false
 	}
 	if pace := e.api; pace != nil {
@@ -61,6 +61,7 @@ func (s *Service) reusablePayload(ctx context.Context, rel core.Release) (Payloa
 	if !fileIdentityMatches(File{Path: p.Path}, rel.Target) || !chosenFileMatchesTarget(p.Path, rel.Target) {
 		return Payload{}, false
 	}
+	p.DebridOnly = core.QuickSource(ctx) == "debrid"
 	p.NativeTorrentOnly = core.QuickSource(ctx) == "torrent"
 	if p.isCompressedZip() && (rel.Target == nil || !rel.Target.AllowNonVideo) {
 		return Payload{}, false

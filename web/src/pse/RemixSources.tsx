@@ -1,3 +1,4 @@
+import { SourceSteps } from "./SourceSteps";
 import { ReleaseHealthSection } from "../pages/sources/ReleaseHealthSettings";
 import { AudiobookTTS } from "./AudiobookTTS";
 import { AudiobookSourceGuide } from "./audiobook/SourceGuide";
@@ -10,7 +11,7 @@ import { AddSourceGallery, type GalleryChoice } from "../pages/sources/cards";
 import type { DebridKind } from "../lib/types";
 import { Badge, Button } from "@braedonsaunders/appkit-ui";
 import { useRef, useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { getLocale } from "../i18n";
 import { ProviderImportDrawer } from "../pages/sources/ProviderImport";
 import { useAppOptional } from "../app-context";
@@ -97,6 +98,7 @@ export function RemixSources({
   const [add, setAdd] = useState<{
     nonce: number;
     type: "stremio" | "site" | "newznab";
+    aioSources?: boolean;
     protocol?: "torrent" | "usenet";
     name?: string;
   } | null>(null);
@@ -149,16 +151,7 @@ export function RemixSources({
               )}
         </p>
       </div>
-      {simple ? null : (
-        <div className="flex flex-wrap gap-4 text-sm">
-          <Link className="underline" to="/remix/indexation">
-            {L("Choisir les sources d’indexation", "Choose indexing sources")}
-          </Link>
-          <Link className="underline" to="/remix/lecture">
-            {L("Régler les priorités de lecture", "Set playback priorities")}
-          </Link>
-        </div>
-      )}
+      <SourceSteps current="sources" />
       <Button onClick={() => setGallery(true)}>{L("Ajouter une source", "Add a source")}</Button>
       {(category === "debrid" || category === "usenet") && (
         <Button variant="outline" onClick={() => setProviderImport(true)}>
@@ -254,6 +247,17 @@ export function RemixSources({
       <CollapsibleSections.Provider value={true}>
         {category === "stremio" ? (
           <>
+            <a
+              href="https://stremiofr.me/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sm underline"
+            >
+              {L(
+                "Trouver une instance publique sur StremioFR",
+                "Find a public instance on StremioFR",
+              )}
+            </a>
             <div ref={stremioList}>
               {savedSource ? (
                 <p role="status" className="mb-3 text-sm text-fg-muted">
@@ -319,6 +323,12 @@ export function RemixSources({
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={() => setImporting(true)}>
                 {L("Importer depuis Prowlarr", "Import from Prowlarr")}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => pick({ type: "newznab", protocol: "torrent", aioSources: true })}
+              >
+                {L("Ajouter AIOSources", "Add AIOSources")}
               </Button>
               <Button
                 variant="outline"

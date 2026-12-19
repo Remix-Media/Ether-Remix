@@ -35,8 +35,8 @@ describe("Limiter le recours aux débrideurs, voire préférer le téléchargeme
     fireEvent.change(screen.getByLabelText("Instance Seedstrem"), { target: { value: "seed" } });
     fireEvent.click(screen.getByRole("button", { name: "Monter BitTorrent — Seedstrem" }));
     fireEvent.click(screen.getByRole("button", { name: "Monter BitTorrent — Seedstrem" }));
-    expect(screen.getAllByText(/Non configurée — réglages requis/)).toHaveLength(3);
-    expect(screen.getAllByRole("link", { name: "Paramètres" })).toHaveLength(4);
+    expect(screen.getAllByText(/Non configurée .*réglages requis/)).toHaveLength(5);
+    expect(screen.getAllByRole("link", { name: "Paramètres" })).toHaveLength(6);
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls[0]?.[0].resolver?.sourceOrder).toEqual({
@@ -45,7 +45,8 @@ describe("Limiter le recours aux débrideurs, voire préférer le téléchargeme
       quick: {
         enabled: true,
         order: ["seedstrem", "usenet"],
-        rank: ["alko", "seedstrem", "usenet", "torrent"],
+        explicit: true,
+        rank: ["alko", "seedstrem", "usenet", "torrent", "debrid", "addons"],
         seedstremId: "seed",
       },
     });
@@ -55,7 +56,8 @@ describe("Limiter le recours aux débrideurs, voire préférer le téléchargeme
     expect(save.mock.calls[1]?.[0].resolver?.sourceOrder?.quick).toEqual({
       enabled: false,
       order: ["seedstrem", "usenet"],
-      rank: ["alko", "seedstrem", "usenet", "torrent"],
+      explicit: true,
+      rank: ["alko", "seedstrem", "usenet", "torrent", "debrid", "addons"],
       seedstremId: "seed",
     });
   });
@@ -87,8 +89,35 @@ describe("Limiter le recours aux débrideurs, voire préférer le téléchargeme
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls[0]?.[0].resolver?.sourceOrder?.quick).toEqual({
       enabled: true,
-      order: ["torrent", "alko", "usenet"],
-      rank: ["torrent", "alko", "usenet", "seedstrem"],
+      order: ["torrent", "alko", "usenet", "addons"],
+      explicit: true,
+      rank: ["torrent", "alko", "usenet", "seedstrem", "debrid", "addons"],
     });
+  });
+});
+
+it("enregistre le profil de lecture sans ajouter de secours ou de mise en file implicite", async () => {
+  const cfg = { indexers: [], resolver: { sourceOrder: {} } } as unknown as EtherConfig;
+  vi.spyOn(api, "getConfig").mockResolvedValue(cfg);
+  const save = vi.spyOn(api, "putConfig").mockResolvedValue(cfg);
+  render(
+    <MemoryRouter>
+      <SourceOrder />
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Liens puis Usenet" }));
+  const queue = screen.getByLabelText(/Autoriser la mise en file/);
+  expect(queue).not.toBeChecked();
+  fireEvent.click(queue);
+  fireEvent.click(screen.getByRole("button", { name: "Stremio uniquement" }));
+  expect(screen.queryByLabelText(/Autoriser la mise en file/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Liens puis Usenet" }));
+  fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls.at(-1)?.[0].resolver?.sourceOrder?.quick).toMatchObject({
+    enabled: true,
+    explicit: true,
+    allowQueue: false,
+    order: ["alko", "usenet", "debrid", "torrent", "seedstrem"],
   });
 });

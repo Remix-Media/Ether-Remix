@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +19,9 @@ import (
 // availability_title_checks_due and searches at most probeBatch gated titles
 // per cycle within the configured daily allowances, popular/watchlisted first.
 func (s *Service) probeDue(ctx context.Context, seedDiscovery bool) error {
+	if pseenv.Passive() {
+		return nil
+	}
 	_, cfg := s.discoverySnap()
 	if s.d.Search == nil || !cfg.Monitor {
 		return nil

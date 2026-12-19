@@ -51,7 +51,7 @@ func LoadSettings() Settings {
 	s := Settings{Daily: 1000, Pace: 10 * time.Second, Types: []core.MediaType{core.TypeMovie, core.TypeShow}, SFR: LoadSFRSettings(), Alko: AlkoAPIEnabled(), PreDB: LoadPreDBSettings()}
 	switch strings.ToLower(strings.TrimSpace(pseenv.Get("PSE_INDEXER"))) {
 	case "on", "1", "true", "yes", "oui":
-		s.Enabled = true
+		s.Enabled = !pseenv.Passive()
 	}
 	for _, id := range strings.Split(pseenv.Get("PSE_INDEXER_SOURCES"), ",") {
 		if id = strings.TrimSpace(id); id != "" {
@@ -300,6 +300,9 @@ var errNothingToDo = errors.New("nothing to index")
 
 // Step indexe le prochain titre à échéance (un seul par appel).
 func (s *Service) Step(ctx context.Context) error {
+	if pseenv.Passive() {
+		return ErrIndexerOff
+	}
 	sources := s.sources()
 	if len(sources) == 0 {
 		return errNothingToDo
@@ -500,6 +503,9 @@ func (s *Service) fill(ctx context.Context, typ core.MediaType) error {
 // IndexTitle interroge chaque source pour un titre et enregistre ce qui
 // est trouvé.
 func (s *Service) IndexTitle(ctx context.Context, t core.Title, sources []source) error {
+	if pseenv.Passive() {
+		return ErrIndexerOff
+	}
 	// Local files, including personal videos, must never be sent to external indexers.
 	if t.Key.Kind() == core.KindLocal {
 		return nil

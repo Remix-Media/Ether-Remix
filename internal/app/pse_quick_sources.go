@@ -8,6 +8,18 @@ import (
 	"github.com/braedonsaunders/ether/internal/stremio"
 )
 
+func (a *App) quickSourceReady(source string) bool {
+	switch source {
+	case "debrid":
+		return a.debrid != nil && a.debrid.HasRemoteTorrentProvider()
+	case "torrent":
+		return a.pseTorrentProvider() != nil
+	case "usenet":
+		return a.fetcher != nil && a.fetcher.HasUsableProvider()
+	}
+	return true
+}
+
 // Use the existing manager so source caches, budgets, admission, egress and
 // circuit breakers are shared with advanced playback and indexing.
 func (a *App) searchQuickSource(ctx context.Context, req core.SearchRequest, source, seedstremID string) ([]core.Release, error) {
@@ -58,7 +70,7 @@ func quickIndexerSelected(ix config.Indexer, source, seedstremID string) bool {
 		return ix.ID == sfrSearchID
 	case "usenet":
 		return !ix.IsStremio() && !ix.IsAddon() && !ix.IsTorrent()
-	case "torrent":
+	case "torrent", "debrid":
 		return !ix.IsStremio() && !ix.IsAddon() && ix.IsTorrent()
 	case "seedstrem":
 		return ix.IsStremio() && ix.ID == seedstremID

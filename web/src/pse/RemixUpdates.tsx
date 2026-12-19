@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-19-plex-history-repair",
+    id: "2026-12-19-indexation-passive",
     version: "current",
+    date: "2026-12-19",
+    title: ["Indexation passive et AIOSources", "Passive indexing and AIOSources"],
+    items: [
+      [
+        "Dans Indexation, suspendez les recherches automatiques par titre tout en gardant les imports. Ajoutez AIOSources via Torznab ou trouvez un addon sur StremioFR.",
+        "In Indexing, pause automatic per-title searches while keeping imports. Add AIOSources via Torznab or find an addon on StremioFR.",
+      ],
+      [
+        "Le parcours Mes sources, Mon catalogue et Ma lecture propose quatre profils personnalisables. Le profil Liens puis Usenet essaie les Alkodiques, Usenet, les torrents via débrideur, le client BitTorrent puis Seedstrem.",
+        "My sources, My catalog and My playback offer four customizable profiles. Links then Usenet tries Alkodiques, Usenet, torrents through debrid, the BitTorrent client and finally Seedstrem.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-19-plex-history-repair",
+    version: "0.2.37-remix.238.1",
     date: "2026-12-19",
     title: ["Réparer les visionnages Plex par spectateur", "Repair Plex history per viewer"],
     items: [

@@ -38,6 +38,8 @@ import (
 	"github.com/braedonsaunders/ether/internal/safefetch"
 	"github.com/braedonsaunders/ether/internal/vault"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 const (
@@ -2006,6 +2008,9 @@ func (c *Client) requestSearch(ctx context.Context, params url.Values, id config
 const primaryMissKey = "|primary-miss"
 
 func (c *Client) Search(ctx context.Context, req core.SearchRequest) (out []core.Release, resultErr error) {
+	if pseenv.PassiveWork(ctx) {
+		return nil, nil
+	}
 	// Its own record of private copies, stored with its cached results.
 	ctx, _ = core.WithPrivateHashes(ctx)
 	ctx, cancelBudget := c.withSearchBudget(ctx)
@@ -2556,6 +2561,9 @@ func rescueAlternativeTitles(req core.SearchRequest, existing []string) []string
 // candidate. Results are cached under a separate rescue key and respect
 // the indexer's daily budget and rate-limit state.
 func (c *Client) SearchRescue(ctx context.Context, req core.SearchRequest) (out []core.Release, resultErr error) {
+	if pseenv.PassiveWork(ctx) {
+		return nil, nil
+	}
 	if req.ManualQuery != "" {
 		return nil, nil
 	}

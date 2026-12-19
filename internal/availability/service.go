@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"log/slog"
 	"sort"
 	"strings"
@@ -353,6 +354,9 @@ func (s *Service) playableGateActive(cfg config.Availability) bool {
 }
 
 func (s *Service) checksEnabled(cfg config.Availability) bool {
+	if pseenv.Passive() {
+		return false
+	}
 	return cfg.Verify || (cfg.Monitor && s.playableGateActive(cfg))
 }
 

@@ -20,7 +20,7 @@ import (
 // activation or download permissions. Those use their existing editors.
 var setupKeys = []string{
 	"PSE_FRENCH", "PSE_FRENCH_RELEASES", "PSE_PLAYABLE", "PSE_PLAYABLE_MIN",
-	"PSE_PLAYABLE_SINGLE", "PSE_PLAYABLE_PENDING", "PSE_INDEXER", "PSE_PREDB",
+	"PSE_PLAYABLE_SINGLE", "PSE_PLAYABLE_PENDING", "PSE_INDEXER", "PSE_INDEXER_PASSIVE", "PSE_PREDB",
 	"PSE_LIBRARY_SORT", "PSE_POSTER_REFRESH_HOURS",
 }
 
@@ -108,7 +108,7 @@ func (h *handler) setupWarnings(values map[string]string) []setupWarning {
 	if on("PSE_PREDB") {
 		add("announcements", "Les pre comptent actuellement dans les releases indexées sans fournir de lien. « Lisible uniquement » ne garantit donc pas la lecture d’une annonce.", "Pre announcements currently count as indexed releases without providing a link. Playable-only does not guarantee an announcement can play.", "/remix/indexation?view=pre")
 	}
-	if on("PSE_PLAYABLE") && !on("PSE_INDEXER") {
+	if on("PSE_PLAYABLE") && (!on("PSE_INDEXER") || on("PSE_INDEXER_PASSIVE")) {
 		add("indexing", "La recherche de fond est désactivée : les imports et recherches à la lecture peuvent remplir l’index, mais le catalogue peut rester réduit.", "Background search is disabled: imports and playback searches can populate the index, but the catalogue may stay small.", "/remix/indexation")
 	}
 	if on("PSE_SUBMAKER") {

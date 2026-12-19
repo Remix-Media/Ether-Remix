@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 type movingFeed struct {
@@ -306,5 +307,25 @@ func TestFeedCatchupToleratesNewPostsBetweenHeadAndContinuation(t *testing.T) {
 	}
 	if n != 607 {
 		t.Fatalf("missed releases: %d", n)
+	}
+}
+
+func TestPassivePollPreservesPendingCatchup(t *testing.T) {
+	x := setup(t)
+	f := &movingFeed{sources: x.f.sources, items: feedItems(0, 250)}
+	x.s.d.Feeds = f
+	src := f.sources[0]
+	src.SinglePage = true
+	saved := feedCheckpoint{head: "r5", target: "r150", offset: 99, tail: "r104", started: 42}
+	if err := x.s.saveCheckpoint(t.Context(), src, saved, "pending", 0, false); err != nil {
+		t.Fatal(err)
+	}
+	defer pseenv.Replace(map[string]string{"PSE_INDEXER_PASSIVE": "yes"})()
+	if err := x.s.syncFeed(t.Context(), src, true); err != nil {
+		t.Fatal(err)
+	}
+	got, err := x.s.checkpoint(t.Context(), src)
+	if err != nil || got != saved || len(f.offsets) != 1 {
+		t.Fatalf("checkpoint=%+v offsets=%v err=%v", got, f.offsets, err)
 	}
 }

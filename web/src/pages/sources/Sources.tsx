@@ -36,6 +36,7 @@ type AddDebrid = { nonce: number; kind: DebridKind };
 type AddIndexer = {
   nonce: number;
   type: "site" | "newznab" | "stremio";
+  aioSources?: boolean;
   protocol?: "torrent" | "usenet";
 };
 

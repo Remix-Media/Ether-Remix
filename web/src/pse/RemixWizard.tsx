@@ -244,7 +244,12 @@ export function RemixWizard() {
       <input
         type="checkbox"
         checked={value(key) === "on"}
-        disabled={!state || busy || loading}
+        disabled={
+          !state ||
+          busy ||
+          loading ||
+          (key === "PSE_INDEXER" && value("PSE_INDEXER_PASSIVE") === "on")
+        }
         onChange={(e) => change(key, e.target.checked ? "on" : "off")}
       />
       <span>
@@ -526,6 +531,14 @@ export function RemixWizard() {
                   ),
                 )
               : null}
+            {toggle(
+              "PSE_INDEXER_PASSIVE",
+              L("Indexation passive sans débrideur", "Passive indexing without debrid"),
+              L(
+                "Conserver les imports et suspendre les recherches automatiques par titre, même si elles sont activées ci-dessous.",
+                "Keep imports and pause per-title searches even if enabled below.",
+              ),
+            )}
             {toggle(
               "PSE_INDEXER",
               L("Préparer les recherches en arrière-plan", "Prepare searches in the background"),

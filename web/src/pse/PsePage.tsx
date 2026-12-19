@@ -1,3 +1,4 @@
+import { SourceSteps } from "./SourceSteps";
 import { LayoutTemplates } from "./LayoutTemplates";
 import { AnimeMetadata } from "./AnimeMetadata";
 import { AudiobookPaths } from "./AudiobookPaths";
@@ -413,7 +414,10 @@ function PseSettings() {
       <CollapsibleSections.Provider key={tab + (view ?? "")} value={tab !== "apercu"}>
         <div className="space-y-6">
           {isLangues ? null : viewNav(views, view, "view", L("Vues de l’onglet", "Tab views"))}
-          {tab === "apercu" && view === "resume" && saved.PSE_INDEXER === "off" ? (
+          {tab === "apercu" &&
+          view === "resume" &&
+          saved.PSE_INDEXER === "off" &&
+          saved.PSE_INDEXER_PASSIVE !== "on" ? (
             <QuickStartHint />
           ) : null}
           {tab === "sources" ? (
@@ -472,6 +476,7 @@ function PseSettings() {
           ) : null}
           {tab === "indexation" && view !== "releases" && view !== "pre" ? (
             <>
+              <SourceSteps current="indexation" />
               <p className="text-sm text-fg-muted">
                 {L(
                   "Choisissez quelles sources interroger à l’avance, à quelle cadence et pour quels titres. Ces choix ne désactivent pas les sources à la lecture.",
@@ -481,7 +486,19 @@ function PseSettings() {
               {featuresOfTab(tab, current.features)
                 .filter((f) => f.id !== "predb")
                 .map((f) => renderFeature(f))}
-              <SearchPriority />
+              {draft.PSE_INDEXER_PASSIVE === "on" ? (
+                <div className="rounded border border-border p-3 text-sm">
+                  {L(
+                    "Mode passif. Les recherches par titre et la vérification des comptes sont suspendues. Les imports configurés restent actifs.",
+                    "Passive mode. Per-title searches and account checks are paused. Configured imports remain active.",
+                  )}{" "}
+                  <Link className="underline" to="/remix/indexation?view=pre">
+                    {L("Gérer les flux PRE et RSS", "Manage PRE and RSS feeds")}
+                  </Link>
+                </div>
+              ) : (
+                <SearchPriority />
+              )}
               <LibraryLanguages />
               <p className="text-sm text-fg-muted">
                 {L(
@@ -496,6 +513,7 @@ function PseSettings() {
           ) : null}
           {tab === "lecture" && view === "priorites" ? (
             <>
+              <SourceSteps current="lecture" />
               <p className="text-sm text-fg-muted">
                 {L(
                   "La configuration rapide essaie les sources sélectionnées dans l’ordre. Les réglages avancés ci-dessous s’appliquent lorsqu’elle est désactivée. La sélection d’indexation se règle dans l’onglet Indexation.",
@@ -734,10 +752,16 @@ function FeatureSection({
   onChange: (key: string, value: string) => void;
   onReset: (field: Field) => void;
 }) {
-  const basic = feature.fields.filter(
+  const visibleFields =
+    draft.PSE_INDEXER_PASSIVE === "on"
+      ? feature.fields.filter(
+          ({ key }) => !key.startsWith("PSE_INDEXER") || key === "PSE_INDEXER_PASSIVE",
+        )
+      : feature.fields;
+  const basic = visibleFields.filter(
     (fd) => !fd.advanced && !fd.community && !alkoSearchHidden(fd.key, feature.fields, draft),
   );
-  const advanced = feature.fields.filter((fd) => fd.advanced);
+  const advanced = visibleFields.filter((fd) => fd.advanced);
   const row = (fd: Field) => (
     <SettingsRow
       key={fd.key}

@@ -297,3 +297,49 @@ func TestQuickHistoryContext(t *testing.T) {
 		})
 	}
 }
+
+type routeIndexer struct {
+	fakeIndexer
+	attempts []string
+}
+
+func (ix *routeIndexer) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) {
+	ix.attempts = append(ix.attempts, core.QuickSource(ctx))
+	if core.QuickSource(ctx) == "debrid" {
+		return nil, core.ErrArticleMissing
+	}
+	return ix.fakeIndexer.FetchNZB(ctx, r)
+}
+
+func TestQuickExplicitTorrentFallback(t *testing.T) {
+	for _, empty := range []bool{false, true} {
+		cfg := testCfg()
+		cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, Order: []string{"alko", "usenet", "debrid", "torrent", "seedstrem"}}
+		ix := &routeIndexer{}
+		var calls []string
+		svc := New(ix, fakeHealth{}, nil, cfg, Options{QuickSearch: func(_ context.Context, _ core.SearchRequest, source, _ string) ([]core.Release, error) {
+			calls = append(calls, source)
+			if source != "debrid" || empty {
+				return nil, nil
+			}
+			r := rel("torrent-file", "The.Signal.1999.1080p.WEB-DL.H.264", 6000)
+			r.Protocol = core.ProtocolTorrent
+			r.InfoHash = "0123456789abcdef0123456789abcdef01234567"
+			return []core.Release{r}, nil
+		}})
+		got, err := svc.Resolve(core.WithExplicitPlay(t.Context()), core.ResolveRequest{Title: matrixTitle(), Client: webCaps()})
+		svc.Close()
+		want := []string{"alko", "usenet", "debrid"}
+		if empty {
+			want = append(want, "seedstrem")
+			if !errors.Is(err, core.ErrNotAvailable) {
+				t.Fatal(err)
+			}
+		} else if err != nil || got.Release.ID != "torrent-file" || !reflect.DeepEqual(ix.attempts, []string{"debrid", "torrent"}) {
+			t.Fatalf("err=%v attempts=%v", err, ix.attempts)
+		}
+		if !reflect.DeepEqual(calls, want) {
+			t.Fatalf("calls=%v want=%v", calls, want)
+		}
+	}
+}

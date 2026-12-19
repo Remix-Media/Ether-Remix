@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"net/http"
 	"slices"
 	"strings"
@@ -301,6 +302,7 @@ func matchesIndexerFilter(set map[string]bool, id, name string) bool {
 // returning merged priority-ordered releases and per-indexer status for every
 // enabled indexer.
 func (m *Manager) SearchWithOptions(ctx context.Context, req core.SearchRequest, opts SearchOptions) (SearchResult, error) {
+	passive := pseenv.PassiveWork(ctx)
 	allClients := m.Clients()
 	skipSet := normalizeIndexerFilter(opts.SkipIndexers)
 	onlySet := normalizeIndexerFilter(opts.OnlyIndexers)
@@ -315,7 +317,7 @@ func (m *Manager) SearchWithOptions(ctx context.Context, req core.SearchRequest,
 		}
 		id := cl.indexerID()
 		name := cl.Name()
-		skipped := skipIndexerForRequest(ctx, req, cfg, id) ||
+		skipped := passive || skipIndexerForRequest(ctx, req, cfg, id) ||
 			matchesIndexerFilter(skipSet, id, name) ||
 			(len(onlySet) > 0 && !matchesIndexerFilter(onlySet, id, name))
 		if skipped {
@@ -335,7 +337,9 @@ func (m *Manager) SearchWithOptions(ctx context.Context, req core.SearchRequest,
 	if len(skipIDs) > 0 {
 		ctx = core.WithIndexerSkip(ctx, skipIDs)
 	}
-	ctx = m.reuseWarmSearch(ctx, req, allClients)
+	if !passive {
+		ctx = m.reuseWarmSearch(ctx, req, allClients)
+	}
 
 	if active == 0 {
 		statuses := make([]core.IndexerSearchStatus, len(slots))

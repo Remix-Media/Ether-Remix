@@ -2,6 +2,9 @@
 
 ## Ether-Remix — 2026-12-19
 
+- L’indexation passive suspend les recherches automatiques par titre et les contrôles de disponibilité. Le nouvel accès AIOSources utilise Torznab public ou privé. StremioFR est accessible depuis la configuration des addons.
+- Le parcours Mes sources, Mon catalogue et Ma lecture propose quatre profils personnalisables. Le profil Liens puis Usenet essaie les Alkodiques, Usenet, les torrents via débrideur, le client BitTorrent puis Seedstrem.
+
 - Le propriétaire peut examiner les lectures Plex potentiellement attribuées au mauvais spectateur (#327). Après mise en pause de la synchronisation du compte, chaque sélection est confirmée par identifiant, sauvegardée en base et réversible tant que les titres restent inchangés. Aucune correction automatique.
 
 ## Ether-Remix — 2026-12-18

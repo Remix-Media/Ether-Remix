@@ -36,6 +36,27 @@ Les intentions non sensibles sont mémorisées dans ce navigateur. Les modificat
 
 Les routes authentifiées `GET /ether/api/pse/setup`, `POST /ether/api/pse/setup/preview` et `POST /ether/api/pse/setup/apply` lisent l’état public, calculent un aperçu puis appliquent un lot validé. Le client transmet `revision`, `values`, puis le `plan` de l’aperçu. Une révision périmée ou un plan différent produit un conflit, sans écriture. `null` restaure l’héritage de la variable d’environnement ; les réglages hors lot sont préservés.
 
-Le périmètre est volontairement borné : `PSE_FRENCH`, `PSE_FRENCH_RELEASES`, `PSE_PLAYABLE`, `PSE_PLAYABLE_MIN`, `PSE_PLAYABLE_SINGLE`, `PSE_PLAYABLE_PENDING`, `PSE_INDEXER`, `PSE_PREDB`, `PSE_LIBRARY_SORT`, `PSE_POSTER_REFRESH_HOURS`. Aucun secret, manifeste, réglage réseau, activation de fournisseur ou permission de téléchargement n’est accepté.
+Le périmètre est volontairement borné : `PSE_FRENCH`, `PSE_FRENCH_RELEASES`, `PSE_PLAYABLE`, `PSE_PLAYABLE_MIN`, `PSE_PLAYABLE_SINGLE`, `PSE_PLAYABLE_PENDING`, `PSE_INDEXER`, `PSE_INDEXER_PASSIVE`, `PSE_PREDB`, `PSE_LIBRARY_SORT`, `PSE_POSTER_REFRESH_HOURS`. Aucun secret, manifeste, réglage réseau, activation de fournisseur ou permission de téléchargement n’est accepté.
 
 Cette API est une base pour de futurs outils MCP. Aucun connecteur Claude, ChatGPT ou Codex n’est livré ici. Il reste à définir les permissions spécifiques, la gestion des secrets, les brouillons durables, la planification des bibliothèques et les règles par contenu/client. Les comptes et offres des fournisseurs d’IA seront à vérifier lors de cette intégration.
+
+## Indexation passive
+
+Activez "Indexation passive sans débrideur" dans l’assistant ou dans Indexation (`PSE_INDEXER_PASSIVE=on`, désactivée par défaut). Le réglage suspend la recherche automatique par titre, les sondes de disponibilité et la veille des indexeurs classiques. Les préférences précédentes restent enregistrées et reprennent à la désactivation. L’index existant est conservé.
+
+- Les imports configurés de StreamFusion, des Alkodiques et des annonces PRE publiques ou privées (RSS ou API) continuent. Une annonce seule ne fournit aucun lien. Le catalogue RSS de découverte garde son rôle distinct.
+- Dans Sources > Indexeurs, choisissez "Ajouter AIOSources". Dans Connexions > Torznab de l’instance, créez un accès sans contrôle de cache débrideur. Copiez séparément la clé et l’URL complète se terminant par `/public/torznab/api` ou `/torznab/{id}/api`. Vérifiez que la veille des nouveautés est activée et inclut cette connexion. Chaque relève passive se limite à la première page, ce qui peut laisser passer des sorties sur un catalogue très actif. Les anciennes connexions Torznab génériques restent exclues de la veille passive.
+- Remix peut réutiliser ses propres résultats en cache. Il ne consulte pas directement la base de Prowlarr. Une recherche Prowlarr ou Jackett peut contacter les trackers, même sans mot-clé.
+- Dans Sources > Stremio, [StremioFR](https://stremiofr.me/) permet de choisir une instance. Un manifeste Stremio et une connexion Torznab ont des rôles différents. Réservez les addons utilisant un compte débrideur à la lecture.
+
+La lecture et les tests explicites peuvent émettre des requêtes. Les traitements autonomes des services externes restent sous leur contrôle. Vérifiez leurs réglages et n’utilisez que des flux de confiance.
+
+## Parcours des sources
+
+1. Dans "Mes sources", ajoutez les connexions dont vous disposez.
+2. Dans "Mon catalogue", sélectionnez les imports et le mode d’indexation.
+3. Dans "Ma lecture", choisissez un profil et ajustez l’ordre. Enregistrez pour appliquer.
+
+"Liens puis Usenet" essaie les Alkodiques, Usenet, les torrents via débrideur, le client BitTorrent puis Seedstrem. "Sans débrideur" conserve Usenet, le client et Seedstrem. "Débrideur uniquement" utilise les Alkodiques et les torrents via débrideur. "Stremio uniquement" utilise les addons hors instance Seedstrem réservée. Chaque addon reste responsable de ses propres appels.
+
+Les profils ne lancent aucune mise en file sur le client BitTorrent sans cocher l’autorisation. Un ajout accepté arrête les essais. Les anciens parcours rapides gardent le secours Stremio tant que vous ne modifiez pas la sélection. Désactivez la configuration rapide pour retrouver les priorités avancées.

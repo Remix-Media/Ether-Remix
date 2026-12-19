@@ -14,7 +14,7 @@ func TestQuickSourceInventory(t *testing.T) {
 		{ID: "debrider", Enabled: true, Kind: config.IndexerKindStremio, PlaybackLastResort: true},
 		{ID: "disabled", Kind: config.IndexerKindStremio},
 	}
-	for source, want := range map[string]string{"alko": sfrSearchID, "usenet": "news", "torrent": "tracker", "seedstrem": "seed", "addons": "debrider", "addons-rescue": "debrider"} {
+	for source, want := range map[string]string{"alko": sfrSearchID, "usenet": "news", "torrent": "tracker", "debrid": "tracker", "seedstrem": "seed", "addons": "debrider", "addons-rescue": "debrider"} {
 		var got []string
 		for _, ix := range sources {
 			if quickIndexerSelected(ix, source, "seed") {
