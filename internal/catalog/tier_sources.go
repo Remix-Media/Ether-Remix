@@ -125,6 +125,7 @@ var tierTouchSources = []touchSource{
 	{table: "plexwatch_pms_item", column: "rating_key"},
 	{table: "plexwatch_pms_held_item", column: "rating_key"},
 	{table: "plexwatch_pms_sent", column: "rating_key"},
+	{table: "pse_history_backup", column: "rating_key"},
 	{table: "simkl_outbox", column: "rating_key"},
 	{table: "mdblist_outbox", column: "rating_key"},
 	{table: "trakt_import_queue", column: "event_json", form: touchScan},
