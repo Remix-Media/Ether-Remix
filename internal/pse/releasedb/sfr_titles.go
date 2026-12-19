@@ -14,17 +14,17 @@ import (
 // sans état par release. La lecture, elle, interroge la source en direct.
 
 func init() {
-	store.Register("pse_releases", 15, `
-CREATE TABLE pse_source_titles(
+	// Composant à part : sa variante PostgreSQL ne garde pas WITHOUT ROWID.
+	const cols = `
   title_key INTEGER NOT NULL,
   source_id TEXT NOT NULL,
   releases INTEGER NOT NULL DEFAULT 0,
   fr INTEGER NOT NULL DEFAULT 0,
   multi INTEGER NOT NULL DEFAULT 0,
   vostfr INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY(title_key, source_id)
-) WITHOUT ROWID;
-`)
+  PRIMARY KEY(title_key, source_id)`
+	store.Register("pse_source_titles", 1, "CREATE TABLE pse_source_titles("+cols+"\n) WITHOUT ROWID;")
+	store.RegisterDialect("pse_source_titles", 1, store.Postgres, "CREATE TABLE pse_source_titles("+cols+"\n);")
 }
 
 // SourceTitle résume ce qu'une source annonce pour un titre.
@@ -98,8 +98,9 @@ func (s *Store) CountSourceTitles(ctx context.Context, source string) (n int, re
 }
 
 // sourceTitleColumns traduit des étiquettes de langue en colonnes du
-// résumé. ok est faux dès qu'une étiquette ne s'exprime pas (VFQ, VFF,
-// anglais…) : le résumé ne peut alors pas répondre et ne compte pas.
+// résumé. Les étiquettes que le résumé ne sait pas exprimer (VFQ, VFF,
+// anglais…) sont ignorées ; ok est faux quand aucune ne reste, et le
+// résumé ne compte alors pas.
 func sourceTitleColumns(langs []string) (cols []string, ok bool) {
 	seen := map[string]bool{}
 	for _, l := range langs {
@@ -112,7 +113,7 @@ func sourceTitleColumns(langs []string) (cols []string, ok bool) {
 		case "vostfr", "subfrench":
 			c = "vostfr"
 		default:
-			return nil, false
+			continue // étiquette que le résumé ne sait pas exprimer : ignorée (le filtre est un OU)
 		}
 		if !seen[c] {
 			seen[c] = true
@@ -152,11 +153,13 @@ func sourceTitlesPlayableSQL(keyCol string, f Filter, min int) (string, []any) {
 	if !ok {
 		return "", nil
 	}
-	// Un même hash peut compter dans plusieurs langues : on prend le plus
-	// grand compte, jamais la somme.
-	best := cols[0]
-	if len(cols) > 1 {
-		best = "MAX(" + strings.Join(cols, ",") + ")"
+	// Un même hash peut compter dans plusieurs langues : un seuil par langue
+	// (« le plus grand compte atteint min »), jamais la somme.
+	var or []string
+	var args []any
+	for _, c := range cols {
+		or = append(or, "st."+c+">=?")
+		args = append(args, min)
 	}
-	return keyCol + " IN (SELECT st.title_key FROM pse_source_titles st WHERE " + best + ">=?)", []any{min}
+	return keyCol + " IN (SELECT st.title_key FROM pse_source_titles st WHERE " + strings.Join(or, " OR ") + ")", args
 }

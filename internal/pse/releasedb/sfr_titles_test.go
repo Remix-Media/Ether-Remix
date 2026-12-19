@@ -1,6 +1,7 @@
 package releasedb
 
 import (
+	"strings"
 	"context"
 	"testing"
 
@@ -114,10 +115,14 @@ func TestSourceTitlesLangSQL(t *testing.T) {
 			}
 		}
 	}
-	for _, langs := range [][]string{{"vfq"}, {"french", "vfq"}, {"english"}, nil} {
+	// Étiquettes inexprimables : ignorées ; sans aucune étiquette utilisable, la condition est vide.
+	for _, langs := range [][]string{{"vfq"}, {"english"}, nil} {
 		if got := SourceTitlesLangSQL("t.key", langs); got != "" {
 			t.Fatalf("%v : condition attendue vide, %q", langs, got)
 		}
+	}
+	if clause := SourceTitlesLangSQL("t.key", []string{"french", "vfq"}); clause == "" || strings.Contains(clause, "multi") {
+		t.Fatalf("french+vfq : seule la colonne fr est attendue, %q", clause)
 	}
 }
 
