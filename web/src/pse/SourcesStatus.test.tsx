@@ -104,3 +104,16 @@ it("re-reads the configuration when the category changes", async () => {
   xdcc.click();
   expect(await within(await tab(/Debrid/)).findByText("active")).toBeTruthy();
 });
+
+it("lists the configured sources in a summary and groups tabs by role", async () => {
+  mount({ debrid: { providers: [{ id: "d", enabled: true }] } }, [
+    feature("alko", { active: true, state: { state: "error" } }),
+  ]);
+  const summary = await screen.findByRole("group", { name: "My sources" });
+  expect(await within(summary).findByText("Debrid")).toBeTruthy();
+  expect(within(summary).getByText(/Alkodiques/)).toBeTruthy();
+  expect(within(summary).queryByText("XDCC")).toBeNull();
+  const tabs = await screen.findByRole("tablist", { name: "Source categories" });
+  expect(within(tabs).getByText("Playback accounts")).toBeTruthy();
+  expect(within(tabs).getByText("Download and sharing")).toBeTruthy();
+});

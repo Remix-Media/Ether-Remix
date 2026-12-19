@@ -29,21 +29,15 @@ const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
 /** Catégories regroupées par usage ; celles de `expert` n’apparaissent qu’en mode Expert. */
 const GROUPS = [
   {
-    fr: "Films, séries et animés",
-    en: "Movies, shows and anime",
-    ids: [
-      "stremio",
-      "alko",
-      "sfr",
-      "debrid",
-      "usenet",
-      "indexeurs",
-      "torrent",
-      "xdcc",
-      "ftp",
-      "amule",
-      "slskd",
-    ],
+    fr: "Sources de films et séries",
+    en: "Movie and show sources",
+    ids: ["stremio", "alko", "sfr", "indexeurs"],
+  },
+  { fr: "Comptes de lecture", en: "Playback accounts", ids: ["debrid", "usenet"] },
+  {
+    fr: "Téléchargement et partage",
+    en: "Download and sharing",
+    ids: ["torrent", "xdcc", "ftp", "amule", "slskd"],
   },
   { fr: "Musique", en: "Music", ids: ["musique"] },
   { fr: "Livres audio", en: "Audiobooks", ids: ["books"] },
@@ -132,6 +126,16 @@ export function RemixSources({
     if (config.debrid?.providers?.some((p) => p.enabled)) known.debrid = "on";
     if (config.usenet?.providers?.some((p) => p.enabled)) known.usenet = "on";
   }
+  const summary = CATEGORIES.filter(([id]) => known[id]);
+  function select(id: string) {
+    setParams((p) => {
+      const next = new URLSearchParams(p);
+      next.set("source", id);
+      next.delete("iptvSource");
+      next.delete("new");
+      return next;
+    });
+  }
   function pick(choice: GalleryChoice) {
     const nonce = Date.now();
     setGallery(false);
@@ -191,6 +195,21 @@ export function RemixSources({
           }}
         />
       )}
+      {summary.length ? (
+        <div className="space-y-1" aria-label={L("Mes sources", "My sources")} role="group">
+          <p className="text-xs uppercase tracking-wide text-fg-muted">
+            {L("Mes sources", "My sources")}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {summary.map(([id, fr, en]) => (
+              <Button key={id} variant="ghost" size="sm" onClick={() => select(id)}>
+                {L(fr, en)}
+                <StateDot state={known[id]!} />
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <nav
         role="tablist"
         className="flex flex-wrap gap-x-6 gap-y-3"
@@ -214,15 +233,7 @@ export function RemixSources({
                     role="tab"
                     aria-selected={id === category}
                     aria-pressed={id === category}
-                    onClick={() =>
-                      setParams((p) => {
-                        const next = new URLSearchParams(p);
-                        next.set("source", id);
-                        next.delete("iptvSource");
-                        next.delete("new");
-                        return next;
-                      })
-                    }
+                    onClick={() => select(id)}
                   >
                     {L(fr, en)}
                     {known[id] ? <StateDot state={known[id]} /> : null}
