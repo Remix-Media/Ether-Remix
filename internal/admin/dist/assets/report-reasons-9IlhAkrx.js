@@ -1,1 +1,0 @@
-import{fl as e}from"./index-DLfW3Bd2.js";var t=[`fake`,`wrong_audio`,`out_of_sync`,`broken`,`other`];function n(t){switch(t){case`fake`:return e(`Wrong video`);case`wrong_audio`:return e(`Wrong audio`);case`out_of_sync`:return e(`Sound out of sync`);case`broken`:return e(`Won't play`);default:return e(`Other`)}}export{t as n,n as t};

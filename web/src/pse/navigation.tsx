@@ -276,8 +276,8 @@ export const CATEGORIES = [
   ["stremio", "Stremio", "Stremio"],
   [
     "indexeurs",
-    "Indexeurs · Prowlarr / Jackett / NZBHydra2",
-    "Indexers · Prowlarr / Jackett / NZBHydra2",
+    "Indexeurs · Prowlarr / Jackett / NZBHydra2 / AIOSources",
+    "Indexers · Prowlarr / Jackett / NZBHydra2 / AIOSources",
   ],
   ["usenet", "Fournisseurs Usenet", "Usenet providers"],
   ["debrid", "Debrid", "Debrid"],

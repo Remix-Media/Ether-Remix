@@ -83,7 +83,7 @@ Open **http://&lt;host&gt;:32400/ether/** (or the `ETHER_PORT` port) and follow 
 
 ### Configuring Ether-Remix from the console
 
-Console search finds Remix sections in French or English, even without accents. Try "SubMaker", "EbookRequest" or "Repair". In console search, type "Repair" and choose "Repair Plex history". In Integrations > Media servers > Plex, choose "Change" on the mapped viewer’s row. The account marked "Server owner" serves as the reference and cannot be repaired.
+Console search finds Remix sections in French or English, even without accents. Try "AIOSources", "SubMaker", "EbookRequest" or "Repair". In console search, type "Repair" and choose "Repair Plex history". In Integrations > Media servers > Plex, choose "Change" on the mapped viewer’s row. The account marked "Server owner" serves as the reference and cannot be repaired.
 
 Under **Playback → Transcoding**, adaptive Direct Stream qualities offer encoded variants for limited connections; this is off by default for new configurations. Also disable accelerated start to avoid reducing resolution in the opening segments when video copy is possible. Existing settings are retained; start a new playback session to apply your choices. Scrob Copy buttons copy Server URL, Token and User ID without revealing the token.
 

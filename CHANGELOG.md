@@ -2,7 +2,7 @@
 
 ## Ether-Remix — 2026-12-19
 
-- La recherche de la console retrouve les rubriques Remix en français et en anglais, avec ou sans accents. Tapez "Réparer" pour ouvrir les serveurs Plex. La fiche précise pourquoi le compte propriétaire est exclu et quand enregistrer l’association.
+- La recherche de la console retrouve les rubriques Remix en français et en anglais, avec ou sans accents. Tapez "AIOSources" pour accéder aux indexeurs ou "Réparer" pour ouvrir les serveurs Plex. La fiche précise pourquoi le compte propriétaire est exclu et quand enregistrer l’association.
 
 - Dans Contenus > Livres audio, recherchez un ebook ou saisissez son titre et son auteur, confirmez la demande EPUB et suivez son état sans quitter Remix. Piper reste facultatif.
 
