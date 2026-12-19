@@ -779,7 +779,7 @@ function FeatureSection({
       setting={`pse-${fd.key.toLowerCase()}`}
       stacked={
         fd.kind === "multi" ||
-        fd.kind === "filter" ||
+        (fd.kind === "filter" && fd.key === "PSE_PLAYABLE_FILTER") ||
         fd.kind === "feeds" ||
         (fd.kind === "url" && feature.id !== "seerrcatalog")
       }
@@ -972,7 +972,21 @@ function Control({
         />
       );
     case "filter":
-      return <FilterControl value={value} onChange={onChange} />;
+      // Seul le critère de lecture a le panneau Langues / Résolution ; les autres
+      // champs « filter » (hôte, dossiers, ratio…) sont du texte libre.
+      if (field.key === "PSE_PLAYABLE_FILTER")
+        return <FilterControl value={value} onChange={onChange} />;
+      return (
+        <Input
+          aria-label={label}
+          className="h-9 w-full min-w-48 sm:w-72"
+          placeholder={field.placeholder}
+          value={value}
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(e) => onChange(e.target.value)}
+        />
+      );
     case "secret":
       // Mot de passe : le serveur ne renvoie qu'un masque, jamais la valeur.
       return (
