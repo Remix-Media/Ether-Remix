@@ -58,9 +58,10 @@ export function SchedulePanel({ spec, update }: { spec: CollectionSpec; update: 
               }
             />
           </label>
-          <select
+          <Select
+            sheetTitle={t("How often")}
+            className="w-auto max-w-full"
             aria-label={t("How often")}
-            className="rounded-md border border-border bg-surface px-2 py-1"
             value={rotate.every}
             onChange={(e) =>
               update({ rotate: { ...rotate, every: e.currentTarget.value as "daily" | "weekly" } })
@@ -68,7 +69,7 @@ export function SchedulePanel({ spec, update }: { spec: CollectionSpec; update: 
           >
             <option value="daily">{t("Daily")}</option>
             <option value="weekly">{t("Weekly")}</option>
-          </select>
+          </Select>
         </div>
       ) : null}
     </div>

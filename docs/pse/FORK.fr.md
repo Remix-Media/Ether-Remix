@@ -331,3 +331,9 @@ Les liens d'avertissement de configuration suivent les redirections vers les pag
 Les tables de quarantaine et le journal des associations sont déclarés dans les migrations de schéma avant toute restauration logique. Une sauvegarde qui les contient peut ainsi être restaurée avant le démarrage des tâches d’audit. Les jetons du propriétaire restent révoqués par la restauration.
 
 Les tâches de musique personnelle, playlists, statistiques, reprise, Scrob, Nuvio et thèmes sont rattachées à `appWork`. `App.Close` annule et attend ces tâches avant de fermer leurs composants et la base, y compris si `Run` n’a jamais été lancé.
+
+## Synchronisation Ether 0.4.1 (#332)
+
+Le repère `ddf83ae468f903b9718dbe13e9e266211cb5fca2` est enregistré dans `.github/pse/upstream-base`. Les migrations des extensions 14 et 15 d'Ether passent en 16 et 17 dans Remix, où la version 15 conserve `manifest_refresh_hours`. Pour Plex, la migration 11 réconcilie les colonnes de suivi avec les bases Remix existantes. Conserver ces numéros lors des prochaines synchronisations.
+
+Les recherches explicites de l'index Remix et de SeerrCatalog utilisent `WithRemixSourceSearch` avant de sélectionner la classe de quota de disponibilité. Un contexte limité au cache reste limité au cache.

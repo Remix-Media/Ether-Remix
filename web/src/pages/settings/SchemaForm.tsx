@@ -4,6 +4,7 @@ import { SubtabNav } from "../../components/layout";
 import { parseDuration, formatDuration, type DurationUnit } from "./duration";
 import { SettingAnchor } from "../../components/SettingFocus";
 import { SettingsRow } from "../../components/SettingsRow";
+import { explainEntry } from "../../lib/explain";
 import {
   Badge,
   Button,
@@ -26,12 +27,17 @@ import { api, errorMessage, isAbort } from "../../lib/api";
 import { textOf, useRegistry, type ExtendText } from "../../lib/extend";
 import { humanizeKey, isPlainObject } from "../../lib/format";
 import { useAsync, useDebouncedValue } from "../../lib/hooks";
+import { InsideMoreOptionsContext } from "../../lib/settings-view";
 import { REDACTED } from "../../lib/types";
 import { LANGUAGE_TAGS } from "../libraries/browser/CatalogPickers";
 
 type Obj = Record<string, unknown>;
 
-export type FieldDef = { environmentLock?: string } & (
+export type FieldVisibility = { key: string } & (
+  { equals: unknown; in?: never } | { in: unknown[]; equals?: never }
+);
+
+export type FieldDef = { environmentLock?: string; visibleWhen?: FieldVisibility } & (
   | { key: string; label: string; help?: ReactNode; kind: "group"; fields: FieldDef[] }
   | {
       key: string;
@@ -397,9 +403,37 @@ export function environmentLockNote(variable: string) {
   return t("Set by the {variable} environment variable.", { variable });
 }
 
+function matchesSettingValue(actual: unknown, expected: unknown): boolean {
+  if (actual === expected) return true;
+  if (Array.isArray(expected)) {
+    return (
+      Array.isArray(actual) &&
+      actual.length === expected.length &&
+      expected.every((item, index) => matchesSettingValue(actual[index], item))
+    );
+  }
+  if (
+    actual === null ||
+    expected === null ||
+    typeof actual !== "object" ||
+    typeof expected !== "object" ||
+    Array.isArray(actual)
+  )
+    return false;
+  const entries = Object.entries(expected);
+  return (
+    entries.length === Object.keys(actual).length &&
+    entries.every(
+      ([key, value]) =>
+        Object.hasOwn(actual, key) && matchesSettingValue((actual as Obj)[key], value),
+    )
+  );
+}
+
 export function SchemaField(props: {
   def: FieldDef;
   value: unknown;
+  formValues?: Obj;
   onChange: (v: unknown) => void;
   error?: string;
   errors?: Record<string, string>;
@@ -422,8 +456,25 @@ export function SchemaField(props: {
     (external && boot?.capabilities?.["external-commands"] === false)
   )
     return null;
+  const condition = props.def.visibleWhen;
+  if (condition) {
+    const { formValues } = props;
+    if (!formValues || !Object.hasOwn(formValues, condition.key)) return null;
+    const actual = formValues[condition.key];
+    const matches = condition.in
+      ? condition.in.some((expected) => matchesSettingValue(actual, expected))
+      : matchesSettingValue(actual, condition.equals);
+    if (!matches)
+      return (
+        <span
+          hidden
+          data-setting-unavailable={props.def.key}
+          data-setting-controller={condition.key}
+        />
+      );
+  }
   return (
-    <SettingAnchor id={props.def.key}>
+    <SettingAnchor id={props.def.key} scope={scopeOfPath(props.path)}>
       {variable ? (
         <fieldset disabled aria-label={environmentLockNote(variable)}>
           <SchemaFieldBody
@@ -444,6 +495,11 @@ export function SchemaField(props: {
       )}
     </SettingAnchor>
   );
+}
+
+/** The config section a field edits: the first segment of its path ("server.port" -> "server"). */
+function scopeOfPath(path: string): string | undefined {
+  return path.split(".")[0] || undefined;
 }
 
 function SchemaFieldBody({
@@ -473,7 +529,7 @@ function SchemaFieldBody({
   const id = `f-${path.replace(/[^a-z0-9]+/gi, "-")}`;
   const description = (
     <>
-      {def.help}
+      {def.help ?? explainEntry(def.key, scopeOfPath(path))?.summary}
       {resolvedError ? (
         <span className="mt-1 block text-xs text-danger" role="alert">
           {resolvedError}
@@ -490,6 +546,7 @@ function SchemaFieldBody({
             <SchemaField
               key={field.key}
               def={field}
+              formValues={nested}
               value={nested[field.key]}
               path={`${path}.${field.key}`}
               errors={errors}
@@ -1552,7 +1609,11 @@ function MoreFields({
       >
         {t("More options")}
       </button>
-      {open ? children : null}
+      {open ? (
+        <InsideMoreOptionsContext.Provider value={true}>
+          {children}
+        </InsideMoreOptionsContext.Provider>
+      ) : null}
     </div>
   );
 }
@@ -1608,21 +1669,24 @@ export function CollapsibleGroup({
         />
       </button>
       {open ? (
-        <div className="divide-y divide-border border-t border-border">
-          {group.fields.map((f) => (
-            <SchemaField
-              key={f.key}
-              def={f}
-              value={value[f.key]}
-              path={`${prefix}.${f.key}`}
-              error={errorForPath(errors, `${prefix}.${f.key}`)}
-              errors={errors}
-              loadOptions={loadOptions}
-              searchOptions={searchOptions}
-              onChange={(v) => onChange({ ...value, [f.key]: v })}
-            />
-          ))}
-        </div>
+        <InsideMoreOptionsContext.Provider value={true}>
+          <div className="divide-y divide-border border-t border-border">
+            {group.fields.map((f) => (
+              <SchemaField
+                key={f.key}
+                def={f}
+                formValues={value}
+                value={value[f.key]}
+                path={`${prefix}.${f.key}`}
+                error={errorForPath(errors, `${prefix}.${f.key}`)}
+                errors={errors}
+                loadOptions={loadOptions}
+                searchOptions={searchOptions}
+                onChange={(v) => onChange({ ...value, [f.key]: v })}
+              />
+            ))}
+          </div>
+        </InsideMoreOptionsContext.Provider>
       ) : null}
     </section>
   );
@@ -1688,6 +1752,7 @@ export function SchemaGroups({
               <SchemaField
                 key={f.key}
                 def={f}
+                formValues={value}
                 value={value[f.key]}
                 path={`${prefix}.${f.key}`}
                 error={errorForPath(errors, `${prefix}.${f.key}`)}
@@ -1707,6 +1772,7 @@ export function SchemaGroups({
                   <SchemaField
                     key={`more-${f.key}`}
                     def={f}
+                    formValues={value}
                     value={value[f.key]}
                     path={`${prefix}.${f.key}`}
                     error={errors[`${prefix}.${f.key}`]}
@@ -2017,6 +2083,7 @@ function RowsControl({
                   <SchemaField
                     key={col.key}
                     def={col}
+                    formValues={row}
                     value={row[col.key]}
                     path={`${path}.${i}.${col.key}`}
                     errors={errors}

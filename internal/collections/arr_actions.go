@@ -42,6 +42,22 @@ func arrJSON(ctx context.Context, a config.ArrIntegration, method, resource stri
 	return nil
 }
 
+func decodeArrList[T any](data []byte, invalid error) ([]T, error) {
+	var out []T
+	if err := json.Unmarshal(data, &out); err != nil || out == nil {
+		return nil, invalid
+	}
+	return out, nil
+}
+
+func readArrList[T any](ctx context.Context, a config.ArrIntegration, resource string, limit int64) ([]T, error) {
+	data, err := arrRequest(ctx, a, http.MethodGet, a.URL+"/api/v3/"+resource, nil, limit)
+	if err != nil {
+		return nil, err
+	}
+	return decodeArrList[T](data, fmt.Errorf("%s returned an invalid response", a.Brand()))
+}
+
 type ArrFile struct {
 	ID           int    `json:"id"`
 	Path         string `json:"path"`
@@ -73,15 +89,11 @@ func ReadArrItem(ctx context.Context, a config.ArrIntegration, id int) (ArrItem,
 }
 
 func ReadArrEpisodes(ctx context.Context, a config.ArrIntegration, series int) ([]ArrEpisode, error) {
-	var out []ArrEpisode
-	err := arrJSON(ctx, a, http.MethodGet, "episode?seriesId="+strconv.Itoa(series), nil, &out)
-	return out, err
+	return readArrList[ArrEpisode](ctx, a, "episode?seriesId="+strconv.Itoa(series), arrDetailLimit)
 }
 
 func ReadArrEpisodeFiles(ctx context.Context, a config.ArrIntegration, series int) ([]ArrFile, error) {
-	var out []ArrFile
-	err := arrJSON(ctx, a, http.MethodGet, "episodefile?seriesId="+strconv.Itoa(series), nil, &out)
-	return out, err
+	return readArrList[ArrFile](ctx, a, "episodefile?seriesId="+strconv.Itoa(series), arrDetailLimit)
 }
 
 type ArrOption struct {
@@ -105,12 +117,9 @@ type ArrRootFolder struct {
 
 // ReadArrRootFolders reads the connection's root folders (/api/v3/rootfolder).
 func ReadArrRootFolders(ctx context.Context, a config.ArrIntegration) ([]ArrRootFolder, error) {
-	var out []ArrRootFolder
-	if err := arrJSON(ctx, a, http.MethodGet, "rootfolder", nil, &out); err != nil {
+	out, err := readArrList[ArrRootFolder](ctx, a, "rootfolder", arrDetailLimit)
+	if err != nil {
 		return nil, err
-	}
-	if out == nil {
-		return nil, fmt.Errorf("%s returned an invalid response", a.Brand())
 	}
 	kept := out[:0]
 	for _, r := range out {
@@ -150,16 +159,18 @@ func ReadArrOptions(ctx context.Context, a config.ArrIntegration) (ArrOptions, e
 		name string
 		dst  *[]ArrOption
 	}{{"rootfolder", &out.Roots}, {"qualityprofile", &out.Profiles}, {"tag", &out.Tags}} {
-		if err := arrJSON(ctx, a, http.MethodGet, resource.name, nil, resource.dst); err != nil {
+		options, err := readArrList[ArrOption](ctx, a, resource.name, arrDetailLimit)
+		if err != nil {
 			return out, err
 		}
+		*resource.dst = options
 	}
 	return out, nil
 }
 
 func arrEtherTag(ctx context.Context, a config.ArrIntegration) (int, error) {
-	var tags []ArrOption
-	if err := arrJSON(ctx, a, http.MethodGet, "tag", nil, &tags); err != nil {
+	tags, err := readArrList[ArrOption](ctx, a, "tag", arrDetailLimit)
+	if err != nil {
 		return 0, err
 	}
 	for _, tag := range tags {
@@ -168,7 +179,7 @@ func arrEtherTag(ctx context.Context, a config.ArrIntegration) (int, error) {
 		}
 	}
 	var tag ArrOption
-	err := arrJSON(ctx, a, http.MethodPost, "tag", map[string]string{"label": "ether"}, &tag)
+	err = arrJSON(ctx, a, http.MethodPost, "tag", map[string]string{"label": "ether"}, &tag)
 	if err == nil && tag.ID <= 0 {
 		err = errors.New("Could not create the Ether tag")
 	}
@@ -191,8 +202,8 @@ func AddArrTitle(ctx context.Context, a config.ArrIntegration, title core.Title)
 	} else if title.IDs.TMDB <= 0 {
 		return ArrItem{}, errors.New("This movie has no TMDB ID")
 	}
-	var candidates []json.RawMessage
-	if err := arrJSON(ctx, a, http.MethodGet, a.Resource()+"/lookup?term="+url.QueryEscape(term), nil, &candidates); err != nil {
+	candidates, err := readArrList[json.RawMessage](ctx, a, a.Resource()+"/lookup?term="+url.QueryEscape(term), arrDetailLimit)
+	if err != nil {
 		return ArrItem{}, err
 	}
 	for _, candidate := range candidates {
@@ -242,6 +253,10 @@ func AddArrTitle(ctx context.Context, a config.ArrIntegration, title core.Title)
 	return ArrItem{}, fmt.Errorf("%s could not find this title", a.Brand())
 }
 
+// ErrArrSeasonEpisodes means Sonarr accepted the season change but the
+// episode change could not be confirmed.
+var ErrArrSeasonEpisodes = errors.New("Sonarr changed the season but could not update its episodes")
+
 func SetArrSeason(ctx context.Context, a config.ArrIntegration, item ArrItem, season int, monitored bool) error {
 	if !slices.ContainsFunc(item.Seasons, func(s ArrSeason) bool { return s.Number == season }) {
 		return errors.New("Sonarr could not find this season")
@@ -250,23 +265,29 @@ func SetArrSeason(ctx context.Context, a config.ArrIntegration, item ArrItem, se
 	if err != nil {
 		return err
 	}
+	// Season Pass changes just the season flag. Apply the same flag to
+	// its existing episodes in a single request.
+	var ids []int
+	for _, ep := range episodes {
+		if ep.ID <= 0 {
+			return errors.New("Sonarr returned an invalid episode list")
+		}
+		if ep.Season == season && ep.Monitored != monitored {
+			ids = append(ids, ep.ID)
+		}
+	}
 	if err := arrJSON(ctx, a, http.MethodPost, "seasonpass", map[string]any{
 		"series": []any{map[string]any{"id": item.ID, "seasons": []ArrSeason{{Number: season, Monitored: monitored}}}},
 	}, nil); err != nil {
 		return err
 	}
-	// Season Pass without a series-wide monitor option changes just the season
-	// flag. Apply the same flag to its existing episodes in a single request.
-	var ids []int
-	for _, ep := range episodes {
-		if ep.Season == season && ep.Monitored != monitored {
-			ids = append(ids, ep.ID)
-		}
-	}
 	if len(ids) == 0 {
 		return nil
 	}
-	return setArrEpisodes(ctx, a, ids, monitored)
+	if err := setArrEpisodes(ctx, a, ids, monitored); err != nil {
+		return fmt.Errorf("%w: %v", ErrArrSeasonEpisodes, err)
+	}
+	return nil
 }
 
 func SetArrEpisode(ctx context.Context, a config.ArrIntegration, episode int, monitored bool) error {
@@ -334,25 +355,30 @@ func RegisterArrWebhook(ctx context.Context, a config.ArrIntegration, callback, 
 }
 
 func findArrWebhook(ctx context.Context, a config.ArrIntegration, name, callback string, registeredID int) (int, error) {
-	var notifications []arrNotification
-	if err := arrJSON(ctx, a, http.MethodGet, "notification", nil, &notifications); err != nil {
+	notifications, err := readArrList[arrNotification](ctx, a, "notification", arrDetailLimit)
+	if err != nil {
 		return 0, err
 	}
+	var id int
 	for _, n := range notifications {
-		if n.Implementation != "Webhook" || n.ID <= 0 {
+		if n.ID <= 0 || n.Implementation == "" {
+			return 0, fmt.Errorf("%s returned an invalid notification list", a.Brand())
+		}
+		if n.Implementation != "Webhook" {
 			continue
 		}
-		if n.Name == name {
-			return n.ID, nil
-		}
-		// Allow the owner to rename the notification. Match the saved ID and
-		// its old callback to guard against an ID that the Arr has since reused.
-		if n.ID == registeredID && callback != "" &&
-			slices.ContainsFunc(n.Fields, func(field arrNotificationField) bool { return field.Name == "url" && field.Value == callback }) {
-			return n.ID, nil
+		// Match the saved ID and old callback to allow a rename without
+		// confusing this notification with an ID that Arr has reused.
+		matchesCallback := n.ID == registeredID && callback != "" &&
+			slices.ContainsFunc(n.Fields, func(field arrNotificationField) bool { return field.Name == "url" && field.Value == callback })
+		if n.Name == name || matchesCallback {
+			if id != 0 {
+				return 0, errors.New("Arr returned more than one matching live update notification")
+			}
+			id = n.ID
 		}
 	}
-	return 0, nil
+	return id, nil
 }
 
 func RemoveArrWebhook(ctx context.Context, a config.ArrIntegration, callback, secret string, registeredID int) error {
@@ -372,10 +398,10 @@ func RemoveArrWebhook(ctx context.Context, a config.ArrIntegration, callback, se
 func ArrItemLabels(ctx context.Context, a config.ArrIntegration, item ArrItem) (string, []string) {
 	var profiles, tags []ArrOption
 	if item.QualityProfileID > 0 {
-		_ = arrJSON(ctx, a, http.MethodGet, "qualityprofile", nil, &profiles)
+		profiles, _ = readArrList[ArrOption](ctx, a, "qualityprofile", arrDetailLimit)
 	}
 	if len(item.Tags) != 0 {
-		_ = arrJSON(ctx, a, http.MethodGet, "tag", nil, &tags)
+		tags, _ = readArrList[ArrOption](ctx, a, "tag", arrDetailLimit)
 	}
 	label := func(options []ArrOption, id int) string {
 		for _, option := range options {
@@ -410,45 +436,54 @@ func ReadArrFiles(ctx context.Context, a config.ArrIntegration, item *ArrItem) e
 		item.EpisodePaths = nil
 		return nil
 	}
-	episodes, err := ReadArrEpisodes(ctx, a, item.ID)
-	if err != nil {
-		return err
-	}
-	if episodes == nil {
-		return fmt.Errorf("%s returned an invalid response", a.Brand())
-	}
-	var episodePaths []ArrEpisodePath
-	for _, episode := range episodes {
-		if episode.FileID > 0 {
-			episodePaths = append(episodePaths, ArrEpisodePath{TVDB: episode.TVDB, Season: episode.Season, Episode: episode.Number})
-		}
-	}
-	files, err := ReadArrEpisodeFiles(ctx, a, item.ID)
-	if err != nil || files == nil {
-		// A new show can still use the episode list for membership.
-		if item.EpisodePaths == nil {
-			item.EpisodePaths = episodePaths
-		}
+	// An import can replace a file between these requests. Publish only
+	// a complete join, and retry both reads if an episode's file is missing.
+	item.EpisodePaths = nil
+	for range 2 {
+		episodes, err := ReadArrEpisodes(ctx, a, item.ID)
 		if err != nil {
 			return err
 		}
-		return fmt.Errorf("%s returned an invalid response", a.Brand())
-	}
-	paths := make(map[int]ArrFile, len(files))
-	for _, file := range files {
-		paths[file.ID] = file
-	}
-	i := 0
-	for _, episode := range episodes {
-		if episode.FileID > 0 {
-			file := paths[episode.FileID]
-			episodePaths[i].Path = ArrFilePath(item.Path, file)
-			episodePaths[i].Size = file.Size
-			i++
+		if episodes == nil {
+			return fmt.Errorf("%s returned an invalid response", a.Brand())
+		}
+		var coordinates []ArrEpisodePath
+		for _, ep := range episodes {
+			if ep.FileID > 0 {
+				coordinates = append(coordinates, ArrEpisodePath{TVDB: ep.TVDB, Season: ep.Season, Episode: ep.Number})
+			}
+		}
+		// Keep coordinates for catalogue membership if file discovery fails.
+		item.EpisodePaths = coordinates
+		files, err := ReadArrEpisodeFiles(ctx, a, item.ID)
+		if err != nil {
+			return err
+		}
+		if files == nil {
+			return fmt.Errorf("%s returned an invalid response", a.Brand())
+		}
+		paths := make(map[int]ArrFile, len(files))
+		for _, file := range files {
+			paths[file.ID] = file
+		}
+		var joined []ArrEpisodePath
+		for _, ep := range episodes {
+			if ep.FileID <= 0 {
+				continue
+			}
+			file, ok := paths[ep.FileID]
+			path := ArrFilePath(item.Path, file)
+			if !ok || path == "" {
+				break
+			}
+			joined = append(joined, ArrEpisodePath{TVDB: ep.TVDB, Season: ep.Season, Episode: ep.Number, Path: path, Size: file.Size})
+		}
+		if len(joined) == len(coordinates) {
+			item.EpisodePaths = joined
+			return nil
 		}
 	}
-	item.EpisodePaths = episodePaths
-	return nil
+	return fmt.Errorf("%s could not confirm the episode files", a.Brand())
 }
 
 func ArrFilePath(folder string, file ArrFile) string {

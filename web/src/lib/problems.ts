@@ -60,6 +60,8 @@ export interface TimelineEntry {
   at: string;
   kind: "occurrence" | "event" | "action" | "recovery";
   text: string;
+  textKey?: string;
+  count?: number;
   detail?: Record<string, string>;
   logs?: ProblemLogLine[];
 }
@@ -84,6 +86,7 @@ export interface Problem extends ProblemSummary {
 
 export interface ProblemList {
   items: ProblemSummary[];
+  areas: ProblemArea[];
   nextCursor?: string;
   counts: { open: number; resolved: number };
 }
@@ -101,6 +104,8 @@ export const problemsApi = {
       status: "open" | "resolved";
       q?: string;
       type?: string;
+      severity?: string;
+      area?: string;
       limit?: number;
       cursor?: string;
     },
@@ -115,15 +120,20 @@ export const problemsApi = {
   get: (id: string, signal?: AbortSignal) =>
     apiFetch<Problem>(`/problems/${enc(id)}`, { signal }).then(normalizeProblem),
   summary: (signal?: AbortSignal) => apiFetch<ProblemCounts>("/problems/summary", { signal }),
-  resolve: (id: string) => apiFetch<unknown>(`/problems/${enc(id)}/resolve`, { method: "POST" }),
-  reopen: (id: string) => apiFetch<unknown>(`/problems/${enc(id)}/reopen`, { method: "POST" }),
-  mute: (id: string) => apiFetch<unknown>(`/problems/${enc(id)}/mute`, { method: "POST" }),
+  resolve: (id: string) =>
+    apiFetch<Pick<Problem, "status">>(`/problems/${enc(id)}/resolve`, { method: "POST" }),
+  reopen: (id: string) =>
+    apiFetch<Pick<Problem, "status">>(`/problems/${enc(id)}/reopen`, { method: "POST" }),
+  mute: (id: string) =>
+    apiFetch<Pick<Problem, "status">>(`/problems/${enc(id)}/mute`, { method: "POST" }),
   /** The scrubbed question Ask Ether starts a conversation with. */
   ask: (id: string) => apiFetch<{ prompt: string }>(`/problems/${enc(id)}/ask`, { method: "POST" }),
   bundle: (id: string) => apiBlob(`${API_BASE}/problems/${enc(id)}/bundle`),
   /** An "action" fix: its href is the owner API path that performs it. */
   runFix: (fix: ProblemFix) =>
-    apiFetch<unknown>(fix.href.replace(/^\/ether\/api(?=\/)/, ""), { method: "POST" }),
+    apiFetch<Pick<Problem, "status">>(fix.href.replace(/^\/ether\/api(?=\/)/, ""), {
+      method: "POST",
+    }),
 };
 
 /** Empty lists may arrive as null; the drawer reads them as lists. */
@@ -144,6 +154,12 @@ export function normalizeProblem(p: Problem): Problem {
   };
 }
 
+const NO_COPY_FOUND = "No copy was found";
+
+export function problemReason(reason: string): string {
+  return reason === NO_COPY_FOUND ? t("No copy was found") : reason;
+}
+
 /** Problem copy in the active language; the server's English when the key is unknown. */
 export function problemText(
   key: string | undefined,
@@ -151,7 +167,10 @@ export function problemText(
   english: string,
 ): string {
   if (!key || !Object.hasOwn(PROBLEM_TEXT, key)) return english;
-  return PROBLEM_TEXT[key]!(params ?? {});
+  const reason = params?.reason;
+  return PROBLEM_TEXT[key]!(
+    typeof reason === "string" ? { ...params, reason: problemReason(reason) } : (params ?? {}),
+  );
 }
 
 export const problemHeadline = (p: ProblemSummary) =>

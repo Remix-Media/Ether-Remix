@@ -669,6 +669,13 @@ func (s *Service) buildNow(ctx context.Context, row *specRow) (*memberSet, error
 	if err != nil {
 		return nil, err
 	}
+	if res.rulesIncomplete {
+		s.log.Warn("collections: rule lookup failed", "id", row.publicID(), "warnings", res.warnings)
+		return nil, errIncompleteBuild
+	}
+	if res.partialList != "" && !row.lastBuilt.IsZero() {
+		return nil, errors.New(res.partialList)
+	}
 	for _, w := range row.warnings {
 		if strings.Contains(w, "has a damaged value and was skipped") && !slices.Contains(res.warnings, w) {
 			res.warnings = append(res.warnings, w)
@@ -691,9 +698,6 @@ func (s *Service) buildNow(ctx context.Context, row *specRow) (*memberSet, error
 			prevKeys = loaded
 		}
 	}
-	if len(prevKeys) > 0 && res.incomplete && len(res.keys) == 0 && !freshLists(ctx) && row.spec.ReleaseMode != "upcoming" {
-		return nil, fmt.Errorf("collections: incomplete refresh of %s returned no items", row.publicID())
-	}
 	addedCount, removedCount := diffCollectionKeys(prevKeys, res.keys)
 	sourceKind := ""
 	if len(row.spec.Sources) > 0 {
@@ -701,8 +705,11 @@ func (s *Service) buildNow(ctx context.Context, row *specRow) (*memberSet, error
 	}
 
 	at := s.now().UTC().Truncate(time.Second)
-	changedAt, itemRefs, err := s.saveBuildWithRefs(ctx, row.id, row.rawSpec, resolved, res.keys, res.unshared, res.itemCount(), res.warnings, res.hash, at, res.origins)
+	changedAt, itemRefs, err := s.saveBuildWithRefs(ctx, row.id, row.rawSpec, resolved, res.keys, res.unshared, res.itemCount(), res.warnings, res.hash, at, res.incomplete, res.origins)
 	if err != nil {
+		if errors.Is(err, errIncompleteBuild) {
+			s.log.Warn("collections: kept the saved build", "id", row.publicID(), "warnings", res.warnings)
+		}
 		return nil, err
 	}
 	s.promoteMembers(ctx, res.keys)
@@ -826,7 +833,7 @@ func (s *Service) serveMembersWithStatuses(ctx context.Context, row *specRow, us
 	now := s.now()
 	keys := s.membersBeforeRotation(ctx, row, user, ms, snap, statuses, preloaded, now)
 	sp := ms.spec
-	if sp.Rotate != nil && sp.Rotate.Size > 0 {
+	if rotatingCollection(sp) {
 		keys = rotate(keys, sp.Rotate.Size, sp.Rotate.Every, row.publicID(), now)
 	}
 	return keys
@@ -874,13 +881,15 @@ func (s *Service) membersBeforeRotation(ctx context.Context, row *specRow, user 
 		}
 		keys = filtered
 	}
-	sp := ms.spec
-	// PSE-HOOK: filtre de découverte avant la limite et la rotation — voir docs/pse/FORK.fr.md
-	if s.discoveryBeforeCut(ctx, row, sp) {
+	if s.discoveryBeforeCut(ctx, row, ms.spec) {
 		keys = s.pseDiscoverKeys(ctx, row, keys)
 	}
+	return s.orderAndLimitMembers(ctx, row.id, ms.hash, ms.spec, user, keys)
+}
+
+func (s *Service) orderAndLimitMembers(ctx context.Context, id int64, hash string, sp core.CollectionSpec, user *core.User, keys []core.RatingKey) []core.RatingKey {
 	if sp.Sort == "personal" && user != nil {
-		keys = s.personalOrder(ctx, row.id, ms.hash, user, keys)
+		keys = s.personalOrder(ctx, id, hash, user, keys, includesFuture(sp))
 	}
 	if sp.Limit > 0 && len(keys) > sp.Limit {
 		keys = keys[:sp.Limit]
@@ -891,7 +900,7 @@ func (s *Service) membersBeforeRotation(ctx context.Context, row *specRow, user 
 const personalTTL = 10 * time.Minute
 
 // personalOrder re-ranks members by the user's taste model.
-func (s *Service) personalOrder(ctx context.Context, id int64, hash string, user *core.User, keys []core.RatingKey) []core.RatingKey {
+func (s *Service) personalOrder(ctx context.Context, id int64, hash string, user *core.User, keys []core.RatingKey, includeFuture bool) []core.RatingKey {
 	sc := s.personalScorer()
 	if sc == nil || len(keys) < 2 {
 		return keys
@@ -908,7 +917,7 @@ func (s *Service) personalOrder(ctx context.Context, id int64, hash string, user
 	if len(head) > maxScored {
 		head = keys[:maxScored]
 	}
-	titles, err := s.snapshotMemberTitles(ctx, head, false)
+	titles, err := s.snapshotMemberTitles(ctx, head, includeFuture)
 	if err != nil {
 		return keys
 	}
@@ -1012,6 +1021,9 @@ func (s *Service) collectionWithArt(ctx context.Context, row *specRow, t core.Me
 		if c.Type == "" && isPluginMediaType(row.spec.MediaType) {
 			c.Type = core.MediaType(row.spec.MediaType)
 		}
+	}
+	if c.Type != "" && core.RequestedCollectionListOptions(ctx).CountOnly {
+		return c
 	}
 	if row.spec.Artwork.Mode == "custom" && row.spec.Artwork.URL != "" && !row.spec.Artwork.PublicOnly {
 		u := row.spec.Artwork.URL

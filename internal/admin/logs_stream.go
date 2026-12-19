@@ -40,13 +40,16 @@ func (h *Handler) handleLogsStream(w http.ResponseWriter, r *http.Request) {
 		return err == nil
 	}
 	snapshot := func() bool {
-		return send("snapshot", map[string]any{"entries": h.logs.query(1000, filter), "total": h.logs.Len(), "components": h.logs.componentNames()})
+		return send("snapshot", h.logs.snapshot(1000, filter))
 	}
 	if !snapshot() {
 		return
 	}
 	beat := time.NewTicker(25 * time.Second)
 	defer beat.Stop()
+	facets := time.NewTicker(2 * time.Second)
+	defer facets.Stop()
+	dirty := false
 	for {
 		select {
 		case <-r.Context().Done():
@@ -56,16 +59,25 @@ func (h *Handler) handleLogsStream(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if e.ID == 0 {
+				dirty = false
 				if !snapshot() {
 					return
 				}
 				continue
 			}
+			dirty = true
 			if !filter.matches(e) {
 				continue
 			}
 			if !send("entry", map[string]any{"entry": e, "total": h.logs.Len()}) {
 				return
+			}
+		case <-facets.C:
+			if dirty {
+				dirty = false
+				if !send("facets", h.logs.snapshot(0, filter).logSummary) {
+					return
+				}
 			}
 		case <-beat.C:
 			if _, err := fmt.Fprint(w, ": heartbeat\n\n"); err != nil {

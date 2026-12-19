@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -15,10 +16,12 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/admin"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/datafs"
 	"github.com/braedonsaunders/ether/internal/diagnostics"
 	"github.com/braedonsaunders/ether/internal/notify"
 	"github.com/braedonsaunders/ether/internal/playback"
 	"github.com/braedonsaunders/ether/internal/problems"
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
 type problemsRuntime struct {
@@ -38,6 +41,10 @@ func (a *App) problemsService() *problems.Service {
 		return nil
 	}
 	a.problemsRT.once.Do(func() {
+		logger := a.log
+		if logger == nil {
+			logger = slog.Default()
+		}
 		var self string
 		if a.cluster != nil {
 			self = a.cluster.Self().ID
@@ -58,7 +65,7 @@ func (a *App) problemsService() *problems.Service {
 			Actions:     a.problemActions(),
 			RunMarker:   filepath.Join(a.opts.DataDir, "problems.running"),
 			ActivePlays: a.problemActivePlays,
-			Logger:      a.log.With("component", "problems"),
+			Logger:      logger.With("component", "problems"),
 		})
 	})
 	return a.problemsRT.svc
@@ -82,10 +89,33 @@ func (a *App) wireProblems() {
 	// ping that gets through.
 	a.problemsRT.heartbeatFailing.Store(true)
 	svc.Start()
+	a.background.Start(func(ctx context.Context) { a.checkDatabaseFolder(ctx, svc) })
 	a.closers = append(a.closers, svc.Close)
 	if a.playback != nil {
 		a.closers = append(a.closers, a.playback.Subscribe(a.observeProblemStart))
 	}
+}
+
+// checkDatabaseFolder records one warning for the built-in database, and
+// clears it on the next start after its storage is moved.
+func (a *App) checkDatabaseFolder(ctx context.Context, svc *problems.Service) {
+	const subjectID = "sqlite-data-folder"
+	if store.DialectOf(a.db) == store.SQLite {
+		info, err := datafs.Inspect(a.opts.DataDir)
+		if err != nil {
+			return
+		}
+		if datafs.SQLiteNeedsRollbackJournal(info) {
+			svc.Report(ctx, problems.Occurrence{
+				Type:    problems.TypeDBSharedFolder,
+				Subject: problems.Subject{Kind: "database", ID: subjectID, Name: info.Type},
+				Text:    "Ether's database is on a shared folder",
+				Facts:   map[string]string{"docker": strconv.FormatBool(datafs.HintKind(info.Type) == "docker-desktop")},
+			})
+			return
+		}
+	}
+	svc.Recover(ctx, problems.TypeDBSharedFolder, subjectID, "The shared folder is no longer used for the database")
 }
 
 // observeProblemStart reports how long a finished Play took to start, and
@@ -161,7 +191,7 @@ func (a *App) problemLogs(from, to time.Time, limit int, keep func(problems.LogL
 		return nil
 	}
 	conv := func(e admin.LogEntry) problems.LogLine {
-		return problems.LogLine{At: e.Time, Level: e.Level, Msg: e.Message, Attrs: e.Attrs}
+		return problems.LogLine{At: e.Time, Level: e.Level, Msg: e.Message, Attrs: e.Attrs, Category: e.Category}
 	}
 	entries := a.logs.Window(from, to, limit, func(e admin.LogEntry) bool { return keep == nil || keep(conv(e)) })
 	out := make([]problems.LogLine, 0, len(entries))
@@ -205,6 +235,7 @@ func (a *App) problemsChanged() {
 // work in the background; the recovery event resolves the problem.
 func (a *App) problemActions() map[string]problems.Action {
 	out := map[string]problems.Action{}
+	out[problems.ActionBlockRelease] = problems.Action{RunProblem: a.blockReportedRelease}
 	out[problems.ActionBackupNow] = problems.Action{Run: func(context.Context, string) error {
 		if a.backups == nil {
 			return nil
@@ -285,7 +316,22 @@ func (a *App) recordedProblem(ctx context.Context, v diagnostics.CaptureView) (s
 		if o.Code != "" {
 			detail["code"] = o.Code
 		}
-		text := recordedStep(o.Kind)
+		if o.BeforeRecording {
+			detail["beforeRecording"] = "true"
+		}
+		if o.BeforeRecording && o.DurationMS > 0 {
+			detail["durationMs"] = strconv.FormatInt(o.DurationMS, 10)
+		}
+		if o.Uncorrelated {
+			detail["device"] = "Device not identified."
+		}
+		if o.Kind == diagnostics.KindServerSignal {
+			delete(detail, "code")
+			if o.Outcome != "" {
+				detail["outcome"] = o.Outcome
+			}
+		}
+		text := diagnostics.ObservationText(o)
 		if o.Count > 1 {
 			text = fmt.Sprintf("%s (%d times)", text, o.Count)
 		}
@@ -295,42 +341,11 @@ func (a *App) recordedProblem(ctx context.Context, v diagnostics.CaptureView) (s
 		if h.Code == "device_unconfirmed" {
 			continue
 		}
-		rec.Steps = append(rec.Steps, problems.TimelineEntry{At: rec.Finished, Kind: problems.KindEvent, Text: h.Text})
+		at := rec.Finished
+		if h.At != nil {
+			at = *h.At
+		}
+		rec.Steps = append(rec.Steps, problems.TimelineEntry{At: at, Kind: problems.KindEvent, Text: h.Text})
 	}
 	return svc.RecordOwner(ctx, rec)
-}
-
-// recordedStep says in plain words what one recorded observation was.
-func recordedStep(k diagnostics.Kind) string {
-	switch k {
-	case diagnostics.KindDevice:
-		return "The device contacted Ether"
-	case diagnostics.KindPlaybackRequested:
-		return "Play was pressed"
-	case diagnostics.KindSourceChosen:
-		return "Ether picked a copy to play"
-	case diagnostics.KindSourceRejected:
-		return "Ether skipped a copy"
-	case diagnostics.KindStreamRequested:
-		return "The app asked for the video stream"
-	case diagnostics.KindEncoderStarted:
-		return "Video conversion started"
-	case diagnostics.KindEncoderFailed:
-		return "Video conversion failed to start"
-	case diagnostics.KindMediaRequest:
-		return "The app asked for video"
-	case diagnostics.KindMediaBytes:
-		return "Ether sent video"
-	case diagnostics.KindTimelineReceived, diagnostics.KindPlaybackReported:
-		return "The app reported where it was in the video"
-	case diagnostics.KindPoll:
-		return "The app checked in"
-	case diagnostics.KindTranscodeDecision:
-		return "Ether decided how to convert the video"
-	case diagnostics.KindPlaybackDecision:
-		return "Ether decided how to play it"
-	case diagnostics.KindClientCapabilities:
-		return "The app said what it can play"
-	}
-	return "The app made a request"
 }

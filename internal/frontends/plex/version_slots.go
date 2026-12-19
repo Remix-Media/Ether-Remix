@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/frontend"
+	"github.com/braedonsaunders/ether/internal/frontend/kit/libpath"
+	"github.com/braedonsaunders/ether/internal/frontend/kit/quality"
 	"github.com/braedonsaunders/ether/internal/frontends/plex/model"
 )
 
@@ -72,7 +74,7 @@ func (s *Server) variantIDsFor(ctx context.Context, refs []frontend.VariantRef) 
 // slotMedia is the single projection for configured menus, including hubs.
 // Settings choose the fixed identities. A detected language can add an
 // offer for a missing language. No release search occurs here.
-func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, versions []frontend.ReleaseVariant, ids map[frontend.VariantRef]int64, info frontend.MediaInfo, ps *frontend.PlaySession, resumed resumedVersionResult, stamp int64, streams, batchDetail bool, selectedChapterMedia *frontend.MediaInfo) []model.Media {
+func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, library string, versions []frontend.ReleaseVariant, ids map[frontend.VariantRef]int64, info frontend.MediaInfo, ps *frontend.PlaySession, resumed resumedVersionResult, stamp int64, streams, batchDetail bool, selectedChapterMedia *frontend.MediaInfo) []model.Media {
 	ik := s.playIdentityFor(pr, t.Key)
 	now := s.now()
 	issuePlayID := !batchDetail || ps != nil || s.playIDs.has(ik)
@@ -165,6 +167,7 @@ func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, 
 	}
 	out := make([]model.Media, 0, len(versions))
 	usedLabels := make(map[string]bool, len(versions))
+	usedFiles := make(map[string]bool, len(versions))
 	appleTV := strings.EqualFold(pr.Product, "Plex for Apple TV")
 	plexWeb := strings.EqualFold(pr.Product, "Plex Web")
 	htmlTV := plexSmartTVClient(pr)
@@ -181,6 +184,7 @@ func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, 
 	probed := !slotInfo.Estimated && slotInfo.HasPlayableMedia()
 	for _, v := range versions {
 		id := s.variantMediaID(t, v, ids)
+		listedChoice := isReleaseChoice(v.ID) && (ps == nil || id != selected)
 		claimed := v.Info
 		appliedSlotProbe := false
 		// An explicit slot and Auto can refer to the same release. Give
@@ -216,26 +220,41 @@ func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, 
 				v.Release.Size = v.Info.Size
 			}
 			bareLabel := v.Label == "" || !strings.Contains(v.Label, " · ")
-			if !isReleaseChoice(v.ID) && (appliedSlotProbe || bareLabel || probeDisagrees(claimed, v.Info)) {
+			if !v.FixedLabel && !isReleaseChoice(v.ID) && (appliedSlotProbe || bareLabel || probeDisagrees(claimed, v.Info)) {
 				v.Label = probedVariantTitle(v.Auto, v.Release, claimed, v.Info)
 			}
 		}
 		// Plex apps choose a Media on their own for the main Play action, by
 		// its file facts, and send it exactly like a Watch Version pick.
 		// Listed release choices and versions that cannot start now get the
-		// cold-slot shape until admission on other clients. HTML TV apps
+		// cold-slot shape until admission on other clients, with display
+		// resolution and bitrate supplied separately. HTML TV apps
 		// need the facts to build MediaVersion. Plex Web also hides
 		// unverified alternatives, and Apple TV hides above-ceiling offers.
 		coldWebOffer := plexWeb && (v.Info.Estimated || !v.Info.HasPlayableMedia())
-		manualOffer := !v.Auto && id != selected && (coldWebOffer || (appleTV && v.AboveProfileLimit) ||
-			(!htmlTV && manualOnlyOffer(v, v.Info)))
+		manualOffer := listedChoice || (!v.Auto && id != selected && (coldWebOffer || (appleTV && v.AboveProfileLimit) ||
+			(!htmlTV && manualOnlyOffer(v, v.Info))))
+		file := libpath.DistinctMediaFile(displayPartFile(t, library, v), usedFiles)
 		if manualOffer {
-			v.Info = frontend.MediaInfo{Estimated: true, Duration: v.Info.Duration}
+			v.Info = frontend.MediaInfo{Estimated: true, Duration: v.Info.Duration, BitrateKbps: v.DisplayBitrateKbps(t.Runtime)}
 		} else if htmlTV {
 			v.Info = s.tvVersionInfo(ctx, t, caps, v.Info)
 		}
 		v.Info = variantInfoForClient(v.Info, caps)
-		m := buildMediaVariant(t, v, stamp, id)
+		if v.ID == frontend.MoreVersionsSelector && placeholderSlot(v) {
+			v.Label = quality.MoreVersionsLabel(pr.RowLocale)
+		}
+		m := buildMediaVariant(t, v, stamp, id, file)
+		if !listedChoice && !plexWeb && streams && !batchDetail && pr.versionItemKey == t.Key && !v.Auto && m.VideoResolution == "" {
+			// A named slot needs a resolution for the picker subtitle even
+			// when its dimensions and streams are withheld until admission.
+			if video := claimed.Video(); video != nil {
+				m.VideoResolution = videoResolution(video.Width, video.Height)
+			}
+			if m.VideoResolution == "" {
+				m.VideoResolution = videoResolution(0, v.Release.Info.Height)
+			}
+		}
 		if !streams && v.Info.Estimated {
 			// A list row: a picked release reports what its name and size
 			// claim; a cold slot (no release yet) claims nothing.
@@ -245,11 +264,27 @@ func (s *Server) slotMedia(ctx context.Context, pr *Request, t *frontend.Title, 
 			}
 			unprobedListMedia(&m, t, claim, htmlTV)
 		}
+		if listedChoice {
+			// The release label carries the picture quality and size for
+			// the picker. Media attributes also feed automatic selection.
+			m.Bitrate = 0
+			m.Container = ""
+			m.Part[0].Container = ""
+		} else if manualOffer && coldWebOffer {
+			// Plex Web hides unverified offers when they carry no file facts.
+			m.Bitrate = 0
+		} else if streams {
+			// Only the version picker needs a rate; list rows claim nothing
+			// for a cold slot.
+			s.fillVersionBitrate(ctx, t, v, &m)
+		}
 		if streams {
 			if issuePlayID {
 				m.Part[0].Key = s.playIDs.partKey(ik, m.ID, m.Part[0].Key, now)
 			}
-			facts := s.withCachedSidecars(ctx, pr.User, t, v.Info)
+		}
+		if streams && !listedChoice {
+			facts := s.withCachedSidecars(ctx, pr.User, t, v.Info, &v.Release)
 			var active *frontend.PlaySession
 			if id == infoTarget || probedAuto {
 				active = ps

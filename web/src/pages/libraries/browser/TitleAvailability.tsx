@@ -17,7 +17,6 @@ import {
   Pin as PinIcon,
   PinOff,
   Undo2,
-  CircleCheck,
   CircleDashed,
   Clock,
   RefreshCw,
@@ -31,7 +30,7 @@ import { ErrorPanel } from "../../../components/feedback";
 import { t, tn } from "../../../i18n";
 import { errorMessage } from "../../../lib/api";
 import type { TitleDetail } from "../../../lib/contract";
-import { formatBytes, relativeTime } from "../../../lib/format";
+import { formatBytes } from "../../../lib/format";
 import { useAsync } from "../../../lib/hooks";
 import {
   MEDIA_MOVIE,
@@ -47,13 +46,13 @@ import {
   type ConsoleRelease,
   releaseReasonLabel,
   type ConsoleSearch,
-  type HealthResult,
 } from "../../../lib/releases";
 import { localToday } from "../../calendar/model";
+import { ReleaseHealthBadge } from "../../releases/ReleaseHealthBadge";
 import { PinStatusBadge } from "../../releases/Pinned";
 import { PinModeField, pinModeLabel } from "../../releases/pinMode";
 import { RecordDrawer } from "../../sources/form";
-import { useReleaseEvidence } from "./TitleInspector";
+import { evidenceLine, useReleaseEvidence } from "./TitleInspector";
 import { airLabel, episodeState } from "./TitleEpisodes";
 import { shortCode, type ScheduleEpisode, type ShowSchedule } from "./titleSchedule";
 
@@ -79,16 +78,15 @@ export function TitleAvailability({
 }) {
   const today = localToday();
   const isShow = title.type === "show";
-  // Episodes Ether can search: aired ones in the schedule window, newest first.
+  // The latest aired episode can fall beyond the bounded schedule window.
+  const last = schedule?.last;
   const aired = isShow
-    ? (schedule?.episodes ?? [])
-        .filter((e) => e.airDate && e.airDate <= today)
-        .reverse()
-        .concat(
-          schedule?.last && !(schedule.episodes ?? []).some((e) => e.key === schedule.last!.key)
-            ? [schedule.last]
-            : [],
-        )
+    ? [
+        ...(last ? [last] : []),
+        ...(schedule?.episodes ?? [])
+          .filter((e) => e.key !== last?.key && e.airDate && e.airDate <= today)
+          .reverse(),
+      ]
     : [];
   const picked: ScheduleEpisode | undefined = isShow
     ? (aired.find((e) => e.key === episodeKey) ?? (episodeKey ? undefined : aired[0]))
@@ -99,24 +97,29 @@ export function TitleAvailability({
       ? `${title.title} ${shortCode(picked)}`
       : title.title
     : title.title;
-  const evidence = useReleaseEvidence(title.key, title.type);
+  const evidence = useReleaseEvidence(
+    isShow ? searchKey : title.key,
+    isShow ? "episode" : title.type,
+  );
   const movieUnreleased =
-    title.type === "movie" &&
-    !arrDownloaded &&
-    !revision &&
-    (!title.releaseDate || title.releaseDate > today) &&
-    !title.homeReleaseDate;
+    title.type === "movie" && !arrDownloaded && !revision && !title.isReleased;
 
   const [searchEarly, setSearchEarly] = useState(false);
+  const code = evidence.data?.code;
+  const visible =
+    code === "release_date" || code === "search" || code === "playable" || code === "digital";
+  const showEarlySearch = movieUnreleased && !searchEarly && !visible;
 
   return (
     <div className="catalog-tab">
-      {!isShow && !arrDownloaded ? <MovieVerdict code={evidence.data?.code} title={title} /> : null}
+      {!isShow && !arrDownloaded ? <MovieVerdict code={code} title={title} /> : null}
       {isShow ? (
         <div className="catalog-avail-pick">
           <label htmlFor="catalog-avail-episode">{t("Episode")}</label>
           {aired.length ? (
-            <select
+            <Select
+              sheetTitle={t("Episode")}
+              aria-label={t("Episode")}
               id="catalog-avail-episode"
               value={searchKey ?? ""}
               onChange={(e) => onEpisodeKey(e.target.value)}
@@ -129,7 +132,7 @@ export function TitleAvailability({
                   {shortCode(e)} · {e.title} · {airLabel(e.airDate, today)}
                 </option>
               ))}
-            </select>
+            </Select>
           ) : (
             <p className="text-sm text-fg-muted">
               {episodeKey
@@ -139,14 +142,16 @@ export function TitleAvailability({
           )}
         </div>
       ) : null}
-      {movieUnreleased && !searchEarly ? (
-        <Notice icon={<Clock size={16} />}>
-          {t(
-            "This movie is not out yet, so there is nothing to play. Ether starts looking once it is released.",
-          )}
-          <Button size="sm" variant="outline" onClick={() => setSearchEarly(true)}>
-            {t("Search releases")}
-          </Button>
+      {showEarlySearch ? (
+        <Notice
+          icon={<Clock size={16} />}
+          actions={
+            <Button size="sm" variant="outline" onClick={() => setSearchEarly(true)}>
+              {t("Search releases")}
+            </Button>
+          }
+        >
+          {t("This movie hasn’t been released yet.")}
         </Notice>
       ) : searchKey ? (
         <Sources
@@ -157,7 +162,7 @@ export function TitleAvailability({
           episode={picked}
           today={today}
           forceFresh={revision > 0}
-          onSearched={isShow ? undefined : evidence.reload}
+          onSearched={evidence.reload}
         />
       ) : null}
     </div>
@@ -167,30 +172,26 @@ export function TitleAvailability({
 function Notice({
   icon,
   children,
+  actions,
   tone,
 }: {
-  icon: React.ReactNode;
-  children: React.ReactNode;
-  tone?: "good" | "warn";
+  icon: ReactNode;
+  children: ReactNode;
+  actions?: ReactNode;
+  tone?: "warn";
 }) {
   return (
     <div className={cn("catalog-notice", tone && `is-${tone}`)}>
       {icon}
-      <p>{children}</p>
+      <div className="catalog-notice-body">
+        <p>{children}</p>
+        {actions ? <div className="catalog-notice-actions">{actions}</div> : null}
+      </div>
     </div>
   );
 }
 
 function MovieVerdict({ code, title }: { code?: string; title: TitleDetail }) {
-  if (!code || code === "unknown" || code === "outside") return null;
-  if (code === "playable" || code === "digital")
-    return (
-      <Notice tone="good" icon={<CircleCheck size={16} />}>
-        {code === "playable"
-          ? t("Viewers see this movie, and Ether has already confirmed a playable release.")
-          : t("Viewers see this movie. Ether finds a release when someone presses play.")}
-      </Notice>
-    );
   if (code === "theatrical")
     return (
       <Notice icon={<Clock size={16} />}>
@@ -208,13 +209,9 @@ function MovieVerdict({ code, title }: { code?: string; title: TitleDetail }) {
         {t("Hidden from viewers: releases exist, but none meets your quality profile yet.")}
       </Notice>
     );
-  return (
-    <Notice icon={<CircleDashed size={16} />}>
-      {t(
-        "Hidden from viewers until Ether finds a playable release. It keeps checking in the background.",
-      )}
-    </Notice>
-  );
+  return code === "waiting" ? (
+    <Notice icon={<CircleDashed size={16} />}>{evidenceLine(code)}</Notice>
+  ) : null;
 }
 
 const releaseSort = {
@@ -287,9 +284,10 @@ function Sources({
     setBusy(true);
     try {
       await releaseConsole.forget(key);
-      result.setData(await releaseConsole.search(key, { profile, fresh: true }));
+      const search = await releaseConsole.search(key, { profile, fresh: true });
+      result.setData(search);
       void onSearched?.();
-      toast.success(t("Searched the indexers again"));
+      if (!search.indexerStatus) toast.success(t("Searched the indexers again"));
     } catch (e) {
       toast.error(t("Search failed"), { description: errorMessage(e) });
     } finally {
@@ -421,7 +419,7 @@ function Sources({
   return (
     <section className="catalog-sources" aria-label={t("What Ether would play")}>
       <header>
-        <div>
+        <div className="catalog-sources-heading">
           <h3>{t("What Ether would play")}</h3>
           <p>
             {rows.length
@@ -438,10 +436,12 @@ function Sources({
                 ]
                   .filter(Boolean)
                   .join(" · ")
-              : t("No releases found on your indexers.")}
+              : result.data.indexerStatus
+                ? null
+                : t("No releases found on your indexers.")}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="catalog-sources-actions">
           <Button
             size="sm"
             variant="outline"
@@ -469,6 +469,13 @@ function Sources({
           </Button>
         </div>
       </header>
+      {result.data.indexerStatus ? (
+        <Notice icon={<ShieldAlert size={16} />} tone="warn">
+          {result.data.indexerStatus === "failed"
+            ? t("Online search failed. Showing local releases.")
+            : t("Some online sources did not respond. Results may be incomplete.")}
+        </Notice>
+      ) : null}
       <div className="flex flex-wrap items-end gap-3">
         <Field label={t("Release profile")} htmlFor={`${id}-profile`}>
           <Select
@@ -579,7 +586,7 @@ function Sources({
       ) : null}
       {matches.slice(0, limit).map((r) => (
         <ReleaseCard
-          key={r.release.id}
+          key={JSON.stringify([r.release.indexerId || r.release.indexer, r.release.id])}
           r={r}
           primary={r === winner}
           actions={
@@ -852,37 +859,8 @@ function ReleaseCard({
           </span>
         ))}
       </p>
-      <HealthBadge health={r.health} />
+      <ReleaseHealthBadge health={r.health} />
     </article>
-  );
-}
-
-function HealthBadge({ health }: { health?: HealthResult | null }) {
-  if (!health) return <span className="text-xs text-fg-subtle">{t("Not checked")}</span>;
-  if (health.source === "blocked")
-    return (
-      <span>
-        <Badge variant="destructive">{t("Blocked")}</Badge>
-      </span>
-    );
-  return (
-    <span>
-      {health.healthy ? (
-        <Badge variant="success">{t("Healthy")}</Badge>
-      ) : health.blocked ? (
-        <Badge variant="destructive">{t("Failed")}</Badge>
-      ) : (
-        <Badge variant="warning">{t("Check failed")}</Badge>
-      )}
-      <span className="mt-1 block text-[11px] text-fg-subtle">
-        {health.source === "verified"
-          ? t("Verified {when}", { when: relativeTime(health.checkedAt) })
-          : t("Checked {when}", { when: relativeTime(health.checkedAt) })}
-      </span>
-      {health.reason && !health.healthy ? (
-        <span className="block text-[11px] text-fg-muted">{health.reason}</span>
-      ) : null}
-    </span>
   );
 }
 

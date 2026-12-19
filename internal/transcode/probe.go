@@ -155,7 +155,11 @@ func probeErrorTail(log string) string {
 }
 
 func probeCompleteMode(m *core.MediaInfo, live bool) bool {
-	if m.StreamListIncomplete || (m.Duration <= 0 && !live) {
+	return !m.StreamListIncomplete && probeParametersComplete(m, live)
+}
+
+func probeParametersComplete(m *core.MediaInfo, live bool) bool {
+	if m.Duration <= 0 && !live {
 		return false
 	}
 	hasAV := false
@@ -797,11 +801,10 @@ func NormalizeCodec(c string) string {
 	return c
 }
 
-// IsImageSubtitle reports whether a subtitle codec is bitmap-based and so
-// must be burned in to be shown in HLS.
+// IsImageSubtitle reports whether a subtitle codec is bitmap-based.
 func IsImageSubtitle(codec string) bool {
-	switch codec {
-	case "pgs", "vobsub", "dvbsub", "xsub", "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle":
+	switch core.SubtitleCodecName(codec) {
+	case "pgs", "vobsub", "dvbsub", "xsub":
 		return true
 	}
 	return false

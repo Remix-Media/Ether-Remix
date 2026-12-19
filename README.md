@@ -11,6 +11,8 @@
 
 Ether-Remix réunit vos sources distantes et vos fichiers locaux dans un serveur multimédia à la demande, basé sur [Ether](https://github.com/braedonsaunders/ether). Il ajoute un catalogue orienté français, des bibliothèques personnalisées et un suivi par spectateur. Il peut coexister avec un serveur Plex, Jellyfin ou Emby existant.
 
+La [version 0.4.1 d’Ether](release-notes/v0.4.1.md) ajoute les limites de visionnage par profil et enrichit l’historique. Les vérifications automatiques réutilisent les résultats en cache. Les scans configurés dans Remix conservent leur budget de recherche.
+
 **Français · [English](README.en.md)** · Docker **amd64 / arm64** · **GPL-3.0**
 
 [Installation](#demarrer) · [Mise à jour](#mise-a-jour) · [Fonctionnalités](#fonctionnalites) · [Sources](#sources) · [Applications](#applications) · [Captures](#captures) · [Documentation](#documentation)

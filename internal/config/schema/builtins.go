@@ -3,6 +3,7 @@ package schema
 import (
 	"fmt"
 
+	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/extend"
 )
 
@@ -92,7 +93,8 @@ func Builtins() []Builtin {
 		// PLAY_VERSIONS
 		{ID: "playVersions", ConfigKey: "resolver", Label: extend.T("Versions in the app"), Schema: Schema{Groups: []Group{
 			{Title: extend.T("Versions in the app"), Description: extend.T("Extra copies of the same picture, after Auto."), Fields: []Field{
-				{Key: "sameQualityAlternatives", Label: extend.T("Same-quality versions to offer"), Kind: KindNumber, Help: extend.T("Listed after Auto in the app's version menu."), Min: F(0), Max: F(3), Step: F(1)},
+				{Key: "oneVersionPerResolution", Label: extend.T("One version per resolution"), Kind: KindBool, Help: extend.T("Show Auto and one copy at each available resolution. This takes the place of extra copies in the version menu.")},
+				{Key: "sameQualityAlternatives", Label: extend.T("Same-quality versions to offer"), Kind: KindNumber, Help: extend.T("Listed after Auto in the app's version menu."), Min: F(0), Max: F(core.MaxSameQualityAlternatives), Step: F(1)},
 				{Key: "alternativesPerResolution", Label: extend.T("Offer alternatives at every resolution"), Kind: KindBool, Help: extend.T("Apply the alternatives count to each available resolution, up to seven versions total. Auto stays first; profile and device limits still apply.")},
 				{Key: "alternativesPerSource", Label: extend.T("Offer each source at every resolution"), Kind: KindBool, Help: extend.T("Keep one WEB-DL, Blu-ray and Remux choice at each resolution in Play Version when available. Auto still follows your profile.")},
 				{Key: "languageVersions", Label: extend.T("Offer a version in each audio language"), Kind: KindBool, Help: extend.T("After Auto, the version menu adds the best copy it can find in each of the viewer's other audio languages, up to three. Auto does not change.")},
@@ -120,7 +122,7 @@ func Builtins() []Builtin {
 		{ID: "transcode", ConfigKey: "transcode", Label: extend.T("Converting for the app"), Schema: Schema{Groups: []Group{
 			{ID: "convert", Title: extend.T("Converting for the app"), Description: extend.T("Ether plays the file directly when the app can. It converts the video on this computer only when it has to."), Fields: []Field{
 				{Key: "videoTranscoding", Label: extend.T("Video transcoding"), Kind: KindSelect, Help: extend.T("Turn off to never re-encode video for movies and shows. Direct play, remuxing, and audio or subtitle conversion still work. Live TV is unaffected."), Options: []Option{{Value: "on", Label: extend.T("On")}, {Value: "off", Label: extend.T("Off")}}},
-				{Key: "hwAccel", Label: extend.T("Hardware acceleration"), Kind: KindSelect, Help: extend.T("Automatic uses this computer's graphics chip when an app can't play the file as-is. Choose Off only if converted video looks wrong."), Options: []Option{{Value: "auto", Label: extend.T("Automatic")}, {Value: "none", Label: extend.T("Off (software)")}, {Value: "videotoolbox", Label: extend.Text{Source: "VideoToolbox (Apple)"}}, {Value: "nvenc", Label: extend.Text{Source: "NVENC (NVIDIA)"}}, {Value: "qsv", Label: extend.Text{Source: "Quick Sync (Intel)"}}, {Value: "vaapi", Label: extend.Text{Source: "VA-API (Linux)"}}, {Value: "amf", Label: extend.Text{Source: "AMF (AMD Windows)"}}}},
+				{Key: "hwAccel", Label: extend.T("Hardware acceleration"), Kind: KindSelect, Help: extend.T("Automatic picks a graphics chip for video conversion. Choose a chip to try it first. If it is busy or stops working, Ether tries another chip before using software."), Options: []Option{{Value: "auto", Label: extend.T("Automatic")}, {Value: "none", Label: extend.T("Off (software)")}, {Value: "videotoolbox", Label: extend.Text{Source: "VideoToolbox (Apple)"}}, {Value: "nvenc", Label: extend.Text{Source: "NVENC (NVIDIA)"}}, {Value: "qsv", Label: extend.Text{Source: "Quick Sync (Intel)"}}, {Value: "vaapi", Label: extend.Text{Source: "VA-API (Linux)"}}, {Value: "amf", Label: extend.Text{Source: "AMF (AMD Windows)"}}}},
 			}, More: []Field{
 				{Key: "vaapiDevice", Label: extend.T("VA-API device"), Kind: KindText, Help: extend.T("Linux graphics device, for example /dev/dri/renderD128. Leave empty unless converted video fails to start.")},
 				{Key: "maxTranscodes", Label: extend.T("Simultaneous transcodes"), Kind: KindNumber, Help: extend.T("How many videos can be converted at once. Leave the default unless several people watch together and the computer struggles."), Min: F(0), Step: F(1)},

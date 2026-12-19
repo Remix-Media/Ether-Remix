@@ -12,6 +12,9 @@ import (
 // are separate from the per-viewer account path (plexwatch_account and
 // friends).
 func init() {
+	store.Register("plexwatch_pms", 11, "SELECT 1;")
+	store.RegisterApply("plexwatch_pms", 11, reconcilePMSColumns)
+
 	store.Register("plexwatch_pms", 1, `
 CREATE TABLE plexwatch_pms (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -129,6 +132,9 @@ ALTER TABLE plexwatch_pms ADD COLUMN shares_uplink INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE plexwatch_pms_viewer ADD COLUMN in_library_section TEXT NOT NULL DEFAULT '';
 ALTER TABLE plexwatch_pms_viewer ADD COLUMN in_library_start INTEGER NOT NULL DEFAULT 0;
 `)
+	store.Register("plexwatch_pms", 10, `
+ALTER TABLE plexwatch_pms_held_item ADD COLUMN identity BLOB;
+`)
 
 	// Ether and Remix shipped different version 6 migrations. Keep the
 	// Remix history and fill in missing columns on either upgrade path.
@@ -138,6 +144,7 @@ ALTER TABLE plexwatch_pms_viewer ADD COLUMN in_library_start INTEGER NOT NULL DE
 
 func reconcilePMSColumns(ctx context.Context, tx *sql.Tx) error {
 	for _, c := range []struct{ table, name, definition string }{
+		{"plexwatch_pms_viewer", "in_boundary", "TEXT NOT NULL DEFAULT ''"},
 		{"plexwatch_pms_viewer", "in_library_section", "TEXT NOT NULL DEFAULT ''"},
 		{"plexwatch_pms_viewer", "in_library_start", "INTEGER NOT NULL DEFAULT 0"},
 		{"plexwatch_pms", "held_capped", "INTEGER NOT NULL DEFAULT 0"},

@@ -9,13 +9,14 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 )
 
-func pseFixture(t *testing.T, rules string) *index {
+func pseFixture(t *testing.T, rules string) *index { return buildIndex(nil, pseRecords(t, rules), nil) }
+func pseRecords(t *testing.T, rules string) []*rawRecord {
 	t.Helper()
 	records, err := parseAnimeListsRecords(strings.NewReader(`<anime-list><anime anidbid="10" tmdbtv="20" tvdbid="30" tmdbseason="1" defaulttvdbseason="1"><name>Example</name><mapping-list>` + rules + `</mapping-list></anime></anime-list>`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return buildIndex(nil, records, nil)
+	return records
 }
 func TestPSEExplicitMappings(t *testing.T) {
 	req := core.SearchRequest{Type: core.TypeEpisode, Season: 2, Episode: 1}
@@ -68,10 +69,10 @@ func TestPSERejectsAmbiguousAndCompoundMappings(t *testing.T) {
 	}
 }
 func TestPSEDisabledAndPersistent(t *testing.T) {
-	idx := pseFixture(t, `<mapping anidbseason="1" tmdbseason="1">;9-1;</mapping>`)
+	records := pseRecords(t, `<mapping anidbseason="1" tmdbseason="1">;9-1;</mapping>`)
 	enabled := false
 	s := New(Options{CacheDir: t.TempDir(), PSEEpisodeMappings: func() bool { return enabled }})
-	if err := s.writeDiskCache(idx, time.Now()); err != nil {
+	if err := s.writeDiskCache([feedCount]feedState{primaryFeed: {records: []*rawRecord{{ids: map[string]int64{AniDB: 11}}}, lastSuccess: time.Now()}, xmlFeed: {records: records, lastSuccess: time.Now()}}); err != nil {
 		t.Fatal(err)
 	}
 	req := core.SearchRequest{Type: core.TypeEpisode, Season: 1, Episode: 1}

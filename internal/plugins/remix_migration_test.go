@@ -15,6 +15,7 @@ func TestRemixPluginUpgradePreservesSettings(t *testing.T) {
 	db := store.OpenTest(t)
 	// Recreate the previously shipped Remix v12 schema with existing data.
 	for _, q := range []string{
+		`ALTER TABLE plugins_installed DROP COLUMN package_revision`,
 		`ALTER TABLE plugins_installed DROP COLUMN replace_libraries`,
 		`ALTER TABLE plugins_calls DROP COLUMN failure_json`,
 		`DELETE FROM schema_migrations WHERE component='plugins' AND version>=14`,
@@ -69,7 +70,7 @@ func TestRemixPluginUpgradePreservesSettings(t *testing.T) {
 
 // Model the shipped upstream schemas, whose migration numbers overlap Remix.
 func TestEtherPluginUpgradePreservesSettings(t *testing.T) {
-	for _, version := range []int{10, 11, 12, 13} {
+	for _, version := range []int{10, 11, 12, 13, 14, 15} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			ctx := context.Background()
 			db := store.OpenTest(t)
@@ -80,6 +81,9 @@ func TestEtherPluginUpgradePreservesSettings(t *testing.T) {
 				}
 			}
 			exec(`ALTER TABLE plugins_installed DROP COLUMN manifest_refresh_hours`)
+			if version < 15 {
+				exec(`ALTER TABLE plugins_installed DROP COLUMN package_revision`)
+			}
 			exec(`DELETE FROM schema_migrations WHERE component='plugins' AND version>?`, version)
 			if version < 13 {
 				exec(`ALTER TABLE plugins_calls DROP COLUMN failure_json`)

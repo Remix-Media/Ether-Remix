@@ -26,10 +26,7 @@ func (c *Client) ReadRSS(ctx context.Context) ([]core.Release, error) {
 	}
 	ctx = core.WithIndexerPurpose(ctx, core.IndexerPurposeFeed)
 	rs, err := c.guardSearch(ctx, cfg.URL, true, defaultHTTPTimeout, func(ctx context.Context) ([]core.Release, error) {
-		if err := c.reserve(ctx, "hit"); err != nil {
-			return nil, err
-		}
-		body, err := c.get(ctx, c.guarded, cfg.URL, 5<<20, c.clientIdentity())
+		body, _, err := c.get(ctx, c.guarded, cfg.URL, 5<<20, c.clientIdentity(), "hit")
 		if err != nil {
 			return nil, fmt.Errorf("RSS request failed")
 		}

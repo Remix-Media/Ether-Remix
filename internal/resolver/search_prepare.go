@@ -54,6 +54,10 @@ type searchPreparation struct {
 	hedge           *time.Timer // pumps again when a held-back grab may start
 	offerReady      func([]core.Release) bool
 	offerCount      int
+
+	// A prepared source from another profile needs a fresh ranking slate.
+	// Give discovery the full Play startup budget before using partial rows.
+	refreshingProfile bool
 	// slotOffer names the release a cold version slot would play from the
 	// rows that have arrived, whatever its availability. Its health check
 	// runs while slower indexers finish; slotResults is the snapshot the
@@ -93,7 +97,7 @@ func newSearchPreparation(ctx context.Context, s *Service, req core.ResolveReque
 	}
 	unboundSlot := explicitSlot && preferredID == ""
 	slot, validSlot := parseVersionSlot(req.Prefer)
-	progressiveSlot := unboundSlot && validSlot && playbackSearch(ctx)
+	progressiveSlot := unboundSlot && validSlot && req.Prefer != core.MoreVersionsSelector && playbackSearch(ctx)
 	// The progressive search detaches from the caller's admission context.
 	// Keep cache-only preparation on that context so it cannot search live.
 	p := &searchPreparation{ctx: ctx, svc: s, req: req, search: search, profile: profile,
@@ -303,6 +307,8 @@ func (p *searchPreparation) arrived(batch []core.Release) {
 	}
 	p.ranked = p.svc.orderCandidates(p.ranked, p.req.Title, nil)
 	p.svc.preferCachedUsenetPeers(p.ctx, p.req, p.ranked)
+	rankAutoVideoCopy(p.ranked)
+	preferScreenFit(p.ranked, p.req)
 	// Allow concurrent indexers to contribute before spending probe budget.
 	// A completed search proceeds directly to normal ranked validation.
 	if time.Since(p.first) >= discoveryWindow {
@@ -458,7 +464,7 @@ func (p *searchPreparation) readyResults() []core.Release {
 func (p *searchPreparation) readyResultsAfter(window time.Duration) []core.Release {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.disabled || p.first.IsZero() || time.Since(p.first) < window {
+	if p.disabled || p.refreshingProfile || p.first.IsZero() || time.Since(p.first) < window {
 		return nil
 	}
 	if p.offerReady != nil {
@@ -477,7 +483,10 @@ func (p *searchPreparation) readyResultsAfter(window time.Duration) []core.Relea
 	if len(p.ranked) > 1 {
 		p.ranked = p.svc.orderCandidates(p.ranked, p.req.Title, nil)
 		p.svc.preferCachedUsenetPeers(p.ctx, p.req, p.ranked)
+		rankAutoVideoCopy(p.ranked)
+		preferScreenFit(p.ranked, p.req)
 	}
+	screenHeight := screenCeiling(p.req)
 	// Audio selection, optimistic start, and on-demand links need the normal
 	// foreground admission. Hand that path an eligible slate as soon as its
 	// lead is available, without spending a speculative grab or opening a
@@ -486,7 +495,7 @@ func (p *searchPreparation) readyResultsAfter(window time.Duration) []core.Relea
 		lead := p.ranked[0]
 		audio := core.PlaybackAudioSearch(p.ctx)
 		if p.deferValidation || audio != nil || lead.rel.OpensOnDemand() {
-			if p.foregroundLeadReady(lead, audio) {
+			if (screenHeight == 0 || fitsScreen(lead, screenHeight)) && p.foregroundLeadReady(lead, audio) {
 				return append([]core.Release(nil), p.all...)
 			}
 			return nil
@@ -512,6 +521,11 @@ func (p *searchPreparation) readyResultsAfter(window time.Duration) []core.Relea
 		select {
 		case <-f.done:
 			if f.result.err != nil || !f.result.healthy {
+				continue
+			}
+			if c.autoVideo > autoVideoCopy || (screenHeight > 0 && !fitsScreen(c, screenHeight)) {
+				// Keep discovery within its existing budget when the slate
+				// has yet to produce a known video-copy candidate.
 				continue
 			}
 			if c.policy.Fallback > 0 && time.Since(p.first) < criticalPathDeadline {
@@ -683,7 +697,7 @@ func (p *searchPreparation) foregroundLeadReady(c candidate, audio *core.AudioSe
 }
 
 func (p *searchPreparation) foregroundLeadEligible(c candidate, audio *core.AudioSearch) bool {
-	if c.policy.Fallback > 0 || c.fallback || c.belowScore || c.identityConflict || !c.langOK ||
+	if c.autoVideo > autoVideoCopy || c.policy.Fallback > 0 || c.fallback || c.belowScore || c.identityConflict || !c.langOK ||
 		audio.Exhausted() || audio.PrefersVerifiedAudio() && c.audioEvidence < core.AudioNamed {
 		return false
 	}
@@ -693,7 +707,7 @@ func (p *searchPreparation) foregroundLeadEligible(c candidate, audio *core.Audi
 func (p *searchPreparation) searchPlaybackSources(ctx context.Context, indexer core.StreamingIndexer, req core.SearchRequest, arrived func([]core.Release)) ([]core.Release, bool, error) {
 	// Offer discovery applies its own eligibility check as rows arrive.
 	// A normal playable release must not cut off an alternate query for a disc.
-	if p.offerReady != nil || !playbackSearch(p.ctx) || !core.IsAutoVersionSelector(p.req.Prefer) {
+	if p.refreshingProfile || p.offerReady != nil || !playbackSearch(p.ctx) || !core.IsAutoVersionSelector(p.req.Prefer) {
 		r, err := indexer.SearchWith(ctx, req, arrived)
 		return r, false, err
 	}
@@ -752,6 +766,7 @@ func (p *searchPreparation) searchLive(ctx context.Context, indexer core.Streami
 	// Close still cancels and joins via bgCtx/bgWG.
 	parent := debrid.CarryVerdictWrites(p.svc.bgCtx, ctx)
 	searchCtx, cancel := context.WithCancel(core.CarryOwnSourceRequests(core.CarrySearchGather(core.CarrySearchLog(core.CarrySearchCoverage(core.InheritIndexerPurpose(parent, ctx), ctx), ctx), ctx), ctx))
+	searchCtx = ls.withPlayPriority(searchCtx)
 	searchCtx, round := p.watchSources(searchCtx)
 	coverage := core.SearchCoverageFrom(ctx)
 	type answer struct {
@@ -870,6 +885,7 @@ func (p *searchPreparation) searchLive(ctx context.Context, indexer core.Streami
 func (p *searchPreparation) searchShared(ctx context.Context, indexer core.Indexer, req core.SearchRequest, ls *liveSearch) ([]core.Release, error) {
 	parent := debrid.CarryVerdictWrites(p.svc.bgCtx, ctx)
 	searchCtx, cancel := context.WithCancel(core.CarryOwnSourceRequests(core.CarrySearchGather(core.CarrySearchLog(core.CarrySearchCoverage(core.InheritIndexerPurpose(parent, ctx), ctx), ctx), ctx), ctx))
+	searchCtx = ls.withPlayPriority(searchCtx)
 	coverage := core.SearchCoverageFrom(ctx)
 	type answer struct {
 		releases []core.Release
@@ -959,8 +975,8 @@ func (p *searchPreparation) waitForPlaySearch(ctx context.Context, ls *liveSearc
 		if ready := p.readyResults(); len(ready) > 0 {
 			return p.followPlaySearch(ls, ready), nil
 		}
-		if overdue {
-			if snap, _, _, _ := ls.snapshot(); len(snap) > 0 {
+		if overdue && (len(results) > 0 || !p.search.AnimeEpisode() || p.search.AnimeNames() == nil) {
+			if snap, _, _, _ := ls.snapshot(); len(snap) > 0 && p.canUsePartial(ctx, snap) {
 				return p.followPlaySearch(ls, snap), nil
 			}
 		}
@@ -971,11 +987,20 @@ func (p *searchPreparation) waitForPlaySearch(ctx context.Context, ls *liveSearc
 		case <-ticker.C:
 		case <-deadline.C:
 			overdue = true
-			if snap, _, _, _ := ls.snapshot(); len(snap) > 0 {
+			if snap, _, _, _ := ls.snapshot(); len(snap) > 0 && p.canUsePartial(ctx, snap) {
 				return p.followPlaySearch(ls, snap), nil
 			}
 		}
 	}
+}
+
+// Raw snapshots have not passed this viewer's discovery ranking.
+func (p *searchPreparation) canUsePartial(ctx context.Context, rows []core.Release) bool {
+	if !p.search.AnimeEpisode() || p.search.AnimeNames() == nil {
+		return true
+	}
+	ranked, _, err := p.svc.rankCandidatesLocal(core.WithLocalResponse(ctx), p.req, p.search, p.profile, rows, nil, "", false)
+	return err == nil && len(ranked) > 0
 }
 
 func (p *searchPreparation) followPlaySearch(ls *liveSearch, results []core.Release) *searchCacheEntry {
@@ -983,104 +1008,6 @@ func (p *searchPreparation) followPlaySearch(ls *liveSearch, results []core.Rele
 	p.live = ls
 	p.partial.Store(true)
 	return &searchCacheEntry{results: results, incomplete: true}
-}
-
-// wait lets source preparation validate candidates as they arrive. The
-// refill publishes the completed search cache independently.
-func (refill searchRefill) wait(ctx context.Context, req core.SearchRequest, p *searchPreparation, bound <-chan time.Time) ([]core.Release, bool, error) {
-	var ticks <-chan time.Time
-	if p != nil && !p.disabled {
-		ticker := time.NewTicker(25 * time.Millisecond)
-		defer ticker.Stop()
-		ticks = ticker.C
-	}
-	var rev uint64
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, false, ctx.Err()
-		case <-refill.done:
-			return nil, true, nil
-		case <-bound:
-			return nil, false, nil
-		case <-ticks:
-			ls := refill.live
-			ls.mu.Lock()
-			if ls.rev != rev && (searchCacheEntry{req: ls.req}).serves(req) {
-				rev = ls.rev
-				batch := append([]core.Release(nil), ls.all...)
-				ls.mu.Unlock()
-				if len(batch) > 0 {
-					p.arrived(batch)
-				}
-			} else {
-				ls.mu.Unlock()
-			}
-			ready := p.readyResults()
-			if len(ready) == 0 {
-				// As in searchLive: past playStartDeadline, Play takes what
-				// the refill has streamed rather than waiting it out and
-				// then searching again.
-				ready = p.overdueResults(ctx)
-			}
-			if len(ready) > 0 {
-				p.live = ls
-				p.partial.Store(true)
-				return ready, false, nil
-			}
-		}
-	}
-}
-
-// feedFrom hands the early checks the rows a running fresh detail search
-// (refill) has found and finds, while Play's own search runs. Play does not
-// wait on it. The returned stop ends the feed and waits for it.
-func (p *searchPreparation) feedFrom(s *Service, refill searchRefill, req core.SearchRequest) (stop func()) {
-	p.mu.Lock()
-	disabled := p.disabled
-	p.mu.Unlock()
-	ls := refill.live
-	if disabled || ls == nil {
-		return func() {}
-	}
-	quit, exited := make(chan struct{}), make(chan struct{})
-	age := int64(0)
-	if started := ls.startedAt(); !started.IsZero() {
-		age = max(0, s.now().Sub(started).Milliseconds())
-	}
-	s.logger().Info("play feeding detail search rows", "detail_age_ms", age)
-	go func() {
-		defer close(exited)
-		var rev uint64
-		for {
-			ls.mu.Lock()
-			serves := (searchCacheEntry{req: ls.req}).serves(req)
-			var batch []core.Release
-			if serves && ls.rev != rev && len(ls.all) > 0 {
-				batch = append([]core.Release(nil), ls.all...)
-			}
-			rev = ls.rev
-			done, changed := ls.done, ls.changed
-			ls.mu.Unlock()
-			if len(batch) > 0 {
-				p.arrived(batch)
-			}
-			if done || !serves {
-				return
-			}
-			select {
-			case <-changed:
-			case <-quit:
-				return
-			case <-p.ctx.Done():
-				return
-			}
-		}
-	}()
-	return func() {
-		close(quit)
-		<-exited
-	}
 }
 
 // nextResults follows the same search after its initial snapshot failed.
@@ -1112,12 +1039,22 @@ func (p *searchPreparation) overdueResults(ctx context.Context) []core.Release {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.disabled || p.offerReady != nil || p.first.IsZero() || len(p.all) == 0 || time.Since(p.first) < playStartDeadline {
+	if p.disabled || p.offerReady != nil || len(p.all) == 0 {
+		return nil
+	}
+	start := p.first
+	if p.refreshingProfile {
+		start = p.started
+	}
+	if start.IsZero() || time.Since(start) < playStartDeadline {
 		return nil
 	}
 	if core.IsExplicitVersionSlotSelector(p.req.Prefer) {
 		// An unhealthy offer needs a complete search for equivalent sources.
 		// The healthy-offer fast path is handled by readyResults.
+		return nil
+	}
+	if p.search.AnimeEpisode() && p.search.AnimeNames() != nil && len(p.ranked) == 0 {
 		return nil
 	}
 	if p.preferredID != "" && !p.seen[p.preferredID] {

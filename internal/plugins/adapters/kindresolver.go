@@ -28,6 +28,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/contentrating"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debrid"
+	"github.com/braedonsaunders/ether/internal/debuggate"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/kindstream"
 	"github.com/braedonsaunders/ether/internal/libraries"
@@ -41,6 +42,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/releaseparse"
 	"github.com/braedonsaunders/ether/internal/resolver"
 	"github.com/braedonsaunders/ether/internal/safefetch"
+	"golang.org/x/sync/singleflight"
 )
 
 // maxRecentSourceCandidates bounds category-only recent-release searches
@@ -121,6 +123,7 @@ type KindResolverDeps struct {
 	Authorize     func(ctx context.Context, viewer *core.Viewer, key core.RatingKey) error
 	ProbeCache    MediaProbeCache
 	ProbeStream   func(ctx context.Context, inputURL string) (*core.MediaInfo, error)
+	FFmpegPath    func() string
 	Logger        *slog.Logger
 	// Optional release-open budget overrides (0 uses sensible production defaults).
 	NZBFetchTimeout      time.Duration
@@ -173,6 +176,7 @@ type cachedKindCandidates struct {
 // plugin content kinds and supplies the host-side ResolveSources callback for
 // plugins.KindBackends.
 type KindResolver struct {
+	fileProbes           singleflight.Group
 	mgr                  *plugins.Manager
 	libs                 *libraries.Service
 	items                *pluginitems.Service
@@ -190,6 +194,7 @@ type KindResolver struct {
 	authorize            func(ctx context.Context, viewer *core.Viewer, key core.RatingKey) error
 	probeCache           MediaProbeCache
 	probeStream          func(ctx context.Context, inputURL string) (*core.MediaInfo, error)
+	ffmpegPath           func() string
 	backoff              *kindstream.HostBackoff
 	log                  *slog.Logger
 	nzbFetchTimeout      time.Duration
@@ -333,6 +338,7 @@ func NewKindResolver(deps KindResolverDeps) *KindResolver {
 		authorize:            deps.Authorize,
 		probeCache:           deps.ProbeCache,
 		probeStream:          deps.ProbeStream,
+		ffmpegPath:           deps.FFmpegPath,
 		backoff:              kindstream.NewHostBackoff(),
 		log:                  log.With("component", "kindresolver"),
 		nzbFetchTimeout:      nzbFetchTimeout,
@@ -511,6 +517,7 @@ func (r *KindResolver) openSingleSource(ctx context.Context, rec pluginitems.Kin
 			return nil, err
 		}
 	}
+	r.savePluginAudiobookParts(ctx, item, partIdx, bs)
 	return r.kindMediaForSource(ctx, rec, item, partIdx, targetSrc, bs), nil
 }
 
@@ -563,6 +570,7 @@ func (r *KindResolver) kindMediaForSource(ctx context.Context, rec pluginitems.K
 		Name:        bs.Name(),
 		Release:     rel,
 		MediaSource: unwrapKindMediaSource(bs),
+		StoredMedia: r.openedFileProbe(ctx, item, bs),
 	}
 }
 
@@ -608,6 +616,11 @@ func (r *KindResolver) OpenKindSource(ctx context.Context, viewer *core.Viewer, 
 	}
 	if core.IndexerPurpose(ctx) == core.IndexerPurposeOther {
 		ctx = core.WithIndexerPurpose(ctx, core.IndexerPurposePlayback)
+	}
+	if parent, _, ok := key.PluginChapter(); ok {
+		return r.openChapter(ctx, key, func() (*frontend.KindMedia, error) {
+			return r.OpenKindSource(ctx, viewer, parent, sourceID, accept)
+		})
 	}
 	var forcedPart *int
 	if parentKey, pIdx, isPart := key.PluginPart(); isPart {
@@ -791,6 +804,9 @@ func (r *KindResolver) openExactPartSource(ctx context.Context, rec pluginitems.
 // kindVersionTarget identifies the item and part shared by version lookup and
 // admission preflight. Composite items have no per-release menu.
 func (r *KindResolver) kindVersionTarget(ctx context.Context, viewer *core.Viewer, key core.RatingKey, firstPart bool) (item core.KindItem, lib core.Library, rec pluginitems.KindRecord, part *int, playable bool, err error) {
+	if book, _, ok := key.PluginChapter(); ok {
+		key = book
+	}
 	parent, index, isPart := key.PluginPart()
 	if isPart {
 		key = parent
@@ -889,9 +905,9 @@ func (r *KindResolver) KindVersions(ctx context.Context, viewer *core.Viewer, ke
 	}
 	fk := flightKeyForItem(item.Ref, partIdx)
 	speculative := core.SpeculativeIndexerWork(ctx)
-	if allowResolve && core.CachedIndexerSearch(ctx) && !core.LocalResponse(ctx) {
+	if allowResolve && (speculative || core.CachedIndexerSearch(ctx)) && !core.LocalResponse(ctx) {
 		// A plugin can persist its own misses across tracks and requests.
-		// Cache-only indexer work cannot establish that a release is missing.
+		// A detail request cannot establish that a release is missing for Play.
 		if plugin, err := r.mgr.Get(ctx, rec.PluginID); err == nil {
 			switch plugin.Manifest.EffectiveEther().Permissions.Sources {
 			case "search", "acquire":
@@ -1276,6 +1292,11 @@ func (r *KindResolver) OpenKindExcluding(ctx context.Context, viewer *core.Viewe
 	if core.IndexerPurpose(ctx) == core.IndexerPurposeOther {
 		ctx = core.WithIndexerPurpose(ctx, core.IndexerPurposePlayback)
 	}
+	if parent, _, ok := key.PluginChapter(); ok {
+		return r.openChapter(ctx, key, func() (*frontend.KindMedia, error) {
+			return r.OpenKindExcluding(ctx, viewer, parent, accept, exclude)
+		})
+	}
 	if parentKey, partIdx, isPart := key.PluginPart(); isPart {
 		return r.OpenKindPartExcluding(ctx, viewer, parentKey, partIdx, accept, exclude)
 	}
@@ -1358,19 +1379,21 @@ func (r *KindResolver) OpenKindExcluding(ctx context.Context, viewer *core.Viewe
 	for i, leaf := range leaves {
 		leafItem := leaf
 		totalDur += extractItemDuration(leafItem, rec.Decl)
-		leafSize, leafMIME, lerr := r.resolveLeafSizeAndMIME(ctx, rec, lib, leafItem, accept)
-		if lerr != nil {
-			return nil, lerr
-		}
-		seqLeaves[i] = kindstream.Leaf{
+		size, mime := extractItemSizeAndMIME(leafItem, rec.Decl)
+		nested := len(core.ExtractKindItemPartsFromItem(leafItem)) > 0
+		part, err := r.describeSequenceLeaf(ctx, leafItem.Ref, nil, nested, kindstream.Leaf{
 			Name: leafItem.Title,
-			MIME: leafMIME,
-			Size: leafSize,
+			MIME: mime,
+			Size: size,
 			Open: func(lctx context.Context) (kindstream.ByteSource, error) {
 				bs, _, _, oerr := r.openPlayableItemByteSourceExcluding(lctx, rec, lib, leafItem, accept, exclude)
 				return bs, oerr
 			},
+		})
+		if err != nil {
+			return nil, err
 		}
+		seqLeaves[i] = part
 	}
 	seq := kindstream.NewSequence(seqLeaves)
 	return &frontend.KindMedia{
@@ -1468,6 +1491,7 @@ func (r *KindResolver) OpenKindPartExcluding(ctx context.Context, viewer *core.V
 			Name:        bs.Name(),
 			Release:     rel,
 			MediaSource: unwrapKindMediaSource(bs),
+			StoredMedia: r.openedFileProbe(ctx, item, bs),
 		}, nil
 	}
 
@@ -1550,7 +1574,7 @@ func (r *KindResolver) tryOpenPartFromParentRelease(ctx context.Context, rec plu
 	relHint.File = ""
 	if relHint.Candidate != nil {
 		cc := *relHint.Candidate
-		cc.FileIndex = &fi
+		cc.FileIndex, cc.File = &fi, ""
 		relHint.Candidate = &cc
 	}
 	partSrc := *baseSrc
@@ -1658,12 +1682,8 @@ func (r *KindResolver) openPlayableItemMediaExcluding(ctx context.Context, rec p
 		Name:        bs.Name(),
 		Release:     rel,
 		MediaSource: unwrapKindMediaSource(bs),
+		StoredMedia: r.openedFileProbe(ctx, item, bs),
 	}, nil
-}
-
-func (r *KindResolver) openPlayableItemByteSource(ctx context.Context, rec pluginitems.KindRecord, lib core.Library, item core.KindItem, accept []string) (kindstream.ByteSource, time.Duration, error) {
-	bs, dur, _, err := r.openPlayableItemByteSourceExcluding(ctx, rec, lib, item, accept, nil)
-	return bs, dur, err
 }
 
 func (r *KindResolver) openPlayableItemByteSourceExcluding(ctx context.Context, rec pluginitems.KindRecord, lib core.Library, item core.KindItem, accept, exclude []string) (kindstream.ByteSource, time.Duration, core.Release, error) {
@@ -1673,7 +1693,11 @@ func (r *KindResolver) openPlayableItemByteSourceExcluding(ctx context.Context, 
 		if err != nil {
 			return nil, 0, core.Release{}, err
 		}
-		return bs, extractItemDuration(item, rec.Decl), r.kindPlaybackRelease(ctx, rec.PluginID, winning, item.Title), nil
+		duration := extractItemDuration(item, rec.Decl)
+		if source, ok := unwrapKindMediaSource(bs).(*pluginAudiobookSource); ok && len(source.files) > 1 {
+			duration = 0 // The source is the first part. The item's duration describes the whole book.
+		}
+		return bs, duration, r.kindPlaybackRelease(ctx, rec.PluginID, winning, item.Title), nil
 	}
 	if len(parts) == 1 {
 		idx := 0
@@ -1699,152 +1723,87 @@ func (r *KindResolver) openPlayableItemByteSourceExcluding(ctx context.Context, 
 	}
 	firstBS := withPartDefaults(firstRaw, parts[0], item.Title)
 
-	var firstMu sync.Mutex
-	preopened := firstBS
-	releasePreopened := func() error {
-		firstMu.Lock()
-		bs := preopened
-		preopened = nil
-		firstMu.Unlock()
-		if bs != nil {
-			return bs.Close()
-		}
-		return nil
+	firstSize := firstBS.Size()
+	if firstSize <= 0 {
+		_ = firstBS.Close()
+		return nil, 0, core.Release{}, errors.New("media part size is unavailable")
 	}
 
 	seqLeaves := make([]kindstream.Leaf, len(parts))
-	part0Copy := parts[0]
-	seqLeaves[0] = kindstream.Leaf{
-		Name: firstNonEmpty(part0Copy.Name, firstBS.Name(), fmt.Sprintf("%s (part 1)", item.Title)),
-		MIME: firstNonEmpty(firstBS.MIME(), part0Copy.MIME),
-		Size: firstBS.Size(),
-		Open: func(lctx context.Context) (kindstream.ByteSource, error) {
-			firstMu.Lock()
-			bs := preopened
-			preopened = nil
-			firstMu.Unlock()
-			if bs != nil {
-				return bs, nil
-			}
-			idx := 0
-			reopened, _, oerr := r.openItemByteSourceExcluding(lctx, rec, lib, item, &idx, accept, exclude)
-			if oerr != nil {
-				return nil, oerr
-			}
-			return withPartDefaults(reopened, part0Copy, item.Title), nil
-		},
-	}
-
 	var sumPartDur time.Duration
-	if parts[0].DurationSec > 0 {
-		sumPartDur += time.Duration(parts[0].DurationSec * float64(time.Second))
-	}
-
-	for i := 1; i < len(parts); i++ {
-		partCopy := parts[i]
-		partIdx := i
-		if partCopy.DurationSec > 0 {
-			sumPartDur += time.Duration(partCopy.DurationSec * float64(time.Second))
+	for i, part := range parts {
+		if part.DurationSec > 0 {
+			sumPartDur += time.Duration(part.DurationSec * float64(time.Second))
 		}
-		partSize, partMIME, perr := r.resolvePartSizeAndMIME(ctx, rec, lib, item, partCopy, accept)
-		if perr != nil {
-			_ = releasePreopened()
-			return nil, 0, core.Release{}, perr
-		}
-		seqLeaves[i] = kindstream.Leaf{
-			Name: firstNonEmpty(partCopy.Name, fmt.Sprintf("%s (part %d)", item.Title, partIdx+1)),
-			MIME: partMIME,
-			Size: partSize,
+		leaf := kindstream.Leaf{
+			Name: firstNonEmpty(part.Name, fmt.Sprintf("%s (part %d)", item.Title, i+1)),
+			MIME: part.MIME,
+			Size: part.Size,
 			Open: func(lctx context.Context) (kindstream.ByteSource, error) {
-				bs, _, oerr := r.openItemByteSourceExcluding(lctx, rec, lib, item, &partIdx, accept, exclude)
-				if oerr != nil {
-					return nil, oerr
+				bs, _, err := r.openItemByteSourceExcluding(lctx, rec, lib, item, &i, accept, exclude)
+				if err != nil {
+					return nil, err
 				}
-				return withPartDefaults(bs, partCopy, item.Title), nil
+				return withPartDefaults(bs, part, item.Title), nil
 			},
 		}
+		if i == 0 {
+			leaf.Name = firstNonEmpty(part.Name, firstBS.Name(), leaf.Name)
+			leaf.MIME = firstNonEmpty(firstBS.MIME(), leaf.MIME)
+			leaf.Size = firstSize
+		} else {
+			var err error
+			leaf, err = r.describeSequenceLeaf(ctx, item.Ref, &i, false, leaf)
+			if err != nil {
+				_ = firstBS.Close()
+				return nil, 0, core.Release{}, err
+			}
+		}
+		seqLeaves[i] = leaf
 	}
 
 	dur := extractItemDuration(item, rec.Decl)
 	if dur == 0 {
 		dur = sumPartDur
 	}
-	seq := kindstream.NewSequence(seqLeaves)
+	seq := kindstream.NewSequenceWithFirst(seqLeaves, firstBS)
 	rel := r.kindPlaybackRelease(ctx, rec.PluginID, winning0, item.Title)
 	rel.Size = seq.Size()
-	return &preopenedSequence{
-		ByteSource: seq,
-		name:       firstNonEmpty(item.Title, seq.Name()),
-		cleanup:    releasePreopened,
-	}, dur, rel, nil
+	return &partDefaultByteSource{ByteSource: seq, name: firstNonEmpty(item.Title, seq.Name())}, dur, rel, nil
 }
 
-func (r *KindResolver) resolvePartSizeAndMIME(ctx context.Context, rec pluginitems.KindRecord, lib core.Library, item core.KindItem, part core.KindItemPart, accept []string) (int64, string, error) {
-	idx := part.Index
-	size := part.Size
-	mime := part.MIME
-	cachedSrc, ok, cerr := r.items.GetPartResolution(ctx, item.Ref, &idx)
-	if cerr != nil {
-		return 0, "", cerr
-	}
-	if ok {
-		if size <= 0 && cachedSrc.Size > 0 {
-			size = cachedSrc.Size
-		}
-		if mime == "" && cachedSrc.MIME != "" {
-			mime = cachedSrc.MIME
-		}
-	}
-	if size > 0 {
-		return size, mime, nil
-	}
-	bs, err := r.openItemByteSource(ctx, rec, lib, item, &idx, accept)
-	if err != nil {
-		return 0, "", err
-	}
-	size = bs.Size()
-	if mime == "" && bs.MIME() != "" {
-		mime = bs.MIME()
-	}
-	_ = bs.Close()
-	return size, mime, nil
-}
-
-func (r *KindResolver) resolveLeafSizeAndMIME(ctx context.Context, rec pluginitems.KindRecord, lib core.Library, leaf core.KindItem, accept []string) (int64, string, error) {
-	if parts := core.ExtractKindItemPartsFromItem(leaf); len(parts) > 0 {
-		bs, _, err := r.openPlayableItemByteSource(ctx, rec, lib, leaf, accept)
+// describeSequenceLeaf resolves a byte count before the sequence fixes its
+// offsets. When metadata cannot provide an exact size, open the same source
+// selection that the sequence will use for reads.
+func (r *KindResolver) describeSequenceLeaf(ctx context.Context, ref core.ItemRef, idx *int, nested bool, leaf kindstream.Leaf) (kindstream.Leaf, error) {
+	if !nested {
+		cached, ok, err := r.items.GetPartResolution(ctx, ref, idx)
 		if err != nil {
-			return 0, "", err
+			return leaf, err
 		}
-		size := bs.Size()
-		mime := bs.MIME()
-		_ = bs.Close()
-		return size, mime, nil
-	}
-	size, mime := extractItemSizeAndMIME(leaf, rec.Decl)
-	if size > 0 {
-		return size, mime, nil
-	}
-	cachedSrc, ok, cerr := r.items.GetResolution(ctx, leaf.Ref)
-	if cerr != nil {
-		return 0, "", cerr
-	}
-	if ok && cachedSrc.Size > 0 {
-		if cachedSrc.MIME != "" {
-			mime = cachedSrc.MIME
+		if ok {
+			leaf.MIME = firstNonEmpty(leaf.MIME, cached.MIME)
+			if cached.SizeApproximate {
+				leaf.Size = 0
+			} else if leaf.Size <= 0 {
+				leaf.Size = cached.Size
+			}
 		}
-		return cachedSrc.Size, mime, nil
+		if leaf.Size > 0 {
+			return leaf, nil
+		}
 	}
-	bs, err := r.openItemByteSource(ctx, rec, lib, leaf, nil, accept)
+	bs, err := leaf.Open(ctx)
 	if err != nil {
-		return 0, "", err
+		return leaf, err
 	}
-	size = bs.Size()
-	if bs.MIME() != "" {
-		mime = bs.MIME()
+	defer bs.Close()
+	leaf.Size = bs.Size()
+	leaf.MIME = firstNonEmpty(bs.MIME(), leaf.MIME)
+	if leaf.Size <= 0 {
+		return leaf, errors.New("media part size is unavailable")
 	}
-	_ = bs.Close()
-	return size, mime, nil
+	return leaf, nil
 }
 
 // KindLeaves implements frontend.KindStreams.
@@ -3008,9 +2967,17 @@ func (r *KindResolver) collectPlayableLeaves(ctx context.Context, rec pluginitem
 // the item's resolution when an earlier candidate failed because the
 // plugin's answer was wrong (#641).
 type skippedSources struct {
-	failures        []kindstream.SourceFailure
-	attempts        []kindstream.SourceFailure
-	anyPluginAnswer bool
+	failures         []kindstream.SourceFailure
+	attempts         []kindstream.SourceFailure
+	contractFailures []kindstream.SourceFailure
+	anyPluginAnswer  bool
+}
+
+func (s *skippedSources) noteContractFailure(src core.PlayableSource, err error) {
+	var contract pluginReleaseContractError
+	if errors.As(err, &contract) {
+		s.contractFailures = append(s.contractFailures, kindstream.SourceFailure{Source: src, Err: err})
+	}
 }
 
 func (s *skippedSources) resetAttempts() {
@@ -3123,7 +3090,7 @@ func (r *KindResolver) kindstreamDeps(ctx context.Context, rec pluginitems.KindR
 				f.Close()
 				return nil, core.ErrSourceUnavailable
 			}
-			return &kindLocalFile{File: f, size: info.Size(), mime: src.MIME}, nil
+			return &kindLocalFile{File: f, size: info.Size(), mime: src.MIME, resolvedPath: resolved}, nil
 		},
 		HTTP:  r.http,
 		Cache: ns,
@@ -3131,7 +3098,7 @@ func (r *KindResolver) kindstreamDeps(ctx context.Context, rec pluginitems.KindR
 			return r.openReleaseWithCategory(octx, hint, defaultCategory)
 		},
 		OpenReleaseSource: func(octx context.Context, src core.PlayableSource) (core.MediaSource, error) {
-			return r.openReleaseForSourceWithCategory(octx, src, defaultMIME, defaultCategory, secretFn)
+			return r.openReleaseForSourcePart(octx, src, defaultMIME, defaultCategory, partIdx, secretFn)
 		},
 		DefaultReleaseMIME:   defaultMIME,
 		CandidateOpenTimeout: r.candidateOpenTimeout,
@@ -3153,6 +3120,7 @@ func (r *KindResolver) kindstreamDeps(ctx context.Context, rec pluginitems.KindR
 			r.noteRefused(item, partIdx, src, err)
 			if skipped != nil {
 				skipped.attempts = append(skipped.attempts, kindstream.SourceFailure{Source: src, Err: err})
+				skipped.noteContractFailure(src, err)
 				if kindstream.IsPluginRefusal(err) {
 					skipped.anyPluginAnswer = true
 				}
@@ -3192,11 +3160,6 @@ func (r *KindResolver) kindstreamDeps(ctx context.Context, rec pluginitems.KindR
 			}
 		},
 	}
-}
-
-func (r *KindResolver) openItemByteSource(ctx context.Context, rec pluginitems.KindRecord, lib core.Library, item core.KindItem, partIdx *int, accept []string) (kindstream.ByteSource, error) {
-	bs, _, err := r.openItemByteSourceExcluding(ctx, rec, lib, item, partIdx, accept, nil)
-	return bs, err
 }
 
 func flightKeyForItem(ref core.ItemRef, partIdx *int) resolveFlightKey {
@@ -3245,11 +3208,12 @@ func (r *KindResolver) reopenableSavedWinner(ctx context.Context, item core.Kind
 
 func (r *KindResolver) openItemByteSourceExcluding(ctx context.Context, rec pluginitems.KindRecord, lib core.Library, item core.KindItem, partIdx *int, accept, exclude []string) (_ kindstream.ByteSource, winner core.PlayableSource, err error) {
 	var candidates []core.PlayableSource
+	skipped := &skippedSources{}
 	// Only the caller's own exclude marks the open as a failover in stats;
 	// ids the host remembers from an earlier refusal do not.
 	userFailover := len(exclude) > 0
 	defer func() {
-		r.recordKindDecision(ctx, rec.PluginID, item, winner, candidates, userFailover, err)
+		r.recordKindDecision(ctx, rec.PluginID, item, winner, candidates, userFailover, err, skipped.contractFailures...)
 	}()
 	if item.Unavailable != nil {
 		return nil, core.PlayableSource{}, core.ErrNotAvailable
@@ -3275,11 +3239,11 @@ func (r *KindResolver) openItemByteSourceExcluding(ctx context.Context, rec plug
 			)
 		}
 	}
-	skipped := &skippedSources{}
 	ksDeps := r.kindstreamDeps(ctx, rec, lib, item, partIdx, skipped)
 	fk := flightKeyForItem(item.Ref, partIdx)
 
 	saveAndReturn := func(bs kindstream.ByteSource, winning core.PlayableSource) (kindstream.ByteSource, core.PlayableSource, error) {
+		r.savePluginAudiobookParts(ctx, item, partIdx, bs)
 		if winning.Size <= 0 && bs.Size() > 0 {
 			winning.Size = bs.Size()
 		}
@@ -3338,6 +3302,7 @@ func (r *KindResolver) openItemByteSourceExcluding(ctx context.Context, rec plug
 			bs, oerr := kindstream.Open(openCtx, cachedSrc, ksDeps)
 			openCancel()
 			if oerr == nil {
+				r.savePluginAudiobookParts(ctx, item, partIdx, bs)
 				if cachedSrc.Size <= 0 && bs.Size() > 0 {
 					cachedSrc.Size = bs.Size()
 					if cachedSrc.MIME == "" {
@@ -3350,6 +3315,7 @@ func (r *KindResolver) openItemByteSourceExcluding(ctx context.Context, rec plug
 				return bs, cachedSrc, nil
 			}
 			r.noteRefused(item, partIdx, cachedSrc, oerr)
+			skipped.noteContractFailure(cachedSrc, oerr)
 			if ctx.Err() != nil {
 				return nil, core.PlayableSource{}, ctx.Err()
 			}
@@ -4670,6 +4636,10 @@ func (r *KindResolver) openReleaseForSource(ctx context.Context, src core.Playab
 }
 
 func (r *KindResolver) openReleaseForSourceWithCategory(ctx context.Context, src core.PlayableSource, fallbackMIME string, fallbackCategory int, secretFn func(context.Context, string) (string, error)) (core.MediaSource, error) {
+	return r.openReleaseForSourcePart(ctx, src, fallbackMIME, fallbackCategory, nil, secretFn)
+}
+
+func (r *KindResolver) openReleaseForSourcePart(ctx context.Context, src core.PlayableSource, fallbackMIME string, fallbackCategory int, partIdx *int, secretFn func(context.Context, string) (string, error)) (core.MediaSource, error) {
 	if r.engine == nil {
 		return nil, core.ErrSourceUnavailable
 	}
@@ -4681,7 +4651,40 @@ func (r *KindResolver) openReleaseForSourceWithCategory(ctx context.Context, src
 		return nil, err
 	}
 	if ref := pluginReleaseOf(src.Release); ref != nil && rel.Protocol == "direct" {
-		return r.openPluginRelease(ctx, *ref, rel, firstNonEmpty(src.MIME, fallbackMIME))
+		mime := firstNonEmpty(src.MIME, fallbackMIME)
+		var files []core.ReleaseFile
+		var selected core.ReleaseFile
+		// Older audiobook resolvers can return a plugin release without a
+		// file choice. Resolve that choice against the plugin's own listing.
+		if (fallbackCategory == 3030 || rel.Category == 3030) && (rel.Target == nil || (rel.Target.ExactFile == "" && rel.Target.FileIndex == nil)) {
+			idx := 0
+			if partIdx != nil {
+				idx = *partIdx
+			}
+			listed, listErr := r.pluginReleaseFiles(ctx, *src.Release.Candidate)
+			if listErr == nil && len(listed) > 0 {
+				files = pluginAudiobookFiles(listed[0].Files, mime)
+			}
+			switch {
+			case idx >= 0 && idx < len(files):
+				selected = files[idx]
+				if rel.Target == nil {
+					rel.Target = &core.ReleaseTarget{AllowNonVideo: true}
+				}
+				rel.Target.ExactFile, rel.Target.FileIndex = selected.Path, &selected.Index
+				assignKindReleaseID(&rel)
+			case idx != 0:
+				if listErr != nil {
+					return nil, listErr
+				}
+				return nil, core.ErrNoUsableFile
+			}
+		}
+		media, err := r.openPluginRelease(ctx, *ref, rel, mime)
+		if err == nil && len(files) > 0 {
+			media = &pluginAudiobookSource{MediaSource: media, name: pluginFileBase(selected.Path), files: files}
+		}
+		return media, err
 	}
 	if rel.Category == 0 && fallbackCategory != 0 {
 		rel.Category = fallbackCategory
@@ -4863,7 +4866,8 @@ func (r *KindResolver) openPreparedRelease(ctx context.Context, rel core.Release
 		}
 		acqCtx, acqCancel := withHardTimeout(ctx, r.engineOpenTimeout)
 		defer acqCancel()
-		if rel.InfoHash == "" && rel.MagnetURL == "" && (rel.NZBURL != "" || rel.TorrentRef != "") {
+		needsDescriptor := rel.InfoHash == "" && rel.MagnetURL == "" && (rel.NZBURL != "" || rel.TorrentRef != "")
+		if needsDescriptor || queueMode && rel.TorrentRef != "" {
 			resolved, err := r.resolveTorrent(acqCtx, rel)
 			if err != nil {
 				if r.log != nil {
@@ -4937,6 +4941,7 @@ func (r *KindResolver) openPreparedRelease(ctx context.Context, rel core.Release
 			r.log.Info("kindresolver: opening release", "release", logredact.Source(rel.ID), "name", logredact.Source(rel.Name), "protocol", rel.Protocol)
 		}
 		fetchStart := time.Now()
+		ctx = releasehealth.WithLookupBudget(ctx)
 		fetchCtx, fetchCancel := withHardTimeout(ctx, r.nzbFetchTimeout)
 		fetch := r.fetchPluginNZB
 		watchHealth := r.resolver != nil && releasehealth.PlaybackContext(ctx)
@@ -4948,6 +4953,10 @@ func (r *KindResolver) openPreparedRelease(ctx context.Context, rel core.Release
 		nzbData, err := fetch(fetchCtx, rel)
 		fetchCancel()
 		fetchTook := time.Since(fetchStart)
+		if !watchHealth && debuggate.Enabled(ctx, r.log) {
+			r.log.DebugContext(ctx, "playback release payload fetched", "release_ref", logredact.Fingerprint(rel.ID),
+				"protocol", rel.Protocol, "fetch_ms", fetchTook.Milliseconds(), "bytes", len(nzbData), "outcome", logredact.ErrorKind(err))
+		}
 		if err != nil {
 			now := r.now()
 			if refusal := newznab.ClassifyGrabRefusal(err, now); refusal != nil {
@@ -5003,7 +5012,13 @@ func (r *KindResolver) openPreparedRelease(ctx context.Context, rel core.Release
 		open := func(ctx context.Context) (core.MediaSource, error) { return r.engine.Open(ctx, rel.ID, nzbData) }
 		var ms core.MediaSource
 		if watchHealth {
-			ms, err = r.resolver.OpenPlaybackNZB(openCtx, rel, originalNZB, open)
+			if !bytes.Equal(nzbData, originalNZB) {
+				if err := r.resolver.CheckSelectedPlaybackNZB(openCtx, rel, nzbData); err != nil {
+					openCancel()
+					return nil, err
+				}
+			}
+			ms, err = r.resolver.OpenPlaybackNZB(openCtx, rel, nzbData, open)
 		} else {
 			ms, err = open(openCtx)
 		}
@@ -5129,9 +5144,13 @@ func extractItemSizeAndMIME(item core.KindItem, decl plugins.MediaKindMeta) (int
 
 type kindLocalFile struct {
 	*os.File
-	size int64
-	mime string
+	size         int64
+	mime         string
+	resolvedPath string
 }
+
+func (f *kindLocalFile) LocalFile() *os.File   { return f.File }
+func (f *kindLocalFile) LocalFilePath() string { return f.resolvedPath }
 
 func (f *kindLocalFile) Size() int64  { return f.size }
 func (f *kindLocalFile) Name() string { return filepath.Base(f.File.Name()) }
@@ -5200,36 +5219,4 @@ func withPartDefaults(bs kindstream.ByteSource, part core.KindItemPart, itemTitl
 		return bs
 	}
 	return &partDefaultByteSource{ByteSource: bs, name: name, mime: mime}
-}
-
-type preopenedSequence struct {
-	kindstream.ByteSource
-	name    string
-	cleanup func() error
-}
-
-func (p *preopenedSequence) Name() string {
-	if p.name != "" {
-		return p.name
-	}
-	return p.ByteSource.Name()
-}
-
-func (p *preopenedSequence) ReadAtContext(ctx context.Context, buf []byte, off int64) (int, error) {
-	if cr, ok := p.ByteSource.(core.ContextReaderAt); ok {
-		return cr.ReadAtContext(ctx, buf, off)
-	}
-	return p.ByteSource.ReadAt(buf, off)
-}
-
-func (p *preopenedSequence) Close() error {
-	err1 := p.ByteSource.Close()
-	var err2 error
-	if p.cleanup != nil {
-		err2 = p.cleanup()
-	}
-	if err1 != nil {
-		return err1
-	}
-	return err2
 }

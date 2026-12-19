@@ -101,8 +101,11 @@ func (s *Service) resolveReadyAuto(ctx context.Context, req core.ResolveRequest,
 		return nil
 	}
 	favorRequestedSource(ranked, req.Client)
-	prioritizeOwnerTracks(ranked)
+	prioritizeOwnerTracksAt(ranked, declaredHeight(req.Client))
 	preferReadyCopy := !mobile && s.preferReadyVelaVideoCopy(ctx, req, ranked, &local)
+	s.preferCachedUsenetPeers(attempt, req, ranked)
+	rankAutoVideoCopy(ranked)
+	preferScreenFit(ranked, req)
 	var baseline candidate
 	if prepared != nil {
 		baseline.rel = prepared.Release
@@ -112,8 +115,14 @@ func (s *Service) resolveReadyAuto(ctx context.Context, req core.ResolveRequest,
 	}
 	videoOff, _ := s.transcodeSettingsFor(req.Client)
 	preferStereo := releaseparse.EffectiveThreeDMode(profile.ThreeDMode, req.Client) == core.ThreeDPrefer
+	ceiling := screenCeiling(req)
 	var ready []int
 	for i, c := range ranked {
+		// Keep an oversized cached release for normal admission when a
+		// fitting higher-ranked release still has to be checked.
+		if fitsScreen(ranked[0], ceiling) && !fitsScreen(c, ceiling) {
+			continue
+		}
 		isPrepared := hasPrepared && preparedMatchesRelease(prepared, c.rel)
 		// With a cold search cache under Prefer 3D, a 2D source must wait for
 		// live discovery to check whether a 3D release exists.
@@ -125,13 +134,19 @@ func (s *Service) resolveReadyAuto(ctx context.Context, req core.ResolveRequest,
 		if streamScoped && !isPrepared {
 			continue
 		}
-		// On mobile with a cold search cache, only the remembered prepared
-		// release may fast-start; other vault/feed entries wait for discovery.
-		if mobile && !hasSearch && !isPrepared {
+		// On mobile a cold cache normally requires discovery before trying
+		// another file. A known copy can replace an incompatible prepared source.
+		replacesEncode := c.autoVideo == autoVideoCopy && baseline.autoVideo == autoVideoEncode
+		if mobile && !hasSearch && !isPrepared && !replacesEncode {
 			continue
 		}
 		if attempt.Err() != nil {
 			return nil
+		}
+		// Without a complete search, give discovery a chance to find a
+		// copy before fast-starting a prepared encode or an unknown source.
+		if !hasSearch && (c.autoVideo > autoVideoCopy || (ceiling > 0 && !fitsScreen(c, ceiling))) {
+			continue
 		}
 		if c.fallback || c.belowScore || c.identityWeak || c.identityConflict || c.audioUnverified ||
 			!c.langOK || c.policy.Fallback > 0 || c.rel.OpensOnDemand() {
@@ -145,7 +160,7 @@ func (s *Service) resolveReadyAuto(ctx context.Context, req core.ResolveRequest,
 			continue
 		}
 		if !isPrepared && prepared != nil && (c.rel.Info.Edition != baseline.rel.Info.Edition ||
-			c.trackPreference < baseline.trackPreference) {
+			c.trackPreference < baseline.trackPreference && !cachedUsenetPrecedes(c, baseline)) {
 			continue
 		}
 		if !isPrepared && !c.verified && !s.candidateKnownCached(c) && vault.KeyOf(c.rel) == "" {
@@ -286,7 +301,7 @@ func (s *Service) canReuseAutoWinner(key core.RatingKey, ranked []candidate, ind
 		margin = defaultSourceScoreMargin
 	}
 	for i, lead := range ranked {
-		if i == index || i > index && !sameTier(lead, pick) {
+		if i == index || i > index && (!sameTier(lead, pick) || lead.autoVideo != pick.autoVideo) {
 			continue
 		}
 		ct := trace.Candidates[lead.trace]
@@ -294,6 +309,12 @@ func (s *Service) canReuseAutoWinner(key core.RatingKey, ranked []candidate, ind
 			!ct.HealthChecked && permanentGrabFailure(ct.err))
 		if failed || s.recentlyFailedRelease(lead.rel) || s.isBadRelease(lead.rel) || s.rejectedFor(key, lead.rel) ||
 			s.recentlyFailedForTitle(key, lead.rel) || s.recentlyUncachedTorrent(lead.rel) {
+			continue
+		}
+		if i < index && lead.autoVideo < pick.autoVideo {
+			return false
+		}
+		if cachedUsenetPrecedes(pick, lead) && i > index {
 			continue
 		}
 		if i < index && (!sameQuality(lead, pick) || cachedUsenetPrecedes(lead, pick)) || pick.rel.Score < lead.rel.Score-margin {

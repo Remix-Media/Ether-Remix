@@ -24,11 +24,11 @@ func (c *Catalog) arrIndexHint(f core.Filter) string {
 	return ""
 }
 
-// arrKeysCondition supplies an independent set of keys to the title lookup.
-func (c *Catalog) arrKeysCondition(column, keys string) string {
+// keySubqueryCondition supplies an independent set of keys to the title lookup.
+func (c *Catalog) keySubqueryCondition(column, keys string) string {
 	if store.DialectOf(c.db) == store.Postgres {
 		// An uncorrelated array is an index condition on the title key.
-		// A semi-join can instead hash the Arr side and scan the catalogue.
+		// A semi-join can instead hash the keys and scan the catalogue.
 		return column + " = ANY(ARRAY(" + keys + "))"
 	}
 	return column + " IN (" + keys + ")"
@@ -100,7 +100,7 @@ func (c *Catalog) arrStoredChildCondition(alias string, f core.Filter, kind core
 	if f.IncludeKeys != nil {
 		return arrChildDownloaded(alias, "?", kind)
 	}
-	return c.arrKeysCondition(alias+".key", c.arrChildKeys(kind, false))
+	return c.keySubqueryCondition(alias+".key", c.arrChildKeys(kind, false))
 }
 
 // ArrLibraryDownloaded permits direct detail and playback for media in an
@@ -123,16 +123,44 @@ func (c *Catalog) arrLibraryDownloadedForViewer(ctx context.Context, key core.Ra
 }
 
 func (c *Catalog) arrLibraryDownloaded(ctx context.Context, key core.RatingKey, libraryScope string, args []any) bool {
+	var one int
+	if c.db.QueryRowContext(ctx, "SELECT 1 FROM catalog_titles t WHERE t.key=? AND t.adult=0 AND EXISTS "+
+		c.arrDownloadMatchSQL(libraryScope), append([]any{key}, args...)...).Scan(&one) == nil {
+		return true
+	}
+	return c.localLibraryMatched(ctx, key, libraryScope, args)
+}
+
+func (c *Catalog) arrDownloadMatchSQL(libraryScope string) string {
 	source, library := c.arrLibrarySQL()
 	downloaded := "(EXISTS (SELECT 1 FROM arr_downloaded_titles d WHERE d.source_id=" + source +
 		" AND d.key=t.key AND d.kind=t.type) OR (t.type='season' AND " + arrChildDownloaded("t", source, core.TypeSeason) +
 		") OR (t.type='episode' AND " + arrChildDownloaded("t", source, core.TypeEpisode) + "))"
-	var one int
-	if c.db.QueryRowContext(ctx, "SELECT 1 FROM catalog_titles t WHERE t.key=? AND t.adult=0 AND EXISTS "+
-		"(SELECT 1 FROM libraries l WHERE "+library+libraryScope+" AND "+downloaded+")", append([]any{key}, args...)...).Scan(&one) == nil {
-		return true
+	return "(SELECT 1 FROM libraries l WHERE " + library + libraryScope + " AND " + downloaded + ")"
+}
+
+// ArrLibraryDownloadedMany reports the same downloaded and matched local
+// titles as ArrLibraryDownloaded for a page of release notices.
+func (c *Catalog) ArrLibraryDownloadedMany(ctx context.Context, keys []core.RatingKey) (map[core.RatingKey]bool, error) {
+	out := make(map[core.RatingKey]bool)
+	if len(keys) == 0 {
+		return out, nil
 	}
-	return c.localLibraryMatched(ctx, key, libraryScope, args)
+	filter, args := c.keyMembership("t.key", false, keys)
+	rows, err := c.db.QueryContext(ctx, "SELECT t.key FROM catalog_titles t WHERE "+filter+" AND t.adult=0 AND (EXISTS "+
+		c.arrDownloadMatchSQL("")+" OR EXISTS "+localLibraryMatchSQL("")+")", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key core.RatingKey
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		out[key] = true
+	}
+	return out, rows.Err()
 }
 
 // ArrChildren lists the mirrored children reported downloaded by the supplied
@@ -156,11 +184,11 @@ func (c *Catalog) ArrChildren(ctx context.Context, parent core.Title, recursive 
 	downloaded := make([]string, 0, len(sources))
 	for _, source := range sources {
 		if libID, ok := parseLocalLibrarySource(source); ok {
-			downloaded = append(downloaded, c.arrKeysCondition("t.key", c.localChildKeys(kind, true)))
+			downloaded = append(downloaded, c.keySubqueryCondition("t.key", c.localChildKeys(kind, true)))
 			args = append(args, libID, show)
 			continue
 		}
-		downloaded = append(downloaded, c.arrKeysCondition("t.key", c.arrChildKeys(kind, true)))
+		downloaded = append(downloaded, c.keySubqueryCondition("t.key", c.arrChildKeys(kind, true)))
 		args = append(args, source, show)
 	}
 	if len(downloaded) == 0 {

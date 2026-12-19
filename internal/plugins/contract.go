@@ -58,6 +58,7 @@ const (
 	CapDebridProvider  Capability = "debrid_provider"
 	CapListSource      Capability = "list_source"
 	CapMetadata        Capability = "metadata"
+	CapSignIn          Capability = "sign_in"
 	CapPluginDirectory Capability = "plugin_directory"
 	CapLiveTV          Capability = "livetv_channels"
 	CapSubtitles       Capability = "subtitles"
@@ -96,7 +97,7 @@ const (
 // Reserved capabilities are known names a manifest may not claim in v1.
 var ReservedCapabilities = map[Capability]bool{
 	"artwork": true, "ratings": true,
-	"stats_export": true, "sign_in": true,
+	"stats_export": true,
 }
 
 // Manifest is a plugin's manifest.json: the Stremio manifest fields, typed
@@ -637,7 +638,7 @@ type PageMeta struct {
 
 // SlotMeta is one contributed console slot.
 type SlotMeta struct {
-	Slot   string `json:"slot"` // title.panel|viewer.tab|dashboard.panel|actionMenu.*
+	Slot   string `json:"slot"` // title.panel|title.detail|viewer.tab|dashboard.panel|actionMenu.*
 	Key    string `json:"key"`
 	Label  string `json:"label"`
 	Route  string `json:"route,omitempty"`
@@ -1314,6 +1315,10 @@ type FrontendAdapterMeta struct {
 	// or /search3, with optional .json/.xml/.view suffix) are recognized.
 	SearchPaths  []string `json:"searchPaths,omitempty"`
 	PairingPaths []string `json:"pairingPaths,omitempty"`
+	// PairingCodeLength sets the length of codes made in Connect apps.
+	PairingCodeLength *int `json:"pairingCodeLength,omitempty"`
+	// PublicPaths lists exact subpaths that accept GET without Authorization.
+	PublicPaths []string `json:"publicPaths,omitempty"`
 	// UploadPaths opt in to disk staging for selected adapter subpaths.
 	UploadPaths []FrontendUploadPath `json:"uploadPaths,omitempty"`
 	// Icon is the adapter's own mark on the Apps page: a path to an SVG or
@@ -1322,7 +1327,11 @@ type FrontendAdapterMeta struct {
 }
 
 func (a FrontendAdapterMeta) SupportsPairing() bool {
-	return len(a.PairingPaths) > 0 && (a.Auth == "" || a.Auth == "ether_token" || a.Auth == "basic")
+	return len(a.PairingPaths) > 0 && a.SupportsAnonymousPaths()
+}
+
+func (a FrontendAdapterMeta) SupportsAnonymousPaths() bool {
+	return a.Auth == "" || a.Auth == "ether_token" || a.Auth == "basic"
 }
 
 // FrontendUploadPath declares a glob and the maximum wire body size in bytes.
@@ -1339,7 +1348,9 @@ type FrontendUploadBlob = wasm.FrontendUploadBlob
 
 // SetupMeta declares guided setup for any plugin kind (spec §8).
 type SetupMeta struct {
-	Steps []SetupStep `json:"steps"`
+	Intro   string      `json:"intro,omitempty"`   // Markdown shown before the steps; supports $t: strings.
+	Closing string      `json:"closing,omitempty"` // Markdown shown after all steps pass or are skipped; supports $t: strings.
+	Steps   []SetupStep `json:"steps"`
 }
 
 // SetupStep is one setup wizard step. An empty Test means saving the
@@ -1364,8 +1375,15 @@ type SetupStep struct {
 	Optional      bool              `json:"optional,omitempty"`
 	Grant         string            `json:"grant,omitempty"`
 	AppToken      string            `json:"appToken,omitempty"`
+	Pairing       *SetupPairing     `json:"pairing,omitempty"`
 	Link          string            `json:"link,omitempty"`
 	LinkLabel     string            `json:"linkLabel,omitempty"`
+}
+
+// SetupPairing declares the two plugin routes for a device pairing step.
+type SetupPairing struct {
+	Start string `json:"start"` // POST returns a SetupPairingChallenge.
+	Poll  string `json:"poll"`  // POST returns a SetupPairingResult.
 }
 
 // Request is one HTTP-shaped call from Ether to a plugin (SPEC §5.1.2).
@@ -1395,8 +1413,8 @@ type Request struct {
 	Upload      *FrontendUpload `json:"upload,omitempty"`
 	// Locale is the console locale for calls that return copy.
 	Locale string `json:"locale,omitempty"`
-	// Foreground marks an /ether/job/ call that a viewer is waiting on
-	// (playback resolution). It never yields to background throttling.
+	// Foreground marks an expansion or job call someone is waiting on.
+	// These calls skip background job throttling.
 	// Host-side only; never sent to the plugin.
 	Foreground bool `json:"-"`
 	// Deadline carries the effective per-call deadline computed by the manager
@@ -1417,6 +1435,10 @@ type Request struct {
 	// the two hint capabilities. Other POSTs to that route (setup tests,
 	// schedules, flow actions) are ordinary calls. Host-side only.
 	CacheHintPlay bool `json:"-"`
+	// TitleDetail marks a background title.detail slot lookup: Deadline uses
+	// the 8-second title-detail budget (within the granted deadline and the
+	// caller's context deadline) regardless of route prefix. Host-side only.
+	TitleDetail bool `json:"-"`
 	// CheckResponse validates a successful body before recording the call. Host-side only.
 	CheckResponse func(json.RawMessage) error `json:"-"`
 }

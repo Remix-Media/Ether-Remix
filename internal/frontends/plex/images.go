@@ -190,20 +190,29 @@ func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) serveItemImage(w http.ResponseWriter, r *http.Request, key frontend.RatingKey, element, stamp string) {
 	r = r.WithContext(kitimages.TrackCachePolicy(r.Context()))
-	_, height := photoDimensions(r)
+	requestedWidth, height := photoDimensions(r)
 	width := photoSourceWidth(r, element == "art" || element == "background" || (element == "thumb" && key.Kind() == frontend.KindEpisode))
 	if r.URL.Query().Get("collectionCard") == "1" && key.Kind() == frontend.KindSmart {
 		s.serveCardArtwork(w, r, key, element, width)
 		return
 	}
 	if r.URL.Query().Has("ranked") {
-		if !plainRankedArtwork(FromContext(r.Context())) {
-			s.serveRankedArtwork(w, r, key)
+		w.Header().Add("Vary", "X-Plex-Product, X-Plex-Platform")
+		pr := FromContext(r.Context())
+		wide := r.URL.Query().Get("rankshape") == "wide" && rankedHeroArt(pr)
+		// An explicit image box overrides the shape on a previously issued URL.
+		if requestedWidth > 0 && height > 0 && requestedWidth != height {
+			wide = requestedWidth > height
+		}
+		plain := plainRankedArtwork(pr)
+		if !plain && s.serveRankedArtwork(w, r, key, requestedWidth, wide) {
 			return
 		}
-		w.Header().Add("Vary", "X-Plex-Product")
-		element, stamp = "thumb", ""
-		width = photoSourceWidth(r, false)
+		if element != "art" || !wide || plain {
+			element = "thumb"
+			width = photoSourceWidth(r, false)
+		}
+		stamp = ""
 		if original, err := url.Parse(r.URL.Query().Get("rv")); err == nil && original.Query().Has("collection") {
 			r = r.Clone(r.Context())
 			q := r.URL.Query()
@@ -211,14 +220,15 @@ func (s *Server) serveItemImage(w http.ResponseWriter, r *http.Request, key fron
 			r.URL.RawQuery = q.Encode()
 		}
 	}
-	if r.URL.Path == "/photo/:/transcode" && (element == "thumb" || element == "poster") {
+	if element == "thumb" || element == "poster" {
 		switch key.Kind() {
 		case frontend.KindMovie, frontend.KindShow, frontend.KindSeason:
-			r = r.WithContext(context.WithValue(r.Context(), posterPhotoKey{}, true))
+			r = r.WithContext(context.WithValue(r.Context(), posterPhotoKey{}, itemPosterPhoto))
 		}
 	}
 	catalog := &refreshingArtworkCatalog{Catalog: s.catalog(), key: key, element: element}
 	var pluginTitle *frontend.Title
+	musicCover := false
 	if s.isExpKindKey(key) {
 		pr := FromContext(r.Context())
 		title, err := s.kindItem(r.Context(), pr, key)
@@ -227,6 +237,10 @@ func (s *Server) serveItemImage(w http.ResponseWriter, r *http.Request, key fron
 			return
 		}
 		pluginTitle = title
+		musicCover = s.isMusicCover(r.Context(), title, element)
+		if musicCover {
+			r = r.WithContext(context.WithValue(r.Context(), musicCoverPhotoKey{}, true))
+		}
 	}
 	if tag, ok := strings.CutPrefix(stamp, artworkChoicePrefix); ok && (element == "thumb" || element == "art") {
 		s.serveArtworkChoice(w, r, key, element, tag)
@@ -255,14 +269,16 @@ func (s *Server) serveItemImage(w http.ResponseWriter, r *http.Request, key fron
 			}
 			if data, ct, err := reader.OwnerArtwork(ctx, frontend.ArtworkRequest{Viewer: FromContext(r.Context()).User, Item: key}, kind); err == nil {
 				data, ct, err = s.transformPhoto(r, data, ct)
-				if err != nil {
+				if err == nil && len(data) != 0 {
+					w.Header().Add("Vary", "X-Plex-Product")
+					w.Header().Add("Vary", "X-Plex-Token")
+					writeArtworkBytes(w, r, data, ct, kitimages.Revalidate)
+					return
+				}
+				if !musicCover {
 					writeHTTPError(w, http.StatusBadGateway)
 					return
 				}
-				w.Header().Add("Vary", "X-Plex-Product")
-				w.Header().Add("Vary", "X-Plex-Token")
-				writeArtworkBytes(w, r, data, ct, kitimages.Revalidate)
-				return
 			}
 		}
 	}
@@ -274,6 +290,10 @@ func (s *Server) serveItemImage(w http.ResponseWriter, r *http.Request, key fron
 		element = "thumb"
 	}
 	if pluginTitle != nil {
+		if musicCover {
+			s.serveMusicCover(w, r, pluginTitle, element, width)
+			return
+		}
 		s.servePluginItemImage(w, r, pluginTitle, element, width)
 		return
 	}
@@ -286,6 +306,14 @@ func (s *Server) serveItemImage(w http.ResponseWriter, r *http.Request, key fron
 		t, _, e := s.lookupPlaceholder(r.Context(), FromContext(r.Context()), key, raw)
 		if e != nil && raw == "" {
 			t, e = s.scheduledEpisode(r.Context(), FromContext(r.Context()), key)
+		}
+		if e != nil && raw == "" && key.Kind() == frontend.KindEpisode {
+			ctx, pr := r.Context(), FromContext(r.Context())
+			if episode, err := s.artworkTitle(withStoredPolicy(ctx), key); err == nil {
+				if waiting := s.gatedEpisode(ctx, pr, episode); waiting != nil {
+					t, e = waiting, nil
+				}
+			}
 		}
 		if e != nil && raw == "" && key.IsTitleKey() {
 			if wt, werr := catalog.StoredTitle(r.Context(), key); werr == nil && wt != nil && wt.Key == key && s.watchlistArtworkAllowed(r.Context(), FromContext(r.Context()), wt) {
@@ -319,7 +347,7 @@ func (s *Server) serveItemImage(w http.ResponseWriter, r *http.Request, key fron
 		if width <= 0 && height == 0 {
 			r, width = unsizedRemoteImage(r, element, 500)
 		}
-		s.serveRemoteImage(w, r, s.svc().imageURL(path, psePosterSize(element, width))) // PSE-HOOK: taille des affiches TMDB — voir docs/pse/FORK.fr.md
+		s.serveTitleArtwork(w, r, key, t, element, path, width)
 		return
 	}
 	if t := catalog.title; t != nil && t.Key == key && titleArtworkPath(t, element) == path {
@@ -328,7 +356,24 @@ func (s *Server) serveItemImage(w http.ResponseWriter, r *http.Request, key fron
 	if width <= 0 && height == 0 {
 		r, width = unsizedRemoteImage(r, element, defWidth)
 	}
+	s.serveTitleArtwork(w, r, key, catalog.title, element, path, width)
+}
+
+// Both catalogue hits and authorized fallback titles can carry automatic
+// posters. Use the same quality-aware source in both cases.
+func (s *Server) serveTitleArtwork(w http.ResponseWriter, r *http.Request, key frontend.RatingKey, t *frontend.Title, element, path string, width int) {
+	if t != nil && t.Key == key && (element == "poster" || element == "thumb") &&
+		(t.Type == frontend.TypeMovie || t.Type == frontend.TypeShow) && t.PosterPath == path {
+		r = r.WithContext(context.WithValue(r.Context(), catalogPosterKey{}, catalogPoster{t, width}))
+	}
 	s.serveRemoteImage(w, r, s.svc().imageURL(path, psePosterSize(element, width))) // PSE-HOOK: taille des affiches TMDB
+}
+
+type catalogPosterKey struct{}
+
+type catalogPoster struct {
+	title *frontend.Title
+	width int
 }
 
 // Direct backdrop URLs have no fit parameters. Serve a TV-sized variant
@@ -403,20 +448,32 @@ func (s *Server) writeRemoteImage(w http.ResponseWriter, r *http.Request, u stri
 	if width > 0 || height > 0 {
 		r = r.WithContext(kitimages.WithRasterFit(r.Context()))
 	}
-	img, err := s.svc().images.Get(r.Context(), u, s.now())
-	if err != nil {
-		return err
+	var img *frontend.ArtworkRemoteImage
+	var err error
+	if poster, ok := r.Context().Value(catalogPosterKey{}).(catalogPoster); ok {
+		if cache, ok := s.svc().images.(frontend.CatalogPosterCache); ok {
+			data, ct, readErr := cache.GetCatalogPoster(r.Context(), poster.title, poster.title.PosterPath, FromContext(r.Context()).Language, poster.width)
+			if readErr == nil {
+				img = &frontend.ArtworkRemoteImage{Data: data, ContentType: ct}
+			}
+		}
+	}
+	if img == nil {
+		img, err = s.svc().images.Get(r.Context(), u, s.now())
+		if err != nil {
+			return err
+		}
 	}
 	// When the sharper original was wanted but could not be fetched, the
 	// smaller image is a stand-in: it must keep revalidating, whatever
 	// freshness the URL or stamp would otherwise earn, so the sharper image
 	// shows up on a later request.
 	smallerFallback := false
-	if original := largerPhotoSource(r, u, img.Data); original != "" {
-		if larger, fetchErr := s.svc().images.Get(r.Context(), original, s.now()); fetchErr == nil {
-			img = larger
-		} else {
+	if original, fit := largerPhotoSource(r, u, img.Data, img.ContentType); original != "" {
+		if larger, fetchErr := s.svc().images.Get(r.Context(), original, s.now()); fetchErr != nil {
 			smallerFallback = true
+		} else if r.Context().Value(posterPhotoKey{}) != itemPosterPhoto || fit.improves(larger.Data) {
+			img = larger
 		}
 	}
 	data, ct, err := s.transformPhoto(r, img.Data, img.ContentType)

@@ -1,22 +1,18 @@
+import type { SupportCapture, SupportFinish } from "../lib/api";
+
 /**
  * Mock Problems endpoints (GET/POST /ether/api/problems…) with fixtures that
  * match the backend contract in internal/problems. The route handlers here
  * belong to the backend; add more fixture rows to FIXTURES freely.
  */
 
+import { problemArea, type ProblemLogLine as LogLine, type TimelineEntry } from "../lib/problems";
+
 type Result = { status: number; body: unknown; download?: { name: string; text: string } };
 
 export type ProblemStatus = "open" | "resolved" | "muted";
 export type Severity = "critical" | "warning" | "info";
 
-export type LogLine = { at: string; level: string; msg: string; attrs: Record<string, string> };
-export type TimelineEntry = {
-  at: string;
-  kind: "occurrence" | "event" | "action" | "recovery";
-  text: string;
-  detail?: Record<string, string>;
-  logs?: LogLine[];
-};
 export type Params = Record<string, string | number>;
 export type Line = { label: string; labelKey?: string; labelParams?: Params };
 export type Fix = Line & { href: string; kind: "link" | "action"; action?: string };
@@ -97,7 +93,7 @@ const FIXTURES: Fixture[] = [
     },
     alreadyDone: [
       {
-        label: "Tried every other matching copy before giving up",
+        label: "Tried other matching copies before giving up",
         labelKey: "problems.playback.never_started.done.tried_copies",
       },
       {
@@ -862,7 +858,7 @@ const FIXTURES: Fixture[] = [
     headlineKey: "problems.server.error.headline",
     headlineParams: { name: "Artwork" },
     subject: { kind: "log", id: "log:artwork:9f3c", name: "Artwork" },
-    occurrences: 3,
+    occurrences: 7,
     error: "artwork: thumbnail cache write failed: no space left on device",
     firstAgo: 70 * MIN,
     lastAgo: 12 * MIN,
@@ -893,6 +889,12 @@ const FIXTURES: Fixture[] = [
           message: "artwork: thumbnail cache write failed",
           error: "no space left on device",
         },
+        logs: [0, 1, 2].map((offset) => ({
+          ago: 70 * MIN + offset * 5000,
+          level: "ERROR",
+          msg: "artwork: thumbnail cache write failed",
+          attrs: { component: "artwork", err: "no space left on device" },
+        })),
       },
       {
         ago: 12 * MIN,
@@ -994,13 +996,140 @@ function consolidatedFixture(f: Fixture): Fixture {
   };
 }
 
-export function createProblemsMock(opts: { empty?: boolean; consolidated?: boolean } = {}) {
+const sourceCooldownFixture: Fixture = {
+  id: "prb_source_cooldown",
+  type: "provider.throttled",
+  severity: "warning",
+  status: "open",
+  headline: "TorBox asked Ether to slow down",
+  headlineKey: "problems.provider.throttled.headline",
+  headlineParams: { name: "TorBox" },
+  subject: { kind: "provider", id: "torbox", name: "TorBox" },
+  occurrences: 1,
+  firstAgo: MIN,
+  lastAgo: MIN,
+  summary: "TorBox asked Ether to slow down. Ether will try this account again at 16:42.",
+  summaryKey: "problems.source.rate_limit.summary",
+  summaryParams: { name: "TorBox", time: "16:42" },
+  alreadyDone: [
+    { label: "Waited before asking again", labelKey: "problems.provider.throttled.done.waited" },
+  ],
+  fixes: [],
+  affectedDetail: { viewers: [], devices: [], titles: [] },
+  timeline: [{ ago: MIN, kind: "occurrence", text: "TorBox asked Ether to slow down until 16:42" }],
+};
+
+const viewerReportFixture: Fixture = {
+  id: "prb_viewer_release",
+  type: "viewer.release_report",
+  severity: "warning",
+  status: "open",
+  headline: "Viewer reported a bad copy of Arrival",
+  headlineKey: "problems.viewer.release_report.headline",
+  headlineParams: { name: "Arrival" },
+  subject: { kind: "release", id: "arrival-web", name: "Arrival" },
+  occurrences: 1,
+  firstAgo: 2 * MIN,
+  lastAgo: 2 * MIN,
+  plays: 1,
+  summary: "Reported copy: Arrival.2016.1080p.WEB-DL",
+  summaryKey: "problems.viewer.release_report.summary",
+  summaryParams: { name: "Arrival.2016.1080p.WEB-DL" },
+  alreadyDone: [
+    {
+      label: "Saved the report and recent play details",
+      labelKey: "problems.viewer.release_report.done.saved",
+    },
+  ],
+  fixes: [
+    {
+      label: "Block release",
+      labelKey: "problems.action.block_release",
+      kind: "action",
+      action: "block-release",
+      href: "/ether/api/problems/prb_viewer_release/actions/block-release",
+    },
+    {
+      label: "View blocked copies",
+      labelKey: "problems.viewer.release_report.fix.blocklist",
+      kind: "link",
+      href: "/releases/blocklist",
+    },
+  ],
+  affectedDetail: {
+    viewers: [{ id: "1", name: "Sam Rivera" }],
+    titles: [{ key: "1000000000000329", title: "Arrival" }],
+    devices: [],
+  },
+  timeline: [
+    {
+      ago: 2 * MIN,
+      kind: "occurrence",
+      text: "Sound out of sync",
+      detail: {
+        viewer: "Sam Rivera",
+        reportReason: "out_of_sync",
+        note: "The sound is a couple of seconds behind the picture.",
+      },
+    },
+  ],
+};
+
+const sharedDatabaseFolderFixture: Fixture = {
+  id: "prb_shared_database_folder",
+  type: "system.database_shared_folder",
+  severity: "warning",
+  status: "open",
+  headline: "Ether's database is on a shared folder",
+  headlineKey: "problems.system.database_shared_folder.headline",
+  subject: { kind: "database", id: "sqlite-data-folder", name: "virtiofs" },
+  occurrences: 1,
+  firstAgo: MIN,
+  lastAgo: MIN,
+  summary:
+    "The shared folder (virtiofs) can interrupt library updates. Move /config to a named Docker volume for reliable storage.",
+  summaryKey: "problems.system.database_shared_folder.summary_docker",
+  summaryParams: { name: "virtiofs" },
+  alreadyDone: [
+    {
+      label: "Switched to safer database settings for this folder",
+      labelKey: "problems.system.database_shared_folder.done.safer_settings",
+    },
+  ],
+  fixes: [
+    {
+      kind: "link",
+      href: "https://github.com/braedonsaunders/ether/blob/main/docs/install.md#docker",
+      label: "Open the storage setup guide",
+      labelKey: "problems.system.database_shared_folder.fix.guide",
+    },
+  ],
+  affectedDetail: { viewers: [], devices: [], titles: [] },
+  timeline: [{ ago: MIN, kind: "occurrence", text: "Ether's database is on a shared folder" }],
+};
+
+export function createProblemsMock(
+  opts: {
+    empty?: boolean;
+    recording?: "finished" | "expired";
+    consolidated?: boolean;
+    sourceCooldown?: boolean;
+    sharedDatabaseFolder?: boolean;
+    viewerReports?: boolean;
+  } = {},
+) {
   const now = Date.now();
   const problems = new Map<string, Problem>();
   // Short references number problems by when they first happened.
-  const byAge = [...FIXTURES].sort((a, b) => b.firstAgo - a.firstAgo);
+  const fixtures = [
+    ...FIXTURES,
+    ...(opts.sharedDatabaseFolder ? [sharedDatabaseFolderFixture] : []),
+    ...(opts.sourceCooldown ? [sourceCooldownFixture] : []),
+    ...(opts.viewerReports ? [viewerReportFixture] : []),
+  ];
+  const byAge = [...fixtures].sort((a, b) => b.firstAgo - a.firstAgo);
   if (!opts.empty)
-    for (const f of FIXTURES)
+    for (const f of fixtures)
       problems.set(
         f.id,
         materialize(
@@ -1043,7 +1172,7 @@ export function createProblemsMock(opts: { empty?: boolean; consolidated?: boole
       const type = q.get("type") ?? "";
       const limit = Math.min(Number(q.get("limit")) || 50, 200);
       const offset = Number(q.get("cursor") ?? 0) || 0;
-      const items = [...problems.values()]
+      const matching = [...problems.values()]
         .filter((p) => (status === "open" ? p.status === "open" : p.status !== "open"))
         .filter((p) => !type || p.type === type)
         .filter(
@@ -1055,11 +1184,18 @@ export function createProblemsMock(opts: { empty?: boolean; consolidated?: boole
             (!ref && p.type.includes(text)),
         )
         .sort((a, b) => b.lastSeen.localeCompare(a.lastSeen));
+      const severity = q.get("severity");
+      const area = q.get("area");
+      const areas = [...new Set(matching.map((p) => problemArea(p.type)))];
+      const items = matching.filter(
+        (p) => (!severity || p.severity === severity) && (!area || problemArea(p.type) === area),
+      );
       const page = items.slice(offset, offset + limit).map(summaryOf);
       return {
         status: 200,
         body: {
           items: page,
+          areas: offset ? [] : areas,
           ...(offset + limit < items.length ? { nextCursor: String(offset + limit) } : {}),
           counts: counts(),
         },
@@ -1112,7 +1248,7 @@ export function createProblemsMock(opts: { empty?: boolean; consolidated?: boole
         return {
           status: 200,
           body: {
-            prompt: `Ether noticed a problem on my server. Explain in plain words what most likely went wrong and what I should do about it, step by step.\n\nProblem ${p.ref}: ${p.headline}\nWhat Ether says: ${p.summary}\nAffected: ${p.affected.viewers} viewers, ${p.affected.devices} devices, ${p.affected.plays} Plays.`,
+            prompt: `Ether noticed a problem on my server. Explain in plain words what the evidence suggests. Include steps only when they use confirmed controls in the Ether console. If the evidence points to a server problem I cannot fix in the console, explain what happened and leave out repair steps.\n\nProblem ${p.ref}: ${p.headline}\nWhat Ether says: ${p.summary}\nAffected: ${p.affected.viewers} viewers, ${p.affected.devices} devices, ${p.affected.plays} Plays.`,
           },
         };
       case "actions": {
@@ -1124,6 +1260,10 @@ export function createProblemsMock(opts: { empty?: boolean; consolidated?: boole
               error: { code: "not_found", message: "This fix isn't available for this problem." },
             },
           };
+        if (fix.action === "block-release") {
+          p.status = "resolved";
+          p.resolvedAt = stamp();
+        }
         note(p, "action", `${fix.label} (started from this page)`);
         return { status: 202, body: p };
       }
@@ -1151,6 +1291,8 @@ export function createProblemsMock(opts: { empty?: boolean; consolidated?: boole
   type Capture = {
     id: string;
     state: string;
+    autoFinished?: boolean;
+    flags: SupportFinish;
     deviceConfirmed: boolean;
     startedAt: string;
     deadline: string;
@@ -1159,13 +1301,16 @@ export function createProblemsMock(opts: { empty?: boolean; consolidated?: boole
     note?: string;
     device?: (typeof DEVICES)[number];
     discovery: (typeof DEVICES)[number][];
-    observations: { at: string; kind: string; count?: number; status?: number; route?: string }[];
-    hypotheses: { code: string; text: string }[];
+    observations: SupportCapture["observations"];
+    hypotheses: { code: string; text: string; at?: string }[];
     coverage: { collector: string; status: string; detail: string }[];
     preview?: unknown;
     problemId?: string;
   };
   const captures = new Map<string, Capture>();
+  const playlistWithoutDelivery =
+    "Ether saw a playlist request but could not match it to any video or audio sent.";
+
   let captureSeq = 0;
   const STEPS: [string, string, string?][] = [
     ["playback.requested", "Play was pressed", "/library/metadata/4821"],
@@ -1182,12 +1327,39 @@ export function createProblemsMock(opts: { empty?: boolean; consolidated?: boole
   const observe = (c: Capture) => {
     const seconds = (Date.now() - Date.parse(c.startedAt)) / 1000;
     const shown = Math.min(STEPS.length, 1 + Math.floor(seconds / 5));
-    c.observations = STEPS.slice(0, shown).map(([kind, , route], i) => ({
+    const recent = STEPS.slice(0, shown).map(([kind, textKey, route], i) => ({
       at: new Date(Date.parse(c.startedAt) + i * 5000).toISOString(),
       kind,
+      textKey,
       ...(route ? { route } : {}),
       ...(kind === "timeline.received" ? { count: 4 } : {}),
     }));
+    c.observations = [
+      {
+        at: new Date(Date.parse(c.startedAt) - 7000).toISOString(),
+        kind: "request.started",
+        textKey: "Ether received a playback request",
+        route: c.deviceConfirmed
+          ? "/video/:/transcode/universal/start.m3u8"
+          : "/video/:/transcode/universal/*",
+        uncorrelated: !c.deviceConfirmed,
+        beforeRecording: true,
+      },
+      {
+        at: new Date(Date.parse(c.startedAt) - 5000).toISOString(),
+        kind: "server.signal",
+        textKey: "Ether waited to write to the database",
+        code: "sqlite writer waited",
+        durationMs: 2100,
+        beforeRecording: true,
+      },
+      ...recent,
+    ];
+    const playlist = c.observations.find((o) => o.kind === "stream.requested");
+    c.hypotheses =
+      playlist && !c.observations.some((o) => o.kind === "media.bytes")
+        ? [{ code: "playlist_without_delivery", text: playlistWithoutDelivery, at: playlist.at }]
+        : [];
   };
   const recordProblem = (c: Capture): string => {
     const id = `prb_rec_${c.id}`;
@@ -1249,20 +1421,40 @@ export function createProblemsMock(opts: { empty?: boolean; consolidated?: boole
       timeline: [
         {
           at: c.startedAt,
-          kind: "event",
+          kind: "action",
           text: "You started recording",
+          textKey: "You started recording",
           ...(c.note ? { detail: { note: c.note } } : {}),
         },
-        ...c.observations.map((o, i) => ({
-          at: o.at,
+        ...c.observations.map((o) => {
+          const detail: Record<string, string> = {};
+          if (o.route) detail.route = o.route;
+          if (o.status) detail.status = String(o.status);
+          if (o.beforeRecording) detail.beforeRecording = "true";
+          if (o.beforeRecording && o.durationMs) detail.durationMs = String(o.durationMs);
+          if (o.uncorrelated) detail.device = "Device not identified.";
+          if (o.outcome) detail.outcome = o.outcome;
+          const textKey = o.textKey ?? "The app made a request";
+          return {
+            at: o.at,
+            kind: "event" as const,
+            text: textKey + (o.count && o.count > 1 ? ` (${o.count} times)` : ""),
+            textKey,
+            count: o.count,
+            detail,
+          };
+        }),
+        ...c.hypotheses.map((h) => ({
+          at: h.at ?? at,
           kind: "event" as const,
-          text: `${STEPS[i]?.[1] ?? "The app made a request"}${o.count && o.count > 1 ? ` (${o.count} times)` : ""}`,
-          ...(o.route ? { detail: { route: o.route } } : {}),
+          text: h.text,
+          textKey: h.text,
         })),
         {
           at,
-          kind: "event",
+          kind: "action",
           text: "You finished recording",
+          textKey: "You finished recording",
           logs: [
             {
               at: c.startedAt,
@@ -1284,24 +1476,60 @@ export function createProblemsMock(opts: { empty?: boolean; consolidated?: boole
     return id;
   };
 
+  function seal(c: Capture) {
+    c.coverage = [
+      { collector: "server", status: "complete", detail: "Server logs saved" },
+      {
+        collector: "protocols",
+        status: "partial",
+        detail: "Playback details may be limited when Ether cannot identify the device.",
+      },
+    ];
+    c.preview = {
+      files: ["summary.txt", "server.log", "timeline.json"],
+      identity: {
+        usernamesIncluded: c.flags.includeUsernames,
+        addressesIncluded: c.flags.includeAddresses,
+        titlesIncluded: c.flags.includeTitles,
+        explanation: c.flags.includeTitles ? "Titles and source names are in the ZIP." : "",
+      },
+      redaction: "Tokens, passwords and links are removed.",
+    };
+  }
+
   function support(method: string, seg: string[], body?: unknown): Result | null {
     const notFound = {
       status: 404,
-      body: { error: { code: "not_found", message: "This recording has ended." } },
+      body: {
+        error: {
+          code: "recording_unavailable",
+          message: "This recording is no longer available. Start a new one.",
+        },
+      },
     };
     if (method === "GET" && seg[1] === "devices")
       return { status: 200, body: { devices: DEVICES } };
     if (seg[1] !== "captures") return null;
     if (method === "POST" && seg.length === 2) {
-      const req = (body ?? {}) as { deviceId?: string; category?: string; note?: string };
+      const req = (body ?? {}) as Partial<SupportFinish> & {
+        deviceId?: string;
+        category?: string;
+        note?: string;
+      };
       const device = DEVICES.find((d) => d.id === req.deviceId);
-      const now = Date.now();
+      const previewDeadline = captureSeq === 0 && opts.recording;
+      const now = Date.now() - (previewDeadline ? 60 * MIN : 0);
       const c: Capture = {
         id: `cap${++captureSeq}`,
         state: "recording",
         deviceConfirmed: Boolean(device),
         startedAt: new Date(now).toISOString(),
-        deadline: new Date(now + 10 * MIN).toISOString(),
+        deadline: new Date(now + 60 * MIN).toISOString(),
+        flags: {
+          includeTitles: !!req.includeTitles,
+          includeUsernames: !!req.includeUsernames,
+          includeAddresses: !!req.includeAddresses,
+        },
         category: req.category || "other",
         ...(req.note ? { note: req.note } : {}),
         ...(device ? { device } : {}),
@@ -1311,11 +1539,18 @@ export function createProblemsMock(opts: { empty?: boolean; consolidated?: boole
         coverage: [],
       };
       observe(c);
-      captures.set(c.id, c);
+      if (previewDeadline !== "expired") captures.set(c.id, c);
       return { status: 200, body: c };
     }
     const c = seg[2] ? captures.get(seg[2]) : undefined;
     if (!c) return notFound;
+    if (c.state === "recording" && Date.now() >= Date.parse(c.deadline)) {
+      observe(c);
+      c.state = "finished";
+      c.autoFinished = true;
+      c.finishedAt = c.deadline;
+      seal(c);
+    }
     if (method === "DELETE" && seg.length === 3) {
       captures.delete(c.id);
       return { status: 200, body: { ok: true } };
@@ -1330,6 +1565,12 @@ export function createProblemsMock(opts: { empty?: boolean; consolidated?: boole
         body: null,
         download: { name: "ether-support.zip", text: "mock support bundle" },
       };
+    if (method === "PATCH" && seg[3] === "flags") {
+      if (c.state !== "recording")
+        return { status: 409, body: { error: { code: "not_recording" } } };
+      c.flags = body as SupportFinish;
+      return { status: 204, body: null };
+    }
     if (method !== "POST") return null;
     if (seg[3] === "device") {
       const device = DEVICES.find((d) => d.id === (body as { deviceId?: string })?.deviceId);
@@ -1341,21 +1582,15 @@ export function createProblemsMock(opts: { empty?: boolean; consolidated?: boole
       return { status: 200, body: c };
     }
     if (seg[3] === "finish") {
-      if (c.state === "recording") {
-        observe(c);
-        c.state = "finished";
-        c.finishedAt = stamp();
-        c.coverage = [{ collector: "server", status: "complete", detail: "Server logs saved" }];
-        c.preview = {
-          files: ["summary.txt", "server.log", "timeline.json"],
-          identity: {
-            usernamesIncluded: false,
-            addressesIncluded: false,
-            titlesIncluded: true,
-            explanation: "Usernames and addresses are left out. Titles are included.",
-          },
-          redaction: "Tokens, passwords and links are removed.",
-        };
+      if (!c.problemId) {
+        if (c.state === "recording") {
+          observe(c);
+          c.state = "finished";
+          c.finishedAt = stamp();
+        }
+        c.flags = body as SupportFinish;
+        c.autoFinished = false;
+        seal(c);
         c.problemId = recordProblem(c);
       }
       return { status: 200, body: c };

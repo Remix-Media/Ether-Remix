@@ -639,7 +639,7 @@ func (s *Service) validateRanked(ctx context.Context, cands []candidate, tr *Tra
 			if v.promoted != nil {
 				lct := &tr.Candidates[origLeader.trace]
 				lct.Attempted = true
-				lct.Rejected = true
+				lct.Rejected = rejectsCandidate(lct.err)
 				if lct.Reason == "" {
 					lct.Reason = "health: unhealthy"
 				}
@@ -658,12 +658,13 @@ func (s *Service) validateRanked(ctx context.Context, cands []candidate, tr *Tra
 			ct.Attempted = true
 			ct.FetchDuration = v.fetchDuration
 			ct.HealthDuration = v.healthDuration
+			ct.stagedHealth = v.stagedHealth
 			ct.HealthChecked = v.healthChecked
 			ct.Healthy = v.healthy && v.err == nil
 			if ct.Healthy {
 				return
 			}
-			ct.Rejected = true
+			ct.Rejected = rejectsCandidate(v.err)
 			ct.err = v.err
 			if v.err != nil {
 				ct.Reason = candidateErrorReason(v.err)
@@ -713,7 +714,7 @@ func (s *Service) validateRanked(ctx context.Context, cands []candidate, tr *Tra
 			ct.Route = strings.TrimPrefix(strings.TrimSpace(ct.Route+"; healthy equivalent after preferred source exceeded grace"), "; ")
 			tr.Candidates[cands[outcome.Lead].trace].Attempted = true
 		}
-		if v.healthChecked && !v.healthCached {
+		if v.healthChecked && !v.healthCached && v.stagedHealth == nil {
 			s.markVerifiedKeys(ctx, s.allVerificationKeys(cands[v.index].rel, v.extraContentKeys...))
 			s.noteStartup(cands[v.index].rel, max(v.fetchDuration+v.healthDuration, time.Microsecond))
 		}

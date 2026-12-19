@@ -17,6 +17,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
 	"github.com/braedonsaunders/ether/internal/frontend"
+	"github.com/braedonsaunders/ether/internal/frontend/kit/route"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/scrobview"
 	"github.com/braedonsaunders/ether/internal/identity"
 	"github.com/braedonsaunders/ether/internal/pse/audiobookmetadata"
@@ -369,7 +370,7 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 		}).Handler()
 	}
 	m["libnup"] = a.libnupHandler()
-	m["pse"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	m["pse"] = route.Opaque(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/audiobook-metadata/") {
 			a.pseAudiobookMetadataAPI(w, r)
 			return
@@ -503,7 +504,7 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 			return
 		}
 		settings.ServeHTTP(w, r)
-	})
+	}))
 }
 
 func (a *App) pseStatus(ctx context.Context, rt *pseRuntime) map[string]any {

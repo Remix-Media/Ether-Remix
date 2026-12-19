@@ -171,9 +171,12 @@ const (
 	bdavPacket = 192
 )
 
-// tsPacketSize is the packet size of a spliceable source. Probes report
-// BDAV streams as "mpegts" too, so the file name decides.
+// tsPacketSize is zero for other containers. Probes report
+// BDAV streams as "mpegts" too, so the file name can identify their framing.
 func tsPacketSize(container, name string) int64 {
+	if !isTransportStream(container, name) {
+		return 0
+	}
 	switch strings.ToLower(path.Ext(name)) {
 	case ".m2ts", ".mts":
 		return bdavPacket
@@ -184,6 +187,24 @@ func tsPacketSize(container, name string) int64 {
 	return tsPacket
 }
 
-// alignPacket rounds an offset down to a transport stream packet boundary so
-// a demuxer splicing onto a new source resynchronises immediately.
+func (g *generation) transportPacketSize() int64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.info.Estimated {
+		// A failed probe may have inherited the previous source's container.
+		return 0
+	}
+	return tsPacketSize(g.info.Container, g.src.Name())
+}
+
+// alignPacket rounds an offset down to a transport stream packet boundary.
 func alignPacket(off, packet int64) int64 { return off - off%packet }
+
+// directFailureTime finds the restart position from the original source
+// offset. A transport packet that was only partly read cannot advance it.
+func (g *generation) directFailureTime(off int64) time.Duration {
+	if packet := g.transportPacketSize(); packet > 0 {
+		off = alignPacket(off, packet)
+	}
+	return g.timeMapSnapshot().TimeAt(off)
+}

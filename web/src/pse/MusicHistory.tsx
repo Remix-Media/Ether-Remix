@@ -3,7 +3,7 @@ import { useAsync, useInterval } from "../lib/hooks";
 import { ErrorPanel } from "../components/feedback";
 import type { EtherUser } from "../lib/types";
 import { PlayHistory } from "../pages/activity/History";
-import type { Play, Summary } from "../pages/activity/types";
+import type { Play, HistoryTotals } from "../pages/activity/types";
 import { L } from "./Listening";
 export interface MusicPlay {
   id: number;
@@ -53,20 +53,24 @@ export function MusicHistory({
   query,
   viewers,
   history,
-  summary,
+  totals,
+  toolbar,
+  filterQuery,
   error,
   onRetry,
 }: {
   query: string;
   viewers: EtherUser[];
   history: Play[] | undefined;
-  summary: Summary | undefined;
+  totals: HistoryTotals | undefined;
+  toolbar: React.ReactNode;
+  filterQuery: string;
   error: unknown;
   onRetry: () => void;
 }) {
   const music = useAsync(
-    (signal) => apiFetch<MusicPage>(`/pse/music/history${query}&limit=500`, { signal }),
-    [query],
+    (signal) => apiFetch<MusicPage>(`/pse/music/history${filterQuery}&limit=500`, { signal }),
+    [filterQuery],
   );
   useInterval(() => void music.reload(), 30_000);
   return (
@@ -78,7 +82,9 @@ export function MusicHistory({
         history={
           history && music.data ? combineHistory(history, music.data.plays, viewers) : undefined
         }
-        summary={summary}
+        totals={totals}
+        toolbar={toolbar}
+        query={query}
         musicTotal={music.data?.total}
         error={error || music.error}
         onRetry={() => {

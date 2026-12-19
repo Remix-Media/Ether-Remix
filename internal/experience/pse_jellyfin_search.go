@@ -68,7 +68,7 @@ func (s *Service) pseJellyfinThemeOnlySearch(ctx context.Context, viewer *core.V
 		items = page.Items
 	}
 	if len(children) > 0 {
-		found, err := s.pseJellyfinThemeChildSearch(ctx, v, query, q, children, min(max(2*end, searchWindowMin), 1000))
+		found, err := s.pseJellyfinThemeChildSearch(ctx, v, query, q, children, min(max(2*end, 100), 1000))
 		if err != nil {
 			return frontend.SearchPage{}, true, err
 		}

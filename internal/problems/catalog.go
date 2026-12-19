@@ -40,6 +40,7 @@ const (
 	TypePluginJob            = "plugin.job"
 	TypeBackupFailed         = "backup.failed"
 	TypeCacheFull            = "cache.full"
+	TypeDBSharedFolder       = "system.database_shared_folder"
 	TypeDiskLow              = "system.disk_low"
 	TypeNodeLost             = "cluster.node_lost"
 	TypeDatabase             = "cluster.database"
@@ -51,11 +52,15 @@ const (
 	TypeHealth               = "system.health"
 	TypeServerError          = "server.error"
 	TypeProviderThrottled    = "provider.throttled"
+	TypeViewerRelease        = "viewer.release_report"
 	TypeReleasesRejected     = "playback.releases_rejected"
+
+	TypeProviderPlaybackTimeout = "provider.playback_timeout"
 )
 
 // Fix action names, run by POST /api/problems/{id}/actions/{action}.
 const (
+	ActionBlockRelease = "block-release"
 	ActionBackupNow    = "backup-now"
 	ActionRefreshGuide = "refresh-guide"
 )
@@ -106,11 +111,16 @@ var (
 
 // actionLabels name the fixes Ether can run itself.
 var actionLabels = map[string]template{
+	ActionBlockRelease: def("action.block_release", "Block release"),
 	ActionBackupNow:    def("action.backup_now", "Back up now"),
 	ActionRefreshGuide: def("action.refresh_guide", "Update the guide now"),
 }
 
 var (
+	viewerReleaseHeadline   = def("viewer.release_report.headline", "Viewer reported a bad copy of {name}")
+	viewerReleaseSummary    = def("viewer.release_report.summary", "Reported copy: {name}")
+	viewerReleaseSaved      = def("viewer.release_report.done.saved", "Saved the report and recent play details")
+	viewerReleaseBlocklist  = def("viewer.release_report.fix.blocklist", "View blocked copies")
 	neverStartedHeadline    = defN("playback.never_started.headline", "{name} couldn't start {count} title", "{name} couldn't start {count} titles")
 	neverStartedSummary     = def("playback.never_started.summary", "Someone pressed Play on {name} and it never began. The last reason was: {reason}.")
 	neverStartedSummaryBare = def("playback.never_started.summary_no_reason", "Someone pressed Play on {name} and it never began.")
@@ -144,6 +154,8 @@ var (
 	metadataHeadline        = defN("library.metadata.headline", "{name} couldn't fill in details for {count} title", "{name} couldn't fill in details for {count} titles")
 	pluginJobSummary        = def("plugin.job.summary", "The {name} plugin's task “{job}” failed more than once.")
 	pluginJobSummaryBare    = def("plugin.job.summary_no_job", "A background task of the {name} plugin failed more than once.")
+	dbFolderSummary         = def("system.database_shared_folder.summary", "The shared folder ({name}) can interrupt library updates. Move Ether's data folder to a local disk for reliable storage.")
+	dockerDBFolderSummary   = def("system.database_shared_folder.summary_docker", "The shared folder ({name}) can interrupt library updates. Move /config to a named Docker volume for reliable storage.")
 	diskSummary             = def("system.disk_low.summary", "{name} is {percent}% full. When it fills up, Ether can't save settings, backups or video.")
 	diskSummaryBare         = def("system.disk_low.summary_no_percent", "{name} is almost full. When it fills up, Ether can't save settings, backups or video.")
 	flowHeadline            = def("flows.failed.headline", "{name} keeps failing")
@@ -160,6 +172,7 @@ var (
 	recordedHeadline        = def("recorded.headline", "You recorded a problem")
 	recordedOn              = def("recorded.headline_device", "You recorded a problem on {name}")
 	serverErrorSummary      = defN("server.error.summary", "Ether logged this error {count} time: {message}", "Ether logged this error {count} times: {message}")
+	rateLimitSummary        = def("source.rate_limit.summary", "{name} asked Ether to slow down. Ether will try this account again at {time}.")
 	throttledSummary        = defN("provider.throttled.summary", "{name} refused requests because too many arrived too quickly, so {count} Play couldn't start.", "{name} refused requests because too many arrived too quickly, so {count} Plays couldn't start.")
 	rejectedSummary         = defN("playback.releases_rejected.summary", "Ether found versions of {name}, but none of them matched, so {count} Play couldn't start.", "Ether found versions of {name}, but none of them matched, so {count} Plays couldn't start.")
 	genericHeadline         = def("generic.headline", "Something needs attention")
@@ -250,6 +263,8 @@ func quietFor(typ string) time.Duration {
 	return 24 * time.Hour
 }
 
+var triedOtherCopies = def("playback.never_started.done.tried_copies", "Tried other matching copies before giving up")
+
 // catalog holds the recommendations for every problem type. The language
 // model is optional: these are always shown.
 var catalog = map[string]spec{
@@ -257,7 +272,7 @@ var catalog = map[string]spec{
 		headline: counted(neverStartedHeadline, titleCount),
 		summary:  withFact(neverStartedSummary, neverStartedSummaryBare, "reason", "reason"),
 		alreadyDone: []template{
-			def("playback.never_started.done.tried_copies", "Tried every other matching copy before giving up"),
+			triedOtherCopies,
 			def("playback.never_started.done.recorded", "Recorded each attempt in Activity › History"),
 		},
 		fixes: []fixSpec{
@@ -353,7 +368,7 @@ var catalog = map[string]spec{
 	},
 	TypeIndexerRateLimited: {severity: Info, quiet: 6 * time.Hour,
 		headline:    fixed(def("indexer.rate_limited.headline", "{name} keeps asking Ether to slow down")),
-		summary:     fixed(def("indexer.rate_limited.summary", "{name} refused requests because too many arrived too quickly.")),
+		summary:     withFact(rateLimitSummary, def("indexer.rate_limited.summary", "{name} refused requests because too many arrived too quickly."), "time", "retryTime"),
 		alreadyDone: []template{def("indexer.rate_limited.done.waited", "Waited before asking again")},
 		fixes:       []fixSpec{link(fixIndexerUsage, "/sources/usage")},
 	},
@@ -373,6 +388,12 @@ var catalog = map[string]spec{
 		headline:    fixed(def("provider.quota.headline", "{name} ran out of its allowance")),
 		summary:     fixed(def("provider.quota.summary", "Your {name} account has used everything its plan allows for now.")),
 		alreadyDone: []template{doneOtherProviders},
+		fixes:       []fixSpec{link(fixProviderSettings, providerHref)},
+	},
+	TypeProviderPlaybackTimeout: {severity: Warning, quiet: 5 * time.Minute,
+		headline:    fixed(def("provider.playback_timeout.headline", "{name} took too long to respond")),
+		summary:     fixed(def("provider.playback_timeout.summary", "Ether waited too long for video from {name}. This can pause playback.")),
+		alreadyDone: []template{def("provider.playback_timeout.done.recorded", "Recorded the delay")},
 		fixes:       []fixSpec{link(fixProviderSettings, providerHref)},
 	},
 	TypeProviderSaturated: {severity: Warning, quiet: 6 * time.Hour,
@@ -478,6 +499,17 @@ var catalog = map[string]spec{
 		alreadyDone: []template{def("cache.full.done.oldest", "Removed the oldest cached video first")},
 		fixes:       []fixSpec{link(fixCacheSize, "/cache")},
 	},
+	TypeDBSharedFolder: {severity: Warning,
+		headline: fixed(def("system.database_shared_folder.headline", "Ether's database is on a shared folder")),
+		summary: func(r *record) text {
+			if r.Facts["docker"] == "true" {
+				return dockerDBFolderSummary.with("name", r.Subject.Name)
+			}
+			return dbFolderSummary.with("name", r.Subject.Name)
+		},
+		alreadyDone: []template{def("system.database_shared_folder.done.safer_settings", "Switched to safer database settings for this folder")},
+		fixes:       []fixSpec{link(def("system.database_shared_folder.fix.guide", "Open the storage setup guide"), "https://github.com/braedonsaunders/ether/blob/main/docs/install.md#docker")},
+	},
 	TypeDiskLow: {severity: Critical, quiet: 6 * time.Hour,
 		headline: fixed(def("system.disk_low.headline", "{name} is almost full")),
 		summary: func(r *record) text {
@@ -550,6 +582,18 @@ var catalog = map[string]spec{
 		alreadyDone: []template{def("server.heartbeat.done.retrying", "Kept trying every minute")},
 		fixes:       []fixSpec{link(def("server.heartbeat.fix.address", "Check the heartbeat address"), "/problems?checks=1")},
 	},
+	TypeViewerRelease: {
+		severity: Warning,
+		headline: func(r *record) text {
+			return viewerReleaseHeadline.with("name", r.Subject.Name)
+		},
+		summary: func(r *record) text {
+			return viewerReleaseSummary.with("name", r.Facts["releaseName"])
+		},
+		alreadyDone: []template{viewerReleaseSaved},
+		fixes:       []fixSpec{link(viewerReleaseBlocklist, "/releases/blocklist")},
+		action:      ActionBlockRelease,
+	},
 	TypeRecorded: {severity: Warning,
 		headline: func(r *record) text {
 			if r.Subject.Name != "" {
@@ -592,8 +636,13 @@ var catalog = map[string]spec{
 		fixes:       []fixSpec{link(def("server.error.fix.logs", "Open the logs"), "/problems/logs")},
 	},
 	TypeProviderThrottled: {severity: Warning, quiet: 6 * time.Hour,
-		headline:    fixed(def("provider.throttled.headline", "{name} asked Ether to slow down")),
-		summary:     counted(throttledSummary, plays),
+		headline: fixed(def("provider.throttled.headline", "{name} asked Ether to slow down")),
+		summary: func(r *record) text {
+			if at := r.Facts["retryTime"]; at != "" {
+				return rateLimitSummary.with("name", r.Subject.Name, "time", at)
+			}
+			return counted(throttledSummary, plays)(r)
+		},
 		alreadyDone: []template{def("provider.throttled.done.waited", "Waited before asking again"), doneOtherProviders},
 		fixes:       []fixSpec{link(fixDebridSettings, "/sources/debrid")},
 	},

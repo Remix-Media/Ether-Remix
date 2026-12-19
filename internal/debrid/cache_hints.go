@@ -10,6 +10,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 
+	"github.com/braedonsaunders/ether/internal/lane"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
@@ -82,7 +83,7 @@ func (s *Service) cacheHinter() CacheHinter {
 // playback purpose that downloads and failovers carry too, and not
 // speculative, unattended, background or analysis work.
 func explicitPlay(ctx context.Context) bool {
-	return core.ExplicitPlay(ctx) &&
+	return core.ExplicitPlay(ctx) && !core.PlayCacheHintsSuppressed(ctx) &&
 		!core.SpeculativeIndexerWork(ctx) && !core.IsBackgroundCheck(ctx) && !core.IsBackgroundAnalysis(ctx)
 }
 
@@ -98,7 +99,7 @@ func (x *Indexer) askCacheHints(ctx context.Context, out []core.Release) {
 	if pseenv.PassiveWork(ctx) {
 		return
 	}
-	if len(out) == 0 || ctx.Err() != nil || !explicitPlay(ctx) {
+	if len(out) == 0 || ctx.Err() != nil || !shadowed(ctx, lane.SiteHintsPlay, lane.PlayHints, lane.PluginProvider, explicitPlay(ctx)) {
 		return
 	}
 	h := x.svc.cacheHinter()

@@ -34,6 +34,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
 	"github.com/braedonsaunders/ether/internal/events"
+	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/lru"
 	"github.com/braedonsaunders/ether/internal/store"
 	"github.com/braedonsaunders/ether/internal/telemetry"
@@ -43,6 +44,7 @@ import (
 // Deps are the components playback orchestrates. Resolver, Engine,
 // Transcoder, Catalog and SelectProfile are required.
 type Deps struct {
+	QueueVideoLoudness     func(core.VideoLoudnessInput)
 	AwaitingDigitalRelease func(context.Context, core.Title) bool
 	OpenResolution         func(context.Context, *core.Resolution) (core.MediaSource, error)
 	CheckResolution        func(context.Context, *core.Resolution) error
@@ -53,10 +55,13 @@ type Deps struct {
 	// exact. NativeTrailer later fills facts kept at the file tail.
 	NativeProbe   func(context.Context, core.MediaSource) (*core.MediaInfo, error)
 	NativeTrailer func(context.Context, core.MediaSource, *core.MediaInfo) bool
-	Resolver      core.Resolver
-	Engine        core.Engine
-	Transcoder    core.Transcoder
-	Catalog       core.Catalog
+	// ReadMatroskaTracks supplies the independent track inventory when the
+	// playback transcoder's fallback probe has missing subtitle facts.
+	ReadMatroskaTracks func(context.Context, io.ReaderAt, int64) []core.StreamInfo
+	Resolver           core.Resolver
+	Engine             core.Engine
+	Transcoder         core.Transcoder
+	Catalog            core.Catalog
 	// Cache, when set, receives pins for live and in-progress releases.
 	Cache core.SegmentCache
 	// State, when set, tells which titles are in progress (cache protection).
@@ -114,6 +119,9 @@ type Deps struct {
 	ContentIDOf func(releaseID string) string
 	// OnVersionProbed notifies listeners when probe facts are recorded for a release.
 	OnVersionProbed func(key core.RatingKey, rel core.Release)
+	// OnChaptersProbed reports chapter facts from an existing probe. It must
+	// return without waiting for storage or ranking.
+	OnChaptersProbed func(rel core.Release, hasChapters bool)
 	// ResolveViewerLanguages applies the viewer's saved language rules to
 	// the user passed to source ranking and probe validation.
 	ResolveViewerLanguages func(context.Context, *core.User) *core.User
@@ -308,7 +316,8 @@ type Manager struct {
 	resume              *resumeStore
 	resumeSaveMu        sync.Mutex
 	resumeSaves         int
-	resumeSaveCond      *sync.Cond
+	resumeSaveIdle      chan struct{}
+	playingResumes      *store.Outbox[resumeKey, playingResumeWrite]
 	reg                 *registry // nil on a standalone server
 	// titleInval broadcasts title invalidations (nil standalone).
 	titleInval           *clusterbus.Invalidator
@@ -342,12 +351,15 @@ type Manager struct {
 	lastCaps       map[int64]core.ClientCaps
 	warm           map[identity]*warmEntry
 	warmRequests   map[warmBudgetKey][]time.Time
+	warmFocus      *lru.Cache[warmViewerDevice, warmForegroundFocus]
+	warmPlayProbes map[identity]int
 	warmMisses     map[identity]time.Time // warm-ups that ended without a source (warmMissTTL)
 	pseNoRelease   pseNoRelease           // PSE-HOOK: verdict « aucune release » des échauffements (pse_warm_decision.go)
 
 	prerollFailures *lru.Cache[flightKey, prerollFailure]
 
 	abandonedPrepares map[*flight]flightKey
+	cooldownFailures  *lru.Cache[flightKey, *core.PlaybackCooldownError]
 
 	// onDemandWarmAt / onDemandWarmByAddon budget add-on streams opened
 	// by warm-ups (onDemandWarmAdmit); lazily created under mu.
@@ -372,16 +384,19 @@ type Manager struct {
 	shared   map[string]*sharedHold
 
 	releaseProbeMu      sync.RWMutex
-	releaseProbes       map[string]core.MediaInfo
-	releaseProbeKeys    map[string]string
+	releaseProbes       *lru.Cache[string, core.MediaInfo]
+	releaseProbeKeys    *lru.Cache[string, string]
 	releaseProbesLoaded bool
 
-	versionProbeMu     sync.Mutex
-	versionProbeClosed bool
-	versionProbes      map[core.RatingKey]*versionProbeState
-	versionProbeCancel context.CancelFunc
-	versionProbeSem    chan struct{}
-	versionProbeWG     sync.WaitGroup
+	versionProbeMu       sync.Mutex
+	versionProbeClosed   bool
+	versionProbes        map[core.RatingKey]bool
+	versionProbeAttempts map[versionProbeCandidate]versionProbeAttempt
+	versionProbeCancel   context.CancelFunc
+	versionProbeSem      chan struct{}
+	versionProbeWG       sync.WaitGroup
+
+	playbackWrites *store.Outbox[string, func(context.Context) error]
 
 	versionPrechecks versionPrecheckRuns // picked-version checks run ahead of Play (version_precheck.go)
 
@@ -411,6 +426,11 @@ type flightKey struct {
 	exact             bool
 	deferSupersession bool
 	detail            bool
+	unattended        bool
+	noVideoTranscode  bool
+	clientCopyOnly    bool
+	copyMaxHeight     int
+	copyMaxKbps       int
 }
 
 type warmBudgetKey struct {
@@ -425,7 +445,7 @@ func (m *Manager) activeFlightLocked(id identity) *flight {
 		if !id.replacement {
 			match.replacement = false
 		}
-		if match == id && !k.detail {
+		if match == id && !k.detail && !k.unattended {
 			return f
 		}
 	}
@@ -442,14 +462,16 @@ type flight struct {
 	sources   *sourceLifetime
 	addonPlay *core.OnDemandPlay
 	done      chan struct{}
+	sourced   chan struct{} // closed when Prepare starts opening a resolved release
 	cancel    context.CancelFunc
 	waiters   int
 	detached  bool
 	// playRequest: a play request (Prepare, or a bounded PrepareWithin
 	// wait) joined, so the flight outlives its callers for a grace
 	// (abandonFlightLocked). Surface plans and detail pages cancel at once.
-	playRequest bool
-	preroll     bool
+	playRequest    bool
+	warmForeground bool // Manager.mu
+	preroll        bool
 	// playAt is when the first play request joined (experience start time).
 	playAt time.Time
 	// attemptAt and canceledAt track the shared flight's first real play
@@ -462,6 +484,7 @@ type flight struct {
 	// acts only if no caller joined since it was armed.
 	abandoned       int
 	abandonDeadline time.Time
+	abandonTimer    *time.Timer
 	fallbackWaiters int
 	sess            *session
 	reused          *core.PlaySession // matched active source at admission
@@ -577,12 +600,11 @@ func New(deps Deps, cfg config.Config, opts Options) (*Manager, error) {
 		livePins:         map[string]int{},
 		progressPins:     map[string]bool{},
 		pinKick:          make(chan struct{}, 1),
-		releaseProbes:    map[string]core.MediaInfo{},
-		releaseProbeKeys: map[string]string{},
-		versionProbes:    map[core.RatingKey]*versionProbeState{},
+		releaseProbes:    lru.New(lru.Options[string, core.MediaInfo]{MaxEntries: maxReleaseProbeCache}),
+		releaseProbeKeys: lru.New(lru.Options[string, string]{MaxEntries: maxReleaseProbeCache}),
+		versionProbes:    map[core.RatingKey]bool{},
 		versionProbeSem:  make(chan struct{}, 1),
 	}
-	m.resumeSaveCond = sync.NewCond(&m.resumeSaveMu)
 	m.articlePrefix.Store(cfg.Usenet.ServeArticlePrefix)
 	chunk := opts.ChunkSize
 	m.bufs.New = func() any { b := make([]byte, chunk); return &b }
@@ -627,6 +649,21 @@ func New(deps Deps, cfg config.Config, opts Options) (*Manager, error) {
 		ErrorLog:          slog.NewLogLogger(m.log.Handler(), slog.LevelDebug),
 	}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
+	if m.resume != nil && m.resume.payload.asyncReservations {
+		m.playingResumes = store.NewOutbox(store.OutboxOptions[resumeKey, playingResumeWrite]{
+			Name: "active playback resume", Logger: m.log, Cap: maxHeldResumes,
+			Timeout: 2 * time.Second, MinBackoff: 100 * time.Millisecond, MaxBackoff: 500 * time.Millisecond,
+			Merge: mergePlayingResume, Retry: transientDatabaseOpen,
+			Apply: func(ctx context.Context, _ resumeKey, w playingResumeWrite) error {
+				return m.resume.putWithProbe(ctx, w.rec, w.nzb, w.info.Keyframes, w.info)
+			},
+		})
+		m.playbackWrites = store.NewOutbox(store.OutboxOptions[string, func(context.Context) error]{
+			Name: "playback metadata", Logger: m.log, Cap: 256,
+			MinBackoff: 100 * time.Millisecond, MaxBackoff: 500 * time.Millisecond,
+			Apply: func(ctx context.Context, _ string, write func(context.Context) error) error { return write(ctx) },
+		})
+	}
 
 	m.wg.Add(4)
 	go func() {
@@ -654,6 +691,16 @@ func (m *Manager) Close() error {
 	}
 	m.closed = true
 	m.cancel()
+	for f := range m.abandonedPrepares {
+		if f.abandonTimer != nil {
+			f.abandonTimer.Stop()
+			f.abandonTimer = nil
+		}
+	}
+	clear(m.abandonedPrepares)
+	if m.cooldownFailures != nil {
+		m.cooldownFailures.Clear()
+	}
 	ids := make([]string, 0, len(m.sessions))
 	for id := range m.sessions {
 		ids = append(ids, id)
@@ -699,13 +746,25 @@ func (m *Manager) Close() error {
 		m.reg.close()
 	}
 	m.titleInval.Close()
-	m.waitResumeSaves()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	err = errors.Join(err, m.waitResumeProducers(ctx))
+	cancel()
+	if m.playingResumes != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = errors.Join(err, m.playingResumes.Close(ctx))
+		cancel()
+	}
 	if m.resume != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if herr := m.resume.close(ctx); herr != nil {
-			m.log.Warn("playback: resume records lost at shutdown", "err", herr)
+			m.log.Warn("playback: resume records outstanding at shutdown", "err", herr)
 			err = errors.Join(err, herr)
 		}
+		cancel()
+	}
+	if m.playbackWrites != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = errors.Join(err, m.playbackWrites.Close(ctx))
 		cancel()
 	}
 	m.sourceAccounting.mu.Lock()
@@ -770,7 +829,7 @@ func (m *Manager) Draining() bool {
 // ResumeOutboxStatus reports resume records held through a database
 // outage; ok is false when records are written synchronously.
 func (m *Manager) ResumeOutboxStatus() (st store.OutboxStatus, ok bool) {
-	m.waitResumeSaves()
+	_ = m.waitResumeProducers(context.Background())
 	if m.resume == nil || m.resume.held == nil {
 		return st, false
 	}
@@ -779,6 +838,9 @@ func (m *Manager) ResumeOutboxStatus() (st store.OutboxStatus, ok bool) {
 
 func (m *Manager) beginResumeSave() {
 	m.resumeSaveMu.Lock()
+	if m.resumeSaves == 0 {
+		m.resumeSaveIdle = make(chan struct{})
+	}
 	m.resumeSaves++
 	m.resumeSaveMu.Unlock()
 }
@@ -786,21 +848,45 @@ func (m *Manager) beginResumeSave() {
 func (m *Manager) endResumeSave() {
 	m.resumeSaveMu.Lock()
 	m.resumeSaves--
-	if m.resumeSaves == 0 && m.resumeSaveCond != nil {
-		m.resumeSaveCond.Broadcast()
+	if m.resumeSaves == 0 {
+		close(m.resumeSaveIdle)
+		m.resumeSaveIdle = nil
 	}
 	m.resumeSaveMu.Unlock()
 }
 
+func (m *Manager) waitResumeProducers(ctx context.Context) error {
+	m.resumeSaveMu.Lock()
+	idle := m.resumeSaveIdle
+	m.resumeSaveMu.Unlock()
+	if idle == nil {
+		return nil
+	}
+	select {
+	case <-idle:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// waitResumeSaves includes active selection replay for callers that inspect
+// persisted resume state immediately after playback.
 func (m *Manager) waitResumeSaves() {
-	if m.resumeSaveCond == nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if m.waitResumeProducers(ctx) != nil || m.playingResumes == nil {
 		return
 	}
-	m.resumeSaveMu.Lock()
-	for m.resumeSaves > 0 {
-		m.resumeSaveCond.Wait()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for m.playingResumes.Depth() > 0 {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
 	}
-	m.resumeSaveMu.Unlock()
 }
 
 // errDraining is returned for new sessions while the node drains.
@@ -1092,7 +1178,7 @@ func (m *Manager) prepareOwnedWithin(ctx context.Context, wait time.Duration, us
 		!core.SpeculativeIndexerWork(ctx) && !core.IsBackgroundCheck(ctx) && !core.IsBackgroundAnalysis(ctx) &&
 		storedTitle != nil && m.mayHaveLocalFile(ctx, core.ResolveRequest{Title: storedTitle, Client: caps, User: user})
 	fits := func(s *session, prefer string) bool {
-		if !m.sessionFitsSelection(s, caps, prefer, exact) {
+		if !m.sessionFitsSelection(ctx, s, caps, prefer, exact) {
 			return false
 		}
 		if !recheckLocal || exact || !isAutoVersionSelector(prefer) || s.id == reuseID ||
@@ -1243,7 +1329,16 @@ func (m *Manager) prepareOwnedWithin(ctx context.Context, wait time.Duration, us
 					}
 					s.mu.Unlock()
 				}
+				if recordRefusal && !core.PrerollPreparation(ctx) {
+					m.admitForegroundWarmLocked(id)
+					s.warmForeground = true
+				}
 				s.claimed = true
+				if c := core.ClientQualityCapFrom(ctx); c.Set() {
+					s.mu.Lock()
+					s.clientCap = c
+					s.mu.Unlock()
+				}
 				m.mu.Unlock()
 				m.stopReplaced(promotedReplaced)
 				s.touch(now)
@@ -1273,7 +1368,11 @@ func (m *Manager) prepareOwnedWithin(ctx context.Context, wait time.Duration, us
 	// A chapter read can open an existing source but cannot trial-add one.
 	// Play must be able to resolve independently if the read found nothing.
 	detail := core.IndexerPurpose(ctx) == core.IndexerPurposeDetail
-	fk := flightKey{id: id, reuseID: reuseID, prefer: prefer, exact: exact, deferSupersession: deferSupersession, detail: detail, offerID: offerID, offerAudio: offer.AudioLanguage}
+	unattended := core.UnattendedIndexerSearch(ctx)
+	fk := flightKey{id: id, reuseID: reuseID, prefer: prefer, exact: exact, deferSupersession: deferSupersession, detail: detail, unattended: unattended, offerID: offerID, offerAudio: offer.AudioLanguage, noVideoTranscode: caps.NoVideoTranscode, clientCopyOnly: core.ClientConversionDisabled(ctx)}
+	if fk.noVideoTranscode {
+		fk.copyMaxHeight, fk.copyMaxKbps = caps.MaxHeight, caps.MaxBitrateKbps
+	}
 	f := m.flights[fk]
 	if f == nil && !deferSupersession {
 		// Join the bounded decision wait (PrepareWithin) already preparing
@@ -1314,6 +1413,16 @@ func (m *Manager) prepareOwnedWithin(ctx context.Context, wait time.Duration, us
 			}
 		}
 	}
+	if f == nil && m.cooldownFailures != nil {
+		cacheKey := cooldownFlightKey(fk)
+		if failure, ok := m.cooldownFailures.Get(cacheKey); ok {
+			if m.now().Before(failure.Until) {
+				m.mu.Unlock()
+				return nil, nil, failure
+			}
+			m.cooldownFailures.Remove(cacheKey)
+		}
+	}
 	// A confirmed pre-roll failure belongs to the imminent play of the same
 	// source. Let that play surface the original error, then allow a retry.
 	if f == nil && m.prerollFailures != nil && (recordRefusal || core.PrerollPreparation(ctx)) {
@@ -1328,6 +1437,10 @@ func (m *Manager) prepareOwnedWithin(ctx context.Context, wait time.Duration, us
 			}
 		}
 	}
+	warmForeground := recordRefusal && !detail && !unattended && !core.PrerollPreparation(ctx)
+	if warmForeground {
+		m.admitForegroundWarmLocked(id)
+	}
 	if f == nil {
 		if err := m.recentPrepareFailureLocked(fk); err != nil {
 			// The same request just failed: answer it again rather than
@@ -1337,12 +1450,12 @@ func (m *Manager) prepareOwnedWithin(ctx context.Context, wait time.Duration, us
 			return nil, nil, err
 		}
 		parent := context.WithoutCancel(ctx)
-		if detail || core.IsBackgroundAnalysis(ctx) || caps.BroadcastBitrateKbps > 0 {
+		if detail || unattended || caps.BroadcastBitrateKbps > 0 {
 			parent = ctx
 		}
 		wctx, cancel := context.WithTimeout(parent, m.opts.PrepareTimeout)
 		wctx, play := core.WithExplicitPlayLatch(wctx)
-		f = &flight{addonPlay: &core.OnDemandPlay{}, sources: newSourceLifetime(user.ID, string(caps.Protocol), caps.ClientID), done: make(chan struct{}), cancel: cancel, play: play}
+		f = &flight{addonPlay: &core.OnDemandPlay{}, sources: newSourceLifetime(user.ID, string(caps.Protocol), caps.ClientID), done: make(chan struct{}), sourced: make(chan struct{}), cancel: cancel, play: play}
 		m.flights[fk] = f
 		u := *user
 		go m.runFlight(wctx, f, fk, &u, caps)
@@ -1352,14 +1465,15 @@ func (m *Manager) prepareOwnedWithin(ctx context.Context, wait time.Duration, us
 	}
 	var prior *flight
 	if play && caps.Protocol == "plex" && caps.ClientID != "" && !detail {
-		prior = m.holdAbandonedPrepareLocked(id, f, caps, prefer, exact)
+		prior = m.holdAbandonedPrepareLocked(ctx, id, f, caps, prefer, exact)
 		if prior != nil {
 			defer m.releaseAbandonedPrepare(prior)
 		}
 	}
 	f.waiters++
 	f.preroll = f.preroll || core.PrerollPreparation(ctx)
-	f.playRequest = f.playRequest || play
+	f.playRequest = f.playRequest || (recordRefusal && !detail && !unattended)
+	f.warmForeground = f.warmForeground || warmForeground
 	if play && f.playAt.IsZero() {
 		f.playAt = arrived
 	}
@@ -1405,9 +1519,6 @@ func (m *Manager) prepareOwnedWithin(ctx context.Context, wait time.Duration, us
 	case <-ctx.Done():
 		m.mu.Lock()
 		f.waiters--
-		if f.waiters == 0 {
-			f.addonPlay.Cancel()
-		}
 		if f.waiters == 0 && !f.detached {
 			f.noteCancellation(ctx.Err(), m.now())
 			if caps.BroadcastBitrateKbps > 0 {
@@ -1447,13 +1558,22 @@ func (m *Manager) abandonFlightLocked(fk flightKey, f *flight) {
 		}
 		m.abandonedPrepares[f] = fk
 	}
-	time.AfterFunc(m.opts.AbandonedPrepareGrace, func() { m.expireAbandonedFlight(fk, f, gen) })
+	if f.abandonTimer != nil {
+		f.abandonTimer.Stop()
+	}
+	f.abandonTimer = time.AfterFunc(m.opts.AbandonedPrepareGrace, func() { m.expireAbandonedFlight(fk, f, gen) })
 }
 
 func (m *Manager) cancelFlightLocked(fk flightKey, f *flight) {
+	delete(m.abandonedPrepares, f)
+	if f.abandonTimer != nil {
+		f.abandonTimer.Stop()
+		f.abandonTimer = nil
+	}
 	if m.flights[fk] == f {
 		delete(m.flights, fk)
 	}
+	f.addonPlay.Cancel()
 	f.cancel()
 }
 
@@ -1464,6 +1584,7 @@ func (m *Manager) expireAbandonedFlight(fk flightKey, f *flight, gen int) {
 		return
 	}
 	delete(m.abandonedPrepares, f)
+	f.abandonTimer = nil
 	if f.waiters > 0 || f.detached {
 		m.mu.Unlock()
 		return
@@ -1494,6 +1615,14 @@ type prerollFailure struct {
 	until time.Time
 }
 
+func cooldownFlightKey(fk flightKey) flightKey {
+	fk.deferSupersession = false
+	fk.id.replacement = false
+	fk.id.exact = false // fk.exact preserves explicit version selection.
+	fk.id.variant = ""  // fk.prefer preserves the picked release.
+	return fk
+}
+
 func (m *Manager) runFlight(ctx context.Context, f *flight, fk flightKey, user *core.User, caps core.ClientCaps) {
 	ctx = catalog.WithEpisodeTitleReads(ctx)
 	defer func() {
@@ -1514,9 +1643,20 @@ func (m *Manager) runFlight(ctx context.Context, f *flight, fk flightKey, user *
 		close(f.done)
 	}()
 	s, err := m.prepare(ctx, fk.id, user, caps, fk.prefer, fk.exact, fk.deferSupersession, f.kind, f, fk.reuseID)
+	if err != nil && core.ClientConversionDisabled(ctx) {
+		err = frontend.ReportClientConversionRefusal(err, m.videoTranscodingOff())
+	}
 	m.mu.Lock()
 	if m.flights[fk] == f {
 		delete(m.flights, fk)
+		var cooldown *core.PlaybackCooldownError
+		if errors.As(err, &cooldown) && m.now().Before(cooldown.Until) && fk.id.clientID != "" &&
+			!fk.detail && (f.playRequest || !f.attemptAt.IsZero()) {
+			if m.cooldownFailures == nil {
+				m.cooldownFailures = lru.New(lru.Options[flightKey, *core.PlaybackCooldownError]{MaxEntries: 512})
+			}
+			m.cooldownFailures.Add(cooldownFlightKey(fk), cooldown)
+		}
 		var pin *core.PinnedReleaseError
 		if f.preroll && (fk.exact || errors.As(err, &pin)) && core.PrerollSourceFailed(err) {
 			if m.prerollFailures == nil {
@@ -1530,6 +1670,16 @@ func (m *Manager) runFlight(ctx context.Context, f *flight, fk flightKey, user *
 	}
 	if err != nil && !f.preroll {
 		m.notePrepareFailureLocked(fk, err)
+	}
+	if err != nil {
+		delete(m.abandonedPrepares, f)
+		if f.abandonTimer != nil {
+			f.abandonTimer.Stop()
+			f.abandonTimer = nil
+		}
+	}
+	if s != nil && f.warmForeground {
+		s.warmForeground = true
 	}
 	playAt, attemptAt, canceledAt, preroll := f.playAt, f.attemptAt, f.canceledAt, f.preroll
 	attemptTrace := f.attemptTrace
@@ -1568,13 +1718,16 @@ func (m *Manager) runFlight(ctx context.Context, f *flight, fk flightKey, user *
 		}
 		pending := errors.Is(err, core.ErrPrepareSlow) || errors.Is(err, core.ErrPreparing) ||
 			errors.Is(err, core.ErrDownloadQueued) || errors.Is(err, core.ErrJobsBusy)
+		// A settled exact choice that had to be queued could not start
+		// on this Play. Keep the queue reason in History even though the
+		// client can retry the same choice later.
+		queuedChoice := errors.Is(err, core.ErrDownloadQueued) && core.PlaybackVersionOfferDetails(ctx, fk.prefer).ExactChoice
 		if s == nil && !canceledAt.IsZero() {
 			// The request may have stopped waiting while the shared source
-			// flight was finishing. Keep the completed result for History.
-			if pending {
-				err = context.Canceled
+			// flight was finishing. Keep only a settled result for History.
+			if !pending || queuedChoice {
+				m.notePlaybackAttempt(attemptCtx, user, fk.id.key, f.title, caps, attemptAt, canceledAt, err)
 			}
-			m.notePlaybackAttempt(attemptCtx, user, fk.id.key, f.title, caps, attemptAt, canceledAt, err)
 			return
 		}
 		errSess := s
@@ -1588,7 +1741,7 @@ func (m *Manager) runFlight(ctx context.Context, f *flight, fk flightKey, user *
 		}
 		if errSess == nil && !attemptAt.IsZero() {
 			m.ReportPlaybackFailure(ctx, user, fk.id.key, f.title, caps, err)
-			if !pending {
+			if !pending || queuedChoice {
 				m.notePlaybackAttempt(attemptCtx, user, fk.id.key, f.title, caps, attemptAt, m.now(), err)
 			}
 		}
@@ -1682,6 +1835,7 @@ func (m *Manager) prepare(ctx context.Context, id identity, user *core.User, cap
 	s.switchFrom = reuseID
 	s.checkedLocalFiles = !core.SpeculativeIndexerWork(ctx) && !core.IsBackgroundCheck(ctx) && !core.IsBackgroundAnalysis(ctx)
 	s.prefer = prefer
+	s.clientCap = core.ClientQualityCapFrom(ctx)
 	s.offer = core.PlaybackVersionOfferDetails(ctx, prefer)
 	s.notePickedSlot(ctx, prefer)
 	s.exact = exact
@@ -1717,11 +1871,12 @@ func (m *Manager) prepare(ctx context.Context, id identity, user *core.User, cap
 	if kind != nil {
 		g, err = m.openKindInitial(ctx, s, admit)
 	} else {
+		ctx = context.WithValue(ctx, prepareSourceReadyKey{}, sync.OnceFunc(func() { close(f.sourced) }))
 		if caps.Protocol == "vela" && core.ExplicitPlay(ctx) {
 			log.DebugContext(ctx, "Vela Play source preparation ready to resolve",
 				"prepare_to_resolve_ms", openStart.Sub(prepareAt).Milliseconds())
 		}
-		g, err = m.selectInitial(ctx, s, profile, admit)
+		g, err = m.selectInitial(allowStagedHealth(ctx, s), s, profile, admit)
 	}
 	if os.Getenv("ETHER_TRACE_PLAYBACK") != "" {
 		var relID string
@@ -1746,7 +1901,9 @@ func (m *Manager) prepare(ctx context.Context, id identity, user *core.User, cap
 		if !errors.Is(err, core.ErrStreamLimit) {
 			f.failedSess = s
 		}
-		log.Info("prepare failed", "err", err)
+		if core.SourceRetryAt(err).IsZero() {
+			log.Info("prepare failed", "err", err)
+		}
 		if !exact && digitalReleaseSearchExhausted(err) &&
 			m.deps.AwaitingDigitalRelease != nil && m.deps.AwaitingDigitalRelease(ctx, *title) &&
 			!m.HasPlaybackPin(title.Key) && !m.arrLibraryDownloaded(ctx, title.Key) {
@@ -1843,6 +2000,7 @@ func (m *Manager) prepare(ctx context.Context, id identity, user *core.User, cap
 	log.Debug("playback session started", "release", g.res.Release.Name,
 		"container", ginfo.Container, "size", g.src.Size(), "duration", ginfo.Duration, "estimated", ginfo.Estimated)
 	m.emitEvent("start", s, nil)
+	m.watchStagedHealth(s, g)
 	return s, nil
 }
 
@@ -2139,19 +2297,34 @@ func (m *Manager) sessionForSurface(surface string, userID int64, clientID strin
 	s := m.byIdent[identity{userID: userID, clientID: clientID, key: key, surface: surf, staticRead: staticRead, variant: release, exact: exact}]
 	if s == nil && release != "" {
 		if def := m.byIdent[identity{userID: userID, clientID: clientID, key: key, surface: surf, staticRead: staticRead}]; def != nil && !def.closed {
-			if g := def.current(); g != nil && g.releaseID() == release {
+			selection := core.SessionSelection{Purpose: core.ReuseSession, Release: release, Exact: exact}
+			if g := def.current(); g != nil && selection.Prefers(core.SessionCandidate{Release: g.releaseID()}, nil) {
 				s = def
 			}
 		}
 	}
 	if s == nil && !exact {
+		selection := core.SessionSelection{
+			Purpose: core.ReuseSession, Release: release,
+			Scope: &core.SessionScope{Surface: surf, Viewer: userID, ClientID: clientID, Title: key},
+		}
+		var best *core.SessionCandidate
 		for id, cand := range m.byIdent {
-			if cand == nil || cand.closed || id.discNavigation || id.userID != userID || id.clientID != clientID || id.key != key || id.surface != surf || id.staticRead != staticRead {
+			if cand == nil || cand.closed || id.discNavigation || id.staticRead != staticRead {
 				continue
 			}
-			if g := cand.current(); g != nil && (release == "" || g.releaseID() == release) {
-				s = cand
-				break
+			cand.mu.Lock()
+			candidate := core.SessionCandidate{
+				ID: cand.id, Surface: id.surface, Viewer: id.userID, ClientID: id.clientID,
+				Title: id.key, Opened: !cand.preparedOnly, StartedAt: cand.startedAt,
+			}
+			g := cand.cur
+			cand.mu.Unlock()
+			if g != nil {
+				candidate.Release = g.releaseID()
+				if selection.Prefers(candidate, best) {
+					s, best = cand, &candidate
+				}
 			}
 		}
 	}
@@ -2182,6 +2355,20 @@ func (m *Manager) SessionForSurfaceClient(surface string, userID int64, clientID
 		}
 	}
 	return best, best != nil
+}
+
+// HasLiveSessionWithClientPrefix checks the lifetime of a group of prepared
+// client variants using the existing playback session registry.
+func (m *Manager) HasLiveSessionWithClientPrefix(prefix string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	for _, s := range m.sessions {
+		if strings.HasPrefix(s.ident.clientID, prefix) && !m.sessionLiveness(s, now).Expired {
+			return true
+		}
+	}
+	return false
 }
 
 // MarkSurfaceOpened changes Activity visibility only after broker admission.
@@ -2227,6 +2414,7 @@ func (m *Manager) setSurfacePrepared(id string, prepared bool) bool {
 	if prepared {
 		s.addonPlay.Cancel()
 		s.stoppedBySurface = true
+		s.cancelReadAheadPreparationLocked()
 		s.reserve.stop()
 	} else {
 		s.stoppedBySurface = false
@@ -2426,8 +2614,9 @@ func (m *Manager) detachSessionLocked(s *session) *generation {
 func (m *Manager) finishSessionStop(s *session, g *generation) {
 	id := s.id
 	s.mu.Lock()
+	neverDelivered := s.mediaBytes.Load() == 0 && (s.viewerState != "playing" || s.caps.InferBuffering)
 	if !s.exp.requestedAt.IsZero() && s.exp.failure == "" && s.exp.pictureAt.IsZero() &&
-		s.mediaBytes.Load() == 0 && (s.viewerState != "playing" || s.caps.InferBuffering) && !s.caps.NoPlaybackTelemetry &&
+		(s.exp.reported || neverDelivered || s.caps.Protocol == "jellyfin") && !s.caps.NoPlaybackTelemetry &&
 		!s.ident.staticRead && !s.analysisSource && s.backgroundHold == nil {
 		s.exp.failure = AppStoppedWaiting
 	}
@@ -2486,6 +2675,28 @@ func (m *Manager) SourceReader(id string) (io.ReaderAt, int64, func(), bool) {
 	return g.src, g.src.Size(), func() { g.release() }, true
 }
 
+// SubtitleInput snapshots the cache identity, FFmpeg URL and indexed reader
+// together, so a source switch cannot cache the new track under the old key.
+func (m *Manager) SubtitleInput(id, revision string) (string, string, context.Context, func() (io.ReaderAt, int64, func(), bool)) {
+	s := m.lookup(id)
+	if s == nil {
+		return "", "", nil, nil
+	}
+	g := s.current()
+	if g == nil || g.src == nil {
+		return "", "", nil, nil
+	}
+	if revision != "" && core.SourceRevision(&core.PlaySession{Key: s.ident.key, Source: g.src}) != revision {
+		return "", "", nil, nil
+	}
+	return g.releaseID(), m.urlFor(g), g.ctx, func() (io.ReaderAt, int64, func(), bool) {
+		if !g.acquire() {
+			return nil, 0, nil, false
+		}
+		return g.src, g.src.Size(), g.release, true
+	}
+}
+
 // SessionContext is cancelled when the session stops.
 func (m *Manager) SessionContext(id string) context.Context {
 	s := m.lookup(id)
@@ -2533,6 +2744,7 @@ func (m *Manager) SetDecision(id string, d core.Decision) {
 		}
 		if d.Kind == core.DecisionRemux || d.Kind == core.DecisionTranscode {
 			s.requiresRemux = false
+			s.directRestartAt = 0
 		}
 		s.mu.Unlock()
 		if first {
@@ -2663,6 +2875,11 @@ func (m *Manager) janitor() {
 func (m *Manager) expire() {
 	now := m.now()
 	m.mu.Lock()
+	if m.cooldownFailures != nil {
+		m.cooldownFailures.RemoveFunc(func(_ flightKey, failure *core.PlaybackCooldownError) bool {
+			return !now.Before(failure.Until)
+		})
+	}
 	list := make([]*session, 0, len(m.sessions))
 	for _, s := range m.sessions {
 		list = append(list, s)

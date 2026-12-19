@@ -8,14 +8,17 @@ import (
 	"github.com/braedonsaunders/ether/internal/collections"
 )
 
-// Arr path translation helpers. Since 0.4 these serve only folder
-// discovery and Arr identity lookup (localArrForRoot); Arr files
-// themselves are scanned and played as native local files.
+// Arr path translation helpers for folder discovery, identity lookup,
+// and mount links in Local folders.
 
 func slashArrPath(raw string) string { return strings.ReplaceAll(raw, "\\", "/") }
 
 func normalizeArrPath(raw string) string {
-	return strings.TrimRight(slashArrPath(strings.TrimSpace(raw)), "/")
+	slashed := slashArrPath(strings.TrimSpace(raw))
+	if slashed == "/" {
+		return slashed
+	}
+	return strings.TrimRight(slashed, "/")
 }
 
 func arrPathFold(p string) bool {
@@ -50,7 +53,7 @@ func relativeArrPath(root, raw string) (string, bool) {
 		relative = parts[segments-1]
 	} else {
 		var ok bool
-		relative, ok = strings.CutPrefix(raw, root+"/")
+		relative, ok = strings.CutPrefix(raw, strings.TrimSuffix(root, "/")+"/")
 		if !ok {
 			return "", false
 		}

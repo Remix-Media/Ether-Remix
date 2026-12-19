@@ -225,7 +225,7 @@ func (s *Service) browseIndexedField(ctx context.Context, q BrowseQuery, plan br
 		plan.driver.estCount <= 20_000 && plan.driver.estCount <= max(limit, tally.libTotal/8))
 	if cur.Phase == 0 && includeValued {
 		query, args := fieldSortPageSQL(isPG, plan, field, cur, parentRef, useDriver, desc, limit+1)
-		rows, err := s.db.QueryContext(ctx, query, args...)
+		rows, err := s.catalogueReader(ctx).QueryContext(ctx, query, args...)
 		if err != nil {
 			return BrowsePage{}, err
 		}
@@ -240,7 +240,7 @@ func (s *Service) browseIndexedField(ctx context.Context, q BrowseQuery, plan br
 			if err != nil {
 				return BrowsePage{}, err
 			}
-			next.ItemRef = string(item.Ref)
+			next.ItemRef = memberCursorRef(item)
 			items = append(items, item)
 			cursors = append(cursors, next)
 		}
@@ -296,7 +296,7 @@ func (s *Service) browseIndexedField(ctx context.Context, q BrowseQuery, plan br
 			next = encodeBrowseCursor(browseCursor{Sort: field.name, Desc: desc, Phase: 1, StartPhase: true})
 		default:
 			last := items[limit-1]
-			next = encodeBrowseCursor(browseCursor{Sort: field.name, Desc: desc, Phase: 1, StrVal: last.SortTitle, ItemRef: string(last.Ref)})
+			next = encodeBrowseCursor(browseCursor{Sort: field.name, Desc: desc, Phase: 1, StrVal: last.SortTitle, ItemRef: memberCursorRef(last)})
 		}
 	}
 	if len(items) > 0 {

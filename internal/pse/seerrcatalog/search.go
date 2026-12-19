@@ -78,6 +78,7 @@ func (s *Service) serveSearch(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 75*time.Second)
 	defer cancel()
 	ctx = context.WithValue(ctx, delegatedSearchKey{}, true)
+	ctx = core.WithRemixSourceSearch(ctx)
 	ctx = core.WithIndexerPurpose(ctx, core.IndexerPurposeAvailability)
 	ctx, coverage := core.WithSearchCoverage(ctx)
 	req := core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{IMDB: in.Media.IMDB, TMDB: in.Media.TMDB}, Title: in.Media.Title, Year: in.Media.Year, Season: in.Season, Episode: in.Episode}

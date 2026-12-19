@@ -26,7 +26,8 @@ import (
 
 func (a *App) transcodeCPUPercent() float64 {
 	if a.load != nil {
-		return a.load.CPUPercent()
+		cpu, _ := a.load.CurrentLoad()
+		return cpu.Percent
 	}
 	return 0
 }
@@ -49,16 +50,20 @@ func (a *App) buildPlayback(ctx context.Context, cfg config.Config) error {
 	remuxLookup := a.newRemuxDB().Lookup
 	a.playback, err = playback.New(playback.Deps{
 		AwaitingDigitalRelease: a.awaitingDigitalRelease,
-		OpenResolution:         a.openVaultResolution,
-		CheckResolution:        a.checkReleaseResolution,
-		AddonSecrets:           a.deliveryProtectedAddonData,
-		AugmentMedia:           a.enrichSubtitles,
+		QueueVideoLoudness: func(input core.VideoLoudnessInput) {
+			a.loudness.VideoCompleted(input)
+		},
+		OpenResolution:  a.openVaultResolution,
+		CheckResolution: a.checkReleaseResolution,
+		AddonSecrets:    a.deliveryProtectedAddonData,
+		AugmentMedia:    a.enrichSubtitles,
 		NativeProbe: func(ctx context.Context, src core.MediaSource) (*core.MediaInfo, error) {
 			return transcode.ProbeSource(ctx, src, src.Size())
 		},
 		NativeTrailer: func(ctx context.Context, src core.MediaSource, info *core.MediaInfo) bool {
 			return transcode.ProbeTrailer(ctx, src, src.Size(), info)
 		},
+		ReadMatroskaTracks:     transcode.ReadMatroskaTracks,
 		Resolver:               a.resolver,
 		Engine:                 playbackEngine(a),
 		Transcoder:             tc,
@@ -137,6 +142,7 @@ func (a *App) buildPlayback(ctx context.Context, cfg config.Config) error {
 				a.resolver.RefreshDetailVariants()
 			}
 		},
+		OnChaptersProbed:   a.resolver.RecordChapterProbe,
 		Events:             a.eventBus,
 		EnrichEventContext: a.enrichPlaybackEventContext,
 		CachedMarkers:      a.cachedPlaybackMarkers,

@@ -16,6 +16,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/libraries"
 	"github.com/braedonsaunders/ether/internal/localmedia"
+	"github.com/braedonsaunders/ether/internal/localmedia/scan"
 )
 
 // Arr root discovery (0.4, spec item 9): Ether reads each Arr's root
@@ -65,28 +66,7 @@ const maxArrDiscoveryChecks = 8
 // size, and at least half of the sampled files present.
 func DiscoverArrMappings(row config.ArrIntegration, arrRoots []string, known []collections.ArrKnownFile, localRoots []string, stat arrStatSize) ArrRootDiscovery {
 	out := ArrRootDiscovery{ConnectionID: row.ID}
-	if stat == nil {
-		stat = osArrStatSize
-	}
-	// Normalize and deduplicate Arr roots up front so Windows backslashes
-	// and trailing slashes match when grouping samples and mapping.
-	normRoots := make([]string, 0, len(arrRoots))
-	for _, root := range arrRoots {
-		norm := normalizeArrPath(root)
-		if norm == "" {
-			continue
-		}
-		dup := false
-		for _, have := range normRoots {
-			if sameArrPath(have, norm) {
-				dup = true
-				break
-			}
-		}
-		if !dup {
-			normRoots = append(normRoots, norm)
-		}
-	}
+	normRoots := normalizeArrRoots(arrRoots)
 	// Group sampled known files (with recorded sizes) by the deepest Arr
 	// root that contains them.
 	samples := map[string][]collections.ArrKnownFile{}
@@ -94,13 +74,7 @@ func DiscoverArrMappings(row config.ArrIntegration, arrRoots []string, known []c
 		if f.Size <= 0 {
 			continue
 		}
-		raw := slashArrPath(f.Path)
-		best := ""
-		for _, root := range normRoots {
-			if _, ok := relativeArrPath(root, raw); ok && len(root) > len(best) {
-				best = root
-			}
-		}
+		best := deepestArrRoot(normRoots, f.Path)
 		if best != "" && len(samples[best]) < maxArrDiscoveryChecks {
 			samples[best] = append(samples[best], f)
 		}
@@ -120,7 +94,11 @@ func DiscoverArrMappings(row config.ArrIntegration, arrRoots []string, known []c
 		}
 		found := ""
 		for _, candidate := range arrCandidateRoots(arrRoot, localRoots) {
-			if mappingChecksOut(arrRoot, candidate, files, stat) {
+			statCandidate := stat
+			if statCandidate == nil {
+				statCandidate = arrDiscoveryStat(row, ArrPathMapping{ArrRoot: arrRoot, EtherRoot: candidate})
+			}
+			if mappingChecksOut(arrRoot, candidate, files, statCandidate) {
 				found = candidate
 				break
 			}
@@ -134,6 +112,42 @@ func DiscoverArrMappings(row config.ArrIntegration, arrRoots []string, known []c
 	sort.Slice(out.Mappings, func(i, j int) bool { return out.Mappings[i].ArrRoot < out.Mappings[j].ArrRoot })
 	sort.Strings(out.Unseen)
 	return out
+}
+
+// normalizeArrRoots deduplicates roots using the Arr path's own case rules.
+func normalizeArrRoots(roots []string) []string {
+	normalized := make([]string, 0, len(roots))
+	for _, root := range roots {
+		root = normalizeArrPath(root)
+		if root == "" {
+			continue
+		}
+		duplicate := false
+		for _, existing := range normalized {
+			if sameArrPath(existing, root) {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			normalized = append(normalized, root)
+		}
+	}
+	return normalized
+}
+
+func deepestArrRoot(roots []string, filePath string) string {
+	raw := slashArrPath(filePath)
+	best := ""
+	for _, root := range roots {
+		if len(root) <= len(best) {
+			continue
+		}
+		if _, ok := relativeArrPath(root, raw); ok {
+			best = root
+		}
+	}
+	return best
 }
 
 // manualEtherRoot maps one Arr root through the owner's saved
@@ -213,6 +227,29 @@ func arrCandidateRoots(arrRoot string, localRoots []string) []string {
 	return out
 }
 
+func arrDiscoveryStat(row config.ArrIntegration, library ArrPathMapping) arrStatSize {
+	if len(row.MountPairs) == 0 {
+		return osArrStatSize
+	}
+	mounts := make([]connectionMount, 0, len(row.MountPairs))
+	for _, pair := range row.MountPairs {
+		mounts = append(mounts, connectionMount{pair, []ArrPathMapping{library}})
+	}
+	links := scan.NewLinkResolver([]string{library.EtherRoot}, mountLinkPaths(mounts))
+	return func(name string) (int64, bool) {
+		// Preserve discovery of a shared library by file size even before
+		// the owner has configured the mount that playback will use.
+		if size, ok := osArrStatSize(name); ok {
+			return size, true
+		}
+		resolved, err := links.Resolve(name)
+		if err != nil {
+			return 0, false
+		}
+		return osArrStatSize(resolved)
+	}
+}
+
 func mappingChecksOut(arrRoot, etherRoot string, files []collections.ArrKnownFile, stat arrStatSize) bool {
 	verified, present := 0, 0
 	for _, f := range files {
@@ -250,9 +287,21 @@ func readableDir(path string) bool {
 	return err == nil || err == io.EOF
 }
 
-// storedArrKnownFiles samples known files from the stored snapshot
-// for one connection. It reads stored rows only; no Arr round trips.
-func (a *App) storedArrKnownFiles(ctx context.Context, row config.ArrIntegration, limit int) ([]collections.ArrKnownFile, error) {
+// storedArrKnownFiles samples up to maxArrDiscoveryChecks files with recorded
+// sizes per unmapped root. It makes one pass over the connection's snapshot
+// at most, including when an empty or sparse root cannot fill its quota.
+func (a *App) storedArrKnownFiles(ctx context.Context, row config.ArrIntegration, arrRoots []string) ([]collections.ArrKnownFile, error) {
+	roots := normalizeArrRoots(arrRoots)
+	remaining := make(map[string]int, len(roots))
+	for _, root := range roots {
+		if manualEtherRoot(row, root) == "" {
+			remaining[root] = maxArrDiscoveryChecks
+		}
+	}
+	if len(remaining) == 0 {
+		return nil, nil
+	}
+
 	source := core.CatalogueSourceStorageKey(core.ArrCatalogueSourcePrefix + row.ID)
 	rows, err := a.db.QueryContext(ctx, `SELECT data FROM arr_titles WHERE source_id=? AND arr_url=?`, source, row.URL)
 	if err != nil {
@@ -269,9 +318,26 @@ func (a *App) storedArrKnownFiles(ctx context.Context, row config.ArrIntegration
 		if json.Unmarshal([]byte(data), &item) != nil {
 			continue
 		}
-		out = append(out, item.KnownFiles()...)
-		if len(out) >= limit {
-			break
+		for _, file := range item.KnownFiles() {
+			if file.Size <= 0 {
+				continue
+			}
+			// Already satisfied and manual roots still own their files when
+			// nested inside an unmapped root.
+			root := deepestArrRoot(roots, file.Path)
+			left := remaining[root]
+			if left == 0 {
+				continue
+			}
+			out = append(out, file)
+			if left > 1 {
+				remaining[root] = left - 1
+				continue
+			}
+			delete(remaining, root)
+			if len(remaining) == 0 {
+				return out, rows.Err()
+			}
 		}
 	}
 	return out, rows.Err()
@@ -292,7 +358,7 @@ func (a *App) computeArrDiscovery(ctx context.Context, row config.ArrIntegration
 	for _, f := range folders {
 		arrRoots = append(arrRoots, f.Path)
 	}
-	known, err := a.storedArrKnownFiles(ctx, row, 512)
+	known, err := a.storedArrKnownFiles(ctx, row, arrRoots)
 	if err != nil {
 		return ArrRootDiscovery{}, err
 	}
@@ -360,7 +426,7 @@ func (a *App) discoverArrLocalRoots(ctx context.Context, row config.ArrIntegrati
 			for _, root := range existing {
 				for _, m := range disc.Mappings {
 					if folderCovers(root.Path, m.EtherRoot) || folderCovers(m.EtherRoot, root.Path) {
-						runner.Kick(fmt.Sprint(root.ID))
+						runner.KickScan(fmt.Sprint(root.ID))
 						break
 					}
 				}
@@ -527,46 +593,76 @@ func (a *App) localReplacementForArrRelease(ctx context.Context, svc *localmedia
 		return core.Release{}, false
 	}
 	candidates, err := svc.LocalReleases(ctx, id, season, episode)
-	if err != nil || len(candidates) == 0 {
+	if err != nil {
 		return core.Release{}, false
 	}
-	for _, c := range candidates {
-		if c.Name == old.Name {
-			return c, true
+	selection := selectArrLocalVersion(old, candidates)
+	return selection.release, selection.status == arrVersionUnique
+}
+
+type arrVersionStatus uint8
+
+const (
+	arrVersionAbsent arrVersionStatus = iota
+	arrVersionUnique
+	arrVersionAmbiguous
+)
+
+type arrVersionSelection struct {
+	release  core.Release
+	status   arrVersionStatus
+	evidence string
+}
+
+func selectArrLocalVersion(old core.Release, candidates []core.Release) arrVersionSelection {
+	var exact, stems, sized []core.Release
+	for _, candidate := range candidates {
+		switch {
+		case old.Name != "" && candidate.Name == old.Name:
+			exact = append(exact, candidate)
+		case old.Size == 0 && old.Name != "" &&
+			strings.EqualFold(filepath.Ext(candidate.Name), ".strm") &&
+			strings.TrimSuffix(candidate.Name, filepath.Ext(candidate.Name)) == old.Name:
+			// Retired Arr links stored the stem and a zero size.
+			stems = append(stems, candidate)
+		}
+		if old.Size > 0 && candidate.Size == old.Size {
+			sized = append(sized, candidate)
 		}
 	}
-	// Retired arr-file .strm releases stored the stem without ".strm"
-	// and Size 0, while native local .strm releases keep ".strm".
-	if old.Size == 0 && old.Name != "" {
-		var byStem []core.Release
-		for _, c := range candidates {
-			if strings.HasSuffix(strings.ToLower(c.Name), ".strm") &&
-				strings.TrimSuffix(c.Name, filepath.Ext(c.Name)) == old.Name {
-				byStem = append(byStem, c)
+
+	matches, evidence := candidates, "title"
+	switch {
+	case len(exact) > 0:
+		matches, evidence = exact, "name"
+		if len(exact) > 1 && old.Size > 0 {
+			var sameSize []core.Release
+			for _, candidate := range exact {
+				if candidate.Size == old.Size {
+					sameSize = append(sameSize, candidate)
+				}
+			}
+			if len(sameSize) > 0 {
+				matches, evidence = sameSize, "name and size"
 			}
 		}
-		if len(byStem) == 1 {
-			return byStem[0], true
-		}
+	case len(stems) > 0:
+		matches, evidence = stems, "link name"
+	case len(sized) > 0:
+		matches, evidence = sized, "size"
 	}
-	if old.Size > 0 {
-		var bySize []core.Release
-		for _, c := range candidates {
-			if c.Size == old.Size {
-				bySize = append(bySize, c)
-			}
-		}
-		if len(bySize) == 1 {
-			return bySize[0], true
-		}
+	switch len(matches) {
+	case 0:
+		return arrVersionSelection{status: arrVersionAbsent}
+	case 1:
+		return arrVersionSelection{release: matches[0], status: arrVersionUnique, evidence: evidence}
+	default:
+		return arrVersionSelection{status: arrVersionAmbiguous, evidence: evidence}
 	}
-	if len(candidates) == 1 {
-		return candidates[0], true
-	}
-	return core.Release{}, false
 }
 
 func (a *App) storeArrLocalRoots(ctx context.Context, disc ArrRootDiscovery) error {
+	node := a.clusterNodeID()
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -578,17 +674,24 @@ func (a *App) storeArrLocalRoots(ctx context.Context, disc ArrRootDiscovery) err
 	// mapping. If the previous folder IS readable and failed checks, it
 	// is replaced with unseen (ether_root='').
 	prevDiscovered := map[string]string{}
-	if rows, qerr := tx.QueryContext(ctx, `SELECT arr_root, ether_root FROM arr_local_roots WHERE connection_id=? AND manual=0 AND ether_root<>''`, disc.ConnectionID); qerr == nil {
-		for rows.Next() {
-			var ar, er string
-			if rows.Scan(&ar, &er) == nil {
-				prevDiscovered[ar] = er
-			}
+	rows, err := tx.QueryContext(ctx, `SELECT arr_root, ether_root FROM arr_node_roots WHERE connection_id=? AND node_id=? AND manual=0 AND ether_root<>''`, disc.ConnectionID, node)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var ar, er string
+		if err := rows.Scan(&ar, &er); err != nil {
+			_ = rows.Close()
+			return err
 		}
-		_ = rows.Close()
+		prevDiscovered[ar] = er
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
 	}
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM arr_local_roots WHERE connection_id=?`, disc.ConnectionID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM arr_node_roots WHERE connection_id=? AND node_id=?`, disc.ConnectionID, node); err != nil {
 		return err
 	}
 	now := time.Now().Unix()
@@ -597,8 +700,8 @@ func (a *App) storeArrLocalRoots(ctx context.Context, disc ArrRootDiscovery) err
 		if m.Manual {
 			manual = 1
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO arr_local_roots(connection_id,arr_root,ether_root,manual,updated_at) VALUES(?,?,?,?,?)`,
-			disc.ConnectionID, m.ArrRoot, m.EtherRoot, manual, now); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO arr_node_roots(connection_id,node_id,arr_root,ether_root,manual,updated_at) VALUES(?,?,?,?,?,?)`,
+			disc.ConnectionID, node, m.ArrRoot, m.EtherRoot, manual, now); err != nil {
 			return err
 		}
 	}
@@ -610,8 +713,8 @@ func (a *App) storeArrLocalRoots(ctx context.Context, disc ArrRootDiscovery) err
 				break
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO arr_local_roots(connection_id,arr_root,ether_root,manual,updated_at) VALUES(?,?,?,0,?) ON CONFLICT DO NOTHING`,
-			disc.ConnectionID, unseen, preserved, now); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO arr_node_roots(connection_id,node_id,arr_root,ether_root,manual,updated_at) VALUES(?,?,?,?,0,?) ON CONFLICT DO NOTHING`,
+			disc.ConnectionID, node, unseen, preserved, now); err != nil {
 			return err
 		}
 	}
@@ -631,7 +734,7 @@ func (a *App) arrPathMappings(ctx context.Context, row config.ArrIntegration) []
 	if a.db == nil {
 		return out
 	}
-	rows, err := a.db.QueryContext(ctx, `SELECT arr_root,ether_root,manual FROM arr_local_roots WHERE connection_id=? AND ether_root<>'' ORDER BY manual DESC, LENGTH(arr_root) DESC`, row.ID)
+	rows, err := a.db.QueryContext(ctx, `SELECT arr_root,ether_root,manual FROM arr_node_roots WHERE connection_id=? AND node_id=? AND ether_root<>'' ORDER BY manual DESC, LENGTH(arr_root) DESC`, row.ID, a.clusterNodeID())
 	if err != nil {
 		return out
 	}
@@ -643,15 +746,16 @@ func (a *App) arrPathMappings(ctx context.Context, row config.ArrIntegration) []
 			return out
 		}
 		m.Manual = manual != 0
-		duplicate := false
-		for _, have := range out {
-			if sameArrPath(have.ArrRoot, m.ArrRoot) && have.EtherRoot == m.EtherRoot {
-				duplicate = true
-			}
+		// Keep the nested roots of the current manual mapping for mount
+		// translation. Ignore stored paths superseded by a mapping edit.
+		explicit := manualEtherRoot(row, m.ArrRoot)
+		if (m.Manual && explicit != m.EtherRoot) || (!m.Manual && explicit != "") {
+			continue
 		}
-		if !duplicate {
-			out = append(out, m)
+		if len(out) != 0 && out[0].Manual && sameArrPath(out[0].ArrRoot, m.ArrRoot) {
+			continue
 		}
+		out = append(out, m)
 	}
 	return out
 }
@@ -663,7 +767,7 @@ func (a *App) arrFolderError(ctx context.Context, row config.ArrIntegration) str
 	if a.db == nil || row.Disabled {
 		return ""
 	}
-	rows, err := a.db.QueryContext(ctx, `SELECT arr_root FROM arr_local_roots WHERE connection_id=? AND ether_root='' ORDER BY arr_root`, row.ID)
+	rows, err := a.db.QueryContext(ctx, `SELECT arr_root FROM arr_node_roots WHERE connection_id=? AND node_id=? AND ether_root='' ORDER BY arr_root`, row.ID, a.clusterNodeID())
 	if err != nil {
 		return ""
 	}
@@ -742,7 +846,7 @@ func (a *App) ensureArrLocalRoot(ctx context.Context, svc *localmedia.Service, r
 	}
 	if runner := a.localRunner(); runner != nil {
 		runner.AddRoot(localmedia.RootRef{ID: fmt.Sprint(root.ID), Path: root.Path})
-		runner.Kick(fmt.Sprint(root.ID))
+		runner.KickScan(fmt.Sprint(root.ID))
 	}
 	return nil
 }
@@ -783,10 +887,10 @@ func (a *App) hasAnyLocalEpisode(ctx context.Context, id localmedia.TitleIdentit
 	}
 	var one int
 	err := a.db.QueryRowContext(ctx, `SELECT 1 FROM local_files f
-		JOIN local_roots r ON r.id=f.root_id
+		JOIN local_roots r ON r.id=f.root_id`+localmedia.RootNodeJoinSQL+`
 		WHERE f.match_state='matched' AND f.match_kind='episode' AND f.tmdb=?
-		AND f.missing_since=0 AND f.unreadable=0 AND r.online<>0
-		LIMIT 1`, id.TMDB).Scan(&one)
+		AND f.missing_since=0 AND f.unreadable=0 AND `+localmedia.RootOnlineSQL+`<>0
+		LIMIT 1`, a.clusterNodeID(), id.TMDB).Scan(&one)
 	return err == nil && one == 1
 }
 
@@ -879,16 +983,22 @@ func (a *App) rescanArrEventFolders(ctx context.Context, row config.ArrIntegrati
 // canonicalFolder resolves symlinks on p (or on its deepest existing
 // ancestor when p itself has been deleted) and cleans the path.
 func canonicalFolder(p string) string {
-	clean := filepath.Clean(p)
+	resolved, _ := resolveArrFolder(filepath.Clean(p))
+	return resolved
+}
+
+// resolveArrFolder also reports whether the full path resolved, so the
+// scan can distinguish a real directory from the ancestor fallback.
+func resolveArrFolder(clean string) (string, bool) {
 	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
-		return filepath.Clean(resolved)
+		return filepath.Clean(resolved), true
 	}
 	var tail []string
 	cur := clean
 	for {
 		parent := filepath.Dir(cur)
 		if parent == cur {
-			return clean
+			return clean, false
 		}
 		tail = append(tail, filepath.Base(cur))
 		cur = parent
@@ -898,7 +1008,7 @@ func canonicalFolder(p string) string {
 			for i := len(tail) - 1; i >= 0; i-- {
 				parts = append(parts, tail[i])
 			}
-			return filepath.Clean(filepath.Join(parts...))
+			return filepath.Clean(filepath.Join(parts...)), false
 		}
 	}
 }
@@ -907,7 +1017,11 @@ func canonicalFolder(p string) string {
 // parent when parent equals ("") or encloses child (resolving symlinks
 // on both sides).
 func folderRel(parent, child string) (string, bool) {
-	rel, err := filepath.Rel(canonicalFolder(parent), canonicalFolder(child))
+	return canonicalFolderRel(canonicalFolder(parent), canonicalFolder(child))
+}
+
+func canonicalFolderRel(parent, child string) (string, bool) {
+	rel, err := filepath.Rel(parent, child)
 	if err != nil {
 		return "", false
 	}

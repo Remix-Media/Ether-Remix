@@ -73,10 +73,15 @@ func (s *Server) plexPlanRequest(pr *Request, p *playRequest) frontend.PlanReque
 	if caps.ClientID == "" {
 		caps.ClientID = pr.ClientID
 	}
+	var allowTranscoding *bool
+	if p.refuseConversion {
+		allowed := false
+		allowTranscoding = &allowed
+	}
 	return frontend.PlanRequest{
 		Viewer: pr.User, Device: device, Protocol: "plex", Item: p.key, Caps: caps,
 		Intent: frontend.PlayIntent{
-			Options: p.opts, PlaybackID: pr.SessionID, ClientSessionID: p.sessionID,
+			Options: p.opts, PlaybackID: pr.SessionID, ClientSessionID: p.sessionID, AllowTranscoding: allowTranscoding,
 			Hints: &frontend.PlayHints{
 				ManualSubtitle: p.manualSubtitle,
 				Collection:     p.collection, MediaIndex: p.mediaIndex, PartReleaseID: p.partReleaseID,
@@ -163,13 +168,13 @@ func (s *Server) notePlexEncoder(id string, format frontend.StreamFormat, dec fr
 	}
 }
 
-func (s *Server) reportBrokerTimeline(ctx context.Context, pr *Request, key frontend.RatingKey, offset, duration time.Duration, state, transcodeID string) bool {
+func (s *Server) reportBrokerTimeline(ctx context.Context, pr *Request, key frontend.RatingKey, offset, duration time.Duration, state, transcodeID string, startupStall ...bool) bool {
 	rt := s.brokerRuntime()
 	if rt == nil || pr == nil || pr.User == nil || key == 0 {
 		return false
 	}
 	access := s.plexAccess(pr)
-	timeline := frontend.Timeline{PlaybackID: pr.SessionID, Position: offset, Duration: duration, State: state}
+	timeline := frontend.Timeline{PlaybackID: pr.SessionID, Position: offset, Duration: duration, State: state, StartupStalled: len(startupStall) > 0 && startupStall[0]}
 	id, err := rt.PlexSessionForPlayback(ctx, access, key, pr.SessionID, transcodeID)
 	if (err != nil || id == "") && s.playback() != nil {
 		if ps, ok := s.playback().SessionFor(pr.User.ID, pr.ClientID, key); ok && ps != nil {

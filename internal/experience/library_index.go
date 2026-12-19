@@ -58,12 +58,15 @@ func (s *Service) indexedLibraryPage(ctx context.Context, v *core.User, library 
 		return core.Page{Items: []core.Title{}, Total: 0, TotalExact: true}, true, nil
 	}
 	bq := core.BrowseQuery{Filter: filter, Sort: q.Sort, Desc: q.Desc, Offset: max(q.Offset, 0), Limit: q.Limit, NoTotal: q.NoTotal, CheapTotal: q.CheapTotal}
+	// Stremio catalogue cards without extra filters use title fields and
+	// artwork. Hydrate only what the active visibility policies need.
+	bq.ListPolicyFacts = s.d.Protocol == "stremio" && plainItemFilter(q.Filter)
 	if q.Sort.IsLastViewed() {
 		bq.Sort = core.SortTitle
 		bq.SortLastViewed = true
 		bq.SortViewerID = v.ID
 	}
-	countWatched := q.Watched != nil && (!q.NoTotal || q.CheapTotal) && s.d.CountWatched != nil
+	countWatched := !q.Resumable && q.Watched != nil && (!q.NoTotal || q.CheapTotal) && s.d.CountWatched != nil
 	if countWatched {
 		// A state predicate is not a cacheable count: counting it scanned
 		// the whole type on every page. The total comes from the viewer's
@@ -168,7 +171,16 @@ func (s *Service) userStateFilter(ctx context.Context, v *core.User, filter core
 			filter.ExcludeKeys = append(filter.ExcludeKeys, keys...)
 		}
 	}
-	return withWatched(filter, v, q.Watched), true, false, nil
+	filter = withWatched(filter, v, q.Watched)
+	if q.Resumable {
+		state := core.FilterGroup{UserID: v.ID, InProgress: boolPtr(true)}
+		if filter.Group == nil {
+			filter.Group = &state
+		} else {
+			filter.Group = &core.FilterGroup{Operator: "and", Children: []core.FilterGroup{*filter.Group, state}}
+		}
+	}
+	return filter, true, false, nil
 }
 
 // withWatched adds the played (or unplayed) predicate for v.
@@ -251,6 +263,7 @@ func viewerBrowseFilter(filter core.Filter, v *core.User, ex LibraryPageExclusio
 	filter.GatePolicy = ex.Availability.GatePolicy
 	filter.MovieGateCutoff = ex.Availability.MovieGateCutoff
 	filter.ShowGateCutoff = ex.Availability.ShowGateCutoff
+	filter.GateShowAired = ex.Availability.GateShowAired
 	filter.EpisodeGateCutoff = ex.Availability.EpisodeGateCutoff
 	filter.GateNow = ex.Availability.GateNow
 	filter.GateUpcomingMovies = ex.Availability.GateUpcomingMovies
@@ -288,6 +301,10 @@ func MergeShareFilter(filter, share core.Filter) (out core.Filter, none bool) {
 	filter.MaxContentRating = tightenRating(filter.MaxContentRating, share.MaxContentRating)
 	filter.IncludeCollectionNames = append(append([]string{}, share.IncludeCollectionNames...), filter.IncludeCollectionNames...)
 	filter.ExcludeCollectionNames = append(append([]string{}, share.ExcludeCollectionNames...), filter.ExcludeCollectionNames...)
+	if len(share.RequireViewerTags) > 0 {
+		filter.RequireViewerTags = share.RequireViewerTags
+	}
+	filter.ExcludeTags = append(append([]string(nil), filter.ExcludeTags...), share.ExcludeTags...)
 	return filter, none
 }
 

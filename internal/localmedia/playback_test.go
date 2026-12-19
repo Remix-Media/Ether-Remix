@@ -77,7 +77,9 @@ func matchMovie(t *testing.T, svc *localmedia.Service, rootID int64, rel string,
 	if p.Kind == "" {
 		p.Kind = "movie"
 	}
-	p.Source = "arr"
+	if p.Source == "" {
+		p.Source = "arr"
+	}
 	p.Candidates = []localmedia.Candidate{{TMDB: 603, Title: "The Matrix", Year: 1999, Kind: "movie"}}
 	if err := svc.ApplyProposals(context.Background(), rootID, []localmedia.Proposal{p}); err != nil {
 		t.Fatal(err)
@@ -90,7 +92,9 @@ func TestProbeStoredOverridesReleaseAndNeedsProbeLifecycle(t *testing.T) {
 	rel := "The Matrix (1999)/The.Matrix.1999.1080p.mkv"
 	writeRel(t, dir, rel, strings.Repeat("x", 100))
 	addFile(t, svc, root.ID, rel, 100, localmedia.KindVideo)
-	matchMovie(t, svc, root.ID, rel, localmedia.Proposal{})
+	// Arr-identified files are never background probe candidates, so match
+	// this one from an NFO to exercise the probe lifecycle.
+	matchMovie(t, svc, root.ID, rel, localmedia.Proposal{Source: "nfo", Confidence: 1})
 	f := fileByRel(t, svc, root.ID, rel)
 
 	need, err := svc.FilesNeedingProbe(ctx, root.ID, 10)
@@ -316,7 +320,11 @@ func TestRunnerProbesInScanJobAndLazilyOnly(t *testing.T) {
 	if err := runner.EnsureProbed(ctx, f.ID); err != nil {
 		t.Fatal(err)
 	}
-	if len(probed) != 1 || probed[filepath.Join(dir, filepath.FromSlash(rel))] != 1 {
+	resolved, err := filepath.EvalSymlinks(filepath.Join(dir, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(probed) != 1 || probed[resolved] != 1 {
 		t.Fatalf("re-probed unchanged file: %v", probed)
 	}
 }
@@ -331,7 +339,7 @@ func TestOpenSTRMAndRemoveRootCleansImportedMatches(t *testing.T) {
 	addFile(t, svc, root.ID, rel, 36, localmedia.KindStrm)
 	matchMovie(t, svc, root.ID, rel, localmedia.Proposal{})
 	sf := fileByRel(t, svc, root.ID, rel)
-	guid := localmedia.GUIDFor(sf.ID)
+	guid := sf.ReleaseGUID()
 
 	if _, err := svc.OpenFile(ctx, sf.ID); err == nil {
 		t.Fatal("OpenFile opened a .strm file")

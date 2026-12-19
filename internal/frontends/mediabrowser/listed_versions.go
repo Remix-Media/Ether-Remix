@@ -84,6 +84,11 @@ func (i *instance) listedVersionSources(r *http.Request, viewer *frontend.Viewer
 	}
 	out := make([]any, 0, len(versions)-1)
 	usedLabels := map[string]bool{versions[0].Label: true}
+	primary := versions[0]
+	if primary.Auto {
+		i.applyVersionMediaFacts(auto, ids.RatingKeyGUID(title.Key), primary.Info)
+	}
+	usedFiles := versionDisplayFiles(title, auto)
 	for _, v := range versions {
 		if v.Auto || v.ID == "" {
 			continue
@@ -100,21 +105,28 @@ func (i *instance) listedVersionSources(r *http.Request, viewer *frontend.Viewer
 		if offers, ok := i.host.VersionHandles.(frontend.VersionOfferRecorder); ok {
 			offers.RememberVersionOffer(scope, handle, v)
 		}
-		source := i.mediaSourceDTO(handle, v.Info)
-		source["Name"] = quality.DistinctVersionLabel(quality.VariantLabel(v), usedLabels)
+		source := i.versionMediaSourceDTO(handle, v)
+		label := quality.VariantLabel(v)
+		if label == "" {
+			label = mediaSourceName(v)
+		} else {
+			label = versionPickerCodec(v, label)
+		}
+		if v.ID == frontend.MoreVersionsSelector {
+			label = quality.MoreVersionsLabel(scope.Device.Language)
+		}
+		source["Name"] = quality.DistinctVersionLabel(label, usedLabels)
 		i.mediaSourceDialect(source)
 		i.jellyfinMediaSourceDTO(source, v.Info, false)
 		applyLanguageVersionAudioDefault(source, v.Info, v.ID)
 		jellyfinMediaSourceShape(source, title.Title)
 		delete(source, "Chapters")
+		versionDisplayFile(source, title, quality.FileVersionLabel(v), v.Info, usedFiles)
 		i.completeFileSource(r, source, title, "")
 		out = append(out, source)
 	}
-	if primary := versions[0]; primary.Auto {
-		i.applyVersionMediaFacts(auto, ids.RatingKeyGUID(title.Key), primary.Info)
-		if len(out) > 0 && primary.Label != "" {
-			auto["Name"] = primary.Label
-		}
+	if len(out) > 0 && primary.Auto && primary.Label != "" {
+		auto["Name"] = primary.Label
 	}
 	if len(out) == 0 {
 		return nil

@@ -449,11 +449,20 @@ export const PLAY_VERSIONS: FieldGroup[] = localized(() => [
     description: t("Extra copies of the same picture, after Auto."),
     fields: [
       {
+        key: "oneVersionPerResolution",
+        label: t("One version per resolution"),
+        kind: "bool",
+        help: t(
+          "Show Auto and one copy at each available resolution. This takes the place of extra copies in the version menu.",
+        ),
+      },
+      {
         key: "sameQualityAlternatives",
         label: t("Same-quality versions to offer"),
         kind: "number",
+        visibleWhen: { key: "oneVersionPerResolution", equals: false },
         min: 0,
-        max: 3,
+        max: 5,
         step: 1,
         help: t("Listed after Auto in the app's version menu."),
       },
@@ -461,6 +470,7 @@ export const PLAY_VERSIONS: FieldGroup[] = localized(() => [
         key: "alternativesPerResolution",
         label: t("Offer alternatives at every resolution"),
         kind: "bool",
+        visibleWhen: { key: "oneVersionPerResolution", equals: false },
         help: t(
           "Apply the alternatives count to each available resolution, up to seven versions total. Auto stays first; profile and device limits still apply.",
         ),
@@ -577,7 +587,7 @@ export const TRANSCODE: FieldGroup[] = localized(() => {
     label: t("Hardware acceleration"),
     kind: "select" as const,
     help: t(
-      "Automatic uses this computer's graphics chip when an app can't play the file as-is. Choose Off only if converted video looks wrong.",
+      "Automatic picks a graphics chip for video conversion. Choose a chip to try it first. If it is busy or stops working, Ether tries another chip before using software.",
     ),
     options: [
       { value: "auto", label: t("Automatic") },
@@ -1263,11 +1273,11 @@ export const UP_NEXT: FieldGroup[] = localized(() => [
   },
 ]);
 
-/** Per-viewer touches on Home and details (personalize.*), edited on Home › Tuning. */
-export const PERSONAL_TOUCHES: FieldGroup[] = localized(() => [
+/** The match and finish time viewers see on a title (Playback › Extras). */
+export const TITLE_DETAILS: FieldGroup[] = localized(() => [
   {
-    id: "personalTouches",
-    title: t("Personal touches"),
+    id: "titleDetails",
+    title: t("Title details"),
     fields: [
       {
         key: "microReasons",
@@ -1275,14 +1285,6 @@ export const PERSONAL_TOUCHES: FieldGroup[] = localized(() => [
         kind: "bool",
         help: t("Show “96% Match · Ends at 10:45 PM” on a title's detail page."),
       },
-      {
-        key: "sessionIntent",
-        label: t("Adapt Home to tonight's browsing"),
-        kind: "bool",
-        help: t("Titles a viewer opened but didn't play steer the rows they see next."),
-      },
-    ],
-    more: [
       {
         key: "clockFormat",
         label: t("Finish time format"),
@@ -1292,6 +1294,22 @@ export const PERSONAL_TOUCHES: FieldGroup[] = localized(() => [
           { value: "12h", label: t("12-hour") },
           { value: "24h", label: t("24-hour") },
         ],
+      },
+    ],
+  },
+]);
+
+/** The current browsing session's influence on Home rows. */
+export const HOME_BROWSING: FieldGroup[] = localized(() => [
+  {
+    id: "homeBrowsing",
+    title: t("Home"),
+    fields: [
+      {
+        key: "sessionIntent",
+        label: t("Adapt Home to tonight's browsing"),
+        kind: "bool",
+        help: t("Titles a viewer opened but didn't play steer the rows they see next."),
       },
     ],
   },

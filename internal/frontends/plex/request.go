@@ -17,18 +17,20 @@ import (
 // Request is the parsed Plex request context: every X-Plex-* header (or its
 // query-string equivalent), paging, the output format and the remote address.
 type Request struct {
-	RowLocale       string
-	Token           string
-	ClientID        string // X-Plex-Client-Identifier
-	Product         string // X-Plex-Product
-	Version         string // X-Plex-Version
-	Platform        string // X-Plex-Platform
-	PlatformVersion string // X-Plex-Platform-Version
-	Device          string // X-Plex-Device
-	DeviceName      string // X-Plex-Device-Name
-	Model           string // X-Plex-Model
-	Vendor          string // X-Plex-Device-Vendor
-	Language        string // X-Plex-Language
+	RowLocale        string
+	Token            string
+	ClientID         string // X-Plex-Client-Identifier
+	Product          string // X-Plex-Product
+	Version          string // X-Plex-Version
+	Platform         string // X-Plex-Platform
+	PlatformVersion  string // X-Plex-Platform-Version
+	Device           string // X-Plex-Device
+	DeviceName       string // X-Plex-Device-Name
+	Model            string // X-Plex-Model
+	Vendor           string // X-Plex-Device-Vendor
+	ScreenResolution string
+	DevicePixelRatio string
+	Language         string // X-Plex-Language
 
 	MixedNextUp  bool
 	Features     string // X-Plex-Features
@@ -62,6 +64,8 @@ type Request struct {
 	detailRefill          <-chan struct{}
 	detailTracksKnown     bool
 	detailWaitUntil       time.Time // shared Android TV detail probe/version wait budget
+
+	versionDiscoveryOnPlay bool
 	// Set on play-intent metadata/playQueue reads (Plezy and Bedrock) so
 	// VersionSlots for that title reads concrete search/probe state instead of
 	// falling back to cold placeholders.
@@ -84,6 +88,7 @@ type Request struct {
 	versionFlowKey  frontend.RatingKey // selected pre-play/queue item only
 	configuredSlots bool               // configured identities, independent of discovery
 	versionErr      error
+	supportSession  string // diagnostics-only transcode session correlation
 	supportAttempt  string // diagnostics-only request correlation; never sent to clients
 
 	// diag is the identity the client actually sent, captured at parse time and
@@ -121,6 +126,15 @@ func FromContext(ctx context.Context) *Request {
 
 func withRequest(ctx context.Context, pr *Request) context.Context {
 	return context.WithValue(frontend.WithCatalogViewer(frontend.WithLiveApp(ctx, "plex"), pr.User), ctxKey{}, pr)
+}
+
+// Optional rows can encounter a version lookup error while drawing their
+// cards. Keep it away from the requested title's response status.
+func optionalDetailRequest(ctx context.Context, pr *Request) (context.Context, *Request, context.CancelFunc) {
+	ctx, cancel := frontend.WithDetailEnrichment(ctx)
+	copy := *pr
+	copy.versionErr = nil
+	return withRequest(ctx, &copy), &copy, cancel
 }
 
 // plexParam reads an X-Plex-* value from the header or the query string.
@@ -168,18 +182,20 @@ func ParseRequest(r *http.Request, trusted ...netip.Prefix) *Request {
 
 func parseRequest(r *http.Request, trusted []netip.Prefix, home []string) *Request {
 	pr := &Request{
-		Token:           plexParam(r, "X-Plex-Token"),
-		ClientID:        plexParam(r, "X-Plex-Client-Identifier"),
-		Product:         plexParam(r, "X-Plex-Product"),
-		Version:         plexParam(r, "X-Plex-Version"),
-		Platform:        plexParam(r, "X-Plex-Platform"),
-		PlatformVersion: plexParam(r, "X-Plex-Platform-Version"),
-		Device:          plexParam(r, "X-Plex-Device"),
-		DeviceName:      plexParam(r, "X-Plex-Device-Name"),
-		Model:           plexParam(r, "X-Plex-Model"),
-		Vendor:          plexParam(r, "X-Plex-Device-Vendor"),
-		Language:        requestLanguage(r),
-		RowLocale:       rowtext.Locale(plexParam(r, "X-Plex-Language"), plexParam(r, "X-Plex-Accept-Language"), r.Header.Get("Accept-Language")),
+		Token:            plexParam(r, "X-Plex-Token"),
+		ClientID:         plexParam(r, "X-Plex-Client-Identifier"),
+		Product:          plexParam(r, "X-Plex-Product"),
+		Version:          plexParam(r, "X-Plex-Version"),
+		Platform:         plexParam(r, "X-Plex-Platform"),
+		PlatformVersion:  plexParam(r, "X-Plex-Platform-Version"),
+		Device:           plexParam(r, "X-Plex-Device"),
+		DeviceName:       plexParam(r, "X-Plex-Device-Name"),
+		Model:            plexParam(r, "X-Plex-Model"),
+		Vendor:           plexParam(r, "X-Plex-Device-Vendor"),
+		ScreenResolution: plexParam(r, "X-Plex-Device-Screen-Resolution"),
+		DevicePixelRatio: plexParam(r, "X-Plex-Device-Pixel-Ratio"),
+		Language:         requestLanguage(r),
+		RowLocale:        rowtext.Locale(plexParam(r, "X-Plex-Language"), plexParam(r, "X-Plex-Accept-Language"), r.Header.Get("Accept-Language")),
 
 		MixedNextUp:  frontend.MixedNextUp(r),
 		Features:     plexParam(r, "X-Plex-Features"),
@@ -188,6 +204,9 @@ func parseRequest(r *http.Request, trusted []netip.Prefix, home []string) *Reque
 
 		ClientCapabilities: plexParam(r, "X-Plex-Client-Capabilities"),
 		SessionID:          plexParam(r, "X-Plex-Session-Identifier"),
+	}
+	if pr.DevicePixelRatio == "" {
+		pr.DevicePixelRatio = plexParam(r, "devicePixelRatio")
 	}
 	if pr.ClientID == "" {
 		pr.ClientID = plexParam(r, "X-Plex-Client-Id")
@@ -328,5 +347,9 @@ func browseScope(r *http.Request, pr *Request) string {
 			}
 		}
 	}
-	return pr.ClientID + "|" + r.URL.Path + "|" + q.Encode()
+	client := pr.ClientID
+	if client == "" {
+		client = pr.RemoteIP.String()
+	}
+	return client + "|" + r.URL.Path + "|" + q.Encode()
 }

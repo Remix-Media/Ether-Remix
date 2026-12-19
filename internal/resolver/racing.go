@@ -16,7 +16,7 @@ import (
 )
 
 type candidate struct {
-	cacheTier          int // indexed local Usenet segments, used only among equivalent Auto choices
+	cacheTier          int // local Usenet cache preference among eligible Auto choices
 	verifiedAudioRank  int
 	audioEvidence      core.AudioEvidence
 	media              core.MediaInfo
@@ -39,6 +39,7 @@ type candidate struct {
 	langOK             bool            // declares no audio, or an accepted audio language (acceptedAudio)
 	hasViewerSubtitles bool            // has evidence of subtitles in a configured viewer language
 	trackPreference    int             // evidence for the profile's preferred or original audio
+	audioKnownWrong    bool            // the release declares its audio languages and the wanted one is absent
 	langRank           int             // 1-based viewer-language rank (1 = first choice, 2 = second, ...; 0 = unmatched)
 	starved            bool            // below its resolution's bitrate floor (bitrateScore) or a presumed upscale
 	bandwidth          int             // fits client cap (+1), unknown (0), or exceeds hard cap / stall limit (-1)
@@ -58,6 +59,8 @@ type candidate struct {
 	vfTie                bool
 	subtitled            bool
 	preferredStereo      bool
+	autoVideo            autoVideoFit
+	nativePlayback       bool
 	videoPenalty         int
 	videoProbed          bool
 	audio                audioFit
@@ -75,6 +78,7 @@ type validation struct {
 	nzb                           []byte
 	err                           error
 	healthy, healthChecked        bool
+	stagedHealth                  *core.StagedHealth
 	healthCached                  bool // answered by the verified cache, not a check
 	fetchDuration, healthDuration time.Duration
 }
@@ -94,9 +98,13 @@ func (s *Service) Close() error {
 	s.bgCancel()
 	s.bgMu.Unlock()
 	s.clearVersionPrechecks()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	err := s.flushBookkeeping(ctx)
+	cancel()
+	s.bookkeepingCancel()
 	s.bgWG.Wait()
 	s.SetBus(nil)
-	return nil
+	return err
 }
 
 func (s *Service) optimisticCheck(r core.Release, nzb []byte) {
@@ -150,7 +158,8 @@ func (s *Service) resolution(key core.RatingKey, cands []candidate, winner int, 
 		s.logger().Debug("resolver: chose cached Usenet copy", "title_key", key, "cache_tier", tier)
 	}
 	wct := &tr.Candidates[cands[winner].trace]
-	res.HealthVerified = wct.HealthChecked && wct.Healthy && !tr.Unverified
+	res.StagedHealth = wct.stagedHealth
+	res.HealthVerified = res.StagedHealth == nil && wct.HealthChecked && wct.Healthy && !tr.Unverified
 	if cands[winner].localFirst && !wct.Pinned {
 		tr.PlaybackReason = localFilePreferred
 		res.SelectionDetail = localFilePreferred
@@ -317,6 +326,9 @@ func (s *Service) resolutionSkipping(key core.RatingKey, cands []candidate, winn
 			}
 			return 1
 		}
+		if x.autoVideo != y.autoVideo {
+			return int(x.autoVideo) - int(y.autoVideo)
+		}
 		if x.audioEvidence != y.audioEvidence {
 			return int(y.audioEvidence - x.audioEvidence)
 		}
@@ -332,6 +344,9 @@ func (s *Service) resolutionSkipping(key core.RatingKey, cands []candidate, winn
 		return a.cacheRank - b.cacheRank
 	})
 	limit := s.maxCandidates()
+	if cands[winner].autoVideo != autoVideoUnranked {
+		res.VideoCopyAlternates = make(map[string]bool, limit)
+	}
 	for _, alt := range alternates {
 		if limit > 0 && len(res.Alternates) >= limit {
 			break
@@ -339,6 +354,9 @@ func (s *Service) resolutionSkipping(key core.RatingKey, cands []candidate, winn
 		c := cands[alt.index]
 		if !skip(c) {
 			res.Alternates = append(res.Alternates, c.rel)
+			if res.VideoCopyAlternates != nil {
+				res.VideoCopyAlternates[c.rel.ID] = c.autoVideo == autoVideoCopy
+			}
 		}
 	}
 	return res
@@ -353,10 +371,11 @@ func (s *Service) applyFallbackValidations(ctx context.Context, tr *Trace, fbs [
 			ct.Attempted = true
 			ct.FetchDuration = fv.val.fetchDuration
 			ct.HealthDuration = fv.val.healthDuration
+			ct.stagedHealth = fv.val.stagedHealth
 			ct.HealthChecked = fv.val.healthChecked
 			ct.Healthy = fv.val.healthy && fv.val.err == nil
 			if !ct.Healthy {
-				ct.Rejected = true
+				ct.Rejected = rejectsCandidate(fv.val.err)
 				ct.err = fv.val.err
 				if fv.val.err != nil {
 					ct.Reason = candidateErrorReason(fv.val.err)
@@ -486,7 +505,7 @@ func (s *Service) validateCandidates(ctx context.Context, cands []candidate, tr 
 				// Mark the failed group leader in trace before promoting the fallback.
 				lct := &tr.Candidates[origLeader.trace]
 				lct.Attempted = true
-				lct.Rejected = true
+				lct.Rejected = rejectsCandidate(lct.err)
 				if lct.Reason == "" {
 					lct.Reason = "health: unhealthy"
 				}
@@ -509,6 +528,7 @@ func (s *Service) validateCandidates(ctx context.Context, cands []candidate, tr 
 			ct.Attempted = true
 			ct.FetchDuration = v.fetchDuration
 			ct.HealthDuration = v.healthDuration
+			ct.stagedHealth = v.stagedHealth
 			ct.HealthChecked = v.healthChecked
 			ct.Healthy = v.healthy && v.err == nil
 			if ctx.Err() != nil {
@@ -523,7 +543,7 @@ func (s *Service) validateCandidates(ctx context.Context, cands []candidate, tr 
 				return -1, nil, v.err
 			}
 			if ct.Healthy {
-				if v.healthChecked && !v.healthCached {
+				if v.healthChecked && !v.healthCached && v.stagedHealth == nil {
 					// A real check always counts, even when a coarse clock
 					// (Windows) measured it as taking no time.
 					s.markVerifiedKeys(ctx, s.allVerificationKeys(cands[v.index].rel, v.extraContentKeys...))
@@ -536,7 +556,7 @@ func (s *Service) validateCandidates(ctx context.Context, cands []candidate, tr 
 				}
 				continue
 			}
-			ct.Rejected = true
+			ct.Rejected = rejectsCandidate(v.err)
 			ct.err = v.err
 			if v.err != nil {
 				ct.Reason = candidateErrorReason(v.err)
@@ -570,7 +590,7 @@ func (s *Service) validateCandidates(ctx context.Context, cands []candidate, tr 
 // streaming formats (formats_builtin.go) score the same facts.
 func compatibilityNote(r core.Release, c core.ClientCaps, t *core.Title) string {
 	var notes []string
-	if r.Info.VideoCodec != "" && len(c.VideoCodecs) > 0 && !c.SupportsVideo(r.Info.VideoCodec) {
+	if sourceCodecNeedsTranscode(r.Info, c) {
 		notes = append(notes, "video transcode required")
 	}
 	if r.Info.AudioCodec != "" && len(c.AudioCodecs) > 0 {

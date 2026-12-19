@@ -54,7 +54,8 @@ func (e *Engine) LayoutTemplatePart() layouts.Part {
 			return nil
 		},
 		Changed: func(ctx context.Context, _ []string) {
-			e.applyRemote(ctx, []string{"layout", "owner_rows"}, false)
+			e.clearOwnerRows()
+			e.reloadPagesLocked(ctx)
 			e.notify("layout")
 			e.notify("owner_rows")
 		},

@@ -162,6 +162,8 @@ func ProjectWithText(item core.KindItem, decl plugins.MediaKindMeta, present cor
 		PrimaryChildLevel: primaryChildLevel,
 		ItemIndex:         effIndex,
 		PluginAddedAt:     item.AddedAt,
+		LastViewedSortAt:  item.LastViewedSortAt,
+		UpdatedAt:         kindItemUpdateTime(item.UpdatedAt),
 		LandscapeCard:     EffectiveCard(ownerCard, decl.Library) == core.CardLandscape,
 		DateDisplay:       dateDisplay,
 		MediaClass:        mediaClass,
@@ -186,6 +188,8 @@ func ProjectWithText(item core.KindItem, decl plugins.MediaKindMeta, present cor
 		if t.Year == 0 {
 			t.Year = t.Released.Year()
 		}
+	} else {
+		t.StoredReleaseTimestamp = item.Released
 	}
 
 	if level.Presentation != nil {
@@ -222,7 +226,7 @@ func ProjectWithText(item core.KindItem, decl plugins.MediaKindMeta, present cor
 				continue
 			}
 			switch a.Role {
-			case "poster":
+			case "", "poster":
 				if t.PosterPath == "" {
 					t.PosterPath = u
 				}
@@ -1130,4 +1134,11 @@ func extractPeopleFromFields(fields map[string]json.RawMessage, keys ...string) 
 		}
 	}
 	return out
+}
+
+func kindItemUpdateTime(unix int64) time.Time {
+	if unix == 0 {
+		return time.Time{}
+	}
+	return time.Unix(unix, 0).UTC()
 }

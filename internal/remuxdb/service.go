@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -33,8 +34,8 @@ type Options struct {
 	Config func() config.RemuxDB
 	// Client defaults to Ether's metadata egress client.
 	Client *http.Client
-	// OnUpdate runs after a lookup stored files for a title, so detail
-	// pages can be rebuilt with them.
+	// OnUpdate runs when the cached file facts change, so detail pages can
+	// be rebuilt after additions, changes, and removals.
 	OnUpdate func()
 	Now      func() time.Time
 }
@@ -144,15 +145,12 @@ func (s *Service) Lookup(title *core.Title, rel core.Release, filePath string) (
 	if !ok || (!e.saved.IsZero() && s.opts.Now().Sub(e.saved) >= maxAge) {
 		return core.MediaInfo{}, false
 	}
-	var fileIdx *int
-	if rel.Target != nil {
-		fileIdx = rel.Target.FileIndex
-		if filePath == "" {
-			filePath = rel.Target.ExactFile
-		}
+	file, consistent := rel.ResolveSelectedFile(filePath, 0)
+	if !consistent {
+		return core.MediaInfo{}, false
 	}
-	v, ok := Match(e.versions, rel.InfoHash, fileIdx, filePath)
-	if !ok {
+	v, ok := matchSelectedFile(e.versions, file)
+	if !ok || !hasMediaFacts(v) {
 		return core.MediaInfo{}, false
 	}
 	return MediaInfo(v), true
@@ -222,29 +220,27 @@ func (s *Service) fetch(id string) {
 			slog.Warn("remuxdb cache write failed", "err", writeErr)
 		}
 	}
-	stored := false
 	s.mu.Lock()
-	previous, hadPrevious := s.titles.Peek(id)
-	removed := hadPrevious && previous.baseURL == base && len(previous.versions) > 0 && len(compact) == 0
+	prev, _ := s.titles.Peek(id)
+	next := entry{baseURL: base, versions: compact, saved: now, expires: now.Add(hitTTL)}
 	switch {
 	case err != nil:
 		// Keep what an earlier lookup from the same instance found and try again soon.
-		if !hadPrevious || previous.baseURL != base {
-			previous = entry{}
+		next.versions = nil
+		if prev.baseURL == base {
+			next.versions = prev.versions
+			next.saved = prev.saved
 		}
-		if !s.titles.Add(id, entry{baseURL: base, versions: previous.versions, saved: previous.saved, expires: now.Add(errorTTL)}) {
-			s.titles.Add(id, entry{baseURL: base, expires: now.Add(errorTTL)})
-		}
+		next.expires = now.Add(errorTTL)
 	case len(versions) == 0:
-		s.titles.Add(id, entry{baseURL: base, expires: now.Add(missTTL)})
-	case len(compact) == 0:
-		s.titles.Add(id, entry{baseURL: base, expires: now.Add(hitTTL)})
-	default:
-		stored = s.titles.Add(id, entry{baseURL: base, versions: compact, saved: now, expires: now.Add(hitTTL)})
-		if !stored {
-			s.titles.Add(id, entry{baseURL: base, expires: now.Add(errorTTL)})
-		}
+		next.expires = now.Add(missTTL)
 	}
+	if !s.titles.Add(id, next) {
+		next.versions = nil
+		next.expires = now.Add(errorTTL)
+		s.titles.Add(id, next)
+	}
+	changed := err == nil && !reflect.DeepEqual(prev.versions, next.versions)
 	s.mu.Unlock()
 	if err != nil {
 		if s.ctx.Err() == nil {
@@ -252,7 +248,7 @@ func (s *Service) fetch(id string) {
 		}
 		return
 	}
-	if (stored || removed) && s.opts.OnUpdate != nil {
+	if changed && s.opts.OnUpdate != nil {
 		s.opts.OnUpdate()
 	}
 }
@@ -265,6 +261,7 @@ func compactVersions(versions []Version) []Version {
 		return nil
 	}
 	out := make([]Version, 0, len(versions))
+	usable := false
 	for _, v := range versions {
 		var sources []Source
 		for _, src := range v.Sources {
@@ -287,9 +284,19 @@ func compactVersions(versions []Version) []Version {
 		}
 		v.Sources = sources
 		v.Tracks = tracks
+		usable = usable || hasMediaFacts(v)
 		out = append(out, v)
 	}
+	// Keep source identities alongside usable records so a file with no
+	// facts can still prevent an ambiguous hash or basename match.
+	if !usable {
+		return nil
+	}
 	return out
+}
+
+func hasMediaFacts(v Version) bool {
+	return strings.TrimSpace(v.Container) != "" || v.Duration > 0 || v.Size > 0 || v.Bitrate > 0 || len(v.Tracks) > 0
 }
 
 func entryCost(key string, e entry) int64 {

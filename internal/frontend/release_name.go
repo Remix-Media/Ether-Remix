@@ -77,7 +77,7 @@ func PlayingSourceDisplay(session *core.PlaySession) *core.PlaybackSourceDisplay
 	if session == nil || session.Resolution == nil || session.LiveChannel != nil {
 		return nil
 	}
-	return &core.PlaybackSourceDisplay{ReleaseName: PlayingReleaseName(session), SourceOrigin: PlayingSourceOrigin(session)}
+	return &core.PlaybackSourceDisplay{ReleaseID: session.SourceReleaseID(), ReleaseName: PlayingReleaseName(session), SourceOrigin: PlayingSourceOrigin(session)}
 }
 
 // PlayingReleaseName names the actual file for a pack, and the admitted
@@ -139,6 +139,13 @@ func PlayingSourceOrigin(session *core.PlaySession) string {
 	}
 	if plugin := strings.TrimSpace(release.PlaybackPluginName); safeSourceOrigin(plugin) {
 		return plugin
+	}
+	// A plain add-on stream reads as "HTTP"; the add-on that resolved the
+	// link is the indexer the owner configured, so name that instead.
+	if release.IsAddonHTTPStream() {
+		if addon := strings.TrimSpace(release.Indexer); safeSourceOrigin(addon) {
+			return addon
+		}
 	}
 	return ""
 }

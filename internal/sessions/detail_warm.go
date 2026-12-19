@@ -18,9 +18,10 @@ const playCapsTTL = 7 * 24 * time.Hour
 const maxRememberedPlayCaps = 4096
 
 type rememberedPlayCaps struct {
-	caps   core.ClientCaps
-	at     time.Time
-	stored time.Time // when this declaration was last written to the database
+	failedVideo map[string]startupVideoFailure
+	caps        core.ClientCaps
+	at          time.Time
+	stored      time.Time // when this declaration was last written to the database
 }
 
 var _ frontend.DetailWarmer = (*Broker)(nil)
@@ -32,7 +33,6 @@ func (b *Broker) playCaps(v *core.Viewer, protocol frontend.Protocol, device cor
 	caps = copyRequest(frontend.PlanRequest{Caps: caps}).Caps
 	caps.Protocol = protocol
 	caps.ClientID = clientKey(protocol, device)
-	applySubtitleProfiles(&caps)
 	// Source ranking and the no-encode preflight must see the same range
 	// declaration that delivery negotiation will use after probing.
 	if protocol == "jellyfin" || protocol == "emby" {
@@ -74,6 +74,9 @@ func capsWiden(next, prev core.ClientCaps) bool {
 		return true
 	}
 	if (next.HDR10 && !prev.HDR10) || (next.DolbyVision && !prev.DolbyVision) {
+		return true
+	}
+	if next.OriginalPlayback.Valid() && !reflect.DeepEqual(next.OriginalPlayback, prev.OriginalPlayback) {
 		return true
 	}
 	if len(prev.VideoCodecs) > 0 {
@@ -130,7 +133,7 @@ func (b *Broker) storePlayCaps(ctx context.Context, viewer int64, protocol front
 	if write {
 		stored = now
 	}
-	b.playCapsByDevice[key] = rememberedPlayCaps{caps: caps, at: now, stored: stored}
+	b.playCapsByDevice[key] = rememberedPlayCaps{caps: caps, at: now, stored: stored, failedVideo: prev.failedVideo}
 	b.mu.Unlock()
 	if write {
 		b.persistPlayCaps(ctx, key, caps, now)
@@ -144,7 +147,7 @@ func (b *Broker) rememberedPlayCaps(ctx context.Context, viewer int64, protocol 
 	b.mu.Lock()
 	e, ok := b.playCapsByDevice[key]
 	b.mu.Unlock()
-	if ok && b.deps.Now().Sub(e.at) <= playCapsTTL {
+	if ok && !e.at.IsZero() && b.deps.Now().Sub(e.at) <= playCapsTTL {
 		return copyRequest(frontend.PlanRequest{Caps: e.caps}).Caps, true
 	}
 	caps, at, ok := b.loadPlayCaps(ctx, key)
@@ -214,6 +217,9 @@ func (b *Broker) WarmDetail(ctx context.Context, req frontend.PlanRequest) bool 
 	}
 	if req.Intent.DeclaredCaps {
 		b.rememberPlayCaps(ctx, v, req.Protocol, req.Device, req.Item, declared)
+	}
+	if b.deps.VersionDiscoveryOnPlay != nil && b.deps.VersionDiscoveryOnPlay(ctx, req.Protocol, v, title) {
+		return false
 	}
 	caps := b.playCaps(v, req.Protocol, req.Device, declared)
 	if exact {

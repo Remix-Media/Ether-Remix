@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -81,10 +82,17 @@ func (a *App) newSessionBroker(events *sessions.EventBus) (*sessions.Broker, err
 				return sessions.PreviewSource{}, core.ErrNotAvailable
 			}
 			clip, ok := a.extras.Lookup(key)
-			if !ok || clip.ParentKey != title.Key || !clip.IsTrailer() {
+			if !ok || clip.ParentKey != title.Key || !clip.IsTrailer() || clip.Source == extras.SourceClientYouTube {
 				return sessions.PreviewSource{}, core.ErrNotFound
 			}
-			return a.cachedTrailerSource(ctx, clip)
+			source, err := a.cachedTrailerSource(ctx, clip)
+			if err == nil || ctx.Err() != nil {
+				return source, err
+			}
+			generation, serve := a.extras.DirectTrailer(clip, nil)
+			return sessions.PreviewSource{MIMEType: "video/mp4", SourceGeneration: generation, Serve: func(w http.ResponseWriter, r *http.Request) {
+				serveTrailerRelay(w, r, serve)
+			}}, nil
 		},
 		PreviewAvailable: func() bool {
 			return a.extras != nil && a.extras.Enabled() && a.cfg.Read().Extras.TrailerCacheMaxBytes >= 0
@@ -125,6 +133,9 @@ func (a *App) newSessionBroker(events *sessions.EventBus) (*sessions.Broker, err
 		DecisionTraces:       a.resolver,
 		LookupVersionRelease: (surfaceEditions{app: a}).LookupReleaseChoice,
 		ProjectVersionSlots:  (surfaceEditions{app: a}).VersionSlots,
+		VersionDiscoveryOnPlay: func(ctx context.Context, protocol frontend.Protocol, viewer *core.Viewer, title *core.Title) bool {
+			return (surfaceEditions{app: a, surface: string(protocol)}).VersionDiscoveryOnPlay(ctx, viewer, title)
+		},
 		Variants: func(ctx context.Context, v *core.Viewer, t *core.Title, caps core.ClientCaps) ([]core.ReleaseVariant, error) {
 			if a.resolver == nil {
 				return nil, core.ErrNotAvailable
@@ -165,6 +176,19 @@ func (a *App) newSessionBroker(events *sessions.EventBus) (*sessions.Broker, err
 			}
 			return a.catalog.StoredTitle(ctx, key)
 		},
+		ContentGuideDecision: func(ctx context.Context, v *core.Viewer, title *core.Title) error {
+			if v == nil || !a.safety.ForUser(v).ContentGuideEnabled {
+				return nil
+			}
+			categories, found, available := a.contentGuideCategories(ctx, title)
+			if !available {
+				return nil
+			}
+			if block := a.safety.ContentGuideDecision(v, categories, found); block != nil {
+				return block
+			}
+			return nil
+		},
 		CurrentMediaLookup: func(ctx context.Context, v *core.Viewer, _ core.Device, key core.RatingKey) (*core.Title, error) {
 			return a.librarySessionTitle(ctx, v, key, visibility, true, true)
 		},
@@ -203,6 +227,7 @@ func (a *App) newSessionBroker(events *sessions.EventBus) (*sessions.Broker, err
 		},
 		StreamLimit:         func(v *core.Viewer) int { return playlimits.UserStreamLimit(a.cfg.Read(), v) },
 		RemoteUploadCap:     a.remoteUploadCap,
+		ReserveUploadCap:    a.uploadBudget.ReserveNewStream,
 		RecordUploadCap:     a.recordUploadCap,
 		VideoTranscodingOff: func() bool { return a.cfg.Read().Transcode.VideoTranscodingOff() },
 		OnTimeline: func(v *core.Viewer, key core.RatingKey, pos, dur time.Duration, playState string) {
@@ -289,26 +314,34 @@ func cachedSessionTitle(ctx context.Context, viewer *core.Viewer, key core.Ratin
 	return title, nil
 }
 
-// subscribeSessionState publishes protocol-neutral committed state invalidations.
+// subscribeSessionState publishes protocol-neutral watch invalidations.
 func subscribeSessionState(watch *state.State, events *sessions.EventBus, onError func(error)) func() {
-	return watch.Subscribe(func(ev state.Event) {
-		if ev.Kind == state.EventProgress && ev.Completed {
+	return watch.SubscribeWatchInvalidations(func(ev state.Event) {
+		if ev.Kind == state.EventPlayback || ev.Kind == state.EventProgress && ev.Completed {
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := events.Publish(ctx, frontend.Event{Type: "UserDataChanged", ViewerID: ev.UserID, Item: ev.Key, OriginProtocol: ev.Origin.Surface, OriginSessionID: ev.Origin.SessionID, OriginClientID: ev.Origin.ClientID}); err != nil && onError != nil {
+		event := frontend.Event{Type: "UserDataChanged", ViewerID: ev.UserID, Item: ev.Key, OriginProtocol: ev.Origin.Surface, OriginSessionID: ev.Origin.SessionID, OriginClientID: ev.Origin.ClientID}
+		switch ev.Kind {
+		case state.EventScrobble, state.EventCompleted:
+			event.Cause = frontend.EventCauseWatched
+		case state.EventUnscrobble:
+			event.Cause = frontend.EventCauseUnwatched
+		}
+		if err := events.Publish(ctx, event); err != nil && onError != nil {
 			onError(err)
 		}
-		if ev.Kind == state.EventScrobble || ev.Kind == state.EventUnscrobble || ev.Kind == state.EventCompleted {
-			if err := events.Publish(ctx, frontend.Event{Type: "WatchStateChanged", ViewerID: ev.UserID, Item: ev.Key, OriginProtocol: ev.Origin.Surface, OriginSessionID: ev.Origin.SessionID, OriginClientID: ev.Origin.ClientID}); err != nil && onError != nil {
+		if event.Cause != 0 {
+			event.Type = "WatchStateChanged"
+			if err := events.Publish(ctx, event); err != nil && onError != nil {
 				onError(err)
 			}
 		}
 	})
 }
 
-// Both full playback and focus previews resolve and retain exactly these bytes.
+// Cached full playback and focus previews share the same bytes.
 func (a *App) cachedTrailerSource(ctx context.Context, clip extras.Extra) (sessions.PreviewSource, error) {
 	cached, err := a.extras.CacheTrailer(ctx, clip)
 	if errors.Is(err, extras.ErrCachePreparing) {
@@ -318,12 +351,8 @@ func (a *App) cachedTrailerSource(ctx context.Context, clip extras.Extra) (sessi
 		return sessions.PreviewSource{}, err
 	}
 	src := sessions.PreviewSource{MIMEType: cached.MIMEType, SourceGeneration: cached.SourceGeneration, Open: func() (*os.File, error) { return a.extras.OpenCachedTrailer(cached) }}
-	var ffmpeg, ffprobe string
-	if a.transcoder != nil {
-		ffmpeg, ffprobe = a.transcoder.FFmpegPath(), a.transcoder.FFprobePath()
-	}
 	src.ActivePicture = func() *frontend.ActivePicture {
-		return a.extras.TrailerActivePicture(cached, ffmpeg, ffprobe)
+		return a.extras.CachedTrailerPicture(cached)
 	}
 	return src, nil
 }

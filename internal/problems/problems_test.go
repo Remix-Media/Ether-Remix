@@ -328,7 +328,7 @@ func TestRecordOwnerSavesTheRecordingAsAProblem(t *testing.T) {
 	ctx := context.Background()
 	rec := Recorded{CaptureID: "abc123", Category: "playback", Note: "freezes at the intro",
 		Device: &Ref{ID: "tv-1", Name: "Den TV"}, Started: c.now().Add(-time.Minute), Finished: c.now(),
-		Steps: []TimelineEntry{{At: c.now().Add(-30 * time.Second), Kind: KindEvent, Text: "Play was pressed"}}}
+		Steps: []TimelineEntry{{At: c.now().Add(-30 * time.Second), Kind: KindEvent, Text: "Play was pressed (4 times)"}}}
 	id, err := s.RecordOwner(ctx, rec)
 	if err != nil {
 		t.Fatal(err)
@@ -343,8 +343,14 @@ func TestRecordOwnerSavesTheRecordingAsAProblem(t *testing.T) {
 	if p.Type != TypeRecorded || p.Status != StatusOpen || p.Headline != "You recorded a problem on Den TV" || p.HeadlineKey == "" {
 		t.Fatalf("problem = %+v", p.Summary)
 	}
-	if len(p.Timeline) != 3 || p.Timeline[0].Detail["note"] != "freezes at the intro" || p.Timeline[1].Text != "Play was pressed" {
+	if len(p.Timeline) != 3 || p.Timeline[0].Detail["note"] != "freezes at the intro" {
 		t.Fatalf("timeline = %+v", p.Timeline)
+	}
+	if p.Timeline[0].TextKey != "You started recording" || p.Timeline[2].TextKey != "You finished recording" {
+		t.Fatalf("recording boundary keys = %q, %q", p.Timeline[0].TextKey, p.Timeline[2].TextKey)
+	}
+	if step := p.Timeline[1]; step.Text != "Play was pressed (4 times)" || step.TextKey != "Play was pressed" || step.Count != 4 {
+		t.Fatalf("recorded step = %+v", step)
 	}
 	last := p.Timeline[2]
 	if len(last.Logs) != 1 || last.Logs[0].Attrs["token"] == "secret" {
@@ -396,13 +402,13 @@ func TestServerErrorsOpenOnlyAfterRepeats(t *testing.T) {
 	line := func(i int, msg string) LogLine {
 		return LogLine{At: c.t.Add(time.Duration(i) * time.Second), Level: "ERROR", Msg: msg, Attrs: map[string]string{"component": "backups"}}
 	}
-	lines = append(lines, line(1, "upload 41 failed"), line(2, "upload 42 failed"))
+	lines = append(lines, line(1, "upload failed"), line(2, "upload failed"))
 	c.t = c.t.Add(time.Minute)
 	since := s.scanServerErrors(ctx, time.Time{})
 	if page, _ := s.List(ctx, Query{}); len(page.Items) != 0 {
 		t.Fatalf("two errors should not open a problem: %+v", page.Items)
 	}
-	lines = append(lines, line(70, "upload 43 failed"), LogLine{At: c.t.Add(71 * time.Second), Level: "ERROR", Msg: "unrelated", Attrs: map[string]string{"sessionId": "s1"}})
+	lines = append(lines, line(70, "upload failed"), LogLine{At: c.t.Add(71 * time.Second), Level: "ERROR", Msg: "unrelated", Attrs: map[string]string{"sessionId": "s1"}})
 	c.t = c.t.Add(2 * time.Minute)
 	s.scanServerErrors(ctx, since)
 	page, _ := s.List(ctx, Query{})

@@ -21,6 +21,7 @@ import (
 //	grabfail:<cid>     reload cross-indexer failed-grab mark
 //	avail:<rating key> forget the cached availability (re-read on demand)
 //	reps               reload indexer reputations
+//	chapters           refresh learned chapter groups
 //	pin:<rating key>   reload that title's owner pin (pinned, unpinned or
 //	                   its last status changed)
 //	vchoice:<uid>:<rk> reload that viewer's remembered version choice
@@ -60,8 +61,9 @@ func (s *Service) applyRemote(ctx context.Context, hints []string, all bool) {
 		s.reps = map[string]reputation{}
 		s.avail = map[int64]availEntry{}
 		s.clearAvailabilityEpochLocked()
-		s.verified = map[string]time.Time{}
-		s.verifiedMiss = nil
+		clear(s.verified)
+		clear(s.verificationScopes)
+		s.verificationEpoch++
 		clear(s.seaDexMem)
 		clear(s.seaDexDBMiss)
 		clear(s.seaDexKeys)
@@ -69,9 +71,10 @@ func (s *Service) applyRemote(ctx context.Context, hints []string, all bool) {
 		s.mu.Unlock()
 		s.clearReleaseTitlesMem()
 		s.loadPersisted(ctx)
+		s.queueChapterRefresh()
 		return
 	}
-	reps := false
+	reps, chapters := false, false
 	for _, h := range hints {
 		kind, arg, _ := strings.Cut(h, ":")
 		switch kind {
@@ -89,6 +92,10 @@ func (s *Service) applyRemote(ctx context.Context, hints []string, all bool) {
 		case "title-blocks":
 			s.loadTitleBlocks(ctx)
 			s.InvalidateDetailVariants()
+		case "verification":
+			s.mu.Lock()
+			s.dropVerificationScopeLocked(arg)
+			s.mu.Unlock()
 		case "bad":
 			s.reloadBad(ctx, arg)
 		case "grabfail":
@@ -100,6 +107,8 @@ func (s *Service) applyRemote(ctx context.Context, hints []string, all bool) {
 				s.forgetAvailabilityEpochLocked(k)
 				s.mu.Unlock()
 			}
+		case "chapters":
+			chapters = true
 		case "reps":
 			reps = true
 		case "pin":
@@ -118,6 +127,9 @@ func (s *Service) applyRemote(ctx context.Context, hints []string, all bool) {
 		case "reltitle":
 			s.loadReleaseTitles(ctx)
 		}
+	}
+	if chapters {
+		s.queueChapterRefresh()
 	}
 	if reps {
 		s.reloadReps(ctx)
@@ -138,9 +150,9 @@ func (s *Service) reloadBad(ctx context.Context, id string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.verified, id)
+	s.dropVerificationScopeLocked(id)
 	for _, k := range contentKeys {
-		delete(s.verified, k)
+		s.dropVerificationScopeLocked(k)
 	}
 	switch {
 	case err == nil:

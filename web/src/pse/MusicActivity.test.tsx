@@ -86,10 +86,12 @@ describe("Music activity", () => {
     render(
       <MemoryRouter>
         <MusicHistory
-          query="?days=30"
+          query=""
+          filterQuery="?days=30"
+          toolbar={null}
           viewers={[]}
           history={[video]}
-          summary={undefined}
+          totals={undefined}
           error={null}
           onRetry={vi.fn()}
         />
@@ -112,10 +114,12 @@ describe("Music activity", () => {
     render(
       <MemoryRouter>
         <MusicHistory
-          query="?days=30"
+          query=""
+          filterQuery="?days=30"
+          toolbar={null}
           viewers={[]}
           history={[]}
-          summary={undefined}
+          totals={undefined}
           error={null}
           onRetry={vi.fn()}
         />

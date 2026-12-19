@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"io"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/logredact"
 	"github.com/braedonsaunders/ether/internal/retryafter"
 	"github.com/braedonsaunders/ether/internal/store"
@@ -23,13 +23,22 @@ CREATE TABLE newznab_rate_limit (
   indexer_id TEXT PRIMARY KEY,
   retry_at INTEGER NOT NULL
 );`)
+	// Older pauses have no endpoint identity and cannot be attributed safely.
+	store.Register("newznab_cooldowns", 1, `
+CREATE TABLE newznab_account_cooldowns (
+  indexer_id TEXT NOT NULL,
+  endpoint TEXT NOT NULL,
+  retry_at_ns BIGINT NOT NULL,
+  PRIMARY KEY(indexer_id, endpoint)
+);`)
 }
 
 type rateLimitState struct {
-	mu     sync.Mutex
-	loaded bool
-	until  time.Time
-	pse    pseRateState // PSE-HOOK: pause qui s'allonge — voir docs/pse/FORK.fr.md
+	mu        sync.Mutex
+	account   cooldownAccount
+	until     time.Time    // confirmed quota refusal
+	hintUntil time.Time    // advisory header on a successful HTTP response
+	pse       pseRateState // PSE-HOOK: pause qui s'allonge — voir docs/pse/FORK.fr.md
 }
 
 // There is no universal Newznab account-quota discovery endpoint. Let the
@@ -45,40 +54,91 @@ const maxRateLimitPause = 24 * time.Hour
 
 func retryTime(header string, now time.Time) time.Time {
 	if d, ok := retryafter.Parse(header, now, maxRateLimitPause); ok {
-		return now.Add(max(time.Second, d))
+		return retryDeadline(now, d)
 	}
 	return now.Add(defaultRateLimitPause)
+}
+
+func retryDeadline(now time.Time, delay time.Duration) time.Time {
+	if delay == 0 {
+		delay = time.Second
+	}
+	return now.Add(delay)
+}
+
+func deadlineSeconds(deadline time.Time) int64 {
+	seconds := deadline.Unix()
+	if deadline.Nanosecond() != 0 {
+		seconds++
+	}
+	return seconds
+}
+
+type cooldownAccount struct {
+	id, endpoint string
+}
+
+type cooldownAccountKey struct{}
+
+func (c *Client) cooldownAccount() cooldownAccount {
+	cfg := c.Config()
+	id := cfg.ID
+	if id == "" {
+		id = indexerName(cfg)
+	}
+	return cooldownAccount{id: id, endpoint: capsEndpointFor(cfg)}
+}
+
+func (c *Client) withCooldownAccount(ctx context.Context) context.Context {
+	if _, ok := ctx.Value(cooldownAccountKey{}).(cooldownAccount); ok {
+		return ctx
+	}
+	return context.WithValue(ctx, cooldownAccountKey{}, c.cooldownAccount())
+}
+
+func (c *Client) requestCooldownAccount(ctx context.Context) cooldownAccount {
+	if account, ok := ctx.Value(cooldownAccountKey{}).(cooldownAccount); ok {
+		return account
+	}
+	return c.cooldownAccount()
+}
+
+// selectCooldownAccount is called with rate.mu held.
+func (c *Client) selectCooldownAccount() cooldownAccount {
+	account := c.cooldownAccount()
+	if c.rate.account != account {
+		c.rate.account = account
+		c.rate.until, c.rate.hintUntil = time.Time{}, time.Time{}
+		c.rate.pse.streak = 0
+	}
+	return account
 }
 
 func (c *Client) rateLimitUntil(ctx context.Context) (time.Time, error) {
 	c.rate.mu.Lock()
 	defer c.rate.mu.Unlock()
-	// Without a pause in force, re-read the shared row: another node of a
-	// cluster may have been throttled since this one last looked.
-	if c.db != nil && (!c.rate.loaded || !c.now().Before(c.rate.until)) {
+	account := c.selectCooldownAccount()
+	now := c.now()
+	// A peer may have recorded a pause since our last request.
+	if c.db != nil && !now.Before(c.rate.until) {
 		var at int64
-		err := c.db.QueryRowContext(ctx, `SELECT retry_at FROM newznab_rate_limit WHERE indexer_id=?`, c.indexerID()).Scan(&at)
+		err := c.db.QueryRowContext(ctx, `SELECT retry_at_ns FROM newznab_account_cooldowns WHERE indexer_id=? AND endpoint=?`, account.id, account.endpoint).Scan(&at)
 		if err != nil && err != sql.ErrNoRows {
 			return time.Time{}, err
 		}
 		if err == nil {
-			stored := time.Unix(at, 0)
-			if limit := c.now().Add(maxRateLimitPause); stored.After(limit) {
-				// A pause stored before the cap (or by a node with a wrong
-				// clock): bound it here and in the shared row, which the
-				// upsert would otherwise keep at its larger value.
+			stored := time.Unix(0, at)
+			if limit := now.Add(maxRateLimitPause); stored.After(limit) {
 				stored = limit
-				if _, uerr := c.db.ExecContext(ctx, `UPDATE newznab_rate_limit SET retry_at=? WHERE indexer_id=? AND retry_at>?`, stored.Unix(), c.indexerID(), stored.Unix()); uerr != nil {
-					c.log.Warn("could not bound stored indexer pause", "outcome", logredact.ErrorKind(uerr))
-				}
+				c.queueUsageJob(func(ctx context.Context) error {
+					_, err := c.db.ExecContext(ctx, `UPDATE newznab_account_cooldowns SET retry_at_ns=? WHERE indexer_id=? AND endpoint=? AND retry_at_ns=?`, limit.UnixNano(), account.id, account.endpoint, at)
+					return err
+				})
 			}
-			if stored.After(c.rate.until) {
-				c.rate.until = stored
-			}
+			c.rate.until = later(c.rate.until, stored)
 		}
 	}
-	c.rate.loaded = true
-	return c.rate.until, nil
+	return later(c.rate.until, c.rate.hintUntil), nil
 }
 
 func (c *Client) recordRateLimit(ctx context.Context, retryAfter string, cause error) error {
@@ -92,42 +152,76 @@ func (c *Client) recordRateLimit(ctx context.Context, retryAfter string, cause e
 		if errors.As(cause, &ae) && quotaDescription(ae.Description) {
 			// Prowlarr limits use a sliding hour or day. Without its
 			// Retry-After the age of the oldest charged request is unknown.
-			if m := quotaHours.FindStringSubmatch(ae.Description); m != nil {
-				hours, _ := strconv.Atoi(m[1])
-				until = now.Add(time.Duration(min(hours, 24)) * time.Hour)
+			if window := windowDuration(quotaWindow.FindStringSubmatch(ae.Description)); window > 0 {
+				until = now.Add(window)
 			} else if prowlarr {
 				until = now.Add(24 * time.Hour)
-			} else {
-				until = nextBudgetDay(now)
 			}
-		} else if prowlarr && errors.As(cause, &ae) && ae.Code == http.StatusTooManyRequests {
+		} else if prowlarr && errors.As(cause, &ae) && (ae.HTTPStatus == http.StatusTooManyRequests || ae.Code == http.StatusTooManyRequests) {
 			until = now.Add(24 * time.Hour)
 		}
 	}
 	if key := c.requestPaceKey(ctx); key != "" {
 		c.hosts.pacer(key).noteThrottle()
 	}
-	ctx = context.WithoutCancel(ctx)
+	account := c.requestCooldownAccount(ctx)
 	c.rate.mu.Lock()
-	defer c.rate.mu.Unlock()
-	if progressive := c.pseNextPause(retryAfter); progressive.After(until) {
-		until = progressive
-	} // // PSE-HOOK: pause qui s'allonge — voir docs/pse/FORK.fr.md
-	if c.rate.until.After(until) {
-		until = c.rate.until
+	current := c.selectCooldownAccount() == account
+	started, changed := false, true
+	if current {
+		started = !now.Before(c.rate.until)
+		if progressive := c.pseNextPause(retryAfter); progressive.After(until) {
+			until = progressive
+		}
+		changed = until.After(c.rate.until)
+		until = later(until, c.rate.until)
+		c.rate.until = until
+		if started {
+			c.pseLogPause(cause, until)
+		}
 	}
-	c.rate.loaded, c.rate.until = true, until
-	if c.db != nil {
-		_, err := c.db.ExecContext(ctx, `INSERT INTO newznab_rate_limit(indexer_id, retry_at) VALUES (?,?)
-ON CONFLICT(indexer_id) DO UPDATE SET retry_at=CASE WHEN excluded.retry_at > newznab_rate_limit.retry_at THEN excluded.retry_at ELSE newznab_rate_limit.retry_at END`, c.indexerID(), until.Unix())
+	c.rate.mu.Unlock()
+	if changed && c.db != nil {
+		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		_, err := c.db.ExecContext(writeCtx, `INSERT INTO newznab_account_cooldowns(indexer_id, endpoint, retry_at_ns) VALUES (?,?,?)
+ON CONFLICT(indexer_id, endpoint) DO UPDATE SET retry_at_ns=excluded.retry_at_ns
+WHERE excluded.retry_at_ns > newznab_account_cooldowns.retry_at_ns`, account.id, account.endpoint, until.UnixNano())
 		if err != nil {
 			c.log.Warn("could not persist indexer pause", "outcome", logredact.ErrorKind(err))
 		}
 	}
-	c.emitRateLimited(until, cause)
-	// PSE-HOOK: pause qui s'allonge, pause d'indexeur — voir docs/pse/FORK.fr.md
-	c.pseLogPause(cause, until)
-	return c.pseThrottledCause(until, cause)
+	if started {
+		c.log.Warn("indexer asked Ether to slow down",
+			"indexer", c.Config().Name, "indexer_id", c.indexerID(), "retry_at", until)
+		c.emitRateLimited(until, cause)
+	}
+	return &core.SourceCooldownError{Account: c.Name(), Until: until, Cause: c.pseThrottledCause(until, errors.Join(core.ErrBudgetExhausted, cause))}
+}
+
+func (c *Client) accountCooldown(ctx context.Context) error {
+	if until, err := c.rateLimitUntil(ctx); err == nil {
+		return c.cooldownError(until)
+	}
+	return nil
+}
+
+// activeCooldown is the fast gate before pacing. The final budget
+// reservation also checks persistent cooldowns shared with cluster peers.
+func (c *Client) activeCooldown() error {
+	c.rate.mu.Lock()
+	c.selectCooldownAccount()
+	until := later(c.rate.until, c.rate.hintUntil)
+	c.rate.mu.Unlock()
+	return c.cooldownError(until)
+}
+
+func (c *Client) cooldownError(until time.Time) error {
+	if !c.now().Before(until) {
+		return nil
+	}
+	return &core.IndexerBudgetError{Names: []string{c.Config().Name}, Waiting: true,
+		Cause: &core.SourceCooldownError{Account: c.Name(), Until: until, Cause: c.pseThrottledErr(until)}}
 }
 
 func (c *Client) requestPaceKey(ctx context.Context) string {
@@ -148,11 +242,19 @@ func rateLimitedHTTP(resp *http.Response, now time.Time) bool {
 // observeRateHeaders learns a ceiling from a declared limit and window, or
 // spreads the remaining allowance over the time left in the current window.
 func (c *Client) observeRateHeaders(ctx context.Context, resp *http.Response) string {
+	retry, applyHint := c.responseRateHeaders(ctx, resp)
+	applyHint()
+	return retry
+}
+
+// responseRateHeaders records pacing immediately. The caller applies any
+// account pause from a successful HTTP response after classifying its body.
+func (c *Client) responseRateHeaders(ctx context.Context, resp *http.Response) (string, func()) {
 	headers := resp.Header
 	retry := headers.Get("Retry-After")
 	key := c.requestPaceKey(ctx)
 	if key == "" {
-		return retry
+		return retry, func() {}
 	}
 	now := c.now()
 	reset := rateHeaderReset(headers.Get("X-RateLimit-Reset"), now)
@@ -185,20 +287,23 @@ func (c *Client) observeRateHeaders(ctx context.Context, resp *http.Response) st
 			p.noteQuotaHeader(window, count)
 		}
 	}
-	if retry == "" && reset > 0 && (throttled || (remainingErr == nil && remaining == 0)) {
-		retry = strconv.FormatInt(int64((reset+time.Second-1)/time.Second), 10)
+	if _, valid := retryafter.Parse(retry, now, maxRateLimitPause); !valid && reset > 0 && (throttled || (remainingErr == nil && remaining == 0)) {
+		retry = time.Unix(deadlineSeconds(now.Add(reset)), 0).UTC().Format(http.TimeFormat)
 	}
-	if pause, ok := retryafter.Parse(retry, now, maxRateLimitPause); ok && !throttled && resp.StatusCode < 400 {
+	pause, valid := retryafter.Parse(retry, now, maxRateLimitPause)
+	return retry, func() {
+		if !valid || throttled || resp.StatusCode >= 400 {
+			return
+		}
 		if window <= maxShortWindow {
 			c.hosts.pacer(key).noteThrottle()
 		}
-		// Quotas and retry deadlines can be per account. Share pacing
-		// with the origin, and hold only the account that got this hint.
 		c.rate.mu.Lock()
-		c.rate.until = later(c.rate.until, now.Add(pause))
+		if c.selectCooldownAccount() == c.requestCooldownAccount(ctx) {
+			c.rate.hintUntil = later(c.rate.hintUntil, now.Add(pause))
+		}
 		c.rate.mu.Unlock()
 	}
-	return retry
 }
 
 func rateHeaderReset(raw string, now time.Time) time.Duration {
@@ -212,26 +317,8 @@ func rateHeaderReset(raw string, now time.Time) time.Duration {
 	return d
 }
 
-var quotaHours = regexp.MustCompile(`(?i)\b(?:last|past) ([1-9][0-9]?) hour`)
+var quotaWindow = regexp.MustCompile(`(?i)\b(?:last|past)\s+(?:(\d+|an?)\s+)?(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)\b`)
 
 func nextBudgetDay(now time.Time) time.Time {
 	return now.UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
-}
-
-// Retry-After is authoritative. Otherwise read only a small quota error body
-// to distinguish a daily limit from ordinary HTTP throttling.
-func rateLimitResponse(resp *http.Response, now time.Time) error {
-	if _, ok := retryafter.Parse(resp.Header.Get("Retry-After"), now, maxRateLimitPause); !ok {
-		if reader, err := decodeBody(resp); err == nil {
-			if body, err := io.ReadAll(io.LimitReader(reader, 4096)); err == nil {
-				if _, err := parseFeed(body, ""); err != nil {
-					var ae *APIError
-					if errors.As(err, &ae) && quotaDescription(ae.Description) {
-						return ae
-					}
-				}
-			}
-		}
-	}
-	return apiError(429, "too many requests")
 }

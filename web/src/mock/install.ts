@@ -9,7 +9,8 @@ import { createFakeServer } from "./server";
 export function installMockBackend(): void {
   // `?cluster` previews the owner UI as a node of a cluster.
   const params = new URLSearchParams(window.location.search);
-  const cluster = params.has("cluster");
+  const clusterFollower = params.has("clusterFollower");
+  const cluster = params.has("cluster") || clusterFollower;
   // `?startup=migrating` (or `failed:database_corrupt`, …) previews the
   // startup page; `?viewers=2` puts viewers on the restart drawers;
   // `?opsPace=` slows a simulated restart down (milliseconds per step);
@@ -19,11 +20,20 @@ export function installMockBackend(): void {
   setMockAgentEnabled(params.get("model") !== "off");
   setMockAgentPace(Number(params.get("agentPace") ?? 70));
   const llmHealth = params.get("llmHealth");
+  const recording = params.get("recording");
+  const rooms = params.get("watchTogether");
+  const watchTogether =
+    rooms === "open" || rooms === "empty" || rooms === "off" ? rooms : undefined;
   const fake = createFakeServer({
+    watchTogether,
+    recording: recording === "finished" || recording === "expired" ? recording : undefined,
     llmHealth: llmHealth === "healthy" || llmHealth === "failing" ? llmHealth : undefined,
     latencyMs: 120,
+    household: params.get("household") ?? undefined,
     arrDemo: params.has("arrDemo"),
     ownerContact: params.has("ownerContact"),
+    sharedDatabaseFolder: params.has("sharedDatabaseFolder"),
+    viewerReports: params.has("viewerReports"),
     bootstrap: params.has("ownerSignIn")
       ? {
           authenticated: false,
@@ -34,6 +44,7 @@ export function installMockBackend(): void {
     manualTitles: params.has("manualTitles"),
     collectionRowsDemo: params.get("collections") === "rows",
     collectionBulkDemo: params.get("collections") === "bulk",
+    collectionMemberDemo: params.get("collections") === "members",
     collectionBuildDemo: params.get("collections") === "build",
     fastUsenetSpeed: params.get("usenetSpeed") === "fast",
     whatsNew: params.has("whatsNew"),
@@ -59,9 +70,15 @@ export function installMockBackend(): void {
     onAirLayout: params.get("onair") ?? undefined,
     householdAudio: true,
     liveProviderDemo: params.get("sessions") === "live",
-    remoteBudgetDemo: params.get("sessions") !== "single",
-    pausedSessionDemo: params.get("sessions") === "paused",
+    screenFitDemo: params.get("mock") === "screen-fit",
+    remoteBudgetDemo: !["single", "encode-speed"].includes(params.get("sessions") ?? ""),
+    encodeSpeedDemo: params.get("sessions") === "encode-speed",
+    viewerConnectionDemo: params.getAll("sessions").includes("viewer-connection"),
+    pausedSessionDemo: params.getAll("sessions").includes("paused"),
     cluster,
+    clusterFollower,
+    databaseMove: params.get("databaseMove") ?? undefined,
+    clusterSetupFailed: params.get("clusterSetup") === "failed",
     startup: params.get("startup") ?? undefined,
     viewers: Number(params.get("viewers") ?? 0),
     opsPace: params.has("opsPace") ? Number(params.get("opsPace")) : undefined,
@@ -98,6 +115,7 @@ export function installMockBackend(): void {
           },
         }
       : undefined,
+    sourceCooldown: params.has("sourceCooldown"),
     ...(params.has("problemsEmpty") ? { problemsEmpty: true } : {}),
     ...(params.has("problemsConsolidated") ? { problemsConsolidated: true } : {}),
     ...(params.has("hostedHealth")
@@ -248,6 +266,7 @@ export function installMockBackend(): void {
       .map((s) => s.trim())
       .filter(Boolean),
   );
+  if (watchTogether === "off") offApps.add("jellyfin");
   fake.state.config.frontends = Object.fromEntries(
     [
       "plex",
@@ -262,6 +281,12 @@ export function installMockBackend(): void {
       "plugin:ether.music:subsonic",
     ].map((id) => [id, { enabled: !offApps.has(id) }]),
   );
+  if (watchTogether) {
+    fake.state.config.frontends.jellyfin = {
+      enabled: !offApps.has("jellyfin"),
+      publishedAddresses: [new URL("/jellyfin", window.location.origin).href],
+    };
+  }
   if (params.get("catalogKey") === "missing") fake.state.config.catalog.tmdbKey = "";
   // Deterministic account workspaces for owner-console visual review.
   if (params.get("integrations") === "all") {
@@ -447,13 +472,6 @@ export function installMockBackend(): void {
               ],
         );
       }
-      if (path.endsWith("/logs/stream"))
-        return new Response(
-          "event: snapshot\ndata: " +
-            JSON.stringify({ entries: fake.state.logs, total: fake.state.logs.length }) +
-            "\n\n",
-          { headers: { "Content-Type": "text/event-stream" } },
-        );
       if (path.endsWith("/poster-folders"))
         return json({
           breadcrumbs: [{ name: "Posters", path: "/media/posters" }],

@@ -25,7 +25,7 @@ func (e *Engine) NameFiles(ctx context.Context, releaseID string, nzbData []byte
 	if err := e.ctx.Err(); err != nil {
 		return nil, ErrClosed
 	}
-	rel, err := e.acquire(nzbData)
+	rel, err := e.acquire(nzbData, releaseID)
 	if err != nil {
 		return nil, err
 	}
@@ -157,6 +157,7 @@ func (b *builder) guardArchiveRename(ctx context.Context, snap archiveRenameSnap
 	reverted := map[*postedFile]bool{}
 
 	b.rel.infoMu.Lock()
+	b.rel.archives.Store(nil)
 	byFile := make(map[*nzb.File]*postedFile, len(b.rel.files))
 	for _, pf := range b.rel.files {
 		byFile[pf.file] = pf

@@ -351,16 +351,20 @@ func (k *listSourceKind) Gather(g *collections.Gather) {
 		fetcher := &healthFetcher{inner: k.mgr.Fetcher(rec.ID)}
 		addon := k.mgr.Addon(rec)
 		addon.Fetcher = fetcher
-		var metas []stremio.MetaPreview
-		if preview {
-			var more *bool
-			metas, more, err = addon.CatalogPage(g.Ctx, cat.Type, cat.ID, extra)
-			if (limit < buildLimit && total+len(metas) > limit) ||
-				(total+len(metas) < buildLimit && cat.SupportsSkip() && len(metas) > 0 && (more == nil || *more)) {
+		result, readErr := addon.ReadCatalog(g.Ctx, cat, extra, limit-total, preview)
+		metas := result.Rows
+		err = readErr
+		switch result.Stop {
+		case stremio.CatalogPageLimit, stremio.CatalogStalled:
+			if preview {
+				g.Incomplete()
+			} else {
+				g.PartialList(extend.T("Ether could only read part of the add-on list.").Source)
+			}
+		case stremio.CatalogItemLimit:
+			if preview && limit < buildLimit {
 				g.Incomplete()
 			}
-		} else {
-			metas, err = addon.Catalog(g.Ctx, cat, extra, limit-total)
 		}
 		if err != nil {
 			g.Incomplete()
@@ -396,11 +400,7 @@ func (k *listSourceKind) Gather(g *collections.Gather) {
 			total++
 			canMeta := metadata
 			if canMeta && foreignStremio && m.ID != "" {
-				metaType := strings.ToLower(m.Type)
-				if metaType != stremio.TypeMovie && metaType != stremio.TypeSeries {
-					metaType = cat.Type
-				}
-				canMeta = stremioManifest.TakesID(stremio.ResourceMeta, metaType, m.ID)
+				canMeta = stremioManifest.TakesID(stremio.ResourceMeta, catalogMetaType(stremio.MetadataType(m.Type), cat.Type), m.ID)
 			}
 			if ref, ok := catalogRef(m, cat.Type, canMeta, rec.ID); ok {
 				refs = append(refs, ref)
@@ -419,27 +419,33 @@ func (k *listSourceKind) Gather(g *collections.Gather) {
 		}
 	}
 	if total == 0 {
-		g.Warn("%s is empty", k.label())
+		if err == nil {
+			g.Warn("%s", extend.T("The add-on returned no titles.").Source)
+		}
 		return
 	}
 	g.ResolveExternal(k.label(), refs, unidentified)
 }
 
+func catalogMetaType(typ, fallback string) string {
+	if typ == "" {
+		return stremio.MetadataType(fallback)
+	}
+	return typ
+}
+
 // catalogRef is a catalog item's identity: its IMDb, TMDB or TVDB id, or,
 // when the add-on also provides title details, the add-on's own id.
 func catalogRef(m stremio.MetaPreview, catType string, metadata bool, pluginID string) (collections.ExternalRef, bool) {
-	typ := strings.ToLower(m.Type)
-	if typ != stremio.TypeMovie && typ != stremio.TypeSeries {
-		typ = catType
-	}
+	id := m.Identity()
 	ref := collections.ExternalRef{Type: "movie"}
-	if typ == stremio.TypeSeries {
+	if catalogMetaType(id.Type, catType) == stremio.TypeSeries {
 		ref.Type = "show"
 	}
-	ref.IMDB, ref.TMDB, ref.TVDB = m.Ref()
-	if metadata && m.ID != "" {
+	ref.IMDB, ref.TMDB, ref.TVDB = id.IMDb, id.TMDB, id.TVDB
+	if metadata && id.ID != "" {
 		ref.MetadataProvider = extend.PluginID(pluginID, "metadata")
-		ref.ProviderID = m.ID
+		ref.ProviderID = id.ID
 	}
 	return ref, ref.MetadataProvider != "" || ref.IMDB != "" || ref.TMDB > 0 || ref.TVDB > 0
 }

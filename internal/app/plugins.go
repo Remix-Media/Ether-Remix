@@ -45,6 +45,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/audiobookpath"
 	"github.com/braedonsaunders/ether/internal/screens"
 	"github.com/braedonsaunders/ether/internal/state"
+	"github.com/braedonsaunders/ether/internal/transcode"
 )
 
 // pluginRuntime is the plugin host and its adapters.
@@ -64,6 +65,7 @@ type pluginRuntime struct {
 	kindCatalog      *adapters.KindCatalog
 	kindResolver     *adapters.KindResolver
 	screens          *screens.Service
+	titleDetails     *titleDetailCache
 	// adapterCtrl keeps plugin-provided frontend adapters registered with
 	// the frontend registry; adapterTickets mints the scoped stream tickets
 	// adapter responses embed.
@@ -116,9 +118,18 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 		a.libraries.SetChangeHook(nil)
 		schedules.close()
 	})
-	mgr, err := plugins.New(plugins.Deps{
-		Background:                        &a.background,
-		OnRecordsChanged:                  schedules.refresh,
+	var titleDetails *titleDetailCache
+	var mgr *plugins.Manager
+	mgr, err = plugins.New(plugins.Deps{
+		Background: &a.background,
+		OnRecordsChanged: func() {
+			schedules.refresh()
+			if titleDetails != nil && mgr != nil {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				titleDetails.reloadFromManager(ctx, mgr)
+			}
+		},
 		ScheduleManifestRefreshExternally: true,
 		OperatorPolicy:                    a.cfg.OperatorPolicy(),
 		FFmpeg:                            ffmpeg,
@@ -162,8 +173,8 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 					}
 				}
 				if a.load != nil {
-					s := a.load.Snapshot()
-					if s.Current != nil && (s.Current.CPU > 85 || (s.Current.GPU != nil && *s.Current.GPU > 85)) {
+					cpu, gpu := a.load.CurrentLoad()
+					if cpu.Above(85) || gpu.Above(85) {
 						return true
 					}
 				}
@@ -173,13 +184,6 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 			return busyValue
 		},
 		OnAirContent: a.pluginContent,
-		ImportStylePack: func(ctx context.Context, id string, files map[string][]byte) error {
-			if a.onair == nil {
-				return fmt.Errorf("On Air is unavailable")
-			}
-			_, err := a.onair.ImportStyleFiles(ctx, id, files)
-			return err
-		},
 		StageStyleUpdate: func(ctx context.Context, id string, files map[string][]byte) (func(context.Context, *sql.Tx) error, func(), error) {
 			if a.onair == nil {
 				return nil, nil, fmt.Errorf("On Air is unavailable")
@@ -350,6 +354,7 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 	if err := mgr.PrepareSettings(ctx); err != nil {
 		return nil, err
 	}
+	titleDetails = newTitleDetailCache(mgr, &a.background, now)
 	indexURL, indexKey := cfg.Plugins.Catalogue()
 	cat, err := catalogue.New(catalogue.Options{
 		OperatorPolicy: a.cfg.OperatorPolicy(),
@@ -461,7 +466,7 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 		}
 		return out, nil
 	})
-	mgr.OnRemove(func(ctx context.Context, id string) {
+	mgr.OnUninstall(func(ctx context.Context, id string) {
 		if err := a.collections.RemoveEtherRowPlugin(ctx, id); err != nil {
 			a.log.Warn("collections: remove plugin row collections", "err", err)
 		}
@@ -518,9 +523,10 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 	blobs := a.mediaFiles
 
 	kindCatalog := adapters.AttachKindCatalog(runCtx, adapters.KindCatalogDeps{
-		LibraryAllowed: a.localAudiobookLibraryAllowed,
-		Background:     &a.background,
-		ScheduleNow:    schedules.localNow,
+		LibraryAllowed:   a.localAudiobookLibraryAllowed,
+		Background:       &a.background,
+		ScheduleNow:      schedules.localNow,
+		CachedAudioProbe: a.playback.CachedItemProbe,
 		TitleInLibrary: func(ctx context.Context, lib core.Library, key core.RatingKey) (bool, error) {
 			if lib.IsPluginBacked() {
 				members, err := a.pluginTitlesInLibrary(ctx, lib, []core.RatingKey{key}, true)
@@ -592,8 +598,16 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 			_, err := a.pluginPlayableTitle(ctx, kindCatalog, viewer, key)
 			return err
 		},
-		ProbeCache:    a.playback,
-		ProbeStream:   probeStream,
+		ProbeCache:  a.playback,
+		ProbeStream: probeStream,
+		FFmpegPath: func() string {
+			if a.transcoder != nil {
+				return a.transcoder.FFmpegPath()
+			}
+			cfg := a.cfg.Read().Transcode
+			path, _, _ := transcode.FindMediaTools(cfg.FFmpegPath, cfg.FFprobePath)
+			return path
+		},
 		Logger:        a.log.With("component", "kind-resolver"),
 		PreparingWait: adapters.DefaultKindPreparingWait,
 	})
@@ -696,6 +710,12 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 		a.publishLibrarySections()
 	})
 	screensSvc := a.buildScreensService(mgr)
+	mgr.OnSync(func(syncCtx context.Context, r plugins.Record) {
+		titleDetails.syncRecord(syncCtx, mgr, r)
+	})
+	mgr.OnRemove(func(_ context.Context, id string) {
+		titleDetails.removePlugin(id)
+	})
 
 	if a.resolver != nil {
 		a.resolver.SetRankingHooks(adapters.Ranking{Manager: mgr, Registry: a.extendRT.registry})
@@ -737,7 +757,7 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 	})
 	// Removing a plugin removes the drafts it was installed from.
 	if studioSvc != nil {
-		mgr.OnRemove(func(ctx context.Context, id string) { studioSvc.ForgetPlugin(ctx, id) })
+		mgr.OnUninstall(func(ctx context.Context, id string) { studioSvc.ForgetPlugin(ctx, id) })
 	}
 
 	// Event sources (SPEC §5.7): playback, watch state and notifications.
@@ -749,6 +769,9 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 	stopPlayback := func() {}
 	if a.playback != nil {
 		stopPlayback = a.playback.Subscribe(func(ev playback.Event) {
+			if ev.Kind == "stop" && ev.Session != nil {
+				adapterTickets.PlaybackStopped(ev.Session.ClientID)
+			}
 			if ev.Session != nil && !ev.Session.PreparedOnly && !ev.Session.Info.Estimated {
 				switch ev.Kind {
 				case "start", "surface", "failover", "downfailover":
@@ -841,6 +864,7 @@ func (a *App) buildPlugins(ctx context.Context, cfg config.Config) (*pluginRunti
 		kindCatalog:      kindCatalog,
 		kindResolver:     kindResolver,
 		screens:          screensSvc,
+		titleDetails:     titleDetails,
 		adapterTickets:   adapterTickets,
 	}, nil
 }
@@ -871,14 +895,15 @@ func (a *App) pluginHandlers(m map[string]http.Handler) {
 		}
 		m["plugins"] = h
 		if a.pluginsRT.subtitleProbe != nil {
-			tests := a.pluginsRT.subtitleProbe.Handler()
-			m["plugin-tests"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				access, ok := admin.RequestAccess(r.Context())
-				if !ok || !access.Owner {
-					http.Error(w, "owner authentication required", http.StatusUnauthorized)
-					return
-				}
-				tests.ServeHTTP(w, r)
+			m["plugin-tests"] = route.Wrap(a.pluginsRT.subtitleProbe.Handler(), func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					access, ok := admin.RequestAccess(r.Context())
+					if !ok || !access.Owner {
+						http.Error(w, "owner authentication required", http.StatusUnauthorized)
+						return
+					}
+					next.ServeHTTP(w, r)
+				})
 			})
 		}
 	}

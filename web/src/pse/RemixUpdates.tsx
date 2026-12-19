@@ -26,8 +26,28 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-19-ebookrequest-piper",
+    id: "2026-12-19-ether-041",
     version: "current",
+    date: "2026-12-19",
+    title: ["Ether 0.4.1 dans Remix", "Ether 0.4.1 in Remix"],
+    items: [
+      [
+        "Définissez une heure de coucher et une durée quotidienne de visionnage pour les profils enfants.",
+        "Set a bedtime and a daily viewing limit for child profiles.",
+      ],
+      [
+        "Dans Activité, filtrez l'historique pour consulter la durée moyenne des sessions et le taux de lecture complète.",
+        "Filter playback history in Activity to see average session length and completion rate.",
+      ],
+      [
+        "Les vérifications automatiques réutilisent les résultats en cache pour économiser les requêtes des indexeurs.",
+        "Automatic checks reuse cached results to save indexer requests.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-19-ebookrequest-piper",
+    version: "0.2.37-remix.241.1",
     date: "2026-12-19",
     title: ["Convertir un EPUB depuis EbookRequest", "Convert an EPUB from EbookRequest"],
     items: [

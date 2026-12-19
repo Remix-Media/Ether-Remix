@@ -668,9 +668,10 @@ func (s *Service) budgetContext(ctx context.Context, src source) context.Context
 		}
 	}
 	ctx = core.WithIndexerSkip(ctx, skip)
+	ctx = core.WithRemixSourceSearch(ctx)
 	ctx = core.WithUnattendedSearch(ctx)
 	ctx = core.WithIndexerPurpose(ctx, core.IndexerPurposeAvailability)
-	return core.WithBackgroundBudget(ctx, func(ctx context.Context, resource, sourceID string, n int64) error {
+	return core.WithQuotaBudget(ctx, func(ctx context.Context, resource, sourceID string, n int64) error {
 		if resource != "hit" {
 			return core.ErrBudgetExhausted
 		}

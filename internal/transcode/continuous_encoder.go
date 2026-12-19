@@ -1,6 +1,7 @@
 package transcode
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/logredact"
 )
 
 var _ ContinuousRunner = (*Manager)(nil)
@@ -25,7 +27,8 @@ type continuousEncoder struct {
 	mu            sync.Mutex
 	child         *continuousChild
 	fatalErr      error
-	forceCPU      bool // latched for this output after a hardware failure
+	forceCPU      bool
+	gpuFailover   hardwareFailover
 	hasRTXFailure bool
 	rtxFailed     continuousRTXAttemptKey
 	req           EncoderRequest
@@ -103,27 +106,12 @@ func (e *continuousEncoder) recoverFromEncoderFailure(child **continuousChild, t
 	if !old.rtx && (!old.hardware || e.forceCPU) {
 		return err
 	}
-	message := "continuous hardware encoder exited; falling back to software"
 	if old.rtx {
 		e.recordRTXFailure(old.attemptKey)
-		message = "continuous RTX Video exited; falling back to ordinary encoder"
 	} else {
-		e.forceCPU = true
+		e.gpuFailover.reject(old.accel, "live hardware encoder failed")
 	}
-	if e.m != nil && e.m.log != nil {
-		hw := e.hardware()
-		accel := hw.hw
-		if e.forceCPU && !old.hardware {
-			accel = core.HWAccel{Name: AccelNone}
-		}
-		enc, _ := videoEncoder(e.req.Decision.VideoCodec, accel, hw.feat)
-		e.m.log.Warn(message,
-			"session", e.req.SessionID,
-			"hwaccel", accel.Name,
-			"encoder", enc,
-			"tick", tick,
-			"err", err)
-	}
+	e.m.log.Warn("continuous encoder exited; retrying", "session", e.req.SessionID, "tick", tick, "err", err)
 	old.retire()
 	// Include every fully published pair before choosing the replacement sequence.
 	e.index.refresh()
@@ -191,11 +179,17 @@ func (m *Manager) StartEncoder(ctx context.Context, r EncoderRequest) (Continuou
 		r.SessionID = randomHex(12)
 	}
 	encCtx, encCancel := context.WithCancel(ctx)
+	depth, releaseLookahead := ReserveRawLookahead(r.Source, 1, 8)
+	defer func() {
+		if !ok {
+			releaseLookahead()
+		}
+	}()
 	enc := &continuousEncoder{
 		continuousProcess: &continuousProcess{ctx: encCtx, cancel: encCancel, done: make(chan struct{}), stderr: newTailBuffer(24)},
 		req:               r,
 		dir:               dir,
-		frames:            make(chan RawFrame, 8),
+		frames:            make(chan RawFrame, depth),
 		writeMu:           make(chan struct{}, 1),
 		stream:            newContinuousFanout(),
 		m:                 m,
@@ -237,6 +231,7 @@ func (m *Manager) StartEncoder(ctx context.Context, r EncoderRequest) (Continuou
 	enc.workers.Add(1)
 	go func() {
 		defer enc.workers.Done()
+		defer releaseLookahead()
 		defer cleanup()
 		defer func() {
 			encCancel()
@@ -520,17 +515,17 @@ func (m *Manager) continuousEncodeArgsAtFor(st *hardwareState, r EncoderRequest,
 }
 
 func (e *continuousEncoder) Write(ctx context.Context, f RawFrame) error {
-	video := append([]byte(nil), f.Video...)
-	f.videoBuffer = nil // Write borrows f, then owns only its copy.
-	f.Video = video
-	f.PCM = append([]byte(nil), f.PCM...)
-	return e.WriteShared(ctx, f)
+	return e.write(ctx, f, true)
 }
 
 // WriteShared queues immutable buffers and retains its own picture reference.
 // The caller still owns its reference and can release it after this returns.
 // A scheduling dip blocks this consumer, never the independent output clock.
 func (e *continuousEncoder) WriteShared(ctx context.Context, f RawFrame) error {
+	return e.write(ctx, f, false)
+}
+
+func (e *continuousEncoder) write(ctx context.Context, f RawFrame, copyFrame bool) error {
 	select {
 	case e.writeMu <- struct{}{}:
 	case <-ctx.Done():
@@ -545,8 +540,14 @@ func (e *continuousEncoder) WriteShared(ctx context.Context, f RawFrame) error {
 	if e.ctx.Err() != nil {
 		return e.writeError()
 	}
+	if copyFrame {
+		f.videoBuffer = nil
+		f.Video = bytes.Clone(f.Video)
+		f.PCM = bytes.Clone(f.PCM)
+	} else {
+		f = f.RetainVideo()
+	}
 	e.index.recordPolicy(e.tick, f.PolicyTags)
-	f = f.RetainVideo()
 	select {
 	case <-ctx.Done():
 		f.ReleaseVideo()
@@ -571,6 +572,13 @@ func (e *continuousEncoder) Segments() SegmentIndex { return e.index }
 // RecentPublishLag is the worst publication lag within about the last minute.
 func (e *continuousEncoder) RecentPublishLag() time.Duration { return e.index.RecentLag() }
 func (e *continuousEncoder) RealtimeSpeed() float64          { return math.Float64frombits(e.speed.Load()) }
+func (e *continuousEncoder) VideoBackend() string {
+	if c := e.currentChild(); c != nil {
+		return c.accel.Name
+	}
+	return ""
+}
+
 func (e *continuousEncoder) Diagnostics() string {
 	progress := map[string]string{}
 	if c := e.currentChild(); c != nil && c.proc != nil && c.proc.stderr != nil {
@@ -584,6 +592,31 @@ func (e *continuousEncoder) Diagnostics() string {
 	lag, worst := e.index.PublishLag()
 	return fmt.Sprintf("queued=%d frame=%s fps=%s speed=%s outTimeUS=%s publishLag=%s worstLag=%s droppedHistory=%d", len(e.frames), progress["frame"], progress["fps"], progress["speed"], progress["out_time_us"], lag.Round(time.Millisecond), worst.Round(time.Millisecond), e.store.droppedWrites())
 }
+
+// OpeningDiagnostic reports local encoder evidence for the server log when
+// the opening window fails to arrive. It never waits for FFmpeg to exit.
+func (e *continuousEncoder) OpeningDiagnostic() string {
+	e.mu.Lock()
+	fatal, child := e.fatalErr, e.child
+	e.mu.Unlock()
+	if fatal != nil {
+		return tail(logredact.String(fatal.Error()), 1500)
+	}
+	if child == nil || child.proc == nil {
+		return ""
+	}
+	var diagnostic string
+	for line := range strings.SplitSeq(child.proc.stderr.String(), "\n") {
+		// FFmpeg writes machine-readable progress to the same pipe as errors.
+		line = strings.TrimSpace(line)
+		key, _, kv := strings.Cut(line, "=")
+		if line != "" && (!kv || strings.ContainsAny(key, " \t")) {
+			diagnostic = line
+		}
+	}
+	return tail(logredact.String(diagnostic), 1500)
+}
+
 func (e *continuousEncoder) Close() error {
 	e.closeOnce.Do(func() {
 		e.cancel()

@@ -1,4 +1,11 @@
-import { DomainPage, PageTabBar, Section, pageGutters } from "../../components/layout";
+import {
+  DomainPage,
+  PageTabBar,
+  Section,
+  pageGutters,
+  SettingsViewBar,
+  SettingsViewProvider,
+} from "../../components/layout";
 import { Workspace } from "../../components/workspace";
 import { SaveBar, SaveBarHost } from "../../components/SaveBar";
 import { ConfigSection } from "../../components/ConfigSection";
@@ -13,6 +20,7 @@ import {
   AlertTitle,
   Badge,
   Button,
+  Select,
   cn,
   confirmDialog,
   EmptyState,
@@ -23,8 +31,8 @@ import {
   toast,
 } from "@braedonsaunders/appkit-ui";
 import { Copy, KeyRound, Plus } from "lucide-react";
-import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { Drawer } from "../../components/Drawer";
 import { ErrorPanel, LoadingRows } from "../../components/feedback";
 import { Field, Segmented } from "../../components/fields";
@@ -32,8 +40,9 @@ import { ClusterRecovery } from "./ClusterRecovery";
 import { ClusterSetup } from "./ClusterSetup";
 import { SettingsRow } from "../../components/SettingsRow";
 import { pagedTableLabels } from "../../i18n/appkit-labels";
-import { localized, t, tn } from "../../i18n";
-import { api, errorMessage, uuid } from "../../lib/api";
+import { localized, t, t as translateSetupMessage, tn } from "../../i18n";
+import { api, ApiError, errorMessage, uuid } from "../../lib/api";
+import { databaseApi } from "../../lib/database";
 import { fixed, formatDateTime, parseTime, relativeTime } from "../../lib/format";
 import { useAsync, useInterval, type AsyncState } from "../../lib/hooks";
 import type {
@@ -253,17 +262,38 @@ function copyToken(text: string) {
  * start; on a cluster node, the nodes, their health and the join tokens.
  */
 export function ClusterOverview() {
+  return (
+    <SettingsViewProvider>
+      <ClusterOverviewBody />
+    </SettingsViewProvider>
+  );
+}
+
+function ClusterOverviewBody() {
   const status = useAsync((signal) => api.clusterStatus(signal), []);
   const clustered = isClustered(status.data);
   const [params, setParams] = useSearchParams();
   const tab = ["nodes", "recovery", "tokens"].includes(params.get("tab") ?? "")
     ? params.get("tab")!
     : "overview";
-  const setTab = (next: string) => setParams({ tab: next });
+  const setTab = (next: string) =>
+    setParams((previous) => {
+      const params = new URLSearchParams(previous);
+      params.set("tab", next);
+      params.delete("node");
+      params.delete("area");
+      return params;
+    });
   const [, tick] = useState(0);
   useInterval(() => tick((n) => n + 1), 1000);
   const [addingNode, setAddingNode] = useState(false);
   const setup = useAsync((signal) => api.clusterSetupStatus(signal), []);
+  const reloadStatus = status.reload;
+  const reloadSetup = setup.reload;
+  const refreshSetup = useCallback(() => {
+    void reloadStatus();
+    void reloadSetup();
+  }, [reloadStatus, reloadSetup]);
   const settings = useAsync(
     async (signal) => (clustered ? api.clusterSettings(signal) : null),
     [clustered],
@@ -271,6 +301,7 @@ export function ClusterOverview() {
   useInterval(() => {
     void status.reload();
     if (clustered) void settings.reload();
+    else void setup.reload();
   }, CLUSTER_POLL_MS);
 
   if (status.error && !status.data)
@@ -279,15 +310,24 @@ export function ClusterOverview() {
   if (!s) return <LoadingRows rows={3} />;
   if (!clustered)
     return (
-      <DomainPage title={t("Cluster")} base="/cluster">
+      <DomainPage
+        title={t("Cluster")}
+        base="/cluster"
+        actions={
+          <Button asChild variant="outline" size="sm">
+            <a href={CLUSTER_DOCS} target="_blank" rel="noreferrer">
+              {t("Read the cluster guide")}
+            </a>
+          </Button>
+        }
+      >
         <Standalone
           status={s}
           available={setup.data?.available ?? false}
+          canPromote={setup.data?.canPromote ?? false}
+          onAdd={setAddingNode}
           message={setup.data?.state === "failed" ? setup.data.message : undefined}
-          onComplete={() => {
-            void status.reload();
-            void setup.reload();
-          }}
+          onComplete={refreshSetup}
         />
       </DomainPage>
     );
@@ -297,17 +337,20 @@ export function ClusterOverview() {
     <Workspace
       title={t("Cluster")}
       tabs={
-        <PageTabBar
-          ariaLabel={t("Cluster")}
-          active={tab}
-          onSelect={(key) => setTab(key as typeof tab)}
-          tabs={[
-            { key: "overview", label: t("Overview") },
-            { key: "nodes", label: t("Nodes") },
-            { key: "recovery", label: t("Recovery history") },
-            { key: "tokens", label: t("Join tokens") },
-          ]}
-        />
+        <>
+          <PageTabBar
+            ariaLabel={t("Cluster")}
+            active={tab}
+            onSelect={(key) => setTab(key as typeof tab)}
+            tabs={[
+              { key: "overview", label: t("Overview") },
+              { key: "nodes", label: t("Nodes") },
+              { key: "recovery", label: t("Recovery history") },
+              { key: "tokens", label: t("Join tokens") },
+            ]}
+          />
+          <SettingsViewBar inline />
+        </>
       }
     >
       <div
@@ -321,7 +364,7 @@ export function ClusterOverview() {
         ) : tab === "recovery" ? (
           <ClusterRecovery status={s} />
         ) : (
-          <div className="min-h-0 flex-1 space-y-4 overflow-auto">
+          <div className="app-scroll min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
             {tab === "nodes" ? (
               <>
                 <Nodes
@@ -379,6 +422,77 @@ export function clusterNodeHealth(
     : "unknown";
 }
 
+/** Where a node's problem is fixed: a section of its Manage drawer. */
+export type NodeArea = "status" | "settings" | "roles";
+
+const NODE_AREAS: NodeArea[] = ["status", "settings", "roles"];
+
+/** Opens the node's Manage drawer on the Nodes tab, scrolled to the area. */
+export function nodeHref(n: ClusterNode, area: NodeArea = "status"): string {
+  return `/cluster?${new URLSearchParams({ tab: "nodes", node: n.id, area })}`;
+}
+
+const IDENTITY_REASONS = [
+  "invalid_roles",
+  "cluster_mismatch",
+  "boot_mismatch",
+  "mounted_identity_changed",
+];
+
+/**
+ * One Health panel row per node. An offline node is a failure, not an
+ * unknown: the database says it stopped checking in.
+ */
+export function nodeHealthItem(
+  n: ClusterNode,
+  cached: boolean,
+  level: ReturnType<typeof clusterNodeHealth>,
+  now = Date.now(),
+): HealthItem {
+  const base = { id: "remote" as const, key: `node:${n.id}`, label: nodeName(n), details: [] };
+  if (cached) return { ...base, level: "unknown", summary: t("Stale status"), href: nodeHref(n) };
+  if (!nodeStatusFresh(n, now)) {
+    const seen = parseTime(n.lastSeen);
+    return {
+      ...base,
+      level: "error",
+      statusLabel: t("Offline"),
+      summary: seen
+        ? `${t("Offline")} · ${t("Last seen {when}", { when: relativeTime(seen, new Date(now)) })}`
+        : t("Offline"),
+      href: nodeHref(n, "status"),
+    };
+  }
+  const reason = n.caps?.diagnostics?.readinessReason;
+  if (level === "error")
+    return {
+      ...base,
+      level: "error",
+      summary: reason ? readinessReason(reason) : t("Runtime unavailable"),
+      href: nodeHref(n, reason && IDENTITY_REASONS.includes(reason) ? "roles" : "status"),
+    };
+  if (n.draining)
+    return {
+      ...base,
+      level: "warn",
+      summary: t("Not taking new streams"),
+      href: nodeHref(n, "settings"),
+    };
+  if (reason && level === "warn")
+    return {
+      ...base,
+      level,
+      summary: readinessReason(reason),
+      href: nodeHref(n, IDENTITY_REASONS.includes(reason) ? "roles" : "status"),
+    };
+  return {
+    ...base,
+    level,
+    summary: level === "ok" ? t("Healthy") : t("Playback readiness is not reported."),
+    href: nodeHref(n, "status"),
+  };
+}
+
 function FleetOverview({ status: s, cached }: { status: ClusterStatus; cached: boolean }) {
   const [panel, setPanel] = useState("nodes");
   const nodes = sortNodes(s.nodes ?? []);
@@ -396,6 +510,7 @@ function FleetOverview({ status: s, cached }: { status: ClusterStatus; cached: b
     },
     {
       id: "remote",
+      key: "bus",
       label: t("Event bus"),
       level: !fresh
         ? "unknown"
@@ -408,8 +523,10 @@ function FleetOverview({ status: s, cached }: { status: ClusterStatus; cached: b
       details: [],
       href: "/cluster",
     },
-    ...clusterWarnings(s).map((summary): HealthItem => ({
+    ...nodes.map((n) => nodeHealthItem(n, cached, healthOf(n))),
+    ...clusterWarnings(s).map((summary, i): HealthItem => ({
       id: "storage",
+      key: `warning:${i}`,
       label: t("Needs attention"),
       level: "warn",
       summary,
@@ -584,40 +701,118 @@ function FleetOverview({ status: s, cached }: { status: ClusterStatus; cached: b
 function Standalone({
   status,
   available,
+  canPromote,
+  onAdd,
   message,
   onComplete,
 }: {
   status: ClusterStatus;
   available: boolean;
+  canPromote: boolean;
+  onAdd: (active: boolean) => void;
   message?: string;
   onComplete: () => void;
 }) {
+  const postgres = status.engine === "postgres";
+  const [open, setOpen] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const [error, setError] = useState("");
+  useInterval(
+    () => {
+      void databaseApi.status().then(
+        ({ move }) => {
+          if (move.kind !== "promote") return;
+          if (move.state === "complete") {
+            setWaiting(false);
+            setOpen(false);
+            onComplete();
+          } else if (move.state === "failed") {
+            setWaiting(false);
+            onAdd(false);
+            setError(move.message ?? "");
+          }
+        },
+        () => undefined,
+      );
+    },
+    waiting ? 1200 : null,
+  );
+
+  const promote = async () => {
+    setWaiting(true);
+    setError("");
+    onAdd(true);
+    try {
+      await databaseApi.promote();
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 0 || err.status === 503)) return;
+      setError(errorMessage(err));
+      setWaiting(false);
+      onAdd(false);
+    }
+  };
+
   return (
     <>
       {message ? (
         <Alert variant="destructive" role="alert">
           <AlertTitle>{t("Cluster setup needs attention")}</AlertTitle>
-          <AlertDescription>{message}</AlertDescription>
+          <AlertDescription>{translateSetupMessage(message)}</AlertDescription>
         </Alert>
       ) : null}
       <SettingsSection title={t("This server")}>
         <SettingsRow
           title={t("Role")}
-          control={<Badge variant="secondary">{t("Standalone (SQLite)")}</Badge>}
+          control={
+            <Badge variant="secondary">
+              {postgres ? t("Standalone (PostgreSQL)") : t("Standalone (SQLite)")}
+            </Badge>
+          }
         />
         {status.self?.version ? (
           <SettingsRow title={t("Version")} description={status.self.version} />
         ) : null}
       </SettingsSection>
-      <ClusterSetup available={available} onComplete={onComplete} />
-      <a
-        className="text-sm text-fg-muted underline"
-        href={CLUSTER_DOCS}
-        target="_blank"
-        rel="noreferrer"
-      >
-        {t("Read the cluster guide")}
-      </a>
+      <ClusterSetup
+        available={available}
+        onComplete={onComplete}
+        existingDatabase={
+          postgres
+            ? {
+                canPromote,
+                onAdd: () => {
+                  setError("");
+                  setOpen(true);
+                },
+              }
+            : undefined
+        }
+      />
+      {open && (
+        <Drawer
+          open
+          onClose={() => setOpen(false)}
+          title={t("Add another machine")}
+          footer={
+            !waiting && <Button onClick={() => void promote()}>{t("Enable clustering")}</Button>
+          }
+        >
+          <div className="space-y-4">
+            {error && (
+              <Alert variant="destructive" role="alert">
+                <AlertDescription>{t(error)}</AlertDescription>
+              </Alert>
+            )}
+            <p className="text-sm text-fg-muted">
+              {waiting
+                ? t("Waiting for Ether to reconnect…")
+                : t(
+                    "Ether will back up this server and restart. Then you can create a join token for the other machine.",
+                  )}
+            </p>
+          </div>
+        </Drawer>
+      )}
     </>
   );
 }
@@ -646,25 +841,43 @@ function Nodes({
   onChanged: () => void;
   onAdd: () => void;
 }) {
-  const [manage, setManage] = useState<ClusterNode | null>(null);
+  const [params, setParams] = useSearchParams();
   const nodes = sortNodes(status.nodes ?? []);
+  // A Health panel link (?node=…&area=…) opens that node's drawer at the problem.
+  const linked = nodes.find((n) => n.id === params.get("node")) ?? null;
+  const area = NODE_AREAS.find((a) => a === params.get("area"));
+  const [picked, setPicked] = useState<ClusterNode | null>(null);
+  const manage = picked ?? linked;
+  const setManage = (n: ClusterNode | null) => {
+    setPicked(n);
+    if (!n && params.has("node")) {
+      const next = new URLSearchParams(params);
+      next.delete("node");
+      next.delete("area");
+      setParams(next, { replace: true });
+    }
+  };
+  const nodeHref = (node: ClusterNode) => {
+    const next = new URLSearchParams(params);
+    next.set("tab", "nodes");
+    next.set("node", node.id);
+    next.delete("area");
+    return `?${next}`;
+  };
   return (
-    <Section
-      title={t("Nodes")}
-      actions={
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={onAdd}>
-            <Plus size={14} /> {t("Add node")}
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setManage(status.self)}>
-            {t("Manage this node")}
-          </Button>
-        </div>
-      }
-    >
-      <div className="max-sm:[&_thead]:hidden max-sm:[&_tr]:grid max-sm:[&_tr]:grid-cols-2 max-sm:[&_td]:whitespace-normal max-sm:[&_td:first-child]:col-span-2 max-sm:[&_td]:text-left">
+    <section aria-label={t("Nodes")} className="min-w-0 space-y-4">
+      <div className="flex items-center justify-end gap-2">
+        <Button size="sm" onClick={onAdd}>
+          <Plus size={14} /> {t("Add node")}
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setManage(status.self)}>
+          {t("Manage this node")}
+        </Button>
+      </div>
+      <div className="min-w-0 [&_td]:[overflow-wrap:anywhere] max-sm:[&_thead]:hidden max-sm:[&_tr]:grid max-sm:[&_tr]:grid-cols-2 max-sm:[&_td]:whitespace-normal max-sm:[&_td:first-child]:col-span-2 max-sm:[&_td]:text-left">
         <PagedTable<ClusterNode>
           rows={nodes}
+          onRowClick={setManage}
           rowKey={(n) => n.id}
           pageSize={25}
           searchable={nodes.length > 8}
@@ -683,7 +896,16 @@ function Nodes({
               cell: (n) => (
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="break-words font-medium text-fg">{nodeName(n)}</span>
+                    <Link
+                      to={nodeHref(n)}
+                      className="min-w-0 break-words font-medium text-fg hover:underline"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setPicked(null);
+                      }}
+                    >
+                      {nodeName(n)}
+                    </Link>
                     {n.leader ? <Badge variant="info">{t("Leader")}</Badge> : null}
                     {n.id === status.self?.id ? (
                       <Badge variant="outline">{t("This node")}</Badge>
@@ -748,15 +970,6 @@ function Nodes({
               ),
             },
             {
-              key: "manage",
-              header: "",
-              cell: (n) => (
-                <Button size="sm" variant="outline" onClick={() => setManage(n)}>
-                  {t("Manage")}
-                </Button>
-              ),
-            },
-            {
               key: "ip",
               header: t("Source address"),
               cell: (n) => (
@@ -779,11 +992,12 @@ function Nodes({
           status={status}
           node={status.nodes?.find((n) => n.id === manage.id) ?? manage}
           cached={cached}
+          area={picked ? undefined : area}
           onClose={() => setManage(null)}
           onChanged={onChanged}
         />
       ) : null}
-    </Section>
+    </section>
   );
 }
 
@@ -791,16 +1005,32 @@ function NodeDrawer({
   status,
   node,
   cached,
+  area,
   onClose,
   onChanged,
 }: {
   status: ClusterStatus;
   node: ClusterNode;
   cached: boolean;
+  area?: NodeArea;
   onClose: () => void;
   onChanged: () => void;
 }) {
   const [footer, setFooter] = useState<HTMLDivElement | null>(null);
+  const scrolled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!area) return;
+    const target = `${node.id}:${area}`;
+    if (scrolled.current === target) return;
+    scrolled.current = target;
+    // Wait a frame so the drawer's body is laid out before scrolling.
+    const frame = requestAnimationFrame(() =>
+      document
+        .getElementById(`cluster-node-${area}`)
+        ?.scrollIntoView({ block: "start", behavior: "smooth" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [node.id, area]);
   return (
     <Drawer
       open
@@ -811,20 +1041,27 @@ function NodeDrawer({
     >
       <SaveBarHost drawerFooter={{ target: footer, onClose }}>
         <div className="space-y-5">
-          <NodeCapacity node={node} cached={cached} />
-          <SettingsSection title={t("Configured roles")}>
-            <SettingsRow title={nodeRoles(node).join(", ")} />
-          </SettingsSection>
+          <div id="cluster-node-status" className="scroll-mt-4 space-y-3">
+            <NodePlainStatus status={status} node={node} cached={cached} />
+            <NodeCapacity node={node} cached={cached} />
+          </div>
+          <div id="cluster-node-roles" className="scroll-mt-4">
+            <SettingsSection title={t("Configured roles")}>
+              <SettingsRow title={nodeRoles(node).join(", ")} />
+            </SettingsSection>
+          </div>
           <p className="text-xs text-fg-muted">
             {t("Last seen {when}", { when: formatDateTime(node.lastSeen) })}
           </p>
           <RuntimeObservation status={status} node={node} cached={cached} />
-          <NodeControls
-            node={node}
-            local={status.self?.id === node.id}
-            cached={cached}
-            onChanged={onChanged}
-          />
+          <div id="cluster-node-settings" className="scroll-mt-4">
+            <NodeControls
+              node={node}
+              local={status.self?.id === node.id}
+              cached={cached}
+              onChanged={onChanged}
+            />
+          </div>
           <RolePlan status={status} node={node} />
           {managerURL(node) ? (
             <a
@@ -1081,8 +1318,9 @@ function RolePlan({ status, node }: { status: ClusterStatus; node: ClusterNode }
           </details>
         ) : null}
         <Field label={t("Role")}>
-          <select
-            className="w-full rounded-lg border border-border bg-surface p-2"
+          <Select
+            sheetTitle={t("Role")}
+            aria-label={t("Role")}
             disabled={!!phase}
             value={role}
             onChange={(e) => setRole(e.target.value)}
@@ -1092,7 +1330,7 @@ function RolePlan({ status, node }: { status: ClusterStatus; node: ClusterNode }
             <option value="source">{t("Source")}</option>
             <option value="transcode">{t("Transcoding")}</option>
             <option value="delivery">{t("Delivery")}</option>
-          </select>
+          </Select>
         </Field>
         <Button variant="outline" onClick={() => setImpact(!impact)}>
           {t("Review impact")}
