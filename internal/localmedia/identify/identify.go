@@ -12,7 +12,10 @@
 package identify
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -86,16 +89,69 @@ func (i *IDs) merge(o IDs) {
 	}
 }
 
-// ArrInfo is the identity Sonarr/Radarr assert for a file they manage.
-// It is authoritative: the file is not parsed for identity, never
-// searched, and never Needs a look.
+// EpisodeCoordinate keeps the season attached to its episode number.
+type EpisodeCoordinate struct {
+	Season  int
+	Episode int
+}
+
+// ArrInfo is the identity Sonarr/Radarr assert for a managed file.
 type ArrInfo struct {
-	IDs      IDs
-	Kind     string // "movie" or "episode"
-	Season   int
-	Episodes []int
-	Absolute []int
-	AirDate  string // YYYY-MM-DD
+	IDs         IDs
+	Kind        string // "movie" or "episode"
+	Coordinates []EpisodeCoordinate
+	Season      int   // for callers supplying a single season
+	Episodes    []int // for callers supplying a single season
+	Absolute    []int
+	AirDate     string // YYYY-MM-DD
+}
+
+type arrAssignment struct {
+	IDs         IDs
+	Kind        string
+	Coordinates []EpisodeCoordinate
+	Season      int
+	Absolute    []int
+	AirDate     string
+}
+
+func (a ArrInfo) assignment() arrAssignment {
+	coords := slices.Clone(a.Coordinates)
+	if len(coords) == 0 {
+		for _, episode := range a.Episodes {
+			coords = append(coords, EpisodeCoordinate{Season: a.Season, Episode: episode})
+		}
+	}
+	coords = slices.DeleteFunc(coords, func(ep EpisodeCoordinate) bool {
+		return ep.Season < 0 || ep.Episode <= 0
+	})
+	slices.SortFunc(coords, func(a, b EpisodeCoordinate) int {
+		if a.Season != b.Season {
+			return cmp.Compare(a.Season, b.Season)
+		}
+		return cmp.Compare(a.Episode, b.Episode)
+	})
+	coords = slices.Compact(coords)
+	season := a.Season
+	if len(coords) > 0 {
+		season = 0
+	} else {
+		coords = nil
+	}
+	ids := a.IDs
+	ids.IMDB = strings.TrimSpace(ids.IMDB)
+	return arrAssignment{IDs: ids, Kind: a.Kind, Coordinates: coords, Season: season, Absolute: a.Absolute, AirDate: a.AirDate}
+}
+
+func (a arrAssignment) evidence() string {
+	// All fields are plain strings, integers or slices of those types.
+	data, _ := json.Marshal(a)
+	return string(data)
+}
+
+// Evidence is the normalized assignment stored with the file's match.
+func (a ArrInfo) Evidence() string {
+	return a.assignment().evidence()
 }
 
 // Candidate is one possible identity, best first in a Proposal.
@@ -130,6 +186,12 @@ func (f SearcherFunc) Search(ctx context.Context, query string, year int, kind s
 
 // Options carries the callbacks and per-file facts Identify needs.
 type Options struct {
+	// RefreshMatch decides whether to resolve title evidence after collecting
+	// companions. Nil resolves every item, as in a folder preview.
+	RefreshMatch func(rel, evidence, arrEvidence string) bool
+	// OnMatchError allows scans to store companions and retry title resolution.
+	// A nil callback preserves Identify's usual error behavior.
+	OnMatchError func(rel string, err error)
 	// Arr maps a normalised relpath to its Arr-asserted identity.
 	Arr map[string]ArrInfo
 	// ReadNFO returns the text of an .nfo entry by relpath.
@@ -167,14 +229,18 @@ const (
 
 // Proposal is the identification of one video, disc, or stacked set.
 type Proposal struct {
-	RelPath    string
-	Kind       string // KindMovie, KindEpisode, KindExtra, KindPersonal
-	Title      string // parsed title (show title for episodes)
-	Year       int
-	Candidates []Candidate // best first, at most 3
-	Confidence float64     // 0..1
-	NeedsLook  bool
-	Source     string // "arr", "tag", "nfo", "parse+search", "none"
+	RelPath        string
+	Kind           string // KindMovie, KindEpisode, KindExtra, KindPersonal
+	Title          string // parsed title (show title for episodes)
+	Year           int
+	Candidates     []Candidate // best first, at most 3
+	Confidence     float64     // 0..1
+	NeedsLook      bool
+	Source         string // "arr", "tag", "nfo", "parse+search", "none"
+	ArrEvidence    string
+	MatchEvidence  string
+	CompanionsOnly bool
+	RetryMatch     bool
 
 	Season   int // -1 when not an episode or unknown
 	Episodes []int

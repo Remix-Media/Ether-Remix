@@ -37,6 +37,7 @@ func TestStaleSearchOutageAndRecovery(t *testing.T) {
 	if err != nil || len(fresh) != 1 {
 		t.Fatal(fresh, err)
 	}
+	waitSearchCache(t, c.cacheWriter)
 	now = now.Add(2 * time.Hour)
 	c = New(cfg, db, opts) // persisted across restart
 	b.err = core.ErrSourceUnavailable

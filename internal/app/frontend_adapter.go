@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -194,15 +195,18 @@ func (a *App) adapterStreamURLOptions(issuer *frontendadapter.TicketIssuer) func
 		if err != nil {
 			return "", err
 		}
-		u, err := issuer.StreamURL(frontendadapter.StreamGrant{
-			ViewerID:  viewerID,
-			ItemID:    ref.String(),
-			Adapter:   pluginID,
-			PartIndex: opts.PartIndex,
-			Source:    opts.Source,
-			Fallback:  opts.Fallback,
-			Wait:      frontendadapter.DownloadWait(opts.Wait),
-		})
+		adapterKey, _ := plugins.AdapterKeyFromContext(ctx)
+		grant := frontendadapter.StreamGrant{
+			ViewerID:   viewerID,
+			ItemID:     ref.String(),
+			Adapter:    pluginID,
+			AdapterKey: adapterKey,
+			PartIndex:  opts.PartIndex,
+			Source:     opts.Source,
+			Fallback:   opts.Fallback,
+			Wait:       frontendadapter.DownloadWait(opts.Wait),
+		}
+		u, err := a.adapterTicketURL(issuer, grant)
 		if err != nil || !opts.Absolute {
 			return u, err
 		}
@@ -211,6 +215,20 @@ func (a *App) adapterStreamURLOptions(issuer *frontendadapter.TicketIssuer) func
 		}
 		return u, nil
 	}
+}
+
+func (a *App) adapterTicketURL(issuer *frontendadapter.TicketIssuer, grant frontendadapter.StreamGrant) (string, error) {
+	if grant.AdapterKey != "" && a.pluginsRT.adapterCtrl != nil {
+		id := frontendadapter.AdapterID(grant.Adapter, grant.AdapterKey)
+		if mount := a.pluginsRT.adapterCtrl.MountPath(id); mount != "" {
+			token, err := issuer.Issue(grant)
+			if err != nil {
+				return "", err
+			}
+			return (&url.URL{Path: mount + frontendadapter.AdapterMediaPath + token}).EscapedPath(), nil
+		}
+	}
+	return issuer.StreamURL(grant)
 }
 
 // adapterStreamOrigin resolves the origin ("scheme://host[:port][/prefix]") for
@@ -311,7 +329,8 @@ func (a *App) viewerHasPluginContentFilter(viewer *core.User) bool {
 		return true
 	}
 	p := a.safety.ForUser(viewer)
-	return len(p.BlockedGenres) > 0 || len(p.BlockedKeywords) > 0
+	// Plugin items carry no owner tags, so an allow-only tag list hides them.
+	return len(p.BlockedGenres) > 0 || len(p.BlockedKeywords) > 0 || len(p.AllowedTags) > 0
 }
 
 func (a *App) adapterKindLibrary(ctx context.Context, pluginID string, viewerID int64, kindKey string) (*core.User, core.Library, bool, error) {
@@ -348,43 +367,46 @@ func (a *App) adapterKindVisible() func(ctx context.Context, pluginID string, vi
 		if err != nil || !ok {
 			return []string{}, err
 		}
-		items := a.pluginsRT.pluginitems
-		visible, err := items.FilterVisibleIDs(ctx, pluginID, kindKey, lib, ids)
-		if err != nil || len(visible) == 0 {
-			return visible, err
-		}
-		if !a.viewerHasPluginContentFilter(viewer) {
-			return visible, nil
-		}
-		rec, err := items.GetKindByLibrary(ctx, lib.ID)
-		if err != nil {
-			return nil, err
-		}
-		loaded, err := items.KindItemsByID(ctx, pluginID, kindKey, visible)
-		if err != nil {
-			return nil, err
-		}
-		allowed := make(map[string]bool, len(loaded))
-		for _, it := range loaded {
-			t := pluginitems.Project(it, rec.Decl, lib.Present)
-			if a.safety.PolicyAllowed(viewer, &t) {
-				allowed[it.ID] = true
-			}
-		}
-		out := make([]string, 0, len(allowed))
-		for _, id := range visible {
-			if allowed[id] {
-				out = append(out, id)
-			}
-		}
-		return out, nil
+		return a.adapterKindVisibleIDs(ctx, pluginID, kindKey, viewer, lib, ids)
 	}
+}
+
+func (a *App) adapterKindVisibleIDs(ctx context.Context, pluginID, kindKey string, viewer *core.User, lib core.Library, ids []string) ([]string, error) {
+	items := a.pluginsRT.pluginitems
+	visible, err := items.FilterVisibleIDs(ctx, pluginID, kindKey, lib, ids)
+	if err != nil || len(visible) == 0 {
+		return visible, err
+	}
+	if !a.viewerHasPluginContentFilter(viewer) {
+		return visible, nil
+	}
+	rec, err := items.GetKindByLibrary(ctx, lib.ID)
+	if err != nil {
+		return nil, err
+	}
+	loaded, err := items.KindItemsByID(ctx, pluginID, kindKey, visible)
+	if err != nil {
+		return nil, err
+	}
+	allowed := make(map[string]bool, len(loaded))
+	for _, it := range loaded {
+		t := pluginitems.Project(it, rec.Decl, lib.Present)
+		if a.safety.PolicyAllowed(viewer, &t) {
+			allowed[it.ID] = true
+		}
+	}
+	out := make([]string, 0, len(allowed))
+	for _, id := range visible {
+		if allowed[id] {
+			out = append(out, id)
+		}
+	}
+	return out, nil
 }
 
 // adapterKindExpand backs kinds.expand: a frontend-adapter viewer opening a
 // container they may see fills it the way opening it in an Ether app does.
 func (a *App) adapterKindExpand() func(ctx context.Context, pluginID string, viewerID int64, kindKey, parentID string) (bool, error) {
-	visible := a.adapterKindVisible()
 	return func(ctx context.Context, pluginID string, viewerID int64, kindKey, parentID string) (bool, error) {
 		viewer, lib, ok, err := a.adapterKindLibrary(ctx, pluginID, viewerID, kindKey)
 		if err != nil {
@@ -396,7 +418,7 @@ func (a *App) adapterKindExpand() func(ctx context.Context, pluginID string, vie
 		if a.pluginsRT.kindCatalog == nil {
 			return false, plugins.ErrUnavailable
 		}
-		ids, err := visible(ctx, pluginID, viewerID, kindKey, []string{parentID})
+		ids, err := a.adapterKindVisibleIDs(ctx, pluginID, kindKey, viewer, lib, []string{parentID})
 		if err != nil {
 			return false, err
 		}
@@ -612,9 +634,8 @@ func (a *App) mountAdapterMedia(mux *http.ServeMux) {
 	mux.Handle(frontendadapter.KindMediaPath, h)
 }
 
-// adapterMediaHandler builds the /ether/v1/kind-media/{ticket} endpoint. It
-// returns nil when the kind resolver is unavailable, so the route stays
-// unmounted.
+// adapterMediaHandler builds the shared media handler. It returns nil when
+// the kind resolver is unavailable.
 func (a *App) adapterMediaHandler() *frontendadapter.MediaHandler {
 	if a.pluginsRT == nil || a.pluginsRT.kindResolver == nil || a.pluginsRT.pluginitems == nil {
 		return nil
@@ -696,7 +717,7 @@ var errAdapterUnknownSize = errors.New("adapter ticket source has unknown size")
 
 // prepareAdapterTicket shares playback's source generations and range recovery
 // for playable media. The ticket remains the credential on every request.
-func (a *App) prepareAdapterTicket(ctx context.Context, viewer *core.Viewer, grant frontendadapter.StreamGrant, token string, accept []string) (http.Handler, error) {
+func (a *App) prepareAdapterTicket(ctx context.Context, viewer *core.Viewer, grant frontendadapter.StreamGrant, token string, accept []string) (*frontendadapter.PreparedTicket, error) {
 	ctx = core.WithCatalogViewer(ctx, viewer)
 	if a.playback == nil || a.pluginsRT.kindCatalog == nil {
 		return nil, nil
@@ -766,11 +787,12 @@ func (a *App) prepareAdapterTicket(ctx context.Context, viewer *core.Viewer, gra
 	return play, err
 }
 
-func (a *App) prepareAdapterTicketRange(ctx context.Context, viewer *core.Viewer, adapter, token string, part int, accept []string, in core.KindInput) (http.Handler, error) {
+func (a *App) prepareAdapterTicketRange(ctx context.Context, viewer *core.Viewer, adapter, token string, part int, accept []string, in core.KindInput) (*frontendadapter.PreparedTicket, error) {
 	// Keep part and Accept variants isolated. Never put the bearer token in
 	// playback IDs, logs, or Activity.
-	scope := fmt.Sprintf("%s/%d/%s", token, part, strings.Join(accept, ","))
-	client := fmt.Sprintf("adapter-ticket/%x", sha256.Sum256([]byte(scope)))
+	clientPrefix := frontendadapter.TicketPlaybackClientPrefix(token)
+	scope := fmt.Sprintf("%d/%s", part, strings.Join(accept, ","))
+	client := fmt.Sprintf("%s%x", clientPrefix, sha256.Sum256([]byte(scope)))
 	caps := core.ClientCaps{Protocol: core.Protocol("plugin:" + adapter), ClientID: client, Product: adapter}
 	ps, ok := a.playback.SessionForSurfaceClient(string(caps.Protocol), viewer.ID, client, in.Title.Key)
 	if !ok {
@@ -780,9 +802,14 @@ func (a *App) prepareAdapterTicketRange(ctx context.Context, viewer *core.Viewer
 			return nil, err
 		}
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		a.playback.ServeRange(w, r, ps.ID)
-	}), nil
+	return &frontendadapter.PreparedTicket{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			a.playback.ServeRange(w, r, ps.ID)
+		}),
+		Live: func() bool {
+			return a.playback.HasLiveSessionWithClientPrefix(clientPrefix)
+		},
+	}, nil
 }
 
 // adapterRegistry keeps listener ownership and registry ownership in step during
@@ -978,6 +1005,16 @@ func (r *adapterBlobReader) Close() error {
 	err := r.source.Close()
 	r.cancel()
 	return err
+}
+
+// ServeAdapterTicket handles the Ether-owned ticket path on an adapter mount.
+func (m adapterManager) ServeAdapterTicket(w http.ResponseWriter, r *http.Request, prefix, pluginID, adapterKey string) {
+	h := m.app.adapterMediaHandler()
+	if h == nil {
+		http.NotFound(w, r)
+		return
+	}
+	h.ServeTicket(w, r, prefix, pluginID, adapterKey)
 }
 
 // ServeFrontendMedia serves a FrontendMedia descriptor: one of the plugin's

@@ -2,6 +2,7 @@ package localmedia
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 
@@ -53,6 +54,26 @@ func NewProbe(info core.MediaInfo) Probe {
 		}
 	}
 	return p
+}
+
+// probeResolution records the first video stream's nominal tier.
+func probeResolution(raw string) int {
+	p, ok := ParseProbe(raw)
+	if !ok {
+		return 0
+	}
+	v := p.Info.Video()
+	if v == nil {
+		return 0
+	}
+	switch {
+	case v.Width >= 7680 || v.Height >= 4320:
+		return 4320
+	case v.Width == 2048 && v.Height == 858, v.Width == 2560 && v.Height == 1376:
+		return 1440
+	default:
+		return core.ResolutionTier(v.Width, v.Height)
+	}
 }
 
 // Marshal renders the probe for SetProbe.
@@ -133,8 +154,8 @@ func (p Probe) ApplyTo(info *core.ReleaseInfo) {
 		return
 	}
 	if v := p.Info.Video(); v != nil {
-		if v.Height > 0 {
-			info.Height = v.Height
+		if tier := core.ResolutionTier(v.Width, v.Height); tier > 0 {
+			info.Height = tier
 		}
 		if v.Codec != "" {
 			info.VideoCodec = v.Codec
@@ -238,6 +259,14 @@ func (s *Service) FileProbe(ctx context.Context, fileID int64) (Probe, bool, err
 // MediaInfoOf returns a file's probed MediaInfo for frontend media
 // info, ok=false when the file has not been probed.
 func (s *Service) MediaInfoOf(ctx context.Context, fileID int64) (core.MediaInfo, bool, error) {
+	stack, err := s.stackManifest(ctx, fileID)
+	if err != nil {
+		return core.MediaInfo{}, false, err
+	}
+	if len(stack.members) > 0 {
+		info, ok := stack.mediaInfo()
+		return info, ok, nil
+	}
 	f, err := s.GetFile(ctx, fileID)
 	if err != nil {
 		return core.MediaInfo{}, false, err
@@ -246,12 +275,14 @@ func (s *Service) MediaInfoOf(ctx context.Context, fileID int64) (core.MediaInfo
 	if !ok {
 		return core.MediaInfo{}, false, nil
 	}
-	return p.ClientMediaInfo(f.Size), true, nil
+	info := p.ClientMediaInfo(f.Size)
+	info.UnmappedEpisodeTimeline = len(f.Episodes) > 1
+	return info, true, nil
 }
 
 // ReleaseMediaInfo returns the stored MediaInfo for a native local-file
 // release ("local-file:<id>"), ok=false when rel is not a local file or has no
-// stored probe. One primary-key read, zero ffprobe calls.
+// stored probe. Reads indexed metadata only.
 func (s *Service) ReleaseMediaInfo(ctx context.Context, rel core.Release) (core.MediaInfo, bool) {
 	if s == nil {
 		return core.MediaInfo{}, false
@@ -286,18 +317,44 @@ func (s *Service) FilesNeedingProbe(ctx context.Context, rootID int64, limit int
 	if limit <= 0 || limit > 2000 {
 		limit = 500
 	}
+	return s.filesNeedingProbe(ctx, rootID, 0, limit, false, "")
+}
+
+func probeCandidateFilter(rootID int64, retryFailed bool, retryDir string) (string, []any) {
 	// Ignored files are skipped, except stacked parts (they are
 	// stored ignored) whose durations the release needs. The probe
 	// filter lives in SQL (with LIMIT) so a huge library never
 	// streams its rows to find unprobed files; ParseProbe below is
 	// the final guard. The version prefix mirrors Probe.Marshal.
-	rows, err := s.db.QueryContext(ctx, `SELECT `+fileCols+` FROM local_files f
+	q := ` FROM local_files f
 		WHERE f.root_id=? AND f.missing_since=0 AND f.unreadable=0 AND f.kind IN (?,?)
+		AND f.match_source<>'arr'
 		AND NOT (f.kind=? AND lower(f.relpath) LIKE '%.iso')
 		AND (f.probe IS NULL OR f.probe='' OR substr(f.probe,1,7)<>'{"v":1,')
 		AND (f.match_state<>'ignored' OR EXISTS (SELECT 1 FROM local_file_parts p
-			JOIN local_files o ON o.id=p.file_id WHERE o.root_id=f.root_id AND p.relpath=f.relpath))
-		ORDER BY f.id LIMIT ?`, rootID, int(KindVideo), int(KindDisc), int(KindDisc), limit)
+			JOIN local_files o ON o.id=p.file_id WHERE o.root_id=f.root_id AND p.relpath=f.relpath))`
+	args := []any{rootID, int(KindVideo), int(KindDisc), int(KindDisc)}
+	switch {
+	case !retryFailed:
+		q += ` AND f.probe_failed=0`
+	case retryDir != "":
+		q += ` AND (f.probe_failed=0 OR f.dir=? OR substr(f.dir, 1, length(CAST(? AS TEXT)))=?)`
+		prefix := retryDir + "/"
+		args = append(args, retryDir, prefix, prefix)
+	}
+	return q, args
+}
+
+func (s *Service) countProbeCandidates(ctx context.Context, rootID int64, retryFailed bool, retryDir string) (int, error) {
+	filter, args := probeCandidateFilter(rootID, retryFailed, retryDir)
+	var total int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*)`+filter, args...).Scan(&total)
+	return total, err
+}
+
+func (s *Service) filesNeedingProbe(ctx context.Context, rootID, after int64, limit int, retryFailed bool, retryDir string) ([]File, error) {
+	filter, args := probeCandidateFilter(rootID, retryFailed, retryDir)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+fileCols+filter+` AND f.id>? ORDER BY f.id LIMIT ?`, append(args, after, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -317,4 +374,81 @@ func (s *Service) FilesNeedingProbe(ctx context.Context, rootID int64, limit int
 		}
 	}
 	return out, rows.Err()
+}
+
+// Recheck queued work after a concurrent scan may have changed the file.
+func (s *Service) isProbeCandidate(ctx context.Context, f File, retryFailed bool, retryDir string) (bool, error) {
+	filter, args := probeCandidateFilter(f.RootID, retryFailed, retryDir)
+	var eligible bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+filter+` AND `+probeFileVersion+`)`,
+		append(args, probeVersionArgs(f)...)...).Scan(&eligible)
+	return eligible, err
+}
+
+// Only write a result to the file version that was handed to the prober.
+const probeFileVersion = `id=? AND relpath=? AND disk_relpath=? AND size=? AND mtime=? AND key_volume=? AND key_index=?
+	AND missing_since=0 AND unreadable=0`
+
+func probeVersionArgs(f File) []any {
+	return []any{f.ID, f.RelPath, f.DiskRelPath, f.Size, timeNano(f.ModTime), int64(f.Key.Volume), int64(f.Key.Index)} //nolint:gosec
+}
+
+type probeCompletion struct {
+	attempted      bool
+	storedID       int64
+	failureChanged bool
+}
+
+// persistProbe records either outcome against the snapshot handed to the
+// prober. A result overtaken by a version change or another write is ignored.
+func (s *Service) persistProbe(ctx context.Context, f File, raw json.RawMessage, background bool) (probeCompletion, error) {
+	var set string
+	var args []any
+	failed := raw == nil
+	if failed {
+		if f.probeFailed {
+			return probeCompletion{}, nil
+		}
+		set = "probe_failed=1"
+	} else {
+		set = "probe=?, probe_failed=0, personal_runtime=?, video_resolution=?"
+		args = append(args, string(raw), int64(probeDuration(string(raw))), probeResolution(string(raw)))
+	}
+	args = append(args, s.now().Unix(), f.Probe, b2i(f.probeFailed))
+	args = append(args, probeVersionArgs(f)...)
+	q := `UPDATE local_files SET ` + set + `, updated_at=?
+		WHERE COALESCE(probe,'')=? AND probe_failed=? AND ` + probeFileVersion
+	if background {
+		q += ` AND match_source<>'arr'`
+	}
+	exec := s.db.ExecContext
+	var tx *sql.Tx
+	if scanEpoch(ctx) != 0 {
+		var err error
+		tx, err = s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return probeCompletion{}, err
+		}
+		defer tx.Rollback()
+		if err := s.fenceScan(ctx, tx, f.RootID); err != nil {
+			return probeCompletion{}, err
+		}
+		exec = tx.ExecContext
+	}
+	result, err := exec(ctx, q, args...)
+	if err != nil {
+		return probeCompletion{}, err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && tx != nil {
+		err = tx.Commit()
+	}
+	if err != nil || n == 0 {
+		return probeCompletion{}, err
+	}
+	out := probeCompletion{failureChanged: failed != f.probeFailed}
+	if !failed {
+		out.storedID = f.ID
+	}
+	return out, nil
 }

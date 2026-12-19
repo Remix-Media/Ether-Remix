@@ -8,6 +8,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/braedonsaunders/ether/internal/clusterbus"
+	"golang.org/x/sync/semaphore"
+	"golang.org/x/sync/singleflight"
+
 	"github.com/braedonsaunders/ether/internal/admin"
 	"github.com/braedonsaunders/ether/internal/admins"
 	"github.com/braedonsaunders/ether/internal/arrdownload"
@@ -44,6 +48,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/hoststat"
 	"github.com/braedonsaunders/ether/internal/httpclient"
 	"github.com/braedonsaunders/ether/internal/identity"
+	"github.com/braedonsaunders/ether/internal/lane"
 	"github.com/braedonsaunders/ether/internal/langfeat"
 	"github.com/braedonsaunders/ether/internal/libraries"
 	"github.com/braedonsaunders/ether/internal/libraryfilter"
@@ -183,7 +188,11 @@ type Options struct {
 
 // App is a running Ether server.
 type App struct {
-	catalogueSync    catalogueSyncJobs
+	catalogueSync      catalogueSyncJobs
+	catalogueAdmission *semaphore.Weighted
+
+	badReleaseWake   chan struct{}
+	badReleaseBus    *clusterbus.Invalidator
 	background       appWork
 	proxyAuth        *admin.ProxyAuth
 	adminRoutes      *admin.Handler
@@ -216,6 +225,7 @@ type App struct {
 	prowlarrMu     sync.Mutex
 	apiKeysMu      sync.Mutex
 	apiKeys        *identity.APIKeys
+	prowlarrHealth config.Prowlarr
 	prowlarrState  string
 	prowlarrKept   bool
 	proxyGen       uint64
@@ -225,24 +235,27 @@ type App struct {
 	proxyNamed     bool
 	// seenFamilies records a client family policy once per process. Playback
 	// does not take a write lock to refresh last_seen.
-	seenFamilies  map[string]string
-	familyWrites  sync.WaitGroup
-	familySlots   chan struct{}
-	familyMu      sync.Mutex
-	familyClosed  bool
-	familyPending map[string]bool
-	db            *sql.DB
-	sqliteMonitor *store.SQLiteMonitor
+	seenFamilies       map[frontendFamilyKey]string
+	familyWrites       *store.Outbox[frontendFamilyKey, string]
+	familyMu           sync.Mutex
+	familyClosed       bool
+	homeArtworkWrites  *store.Outbox[core.RatingKey, struct{}]
+	personalHomeWrites *store.Outbox[personalHomeKey, personalHomeWrite]
+	db                 *sql.DB
+	sqliteMonitor      *store.SQLiteMonitor
 	// databaseURL is the cluster database, placed in join tokens
 	// (cluster_settings.go); empty on a standalone server.
 	databaseURL string
+	dbConfig    config.Database
 
 	// cluster is Solo on SQLite and Postgres on a shared database; peers
 	// caches the other nodes' URIs for the plex.tv publisher.
-	cluster      cluster.Cluster
-	peers        *peerSet
-	egress       *egressIP // this node's public address, heartbeated when clustered
-	outboundDial string    // last Usenet dial identity; a change drops warm connections
+	cluster            cluster.Cluster
+	peers              *peerSet
+	plexRegistrarEpoch atomic.Int64
+	remoteCheck        singleflight.Group
+	egress             *egressIP // this node's public address, heartbeated when clustered
+	outboundDial       string    // last Usenet dial identity; a change drops warm connections
 	// clusterFatal receives the error that ended this node's cluster
 	// membership (a duplicate node identity); nil on a standalone server.
 	clusterFatal chan error
@@ -253,6 +266,10 @@ type App struct {
 	// draining is set while this node drains before installing an update
 	// (heartbeated; see rolling.go).
 	draining atomic.Bool
+	// serving is set once the public listener serves requests and cleared
+	// when Run returns. A full server without a deployment file reports
+	// cluster readiness from it (see fullServerDiagnostics).
+	serving atomic.Bool
 
 	tmdb                 *tmdb.Client
 	tvmaze               tvmazeVerification
@@ -291,6 +308,7 @@ type App struct {
 	lang                *langfeat.Service
 	fetcher             *usenet.Fetcher
 	cache               *segcache.Cache
+	cacheEvictionMu     sync.Mutex
 	memoryCache         *ramcache.Cache
 	mediaFiles          *blobcache.Cache
 	cacheConfig         atomic.Pointer[config.Cache]
@@ -378,6 +396,7 @@ type App struct {
 	ebookConfigMu     sync.RWMutex
 	audiobookLocal    *audiobooktts.Local
 	audiobookLocalMu  sync.Mutex
+	ebookSubmitMu     sync.Mutex
 	closeOnce         sync.Once
 	stopPrewarm       context.CancelFunc
 	prewarmDone       chan struct{}
@@ -437,9 +456,13 @@ func (a *App) fixtureClock() func() time.Time {
 
 // newLogStack builds the app logger: base's sink, the in-memory buffer and the
 // per-play sink, all behind one redaction layer.
-func newLogStack(base *slog.Logger, logs *admin.LogBuffer, playLogs *stats.SessionLogSink) *slog.Logger {
+func newLogStack(base *slog.Logger, logs *admin.LogBuffer, playLogs *stats.SessionLogSink, support ...*diagnostics.Recorder) *slog.Logger {
 	return slog.New(logredact.Around(base.Handler(), func(sink slog.Handler) slog.Handler {
-		return playLogs.Wrap(admin.TeeHandler(sink, logs))
+		handler := playLogs.Wrap(admin.TeeHandler(sink, logs))
+		if len(support) > 0 {
+			handler = support[0].WrapServerLogs(handler)
+		}
+		return handler
 	}))
 }
 
@@ -451,7 +474,7 @@ func New(ctx context.Context, opts Options) (_ *App, err error) {
 	if opts.Version == "" {
 		opts.Version = updater.Version
 	}
-	a := &App{opts: opts, logs: admin.NewLogBuffer(4000), playLogs: stats.NewSessionLogSink()}
+	a := &App{opts: opts, badReleaseWake: make(chan struct{}, 1), logs: admin.NewLogBuffer(4000), playLogs: stats.NewSessionLogSink()}
 	base := opts.Logger
 	if base == nil {
 		if a.opts.LogLevel == nil {
@@ -461,7 +484,8 @@ func New(ctx context.Context, opts Options) (_ *App, err error) {
 	}
 	// The in-memory buffer behind Logs and the per-play session sink get the same scrubbing as the file.
 	// Unwrap any outer redaction handler on base so we scrub once before teeing.
-	a.log = newLogStack(base, a.logs, a.playLogs)
+	a.support = diagnostics.New(a.supportDeps())
+	a.log = newLogStack(base, a.logs, a.playLogs, a.support)
 	a.baseLog = base
 	slog.SetDefault(a.log)
 	// The log buffer always enables Debug, so the default logger can't tell
@@ -588,6 +612,7 @@ func New(ctx context.Context, opts Options) (_ *App, err error) {
 	if a.deployment != nil {
 		dbCfg = cfg.Database
 	}
+	a.dbConfig = dbCfg
 	if err := a.validateRuntimeSettings(cfg.Server, dbCfg); err != nil {
 		return nil, startFail(startup.FailConfig, fmt.Errorf("node settings: %w", err))
 	}
@@ -614,14 +639,18 @@ func New(ctx context.Context, opts Options) (_ *App, err error) {
 	// retrying cannot fix (bad password, missing database, invalid URL)
 	// still fail at once.
 	var gate store.MigrationGate
-	if dbCfg.IsPostgres() {
+	if dbCfg.Clustered() {
 		id, err := cluster.LoadIdentity(opts.DataDir)
 		if err != nil {
 			return nil, fmt.Errorf("cluster: %w", err)
 		}
 		gate = startupMigrationsGate(id.NodeID, cfg.Database.DeferMigrations, clusterLiveAfter, time.Now)
 	}
-	if a.db, dialect, err = store.OpenWithRetry(ctx, store.Options{
+	dbCtx, dbCancel := ctx, func() {}
+	if opts.clusterSetup != nil && opts.clusterSetup.move.opening() {
+		dbCtx, dbCancel = context.WithTimeout(ctx, 45*time.Second)
+	}
+	a.db, dialect, err = store.OpenWithRetry(dbCtx, store.Options{
 		DataDir: opts.DataDir, Driver: dbCfg.Driver, URL: dbCfg.URL,
 		Logger: a.log.With("component", "store"), MigrationGate: gate,
 		SnapshotFiles: snapshotFiles, Progress: a.storeProgress,
@@ -637,9 +666,18 @@ func New(ctx context.Context, opts Options) (_ *App, err error) {
 			a.log.Error("database: PostgreSQL is unreachable; waiting for it before starting",
 				"url", dbCfg.Redacted().URL, "attempt", attempt, "retry", wait, "err", err)
 		},
-	}); err != nil {
+	})
+	dbCancel()
+	if err != nil {
 		a.Close() // libera o instance lock (o db não foi aberto)
 		return nil, startFail(openFailure(err, dbCfg.IsPostgres()), fmt.Errorf("database: %w", err))
+	}
+	a.perf.db = a.db
+	if dialect == store.Postgres {
+		// Share FIFO admission across frontends, including the catalogue work
+		// that still needs the primary pool for authorization and writes.
+		a.catalogueAdmission = semaphore.NewWeighted(store.PostgresCatalogueCapacity)
+		a.perf.catalogueReadDB = store.CatalogueReader(store.WithCatalogueRead(ctx), a.db)
 	}
 	phaseStart := time.Now()
 	phase := func(name string) {
@@ -649,6 +687,8 @@ func New(ctx context.Context, opts Options) (_ *App, err error) {
 	a.closers = append(a.closers, func() { a.db.Close() })
 	a.audiobookLocal = audiobooktts.NewLocal(opts.DataDir)
 	a.closers = append(a.closers, a.audiobookLocal.Close)
+	a.initHomeArtworkWriter()
+	a.initPersonalHomeWriter()
 	if dialect == store.SQLite {
 		monitor, stop := store.MonitorSQLite(filepath.Join(opts.DataDir, "ether.db"))
 		a.sqliteMonitor = monitor
@@ -718,6 +758,9 @@ func New(ctx context.Context, opts Options) (_ *App, err error) {
 			a.Close()
 			return nil, fmt.Errorf("libraries: migrate config names: %w", err)
 		}
+		if err := a.cfg.ClearLegacyLibraryNames(); err != nil {
+			a.log.Warn("libraries: could not clear migrated library names", "err", err)
+		}
 	}
 	if err := a.checkCredentialKey(ctx); err != nil {
 		a.Close()
@@ -727,7 +770,7 @@ func New(ctx context.Context, opts Options) (_ *App, err error) {
 		a.Close()
 		return nil, fmt.Errorf("convert credential blobs: %w", err)
 	}
-	if dialect == store.Postgres {
+	if a.clustered() {
 		if err := a.attachCluster(ctx, dbCfg.URL); err != nil {
 			a.Close()
 			return nil, err
@@ -817,7 +860,6 @@ func (a *App) build(ctx context.Context, cfg config.Config) error {
 	if err := a.buildPrivateCredentials(); err != nil {
 		return err
 	}
-	a.support = diagnostics.New(a.supportDeps())
 	// One guide client serves the import console and the background sync,
 	// so a listing fetched by either is cached for the other.
 	ua := httpclient.FormatUserAgent(a.opts.Version)
@@ -850,6 +892,7 @@ func (a *App) build(ctx context.Context, cfg config.Config) error {
 	for phase, build := range []func(context.Context, config.Config) error{
 		a.buildCatalogue, func(context.Context, config.Config) error {
 			a.safety.SetCatalogPolicy(a.catalog.VisibleForViewer, a.catalog.DiscoveryVisibleForViewer)
+			a.safety.SetOwnerTags(a.catalog)
 			return a.rebuildPolicyInputs(ctx)
 		}, a.buildIdentity, a.buildSessionEvents, a.buildPersonalization,
 		a.buildSources, a.buildPlayback, a.buildClusterPlayback, a.buildPrefetch, a.buildIntegrations,
@@ -957,6 +1000,18 @@ func (a *App) Run(ctx context.Context) error {
 		return context.Canceled
 	}
 	defer done()
+	if a.db != nil && a.resolver != nil && (a.cache != nil || a.playback != nil) {
+		workerCtx, stopWorker := context.WithCancel(ctx)
+		workerDone := make(chan struct{})
+		go func() {
+			defer close(workerDone)
+			a.runBadReleaseCleanups(workerCtx)
+		}()
+		defer func() {
+			stopWorker()
+			<-workerDone
+		}()
+	}
 	runStart := time.Now()
 	ctx = store.WithWorkProgress(ctx, a.upgradeProgress)
 	if a.deployment != nil && !a.cfg.Get().Server.NodeRoles.FullServer() {
@@ -1032,41 +1087,60 @@ func (a *App) Run(ctx context.Context) error {
 	front.setTLS(a.certs.TLSConfig)
 	front.setProxies(a.cfg.TrustedProxyCIDRs)
 	front.setRemote(a.cfg.AllowRemoteConsole)
-	front.reconcileConsole(cfg.Server)
-	a.frontends.setConsoleAddr(front.consoleAddr(), front.consoleOnMain.Load())
-	var consoleLiveStopped atomic.Bool
-	defer consoleLiveStopped.Store(true)
-	a.cfg.Subscribe(func(c config.Config) {
-		if consoleLiveStopped.Load() {
+	var consoleLiveMu sync.Mutex
+	var consoleLiveStopped bool
+	var published service.LocalEndpoints
+	defer func() {
+		consoleLiveMu.Lock()
+		consoleLiveStopped = true
+		consoleLiveMu.Unlock()
+	}()
+	refreshConsole := func() {
+		consoleLiveMu.Lock()
+		defer consoleLiveMu.Unlock()
+		if consoleLiveStopped {
 			return
 		}
-		front.reconcileConsole(c.Server)
+		// Config callbacks can overlap. Reconcile the latest config and
+		// publish its listeners as one snapshot for the desktop user.
+		front.reconcileConsole(a.cfg.Read().Server)
 		a.frontends.setConsoleAddr(front.consoleAddr(), front.consoleOnMain.Load())
-		if activeAddr := front.activeConsoleAddr(); activeAddr != nil {
-			_ = service.PublishLocalURL(a.opts.DataDir, strings.TrimSuffix(probeURL(activeAddr), "/identity"))
+		endpoints := service.LocalEndpoints{
+			MainURL: listenerBaseURL(addr), ConsoleURL: listenerBaseURL(front.activeConsoleAddr()),
 		}
-	})
-	// Publish the actual listener, including automatic port fallback, without
-	// exposing the service's protected configuration to the desktop user.
-	publishAddr := front.activeConsoleAddr()
-	if publishAddr == nil {
-		publishAddr = addr
+		if endpoints == published {
+			return
+		}
+		if err := service.PublishLocalEndpoints(a.opts.DataDir, endpoints); err != nil {
+			a.log.Warn("publish local tray endpoints", "err", err)
+			return
+		}
+		published = endpoints
 	}
-	if err := service.PublishLocalURL(a.opts.DataDir, strings.TrimSuffix(probeURL(publishAddr), "/identity")); err != nil {
-		a.log.Warn("publish local tray endpoint", "err", err)
-	}
+	a.cfg.Subscribe(func(config.Config) { refreshConsole() })
+	refreshConsole()
 	// A restore applied at this start counts from here: the server is
 	// about to serve on it. If it cannot be recorded, nothing is served
 	// and Serve puts the original data back.
 	if err := a.confirmRestore(); err != nil {
 		return err
 	}
+	if a.opts.clusterSetup != nil {
+		if err := a.opts.clusterSetup.move.confirm(ctx, a); err != nil {
+			return err
+		}
+	}
 	front.open(a.handler, a.consoleHandler)
 	a.markPublicReady()
+	defer a.serving.Store(false)
 	a.log.Info("startup phase", "phase", "public listener", "duration", time.Since(runStart))
 	uiURL := fmt.Sprintf("http://localhost:%d/ether/", front.activeConsolePort())
 	a.log.Info("Ether listening", "addr", addr.String(), "ui", uiURL,
 		"version", a.opts.Version, "spike", cfg.Spike.Enabled)
+	if a.dbAvail != nil && !a.clustered() {
+		background.start(func() { a.monitorStandalonePostgres(ctx) })
+	}
+	background.start(func() { lane.Run(ctx, a.log.With("component", "lane")) })
 	background.start(func() { a.warmPlaybackPolicy(ctx) })
 	background.start(func() { a.catalog.FinishStartup(ctx) })
 	background.start(func() { a.playback.FinishStartup(ctx) })
@@ -1088,6 +1162,7 @@ func (a *App) Run(ctx context.Context) error {
 	// caller closes the database) only after they have stopped.
 	// Every node that serves search keeps its own long-tail index.
 	background.start(func() { a.catalog.RunTail(ctx) })
+	background.start(func() { a.catalog.RunPostgresSearchIndexes(ctx) })
 	if parityRunCatalogueWorkers() {
 		background.start(func() { a.cluster.RunAsLeader(ctx, "catalogue sync", a.catalog.RunFeatureWorkers) })
 	}
@@ -1130,6 +1205,9 @@ func (a *App) Run(ctx context.Context) error {
 
 	background.start(func() { a.housekeeping(ctx) })
 	background.start(func() { a.checkpointWAL(ctx) })
+	if a.catalog != nil {
+		background.start(func() { a.catalog.RunPlannerStats(ctx) })
+	}
 	background.start(func() { a.cluster.RunAsLeader(ctx, "scheduled maintenance", a.runMaintenance) })
 	background.start(func() { a.cluster.RunAsLeader(ctx, "poll limiter maintenance", a.maintainPollBuckets) })
 	background.start(func() { a.stats.Run(ctx) })
@@ -1163,9 +1241,14 @@ func (a *App) Run(ctx context.Context) error {
 	background.start(func() { a.runSystemEvents(ctx) })
 	background.start(func() { a.runFlows(ctx) })
 	background.start(func() { a.runLiveEvents(ctx) })
+	// Every node enforces viewers' time limits on its own streams.
+	background.start(func() { a.runViewerLimits(ctx) })
 
 	if next := startupNextStep(cfg, uiURL); next != "" {
 		a.log.Info(next)
+	}
+	if a.registrar != nil {
+		a.registrar.ListenerReady()
 	}
 	// Start plex.tv publication and connectivity checks only after the
 	// front-end sections are registered and the listener gate is open, so
@@ -1175,12 +1258,11 @@ func (a *App) Run(ctx context.Context) error {
 		if a.clustered() {
 			background.start(func() { a.runRegistrarAsLeader(ctx) })
 			background.start(func() { a.registrar.RunPortMapping(ctx) })
+			background.start(func() { a.registrar.RunCertTrust(ctx) })
+			background.start(func() { a.runNodeReachability(ctx) })
 		} else if err := a.registrar.Start(ctx); err != nil {
 			a.log.Warn("plex.tv registrar", "err", err)
 		}
-	}
-	if a.registrar != nil {
-		a.registrar.ListenerReady()
 	}
 	a.emitServerStarted()
 	a.notifyLifecycle("server.started", "Ether is online", cfg.Server.FriendlyName+" is ready for connections.")
@@ -1257,14 +1339,13 @@ func (a *App) runQualitySync(ctx context.Context) {
 	run := func(now time.Time) {
 		sync := a.cfg.Get().Quality.Sync
 		due := resolver.SyncDue(sync, now)
+		if sync.LastError != "" {
+			// Failed runs keep the last success time. Retry on the same
+			// cadence whether or not that success is still within the interval.
+			due = sync.Enabled && (lastAttempt.IsZero() || now.Sub(lastAttempt) >= 15*time.Minute)
+		}
 		if !due {
-			// A run where a profile failed still advances LastRun so the
-			// cadence stays sane; retry those sooner without hammering the
-			// guide every minute.
-			retry := sync.Enabled && sync.LastError != "" && (lastAttempt.IsZero() || now.Sub(lastAttempt) >= 15*time.Minute)
-			if !retry {
-				return
-			}
+			return
 		}
 		lastAttempt = now
 		report, err := a.qualitySync.Sync(ctx)
@@ -1312,9 +1393,16 @@ func (a *App) housekeeping(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			_ = a.users.FlushSeen(context.Background())
+			flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if err := a.users.FlushSeen(flushCtx); err != nil {
+				a.log.Debug("Plex activity flush deferred to shutdown", "err", err)
+			}
+			cancel()
 			return
 		case <-receiptTimer.C:
+			if a.support != nil {
+				a.support.Expire()
+			}
 			if a.pluginsRT != nil && a.pluginsRT.librarySchedules != nil {
 				a.pluginsRT.librarySchedules.check()
 			}
@@ -1341,9 +1429,6 @@ func (a *App) housekeeping(ctx context.Context) {
 			}
 			_ = a.playback.ReconcilePins(ctx)
 			_ = a.users.FlushSeen(ctx)
-			if a.support != nil {
-				a.support.Expire()
-			}
 		}
 	}
 }
@@ -1355,10 +1440,11 @@ func (a *App) Close() {
 		if a.streamRT != nil {
 			a.streamRT.closeDashboard()
 		}
-		a.familyMu.Lock()
-		a.familyClosed = true
-		a.familyMu.Unlock()
-		a.familyWrites.Wait()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := a.closeFrontendFamilies(ctx); err != nil {
+			a.log.Warn("frontend client family writes still pending at shutdown", "err", err)
+		}
+		cancel()
 		if a.stopPrewarm != nil {
 			a.stopPrewarm()
 		}

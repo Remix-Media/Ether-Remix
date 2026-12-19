@@ -133,6 +133,7 @@ var capabilityKinds = map[Capability]map[Kind]bool{
 	CapListSource:      {KindIntegration: true, KindExtension: true},
 	CapPluginDirectory: {KindIntegration: true, KindExtension: true, KindSource: true},
 	CapMetadata:        {KindIntegration: true, KindExtension: true, KindSource: true},
+	CapSignIn:          {KindIntegration: true},
 	CapPosterBadges:    {KindIntegration: true, KindExtension: true, KindSource: true, KindContent: true},
 	CapLiveTV:          {KindLiveTVSource: true, KindContent: true},
 	CapSubtitles:       {KindIntegration: true, KindExtension: true},
@@ -249,6 +250,9 @@ func (m Manifest) Validate() error {
 	}
 	if e.Icon != "" && !strings.HasSuffix(strings.ToLower(e.Icon), ".svg") && !strings.HasPrefix(e.Icon, "http") {
 		add("ether.icon", "must be an SVG file")
+	}
+	if m.HasCapability(CapSignIn) && e.Runtime.Kind != "remote" {
+		add("ether.runtime.kind", "sign-in providers require a remote runtime")
 	}
 	if len(e.Contributes.Looks) > 0 && !m.HasCapability(CapLiveTVPack) {
 		add("ether.capabilities", "livetv_pack is required for style contributions")
@@ -484,6 +488,7 @@ func validateSettings(raw json.RawMessage, add func(string, string)) {
 		return
 	}
 	lintSettingsNode(doc, "ether.settings", add)
+	lintSettingsVisibility(doc, "ether.settings", "fields", add)
 }
 
 var settingKinds = map[string]bool{
@@ -557,11 +562,90 @@ func lintSettingsNode(node any, path string, add func(string, string)) {
 			}
 		}
 		for key, v := range n {
+			if key == "visibleWhen" && !strings.HasSuffix(path, ".properties") {
+				continue
+			}
 			lintSettingsNode(v, path+"."+key, add)
 		}
 	case []any:
 		for i, v := range n {
 			lintSettingsNode(v, fmt.Sprintf("%s[%d]", path, i), add)
+		}
+	}
+}
+
+type settingsFieldLocation struct {
+	key, path string
+	field     map[string]any
+}
+
+// Top-level sections share one set of values. Nested groups and individual
+// rows have their own values, so their conditions refer to siblings.
+func lintSettingsVisibility(doc map[string]any, path, fieldList string, add func(string, string)) {
+	var fields []settingsFieldLocation
+	appendFields := func(raw any, path string) {
+		list, _ := raw.([]any)
+		for i, entry := range list {
+			if field, ok := entry.(map[string]any); ok {
+				key, _ := firstString(field, "key", "name", "id", "field")
+				fields = append(fields, settingsFieldLocation{key, fmt.Sprintf("%s[%d]", path, i), field})
+			}
+		}
+	}
+	appendFields(doc[fieldList], path+"."+fieldList)
+	groups, _ := doc["groups"].([]any)
+	for i, entry := range groups {
+		if group, ok := entry.(map[string]any); ok {
+			appendFields(group["fields"], fmt.Sprintf("%s.groups[%d].fields", path, i))
+		}
+	}
+	properties, _ := doc["properties"].(map[string]any)
+	for key, entry := range properties {
+		if field, ok := entry.(map[string]any); ok {
+			fields = append(fields, settingsFieldLocation{key, path + ".properties." + key, field})
+		}
+	}
+
+	keys := make(map[string]bool, len(fields))
+	for _, field := range fields {
+		keys[field.key] = true
+	}
+	for _, location := range fields {
+		field := location.field
+		if condition, exists := field["visibleWhen"]; exists {
+			lintFieldVisibility(condition, location.path+".visibleWhen", location.key, keys, add)
+		}
+		switch field["kind"] {
+		case "group":
+			lintSettingsVisibility(field, location.path, "fields", add)
+		case "rows":
+			lintSettingsVisibility(field, location.path, "columns", add)
+		}
+	}
+}
+
+func lintFieldVisibility(raw any, path, fieldKey string, keys map[string]bool, add func(string, string)) {
+	condition, ok := raw.(map[string]any)
+	if !ok {
+		add(path, "must be an object")
+		return
+	}
+	key, _ := condition["key"].(string)
+	switch {
+	case key == "":
+		add(path+".key", "must name a setting field")
+	case key == fieldKey:
+		add(path+".key", "a setting field cannot depend on itself")
+	case !keys[key]:
+		add(path+".key", "unknown setting field "+strconv.Quote(key))
+	}
+	_, hasEquals := condition["equals"]
+	in, hasIn := condition["in"]
+	if hasEquals == hasIn {
+		add(path, "must specify exactly one of equals or in")
+	} else if hasIn {
+		if _, ok := in.([]any); !ok {
+			add(path+".in", "must be an array of values")
 		}
 	}
 }
@@ -661,6 +745,8 @@ func contributesUseT(c Contributes) bool {
 		check(lf.Title)
 	}
 	if c.Setup != nil {
+		check(c.Setup.Intro)
+		check(c.Setup.Closing)
 		for _, s := range c.Setup.Steps {
 			check(s.Label)
 			check(s.Hint)
@@ -1049,6 +1135,9 @@ func validateContributes(m Manifest, add func(string, string)) {
 		if !knownSlots[sl.Slot] {
 			add(base+".slot", "unknown slot "+strconv.Quote(sl.Slot))
 		}
+		if sl.Slot == "title.detail" && !m.HasCapability(CapUI) {
+			add("ether.capabilities", "ui is required for title.detail")
+		}
 		label(base+".label", sl.Label, 40)
 		if !keyRe.MatchString(sl.Key) {
 			add(base+".key", "must be a simple key")
@@ -1107,10 +1196,22 @@ func validateContributes(m Manifest, add func(string, string)) {
 }
 
 var knownSlots = map[string]bool{
-	"page": true, "title.panel": true, "viewer.tab": true,
+	"page": true, "title.panel": true, "title.detail": true, "viewer.tab": true,
 	"dashboard.panel": true, "actionMenu.title": true,
 	"actionMenu.viewer": true, "actionMenu.collection": true,
 	"actionMenu.release": true, "command": true,
+}
+
+func hasTitleDetailSlot(m Manifest) bool {
+	if m.Ether == nil {
+		return false
+	}
+	for _, sl := range m.Ether.Contributes.Slots {
+		if sl.Slot == "title.detail" && strings.HasPrefix(sl.Route, "/") {
+			return true
+		}
+	}
+	return false
 }
 
 func validateLiveFeeds(m Manifest, add func(string, string), label func(string, string, int)) {

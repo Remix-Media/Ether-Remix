@@ -17,6 +17,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
+	"github.com/braedonsaunders/ether/internal/lane"
 )
 
 // AllDebrid API v4 / v4.1 (https://api.alldebrid.com). Bearer API key plus
@@ -81,8 +82,8 @@ type adMagnet struct {
 }
 
 func (p *allDebrid) do(ctx context.Context, r apiRequest) (_ json.RawMessage, retErr error) {
-	defer scrubProviderError(&retErr, p.key)
-	return pacedCall(ctx, p.pace, r, r.path == "/v4/magnet/upload", func(ctx context.Context, r apiRequest) (json.RawMessage, error) {
+	defer scrubProviderError(ctx, &retErr, p.key)
+	return pacedCall(ctx, p.pace, r, endpointClass(r) == "add", func(ctx context.Context, r apiRequest) (json.RawMessage, error) {
 		return p.request(ctx, r)
 	})
 }
@@ -108,11 +109,11 @@ func (p *allDebrid) request(ctx context.Context, r apiRequest) (json.RawMessage,
 	var env adEnvelope
 	derr := decodeJSON("alldebrid", body, &env)
 	if status >= 200 && status < 300 && derr == nil && env.Status == "success" {
-		if r.path == "/v4/magnet/upload" {
+		if endpointClass(r) == "add" {
 			if ms := adMagnets(env.Data); len(ms) > 0 && ms[0].Error != nil {
 				e := ms[0].Error
 				logProviderResponse(ctx, p.key, status, e.Code, e.Message)
-				return nil, adRequestError(r.path, status, e.Code, cleanDiagnostic(e.Message, p.key))
+				return nil, adRequestError(r.path, status, e.Code, cleanProviderDiagnostic(ctx, e.Message, p.key))
 			}
 		}
 		return env.Data, nil
@@ -121,7 +122,7 @@ func (p *allDebrid) request(ctx context.Context, r apiRequest) (json.RawMessage,
 	if derr != nil && status >= 200 && status < 300 && !plainRefusal {
 		return nil, derr
 	}
-	message := cleanDiagnostic(env.Error.Message, p.key)
+	message := cleanProviderDiagnostic(ctx, env.Error.Message, p.key)
 	// Some relays flatten the API error into a plain-text response.
 	if plainRefusal {
 		env.Error.Code = "NO_SERVER"
@@ -164,7 +165,7 @@ func adError(status int, code, msg string) error {
 	case code == "MAGNET_TOO_MANY":
 		// The account refuses new magnets, but existing torrents and file
 		// links remain readable. Pause adds only, never the whole provider.
-		return fmt.Errorf("alldebrid: %s: %w: %w", msg, ErrAddRefused, ErrDownloadLimit)
+		return fmt.Errorf("alldebrid: %s: %w: %w: %w", msg, ErrAddRefused, ErrDownloadLimit, ErrStoredLimit)
 	case strings.Contains(code, "TOO_MANY") || strings.Contains(code, "RATE") || code == "LINK_HOST_LIMIT_REACHED":
 		return fmt.Errorf("alldebrid: %s: %w", msg, ErrRateLimited)
 	case code == "MAGNET_TOO_LARGE" || code == "MAGNET_MAGNET_TOO_BIG":
@@ -188,11 +189,15 @@ func (p *allDebrid) CheckCached(context.Context, []string) (map[string]bool, err
 func adMagnets(data json.RawMessage) []adMagnet {
 	var wrap struct {
 		Magnets json.RawMessage `json:"magnets"`
+		Files   json.RawMessage `json:"files"` // torrent upload returns the same fields
 	}
 	if json.Unmarshal(data, &wrap) != nil {
 		return nil
 	}
 	t := bytes.TrimSpace(wrap.Magnets)
+	if len(t) == 0 {
+		t = bytes.TrimSpace(wrap.Files)
+	}
 	if len(t) == 0 {
 		return nil
 	}
@@ -264,7 +269,7 @@ func adMagnetList(data json.RawMessage) ([]adListed, error) {
 }
 
 func (p *allDebrid) Find(ctx context.Context, hash string) (string, error) {
-	if lowPriority(ctx) {
+	if !shadowed(ctx, lane.SiteADFind, lane.ListRead, lane.AddOnly, !lowPriority(ctx)) {
 		return p.list.known(p.opts.Now(), hash), nil
 	}
 	return p.list.find(ctx, p.opts.Now(), hash, p.loadList)
@@ -397,6 +402,7 @@ func (p *allDebrid) Acquire(ctx context.Context, req AcquireRequest) (*Acquired,
 }
 
 func (p *allDebrid) acquire(ctx context.Context, req AcquireRequest) (_ *Acquired, err error) {
+	ctx = withTrackerRedaction(ctx, req.Magnet)
 	if req.Private && !req.privateChecked {
 		var perr error
 		req, perr = prepareAcquire(ctx, p, req, false)
@@ -411,7 +417,7 @@ func (p *allDebrid) acquire(ctx context.Context, req AcquireRequest) (_ *Acquire
 		// An upload of a hash the account already holds can answer with the
 		// existing magnet's id, indistinguishable from a fresh add. Look the
 		// hash up first so another app's live magnet is reused, not removed.
-		if !mayTrialAdd(ctx) {
+		if !addAllowed(ctx, lane.SiteADAcquire, lane.AddOnly) {
 			return nil, errBackgroundUndecided
 		}
 		if id, ready, failed, err = p.findHeld(ctx, req.InfoHash); err != nil {
@@ -419,7 +425,11 @@ func (p *allDebrid) acquire(ctx context.Context, req AcquireRequest) (_ *Acquire
 		}
 	}
 	if id == "" {
-		data, err := p.do(ctx, apiRequest{method: http.MethodPost, path: "/v4/magnet/upload", form: url.Values{"magnets[]": {req.Magnet}}})
+		add := apiRequest{method: http.MethodPost, path: "/v4/magnet/upload", form: url.Values{"magnets[]": {req.Magnet}}}
+		if len(req.torrentData) > 0 {
+			add = torrentUpload("/v4/magnet/upload/file", "files[]", req.torrentData)
+		}
+		data, err := p.do(ctx, add)
 		if errors.Is(err, errDuplicateTorrent) {
 			id, ready, _, err = p.findHeld(ctx, req.InfoHash)
 			if err == nil && id == "" {

@@ -9,6 +9,7 @@ const count = (p: Params) => Number(p.count) || 0;
 
 export const PROBLEM_TEXT: Record<string, (p: Params) => string> = {
   "problems.action.backup_now": (p) => t("Back up now", p),
+  "problems.action.block_release": (p) => t("Block release", p),
   "problems.action.refresh_guide": (p) => t("Update the guide now", p),
   "problems.auth.sign_in_failures.done.slowed": (p) => t("Slowed down further sign-in attempts", p),
   "problems.auth.sign_in_failures.fix.security": (p) => t("Review sign-in security", p),
@@ -126,7 +127,7 @@ export const PROBLEM_TEXT: Record<string, (p: Params) => string> = {
     tn(count(p), "Ether had to switch {name} to another copy {count} time while people watched. The copies it picks first may be damaged.", "Ether had to switch {name} to another copy {count} times while people watched. The copies it picks first may be damaged.", p),
   "problems.playback.fix.quality_profile": (p) => t("Change the quality profile", p),
   "problems.playback.never_started.done.recorded": (p) => t("Recorded each attempt in Activity › History", p),
-  "problems.playback.never_started.done.tried_copies": (p) => t("Tried every other matching copy before giving up", p),
+  "problems.playback.never_started.done.tried_copies": (p) => t("Tried other matching copies before giving up", p),
   "problems.playback.never_started.fix.history": (p) => t("See these attempts in History", p),
   "problems.playback.never_started.grouped_headline": (p) => t("Couldn't start playing ({count} attempts): {reason}", p),
   "problems.playback.never_started.headline": (p) =>
@@ -177,6 +178,9 @@ export const PROBLEM_TEXT: Record<string, (p: Params) => string> = {
   "problems.provider.outage.done.checking": (p) => t("Will keep checking it by itself", p),
   "problems.provider.outage.headline": (p) => t("{name} is down", p),
   "problems.provider.outage.summary": (p) => t("{name} stopped responding. Titles that need it can't play until it's back.", p),
+  "problems.provider.playback_timeout.done.recorded": (p) => t("Recorded the delay", p),
+  "problems.provider.playback_timeout.headline": (p) => t("{name} took too long to respond", p),
+  "problems.provider.playback_timeout.summary": (p) => t("Ether waited too long for video from {name}. This can pause playback.", p),
   "problems.provider.quota.headline": (p) => t("{name} ran out of its allowance", p),
   "problems.provider.quota.summary": (p) => t("Your {name} account has used everything its plan allows for now.", p),
   "problems.provider.saturated.done.shared": (p) => t("Shared the connections between the streams that needed them", p),
@@ -215,6 +219,12 @@ export const PROBLEM_TEXT: Record<string, (p: Params) => string> = {
   "problems.server.heartbeat.headline": (p) => t("The uptime heartbeat isn't getting through", p),
   "problems.server.heartbeat.summary": (p) => t("Ether pings your uptime monitor once a minute and the pings are failing. Your monitor may report Ether as down when it isn't.", p),
   "problems.server.host_restarted.headline": (p) => t("The computer Ether runs on restarted unexpectedly", p),
+  "problems.source.rate_limit.summary": (p) => t("{name} asked Ether to slow down. Ether will try this account again at {time}.", p),
+  "problems.system.database_shared_folder.done.safer_settings": (p) => t("Switched to safer database settings for this folder", p),
+  "problems.system.database_shared_folder.fix.guide": (p) => t("Open the storage setup guide", p),
+  "problems.system.database_shared_folder.headline": (p) => t("Ether's database is on a shared folder", p),
+  "problems.system.database_shared_folder.summary": (p) => t("The shared folder ({name}) can interrupt library updates. Move Ether's data folder to a local disk for reliable storage.", p),
+  "problems.system.database_shared_folder.summary_docker": (p) => t("The shared folder ({name}) can interrupt library updates. Move /config to a named Docker volume for reliable storage.", p),
   "problems.system.disk_low.done.running": (p) => t("Kept running normally for now", p),
   "problems.system.disk_low.headline": (p) => t("{name} is almost full", p),
   "problems.system.disk_low.summary": (p) => t("{name} is {percent}% full. When it fills up, Ether can't save settings, backups or video.", p),
@@ -223,4 +233,8 @@ export const PROBLEM_TEXT: Record<string, (p: Params) => string> = {
   "problems.system.health.fix.dashboard": (p) => t("Open the dashboard", p),
   "problems.system.health.headline": (p) => t("{name} needs attention", p),
   "problems.system.health.summary": (p) => t("{name} reported a problem.", p),
+  "problems.viewer.release_report.done.saved": (p) => t("Saved the report and recent play details", p),
+  "problems.viewer.release_report.fix.blocklist": (p) => t("View blocked copies", p),
+  "problems.viewer.release_report.headline": (p) => t("Viewer reported a bad copy of {name}", p),
+  "problems.viewer.release_report.summary": (p) => t("Reported copy: {name}", p),
 };

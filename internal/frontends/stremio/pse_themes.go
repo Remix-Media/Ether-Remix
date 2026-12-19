@@ -1,9 +1,7 @@
 package stremio
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -89,11 +87,14 @@ func (i *instance) pseCatalog(w http.ResponseWriter, r *http.Request, credential
 			return
 		}
 	}
-	fresh, cacheKey := i.catalogCacheKey(viewer, typ, pseCatalogPrefix+rowID, extra, frontend.ItemQuery{Offset: offset})
-	cacheKey += "|g" + strconv.FormatUint(frontend.PSEThemesGeneration(), 10)
-	if body, ok := i.cachedCatalog(cacheKey, fresh); ok {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(body.body)
+	device := deviceFor(credential)
+	key := catalogQueryKey{viewerID: viewer.ID, deviceID: device.ID, typ: typ, id: pseCatalogPrefix + rowID + "|g" + strconv.FormatUint(frontend.PSEThemesGeneration(), 10), skip: offset}
+	var fresh frontend.PageFreshness
+	if i.host.PageFreshness != nil {
+		fresh = i.host.PageFreshness()
+	}
+	if page, ok := i.cachedCatalog(key, fresh); ok {
+		i.renderCatalog(w, r, credential, viewer, device, typ, page)
 		return
 	}
 	r = frontend.PSEListRequest(r)
@@ -111,59 +112,24 @@ func (i *instance) pseCatalog(w http.ResponseWriter, r *http.Request, credential
 	} else {
 		titles = titles[offset:min(len(titles), offset+psePageSize)]
 	}
-	device := deviceFor(credential)
-	posters := i.artwork(r, credential, viewer, device, titles)
-	refs := i.itemRefs(r, viewer, titles)
-	metas := make([]map[string]any, 0, len(titles))
-	for _, title := range titles {
-		id := stremioMetaID(title, refs[title.Key])
-		if id == "" {
-			continue
-		}
-		meta := map[string]any{"id": id, "type": typ, "name": title.Title, "description": title.Summary}
-		if title.Year > 0 {
-			meta["releaseInfo"] = strconv.Itoa(title.Year)
-		}
-		if poster := posters[title.Key]; poster != "" {
-			meta["poster"] = poster
-		}
-		metas = append(metas, meta)
-	}
-	var body bytes.Buffer
-	if err := json.NewEncoder(&body).Encode(map[string]any{"metas": metas}); err != nil {
+	cards, err := i.catalogCards(r, viewer, titles)
+	if err != nil {
 		http.Error(w, "Unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	i.storeCatalog(cacheKey, fresh, body.Bytes(), nil)
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(body.Bytes())
+	page := catalogPage{cards: cards}
+	i.storeCatalog(key, fresh, page)
+	i.renderCatalog(w, r, credential, viewer, device, typ, page)
 }
 
-// Combine native and Remix catalogues for this viewer only.
-func (i *instance) manifestCatalogs(r *http.Request, viewer *frontend.Viewer, credential string, views []frontend.View) []any {
-	types := map[string]bool{}
+func manifestCatalogs(views []frontend.View) []any {
 	catalogs := []any{}
-	for _, view := range views {
-		types[stremioLibraryType(view)] = true
+	for _, catalog := range catalogDescriptors(views) {
+		extras := make([]any, 0, len(catalog.extras))
+		for _, name := range catalog.extras {
+			extras = append(extras, map[string]any{"name": name})
+		}
+		catalogs = append(catalogs, map[string]any{"type": catalog.typ, "id": catalog.id, "name": catalog.name, "extra": extras})
 	}
-	for _, typ := range []string{"movie", "series"} {
-		if !types[typ] {
-			continue
-		}
-		alias, name := "ether-movies", "Ether Movies"
-		if typ == "series" {
-			alias, name = "ether-series", "Ether Series"
-		}
-		catalogs = append(catalogs, map[string]any{"type": typ, "id": alias, "name": name, "extra": []any{map[string]any{"name": "search"}, map[string]any{"name": "skip"}, map[string]any{"name": "genre"}}})
-		for _, row := range []struct{ id, name string }{{"continue", "Continue Watching"}, {"recent", "Recently Released"}, {"recommendations", "Recommendations"}} {
-			catalogs = append(catalogs, map[string]any{"type": typ, "id": "ether-" + row.id, "name": row.name, "extra": []any{map[string]any{"name": "skip"}}})
-		}
-	}
-	// One catalog per published library whose presentation is a valid
-	// Stremio type (spec §6.4). The library's catalog id is ether-lib-<id>;
-	// plugin items are addressed as pk: ItemRefs.
-	catalogs = append(catalogs, libraryCatalogs(views)...)
-	catalogs = append(catalogs, i.collectionCatalogs(r, viewer, deviceFor(credential))...)
-	catalogs = append(catalogs, i.pseThemeCatalogs(r, viewer)...) // PSE-HOOK: catalogues des bibliothèques Remix — voir docs/pse/FORK.fr.md
 	return catalogs
 }

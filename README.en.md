@@ -11,6 +11,8 @@
 
 Ether-Remix brings remote sources and local files together in an on-demand media server based on [Ether](https://github.com/braedonsaunders/ether). It adds a French-oriented catalogue, custom libraries and per-viewer tracking. It can coexist with an existing Plex, Jellyfin or Emby server.
 
+[Ether 0.4.1](release-notes/v0.4.1.md) adds per-profile viewing limits and more detailed playback history. Automatic checks reuse cached results. Configured Remix scans keep their search budget.
+
 **[Français](README.md) · English** · Docker **amd64 / arm64** · **GPL-3.0**
 
 [Installation](#get-started) · [Updating](#updating) · [Features](#features) · [Sources](#sources) · [Apps](#apps) · [Screenshots](#screenshots) · [Documentation](#documentation)
@@ -104,7 +106,7 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 ### <img src="docs/assets/icons/books.svg" width="24" height="24" alt=""> Listen to audiobooks
 
 - **Dedicated web player**: chapters, per-viewer resume, bookmarks, playback speed, sleep timer and book suggestions. [Behavior and limits](docs/pse/AUDIOBOOKS.en.md#native-web-player).
-- **[EbookRequest](docs/pse/AUDIOBOOKS.en.md#ebookrequest-and-local-piper)** lets you import an EPUB attached to a completed request and convert it with local Piper without a shared volume.
+- **[EbookRequest](docs/pse/AUDIOBOOKS.en.md#ebookrequest-and-local-piper)** lets you search for, request and track an EPUB in Content > Audiobooks. You can then convert the attachment with local Piper without a shared volume.
 - **Optional EPUB to audio conversion**: install Piper from the WebUI, or use an external worker with Piper and Kokoro; French and English voices, M4B export. [Setup and limits](workers/audiobook-tts/README.en.md).
 - **Audio activity**: new audiobook plays are identified in Now Playing and History; Listening includes separate book / chapter counts and rankings with period and viewer filters.
 - **Dedicated paths**: under Content > Audiobooks, combine streaming, download requests and local playback, with library shortcuts and server enforcement of disabled paths.

@@ -269,8 +269,8 @@ func callerLeft(ctx context.Context) bool {
 }
 
 func backgroundSearch(ctx context.Context) bool {
-	return core.SpeculativeIndexerWork(ctx) || core.IsBackgroundCheck(ctx) ||
-		core.IsBackgroundAnalysis(ctx) || core.IndexerPurpose(ctx) == core.IndexerPurposeFeed
+	return core.SpeculativeIndexerWork(ctx) || core.IsBackgroundCheck(ctx) || core.IsBackgroundAnalysis(ctx) ||
+		core.IndexerPurpose(ctx) == core.IndexerPurposeFeed
 }
 
 func (c *Client) searchBreaker(ctx context.Context) *breaker {
@@ -292,7 +292,7 @@ func (c *Client) adaptiveFloor() time.Duration {
 	if c.reqTimeout > 0 {
 		return c.reqTimeout
 	}
-	if isProwlarrIndexer(cfg) {
+	if IsProwlarrIndexer(cfg) {
 		return prowlarrAdaptiveFloor
 	}
 	return adaptiveFloor
@@ -349,7 +349,8 @@ func (c *Client) guardSearch(ctx context.Context, hostURL string, adaptive bool,
 	res, err := do(rctx)
 	elapsed := time.Since(started)
 	releaseHost()
-	if err != nil && (errors.Is(err, core.ErrBudgetExhausted) || errors.Is(err, core.ErrIndexerHostBusy) || callerLeft(ctx)) {
+	var releaseRefusal *GrabRefusal
+	if err != nil && (errors.Is(err, core.ErrBudgetExhausted) || errors.Is(err, core.ErrIndexerHostBusy) || errors.As(err, &releaseRefusal) || callerLeft(ctx)) {
 		// The caller went away, or a budget or rate-limit pause (which
 		// has its own back-off) refused the request: no verdict.
 		settled = true

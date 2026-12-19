@@ -79,14 +79,15 @@ type Config struct {
 	// Stremio subtitle add-ons). Empty means OpenSubtitles alone, as before.
 	Subtitles Subtitles `json:"subtitles,omitempty"`
 	// LiveTV holds owner Live TV options (logo index, health sweep).
-	LiveTV    LiveTV    `json:"liveTV,omitempty"`
-	LLM       LLM       `json:"llm"`
-	Updates   Updates   `json:"updates"`
-	Plugins   Plugins   `json:"plugins,omitempty"`
-	Spike     Spike     `json:"spike"`
-	Downloads Downloads `json:"downloads"`
-	Markers   Markers   `json:"markers"`
-	RemuxDB   RemuxDB   `json:"remuxdb"`
+	LiveTV          LiveTV           `json:"liveTV,omitempty"`
+	LLM             LLM              `json:"llm"`
+	Updates         Updates          `json:"updates"`
+	SignInProviders []SignInProvider `json:"signInProviders,omitempty"`
+	Plugins         Plugins          `json:"plugins,omitempty"`
+	Spike           Spike            `json:"spike"`
+	Downloads       Downloads        `json:"downloads"`
+	Markers         Markers          `json:"markers"`
+	RemuxDB         RemuxDB          `json:"remuxdb"`
 	// Telemetry is the optional OpenTelemetry export.
 	Telemetry   Telemetry   `json:"telemetry"`
 	Personalize Personalize `json:"personalize"`
@@ -356,6 +357,17 @@ type Usenet struct {
 	// response and anything cached still wait for the check; if the checked
 	// article differs from what was sent, the response is ended.
 	ServeArticlePrefix bool `json:"serveArticlePrefix,omitempty"`
+	// StagedHealth lets Play start after the first part of a release's
+	// health check (off by default). The opening articles, the BODY probes,
+	// the last article and a share of the spread sample are checked before
+	// Play; the rest of the same sample is checked in the background, and a
+	// release whose background check finds a missing article is marked
+	// damaged exactly as a failed check would be. When the check's trust
+	// (6 h) expired after a full pass, a smaller quick re-check gates Play
+	// and the full sample again runs in the background. Playback waits for
+	// the background verdict before a file can be played directly; a
+	// session Ether transcodes may switch to another release mid-play.
+	StagedHealth bool `json:"stagedHealth,omitempty"`
 }
 
 // Streaming parallelism defaults and bounds (Usenet.ReadAheadParallel,
@@ -512,6 +524,9 @@ type Indexer struct {
 	// still holds that value, so owner edits survive syncs. Nil for
 	// indexers not imported from Prowlarr.
 	ProwlarrImport *IndexerImport `json:"prowlarrImport,omitempty"`
+	// ProwlarrTagStopped records an automatic stop independently of the
+	// previous import, which may be unknown for a legacy indexer.
+	ProwlarrTagStopped bool `json:"prowlarrTagStopped,omitempty"`
 	// TimeoutSeconds overrides the per-request HTTP timeout in seconds;
 	// 0 uses the default (30s, or 60s for Prowlarr-proxied indexers).
 	// Clamped to MaxIndexerTimeoutSeconds to prevent duration overflow.
@@ -598,6 +613,24 @@ const (
 // a Stremio add-on or a Zilean hash index).
 func (ix Indexer) IsTorrent() bool {
 	return ix.Protocol == "torrent" || ix.IsStremio() || ix.IsZilean() || ix.IsAddon()
+}
+
+// IsProwlarr recognizes current and legacy Prowlarr imports.
+func (ix Indexer) IsProwlarr() bool {
+	return ix.ProwlarrImport != nil || strings.HasPrefix(ix.ID, "prowlarr-")
+}
+
+// EffectiveIndexers applies integration availability without altering stored rows.
+func (c Config) EffectiveIndexers() []Indexer {
+	indexers := append([]Indexer(nil), c.Indexers...)
+	if c.Prowlarr.Disabled {
+		for i := range indexers {
+			if indexers[i].IsProwlarr() {
+				indexers[i].Enabled = false
+			}
+		}
+	}
+	return indexers
 }
 
 // IsStremio reports whether the indexer is a Stremio stream add-on.
@@ -750,8 +783,10 @@ type Resolver struct {
 	MaxCandidates      int                 `json:"maxCandidates"`
 	// SameQualityAlternatives is how many other releases of the same cut,
 	// resolution and HDR type a detail page lists after Auto as Play
-	// Versions (0 = none, at most 3; default 1).
+	// Versions (0 = none, at most 5; default 1).
 	SameQualityAlternatives int `json:"sameQualityAlternatives"`
+	// OneVersionPerResolution replaces the extra menu choices with one per tier.
+	OneVersionPerResolution bool `json:"oneVersionPerResolution"`
 	// AlternativesPerResolution distributes the alternative count across
 	// available resolutions while retaining Auto and the shared menu cap.
 	AlternativesPerResolution bool `json:"alternativesPerResolution,omitempty"`
@@ -1401,14 +1436,15 @@ type Store struct {
 	// Cluster mode (see shared.go). shared is nil on a standalone server,
 	// where config.json is the only source. writeMu sequences writers
 	// (Update, refresh) so mu is never held across disk or database writes.
-	writeMu    sync.Mutex
-	shared     SharedBackend
-	sharedVer  int64
-	sharedOpts SharedOptions
-	notifier   Notifier
-	unsubs     []func()
-	kick       chan struct{}
-	stopWatch  func()
+	writeMu     sync.Mutex
+	shared      SharedBackend
+	sharedVer   int64
+	mirrorDirty bool // guarded by writeMu
+	sharedOpts  SharedOptions
+	notifier    Notifier
+	unsubs      []func()
+	kick        chan struct{}
+	stopWatch   func()
 }
 
 // EnsureDataDir creates dataDir owner-only (0700) when it does not exist:
@@ -1550,12 +1586,28 @@ func openStore(dataDir string, restored bool) (*Store, error) {
 // names this store's config document carried at Open (empty when it
 // carried none). App wiring feeds them to
 // libraries.Service.MigrateConfigNames exactly once; the config
-// fields themselves are deleted.
+// fields are retired after the migration succeeds.
 func (s *Store) LegacyLibraryNames() (movies, shows string) {
 	if s == nil {
 		return "", ""
 	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	return s.legacyMoviesLibraryName, s.legacyTVShowsLibraryName
+}
+
+// ClearLegacyLibraryNames retires the stored names after the database
+// migration commits. A failed save leaves the names available for retry.
+func (s *Store) ClearLegacyLibraryNames() error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	movies, shows := s.legacyMoviesLibraryName, s.legacyTVShowsLibraryName
+	s.legacyMoviesLibraryName, s.legacyTVShowsLibraryName = "", ""
+	if err := s.save(); err != nil {
+		s.legacyMoviesLibraryName, s.legacyTVShowsLibraryName = movies, shows
+		return err
+	}
+	return nil
 }
 
 // Read loads dataDir's settings without creating or rewriting anything:
@@ -1895,7 +1947,20 @@ func (s *Store) save() error {
 }
 
 func (s *Store) saveCfg(cfg Config) error {
-	b, err := json.MarshalIndent(cfg, "", "  ")
+	// Keep the retired names on disk until the library database has them.
+	var doc any = cfg
+	if s.legacyMoviesLibraryName != "" || s.legacyTVShowsLibraryName != "" {
+		type legacyServer struct {
+			Server
+			MoviesLibraryName  string `json:"moviesLibraryName,omitempty"`
+			TVShowsLibraryName string `json:"tvShowsLibraryName,omitempty"`
+		}
+		doc = struct {
+			Config
+			Server legacyServer `json:"server"`
+		}{cfg, legacyServer{cfg.Server, s.legacyMoviesLibraryName, s.legacyTVShowsLibraryName}}
+	}
+	b, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return err
 	}

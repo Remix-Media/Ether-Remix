@@ -49,6 +49,23 @@ func ParsePluginMediaType(raw string) (pluginID, kindKey string, ok bool) {
 	return pluginID, kindKey, true
 }
 
+// MatchesCollectionContentKind matches a movie, show or plugin kind selector.
+func MatchesCollectionContentKind(scope string, key RatingKey, typ, kind MediaType) bool {
+	switch scope {
+	case string(TypeMovie), string(TypeShow):
+		return !key.IsPluginKey() && string(typ) == scope
+	default:
+		pluginID, kindKey, ok := ParsePluginMediaType(scope)
+		return ok && kind == PluginMediaType(pluginID, kindKey)
+	}
+}
+
+// HasUnrestrictedRowContent reports whether a generated row keeps all of
+// the content returned by its source.
+func (s CollectionSpec) HasUnrestrictedRowContent() bool {
+	return s.MediaType == "mixed" && (len(s.ContentScope) == 0 || slices.Contains(s.ContentScope, "all"))
+}
+
 // CollectionSpec is an owner-designed collection: candidates gathered from
 // Sources, filtered by Rules, sorted and limited. A collection is content
 // only; any Recommendations page can show it as a row.
@@ -72,6 +89,10 @@ type CollectionSpec struct {
 	Match        string             `json:"match"` // "all" | "any"
 	Rules        []CollectionRule   `json:"rules"`
 	Exclude      []CollectionRule   `json:"exclude"`
+	// ExcludeKeys are titles the owner removed from this collection by
+	// hand. The build drops them after its sources and rules, so they stay
+	// out of every rebuild until the owner restores them.
+	ExcludeKeys []string `json:"excludeKeys,omitempty"`
 	// Sort: popularity | rating | released | title | added | random | personal | source.
 	RankedTop10 bool              `json:"rankedTop10,omitempty"`
 	Sort        string            `json:"sort"`

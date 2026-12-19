@@ -29,6 +29,23 @@ func propose(category, description string, details []tools.ProposalDetail, input
 	}
 }
 
+func plexRemoteCheckTool(d Deps) tools.Tool {
+	return tool(tools.Tool{
+		Name: "plex_remote_check", Title: "Check now",
+		Description: "Check whether Plex is reachable away from home. In a cluster, check the leader’s connection to plex.tv and each server’s address. Proposes a check for owner approval.",
+		InputSchema: schema(map[string]any{}),
+		Execute: func(_ context.Context, _ tools.Principal, _ map[string]any) (tools.Result, error) {
+			return propose("Check now", "Check whether Plex is reachable away from home.", nil, map[string]any{}, func(ctx context.Context) (tools.Result, error) {
+				data, err := d.CheckPlexRemote(ctx)
+				if err != nil {
+					return tools.Result{}, tools.Userf("Remote access checks are unavailable.")
+				}
+				return tools.Result{Data: data}, nil
+			}), nil
+		},
+	})
+}
+
 func writeTools(d Deps) []tools.Tool {
 	return []tools.Tool{
 		tool(tools.Tool{
@@ -256,8 +273,9 @@ func writeTools(d Deps) []tools.Tool {
 			Name: "release_blocklist", Title: "Blocklist a release", Destructive: true, OpenWorld: true,
 			Description: "Propose blocklisting one release so Ether never picks it again. Give a releaseId from resolve_trace and a short reason.",
 			InputSchema: schema(map[string]any{
-				"releaseId": pString("A release id from resolve_trace", 128),
-				"reason":    pString("Why it should never be picked again", 200),
+				"releaseId":     pString("A release id from resolve_trace", 128),
+				"reason":        pString("Why it should never be picked again", 200),
+				"switchPlaying": map[string]any{"type": "boolean", "description": "Also try to switch current streams and clear the cached bytes when safe"},
 			}, "releaseId"),
 			Execute: func(_ context.Context, _ tools.Principal, in map[string]any) (tools.Result, error) {
 				id, err := reqStr(in, "releaseId", 128)
@@ -273,19 +291,29 @@ func writeTools(d Deps) []tools.Tool {
 					return tools.Result{}, tools.Userf("that release is not among recent search results; find it again with resolve_trace")
 				}
 				req := resolver.BlockRequest{ReleaseID: id, Name: rel.Name, Indexer: rel.Indexer}
+				switchPlaying, _ := in["switchPlaying"].(bool)
+				block := d.Resolver.Block
+				description := fmt.Sprintf("Never pick %s again.", truncate(rel.Name, 160))
+				if switchPlaying {
+					if d.BlockBadRelease == nil {
+						return tools.Result{}, tools.Userf("Live switching is unavailable.")
+					}
+					block = d.BlockBadRelease
+					description += " Try switching current streams and clear the saved bytes when safe."
+				}
 				if reason == "" {
 					reason = "Blocklisted at the owner's request"
 				}
 				return propose("Blocklist a release",
-					fmt.Sprintf("Never pick %s again.", truncate(rel.Name, 160)),
+					description,
 					[]tools.ProposalDetail{
 						{Label: "Release", Value: truncate(rel.Name, 200)},
 						{Label: "Source", Value: rel.Indexer},
 						{Label: "Reason", Value: reason},
 					},
-					map[string]any{"releaseId": id, "reason": reason},
+					map[string]any{"releaseId": id, "reason": reason, "switchPlaying": switchPlaying},
 					func(ctx context.Context) (tools.Result, error) {
-						if _, err := d.Resolver.Block(ctx, req, reason); err != nil {
+						if _, err := block(ctx, req, reason); err != nil {
 							return tools.Result{}, err
 						}
 						return tools.Result{Data: map[string]any{"blocklisted": true, "releaseId": id}}, nil

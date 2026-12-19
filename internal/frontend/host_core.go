@@ -174,6 +174,11 @@ func WithLibraryVisibilityScope(ctx context.Context, f Filter) context.Context {
 	return core.WithLibraryVisibilityScope(ctx, f)
 }
 
+// LibraryVisibilityScope returns the section filter carried by ctx.
+func LibraryVisibilityScope(ctx context.Context) (Filter, bool) {
+	return core.LibraryVisibilityScope(ctx)
+}
+
 // IsArrCatalogueSource reports whether id names a synced Arr library source.
 func IsArrCatalogueSource(id string) bool {
 	return core.IsArrCatalogueSource(id)
@@ -272,6 +277,10 @@ func WithLocalResponse(ctx context.Context) context.Context {
 	return core.WithLocalResponse(ctx)
 }
 
+func WithDetailEnrichment(ctx context.Context) (context.Context, context.CancelFunc) {
+	return core.WithDetailEnrichment(ctx)
+}
+
 // WithoutLocalResponse clears LocalResponse on ctx while preserving deadlines,
 // cancellation and other request values.
 func WithoutLocalResponse(ctx context.Context) context.Context {
@@ -283,6 +292,9 @@ func WithoutLocalResponse(ctx context.Context) context.Context {
 func IsAutoVersionSelector(selector string) bool {
 	return core.IsAutoVersionSelector(selector)
 }
+
+// MoreVersionsSelector identifies the on-demand streaming choice.
+const MoreVersionsSelector = core.MoreVersionsSelector
 
 // VersionSlotLanguage returns the audio language a per-language
 // version slot was offered for, or "" for any other version.
@@ -331,6 +343,14 @@ func WithPlaybackDelivery(ctx context.Context) context.Context { return core.Wit
 // WithExplicitPlay marks ctx as a viewer pressing Play (core.ExplicitPlay).
 func WithExplicitPlay(ctx context.Context) context.Context {
 	return core.WithExplicitPlay(ctx)
+}
+
+// ClientQualityCap is the quality ceiling a client declared (core.ClientQualityCap).
+type ClientQualityCap = core.ClientQualityCap
+
+// WithClientQualityCap records the client's declared quality ceiling on ctx.
+func WithClientQualityCap(ctx context.Context, c ClientQualityCap) context.Context {
+	return core.WithClientQualityCap(ctx, c)
 }
 
 // ExplicitPlay reports whether ctx is a viewer's explicit Play.
@@ -383,3 +403,16 @@ func CompleteEpisodeList(ctx context.Context, show RatingKey) bool {
 
 // IsFireTV reports whether a product or device identifies Amazon Fire TV.
 func IsFireTV(product, device string) bool { return core.IsFireTV(product, device) }
+
+type DownloadBooking = core.DownloadBooking
+
+type DownloadSizeMode = core.DownloadSizeMode
+
+const (
+	DownloadSourceSize = core.DownloadSourceSize
+	DownloadOutputSize = core.DownloadOutputSize
+)
+
+func EstimateDownloadBytes(info MediaInfo, mode DownloadSizeMode, outputKbps int) int64 {
+	return core.EstimateDownloadBytes(info, mode, outputKbps)
+}

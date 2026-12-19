@@ -85,12 +85,20 @@ func (i *instance) extraItem(r *http.Request, parent frontend.ItemDetail, clip f
 		{Index: 0, Type: "video", Codec: "h264", Width: height * 16 / 9, Height: height, Default: true},
 		{Index: 1, Type: "audio", Codec: "aac", Channels: 2, Language: clip.Language, Default: true},
 	}}
+	if clip.Preroll != nil {
+		media = frontend.PrerollMediaInfo(*clip.Preroll)
+	}
 	source := i.mediaSourceDTO(id, media)
 	playable := i.host.ExtraStreams != nil || (clip.Key.IsPreroll() && i.host.Prerolls != nil)
 	source["SupportsDirectPlay"] = playable
 	source["SupportsDirectStream"] = playable
 	source["SupportsTranscoding"] = false
 	source["IsRemote"] = false
+	if !clip.Key.IsPreroll() {
+		// Jellyfin's Android player treats Http direct-play sources as HLS.
+		// File makes it build the static MP4 URL with the issued source ID.
+		source["Protocol"] = "File"
+	}
 	if i.protocol == "emby" {
 		i.embyMediaSourceDTO(source, id, media)
 		delete(source, "ETag")
@@ -189,16 +197,8 @@ func (i *instance) intros(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if i.host.Cinema != nil && limit > 0 && detail.Title.Type == "movie" {
-		var err error
-		clips, err = i.host.Cinema.Trailers(r.Context(), detailViewer(r, i), device(r), detail.Title.Key, limit)
-		if err != nil {
-			if errors.Is(err, frontend.ErrNotFound) {
-				http.NotFound(w, r)
-				return
-			}
-			http.Error(w, "Unavailable", http.StatusServiceUnavailable)
-			return
-		}
+		// Cinema trailers are optional once the feature itself is authorized.
+		clips, _ = i.host.Cinema.Trailers(r.Context(), detailViewer(r, i), device(r), detail.Title.Key, limit)
 	}
 	if preroll.Key != 0 {
 		if prerollOrder == frontend.PrerollAfterTrailers {
@@ -334,14 +334,23 @@ func (i *instance) extraPlayback(w http.ResponseWriter, r *http.Request, viewer 
 	source := sources[0].(map[string]any)
 	if playback {
 		sourceID := i.extraGrants.issue(key, credential, device(r))
+		relative := staticSourcePath(nil, key, sourceID, false)
 		path := staticSourcePath(r, key, sourceID, false)
 		source["Id"] = sourceID
 		source["Path"] = path
 		source["DirectStreamUrl"] = path
-		if i.protocol == "emby" {
-			source["AddApiKeyToDirectStreamUrl"] = false
+		base := i.verifiedMediaBase(r)
+		if base != "" {
+			source["Path"] = base + relative
 		}
-		source["Protocol"] = "Http"
+		if i.protocol == "emby" {
+			// Emby adds its configured server base to this URL.
+			source["DirectStreamUrl"] = relative
+			source["AddApiKeyToDirectStreamUrl"] = false
+			if base != "" {
+				source["Protocol"] = "Http"
+			}
+		}
 	}
 	jsonReply(w, map[string]any{"MediaSources": []any{source}, "PlaySessionId": ""})
 	return true
@@ -380,6 +389,10 @@ func (i *instance) serveExtra(w http.ResponseWriter, r *http.Request, viewer *fr
 	})
 	defer finish()
 
+	if streams, ok := i.host.ExtraStreams.(frontend.TrailerStreams); ok &&
+		streams.ServeTrailer(w, r, key, "extra:"+key.String()+":", publicExtraURL) {
+		return
+	}
 	if streams, ok := i.host.ExtraStreams.(frontend.ProgressiveExtraStreams); ok {
 		err := rangefile.ServeExtra(w, r, streams, key, "extra:"+key.String()+":")
 		if err == nil {
@@ -387,7 +400,7 @@ func (i *instance) serveExtra(w http.ResponseWriter, r *http.Request, viewer *fr
 		}
 		abortCanceledStream(r)
 		if !errors.Is(err, frontend.ErrNotAvailable) {
-			http.Error(w, "Playback unavailable", http.StatusServiceUnavailable)
+			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 	}
@@ -404,19 +417,19 @@ func (i *instance) serveExtra(w http.ResponseWriter, r *http.Request, viewer *fr
 		}
 		abortCanceledStream(r)
 		if !errors.Is(err, frontend.ErrNotAvailable) {
-			http.Error(w, "Playback unavailable", http.StatusServiceUnavailable)
+			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 	}
 	_, rawURL, headers, err := i.host.ExtraStreams.Open(r.Context(), key)
 	if err != nil || !publicExtraURL(rawURL) {
 		abortCanceledStream(r)
-		http.Error(w, "Playback unavailable", http.StatusServiceUnavailable)
+		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	upstream, err := http.NewRequestWithContext(r.Context(), http.MethodGet, rawURL, nil)
 	if err != nil {
-		http.Error(w, "Playback unavailable", http.StatusServiceUnavailable)
+		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	if r.Method == http.MethodHead {
@@ -434,12 +447,19 @@ func (i *instance) serveExtra(w http.ResponseWriter, r *http.Request, viewer *fr
 	response, err := i.extraClient.Do(upstream)
 	if err != nil {
 		abortCanceledStream(r)
-		http.Error(w, "Playback unavailable", http.StatusBadGateway)
+		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
-		http.Error(w, "Playback unavailable", http.StatusBadGateway)
+	if response.StatusCode == http.StatusRequestedRangeNotSatisfiable && upstream.Header.Get("Range") != "" {
+		if value := response.Header.Get("Content-Range"); value != "" {
+			w.Header().Set("Content-Range", value)
+		}
+		w.WriteHeader(response.StatusCode)
+		return
+	}
+	if (response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent) || response.ContentLength == 0 {
+		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	for _, name := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"} {
@@ -545,9 +565,9 @@ func (i *instance) servePreroll(w http.ResponseWriter, r *http.Request, viewer *
 		return
 	}
 	defer file.Close()
-	if r.Method != http.MethodHead {
+	w = rangefile.OnMediaBytes(w, r, func() {
 		i.host.Prerolls.Started(context.WithoutCancel(r.Context()), viewer, device(r), key)
-	}
+	})
 	w.Header().Set("Content-Type", "video/mp4")
 	rangefile.ServeSeeker(w, r, "", "preroll:"+key.String(), modified, file)
 }

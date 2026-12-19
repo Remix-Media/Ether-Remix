@@ -280,6 +280,8 @@ export function UsenetProviders({
   const [saving, setSaving] = useState(false);
   const [savingLoad, setSavingLoad] = useState(false);
   const [savingPrefix, setSavingPrefix] = useState(false);
+  const [savingStaged, setSavingStaged] = useState(false);
+  const stagedLock = boot.environmentLocks?.["usenet.stagedHealth"];
   const prefixLock = boot.environmentLocks?.["usenet.serveArticlePrefix"];
   const { tests, runTest, reset } = useTests();
 
@@ -356,6 +358,20 @@ export function UsenetProviders({
     }
   }
 
+  async function setStagedHealth(stagedHealth: boolean) {
+    if (!cfg || savingStaged || stagedLock) return;
+    setSavingStaged(true);
+    try {
+      await api.putSection("usenet", { stagedHealth });
+      toast.success(t("Setting saved"));
+      await config.reload();
+    } catch (e) {
+      toastError(t("Couldn't save"), e);
+    } finally {
+      setSavingStaged(false);
+    }
+  }
+
   async function saveRepair() {
     if (!cfg || !repairDraft) return;
     setSaving(true);
@@ -423,6 +439,7 @@ export function UsenetProviders({
     setError(null);
     try {
       await commit(list, index < providers.length ? t("Provider saved") : t("Provider added"));
+      if (saved?.password !== draft.password) speedTest.forget();
       setEditing(null);
     } catch (e) {
       setError(e);
@@ -497,7 +514,22 @@ export function UsenetProviders({
   }
 
   const savedProvider = editing ? providers.find((p) => p.id === editing.draft.id) : undefined;
-  const speedTest = useProviderSpeed("usenet", savedProvider?.id);
+  const speedTest = useProviderSpeed(
+    "usenet",
+    savedProvider?.id,
+    JSON.stringify([
+      savedProvider?.id,
+      savedProvider?.host,
+      savedProvider?.port,
+      savedProvider?.tls,
+      savedProvider?.username,
+      savedProvider?.connections,
+      savedProvider?.enabled,
+      savedProvider?.backfill,
+      savedProvider?.backbone,
+      savedProvider?.minIdle,
+    ]),
+  );
 
   if (config.error) return <ErrorPanel error={config.error} onRetry={() => void config.reload()} />;
   if (!cfg) return <LoadingRows rows={3} />;
@@ -639,6 +671,7 @@ export function UsenetProviders({
         )}
         {primaries >= 2 || balanced ? (
           <SettingsRow
+            setting="usenet-server-load"
             title={t("Server load")}
             description={
               balanced
@@ -668,6 +701,7 @@ export function UsenetProviders({
 
       <Section title={t("Streaming speed")}>
         <SettingsRow
+          setting="usenet-streaming-speed"
           title={speedProfileLabel(speedProfile(streamSettings))}
           description={speedProfileDescription(speedProfile(streamSettings), streamSettings)}
           control={
@@ -701,6 +735,19 @@ export function UsenetProviders({
             />
           }
         />
+        <SettingsRow
+          setting="stagedHealth"
+          title={t("Start playback before the Usenet check finishes")}
+          description={stagedLock ? environmentLockNote(stagedLock) : undefined}
+          control={
+            <Switch
+              aria-label={t("Start playback before the Usenet check finishes")}
+              checked={cfg?.stagedHealth === true}
+              disabled={!cfg || savingStaged || Boolean(stagedLock)}
+              onChange={(e) => void setStagedHealth(e.currentTarget.checked)}
+            />
+          }
+        />
       </Section>
       <RecordDrawer
         open={speedDraft !== null}
@@ -717,8 +764,9 @@ export function UsenetProviders({
         error={error}
       >
         {speedDraft ? (
-          <SettingsSection title={t("Streaming speed")}>
+          <SettingsSection>
             <SettingsRow
+              setting="usenet-speed-profile"
               title={t("Profile")}
               description={speedProfileDescription(speedProfile(speedDraft), speedDraft)}
               control={
@@ -741,6 +789,7 @@ export function UsenetProviders({
             />
             <MoreOptions label={t("More options")}>
               <NumRow
+                setting="usenet-read-ahead-per-stream"
                 label={t("Read-ahead per stream")}
                 value={speedDraft.readAheadParallel}
                 min={SPEED_LIMITS.readAheadParallel[0]}
@@ -751,6 +800,7 @@ export function UsenetProviders({
                 onChange={(n) => setSpeedField("readAheadParallel", n)}
               />
               <NumRow
+                setting="usenet-articles-per-read"
                 label={t("Articles per read")}
                 value={speedDraft.readParallel}
                 min={SPEED_LIMITS.readParallel[0]}
@@ -761,6 +811,7 @@ export function UsenetProviders({
                 onChange={(n) => setSpeedField("readParallel", n)}
               />
               <NumRow
+                setting="usenet-buffer-fill"
                 label={t("Buffer fill per stream")}
                 value={speedDraft.prefetchParallel}
                 min={SPEED_LIMITS.prefetchParallel[0]}
@@ -771,6 +822,7 @@ export function UsenetProviders({
                 onChange={(n) => setSpeedField("prefetchParallel", n)}
               />
               <NumRow
+                setting="usenet-background-share"
                 label={t("Background share")}
                 value={speedDraft.prefetchSharePercent}
                 min={SPEED_LIMITS.prefetchSharePercent[0]}
@@ -793,6 +845,7 @@ export function UsenetProviders({
         )}
       >
         <SettingsRow
+          setting="usenet-repair"
           title={cfg?.repair?.enabled ? t("Repair enabled") : t("Repair disabled")}
           control={
             <Button
@@ -821,11 +874,13 @@ export function UsenetProviders({
         {repairDraft ? (
           <SettingsSection title={t("Recovery")}>
             <BoolRow
+              setting="usenet-repair-enable"
               label={t("Enable repair")}
               value={repairDraft.enabled}
               onChange={(enabled) => setRepairDraft({ ...repairDraft, enabled })}
             />
             <NumRow
+              setting="usenet-repair-budget"
               label={t("Extra download budget")}
               value={Math.round((repairDraft.maxDownloadBytes || 512 * 1024 * 1024) / 1024 / 1024)}
               min={32}
@@ -843,6 +898,7 @@ export function UsenetProviders({
             />
             <MoreOptions label={t("More options")}>
               <BoolRow
+                setting="usenet-repair-remember"
                 label={t("Remember downloaded data")}
                 value={repairDraft.summaryRows > 0}
                 help={t(
@@ -957,8 +1013,14 @@ export function UsenetProviders({
       >
         {draft ? (
           <SettingsSection title={t("Connection")}>
-            <TextRow label={t("Name")} value={draft.name} onChange={(v) => set({ name: v })} />
             <TextRow
+              setting="usenet-server-name"
+              label={t("Name")}
+              value={draft.name}
+              onChange={(v) => set({ name: v })}
+            />
+            <TextRow
+              setting="usenet-server-host"
               label={t("Host")}
               value={draft.host}
               placeholder="news.example.com"
@@ -966,6 +1028,7 @@ export function UsenetProviders({
               onChange={(v) => set({ host: v })}
             />
             <NumRow
+              setting="usenet-server-port"
               label={t("Port")}
               value={draft.port}
               min={1}
@@ -974,6 +1037,7 @@ export function UsenetProviders({
               onChange={(n) => set({ port: n })}
             />
             <BoolRow
+              setting="usenet-server-tls"
               label={t("SSL / TLS")}
               value={draft.tls}
               onChange={(v) =>
@@ -984,12 +1048,13 @@ export function UsenetProviders({
               }
             />
             <TextRow
+              setting="usenet-server-username"
               label={t("Username")}
               value={draft.username}
               error={errors.username}
               onChange={(v) => set({ username: v })}
             />
-            <SettingsRow stacked title={t("Password")}>
+            <SettingsRow setting="usenet-server-password" stacked title={t("Password")}>
               <SecretInput
                 ariaLabel={t("Password")}
                 value={draft.password}
@@ -998,6 +1063,7 @@ export function UsenetProviders({
               />
             </SettingsRow>
             <NumRow
+              setting="usenet-server-connections"
               label={t("Connections")}
               value={draft.connections}
               min={0}
@@ -1009,6 +1075,7 @@ export function UsenetProviders({
               onChange={(n) => set({ connections: n })}
             />
             <BoolRow
+              setting="usenet-server-backfill"
               label={t("Backfill only")}
               value={draft.backfill}
               help={t(
@@ -1018,6 +1085,7 @@ export function UsenetProviders({
             />
             <MoreOptions label={t("More options")} reveal={fileLocked || Boolean(errors.id)}>
               <TextRow
+                setting="usenet-server-id"
                 label={t("Source ID")}
                 value={draft.id}
                 readOnly={!isNew}
@@ -1025,6 +1093,7 @@ export function UsenetProviders({
                 error={errors.id}
               />
               <NumRow
+                setting="usenet-server-warm-connections"
                 label={t("Warm connections")}
                 value={draft.minIdle ?? 0}
                 onChange={(minIdle) => set({ minIdle })}
@@ -1034,6 +1103,7 @@ export function UsenetProviders({
               />
 
               <TextRow
+                setting="usenet-server-backbone"
                 label={t("Backbone")}
                 value={draft.backbone ?? ""}
                 placeholder="omicron"

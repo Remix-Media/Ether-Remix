@@ -632,6 +632,16 @@
           "fields": [
             {
               "help": {
+                "source": "Show Auto and one copy at each available resolution. This takes the place of extra copies in the version menu."
+              },
+              "key": "oneVersionPerResolution",
+              "kind": "bool",
+              "label": {
+                "source": "One version per resolution"
+              }
+            },
+            {
+              "help": {
                 "source": "Listed after Auto in the app's version menu."
               },
               "key": "sameQualityAlternatives",
@@ -639,7 +649,7 @@
               "label": {
                 "source": "Same-quality versions to offer"
               },
-              "max": 3,
+              "max": 5,
               "min": 0,
               "step": 1
             },
@@ -856,7 +866,7 @@
             },
             {
               "help": {
-                "source": "Automatic uses this computer's graphics chip when an app can't play the file as-is. Choose Off only if converted video looks wrong."
+                "source": "Automatic picks a graphics chip for video conversion. Choose a chip to try it first. If it is busy or stops working, Ether tries another chip before using software."
               },
               "key": "hwAccel",
               "kind": "select",

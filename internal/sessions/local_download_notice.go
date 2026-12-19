@@ -16,7 +16,7 @@ import (
 
 // Plan voir plan ; prévient le lecteur d'un téléchargement en cours.
 func (b *Broker) Plan(ctx context.Context, req frontend.PlanRequest) (frontend.PlayPlan, error) {
-	p, err := b.plan(ctx, req, !core.PrerollPreparation(ctx))
+	p, err := b.plan(core.WithAdmissionItem(ctx, req.Item), req, !core.PrerollPreparation(ctx))
 	if err != nil {
 		b.localDownloadNotice(ctx, req.Viewer, req.Protocol, req.Device, err)
 	}

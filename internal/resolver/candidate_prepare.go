@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -176,6 +177,9 @@ func (s *Service) runValidation(workCtx context.Context, cand candidate, i int, 
 					tried = append(tried, fallbackValidation{trace: fb.trace, rel: fbRel, val: *hedgeVal})
 					promoted := fb
 					promoted.rel = fbRel
+					if leadVal != nil && !rejectsCandidate(leadVal.err) {
+						tried = append(tried, fallbackValidation{trace: cand.trace, rel: cand.rel, val: *leadVal})
+					}
 					fv := *hedgeVal
 					fv.promoted = &promoted
 					fv.fallbacks = tried
@@ -294,7 +298,7 @@ func (s *Service) fetchPlaybackCandidate(ctx context.Context, rel core.Release) 
 		if key := vault.KeyOf(r); key != "" && s.vault != nil && r.Protocol != core.ProtocolTorrent {
 			rec, err := s.vault.Get(ctx, key)
 			if err == nil && rec != nil && rec.Kind == vault.KindUsenet && len(rec.XML) > 0 {
-				_ = s.vault.Touch(ctx, key, true)
+				s.persistWrite(ctx, func(ctx context.Context) error { return s.vault.Touch(ctx, key, true) })
 				return rec.XML, nil
 			}
 			if s.indexer == nil {
@@ -341,6 +345,10 @@ func (s *Service) validateOne(ctx context.Context, rel core.Release) (result val
 		key = exactTitleKey
 	}
 
+	var completeObservation func(context.Context, core.Release) error
+	if title != nil && s.beginObservation != nil && vault.KeyOf(rel) == "" {
+		completeObservation = s.beginObservation(ctx, title, rel)
+	}
 	v := validation{rel: rel}
 	searchHealthKeys := s.releaseHealth.KeysForObservation(rel)
 	prepared := preparedAutoSource(ctx)
@@ -348,9 +356,7 @@ func (s *Service) validateOne(ctx context.Context, rel core.Release) (result val
 	if reusedPrepared {
 		v.nzb = bytes.Clone(prepared.NZB)
 	} else {
-		at := time.Now()
-		v.nzb, v.err = s.fetchPlaybackCandidate(ctx, rel)
-		v.fetchDuration = time.Since(at)
+		v = s.grabCandidate(ctx, rel)
 	}
 	if protocolOf(rel) == core.ProtocolTorrent && ctx.Err() == nil && v.err != nil {
 		if exactCheck {
@@ -372,11 +378,7 @@ func (s *Service) validateOne(ctx context.Context, rel core.Release) (result val
 		}
 	}
 	if v.err == nil {
-		if len(v.nzb) > 0 {
-			rel.SourceHash = fmt.Sprintf("%x", sha256.Sum256(v.nzb))
-		}
-		var extraKeys []string
-		rel, extraKeys = s.learnReleaseContent(ctx, key, rel, v.nzb)
+		rel, extraKeys := s.learnGrabbedContent(ctx, key, rel, v.nzb)
 		v.rel = rel
 		v.extraContentKeys = extraKeys
 		if !pinned && title != nil && s.rejectedFor(key, rel) {
@@ -446,6 +448,11 @@ func (s *Service) validateOne(ctx context.Context, rel core.Release) (result val
 				if s.releaseHealth != nil && protocolOf(rel) == core.ProtocolUsenet && playbackSearch(ctx) && s.releaseHealth.Observing() {
 					healthCtx, evidence = core.WithReleaseEvidence(healthCtx)
 				}
+				var staged *stagedCheck
+				if s.stagedHealthFor(ctx, rel, pinned) && !s.usenetBackingOff() {
+					staged = s.newStagedCheck(healthCtx, rel, v.nzb, verifyKeys, extraKeys, slices.Concat(healthKeys, searchHealthKeys), evidence)
+					healthCtx = core.WithStagedHealth(healthCtx, staged.request)
+				}
 				if s.usenetBackingOff() && protocolOf(rel) == core.ProtocolUsenet {
 					v.healthy, v.err = core.CheckReleaseHealth(healthCtx, s.health, rel.ID, v.nzb)
 					if v.healthy && v.err == nil && ctx.Value(speculativeHealthKey{}) == nil {
@@ -454,11 +461,16 @@ func (s *Service) validateOne(ctx context.Context, rel core.Release) (result val
 				} else {
 					v.healthy, v.healthCached, v.err = s.checkHealthCachedKeys(healthCtx, rel.ID, verifyKeys, v.nzb)
 				}
-				if evidence != nil && !v.healthCached {
+				if staged.started() {
+					v.stagedHealth = staged.request
+				}
+				// A staged check that passed its first stage reports once its
+				// background stage ends (stagedCheck.done).
+				if evidence != nil && !v.healthCached && v.stagedHealth == nil {
 					s.releaseHealth.Observe(healthCtx, rel, append(healthKeys, searchHealthKeys...), v.nzb, evidence, v.err, v.healthy, false, true)
 				}
 				cancelHealth()
-				if !v.healthCached && !pinned && ctx.Value(speculativeHealthKey{}) == nil {
+				if !v.healthCached && v.stagedHealth == nil && !pinned && ctx.Value(speculativeHealthKey{}) == nil {
 					if v.healthy && v.err == nil {
 						s.recordUsenetVerdict(rel, v.nzb, true, "")
 					} else if (!v.healthy && v.err == nil) || permanentFailure(v.err) {
@@ -470,8 +482,10 @@ func (s *Service) validateOne(ctx context.Context, rel core.Release) (result val
 					}
 				}
 			}
-			if v.healthy && v.err == nil && !v.healthCached && s.observed != nil && vault.KeyOf(rel) == "" {
-				if title != nil {
+			if v.healthy && v.err == nil && !v.healthCached {
+				if completeObservation != nil {
+					s.persistWrite(ctx, func(ctx context.Context) error { return completeObservation(ctx, rel) })
+				} else if title != nil && s.observed != nil && vault.KeyOf(rel) == "" {
 					s.persistBookkeeping(ctx, func(ctx context.Context) { s.observed(ctx, title, rel) })
 				}
 			}
@@ -609,4 +623,19 @@ func (c *candidateChecks) close() {
 			p.consumed = true
 		}
 	}
+}
+
+// grabCandidate returns the same timed attempt to both the optimistic and
+// health-checked source paths. Callers still own the deadline and retries.
+func (s *Service) grabCandidate(ctx context.Context, rel core.Release) validation {
+	started := time.Now()
+	nzb, err := s.fetchPlaybackCandidate(ctx, rel)
+	return validation{rel: rel, nzb: nzb, err: err, fetchDuration: time.Since(started)}
+}
+
+func (s *Service) learnGrabbedContent(ctx context.Context, key core.RatingKey, rel core.Release, nzb []byte) (core.Release, []string) {
+	if len(nzb) > 0 {
+		rel.SourceHash = fmt.Sprintf("%x", sha256.Sum256(nzb))
+	}
+	return s.learnReleaseContent(ctx, key, rel, nzb)
 }

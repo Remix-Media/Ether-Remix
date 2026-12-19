@@ -15,6 +15,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debuggate"
+	"github.com/braedonsaunders/ether/internal/lane"
 	"github.com/braedonsaunders/ether/internal/logredact"
 	"github.com/braedonsaunders/ether/internal/vault"
 
@@ -39,6 +40,8 @@ type Manager struct {
 	retainedRefresh func() bool
 	mu              sync.RWMutex
 	clients         []*Client
+	retiringUsage   sync.WaitGroup
+	usageClosing    bool
 	searchTimingMu  sync.RWMutex
 	searchTimings   []SearchTiming
 	timingHistory   map[string]*indexerTimingHistory
@@ -72,6 +75,21 @@ func (m *Manager) Close() {
 		cancel()
 	}
 	m.bgWG.Wait()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	var usage sync.WaitGroup
+	m.mu.Lock()
+	m.usageClosing = true
+	clients := slices.Clone(m.clients)
+	m.mu.Unlock()
+	for _, client := range clients {
+		usage.Go(func() { client.closeUsage(ctx) })
+	}
+	usage.Wait()
+	m.retiringUsage.Wait()
+	cancel()
+	if m.opts.cacheWriter != nil {
+		m.opts.cacheWriter.close()
+	}
 }
 
 // SearchTiming records the most recent aggregate search's per-indexer cost.
@@ -119,10 +137,24 @@ func NewManager(db *sql.DB, cfgs []config.Indexer, opts Options) *Manager {
 	if opts.HostLimiter == nil {
 		opts.HostLimiter = NewHostLimiter(opts.MaxPerHost)
 	}
+	if db != nil {
+		opts.cacheWriter = &searchCacheWriter{db: db}
+	}
 	m := &Manager{db: db, opts: opts, par: opts.MaxParallel, hosts: opts.HostLimiter}
 	m.log = opts.Logger
 	if m.log == nil {
 		m.log = slog.Default()
+	}
+	if db != nil {
+		now := time.Now
+		if opts.Now != nil {
+			now = opts.Now
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := reapBudgetLeases(ctx, db, now()); err != nil {
+			m.log.Warn("could not clear expired indexer budget leases", "outcome", logredact.ErrorKind(err))
+		}
 	}
 	m.Reload(cfgs)
 	return m
@@ -143,6 +175,9 @@ func (m *Manager) Reload(cfgs []config.Indexer) {
 }
 
 func (m *Manager) reloadLocked(cfgs []config.Indexer) {
+	if m.usageClosing {
+		return
+	}
 	old := map[string]*Client{}
 	for _, cl := range m.clients {
 		old[cl.indexerID()] = cl
@@ -157,6 +192,7 @@ func (m *Manager) reloadLocked(cfgs []config.Indexer) {
 			id = cfg.Name
 		}
 		if cl, ok := old[id]; ok {
+			delete(old, id)
 			cl.setProwlarrURL(m.opts.ProwlarrURL)
 			cl.UpdateConfig(cfg)
 			cl.SetClientIdentity(m.opts.ClientIdentity)
@@ -170,6 +206,13 @@ func (m *Manager) reloadLocked(cfgs []config.Indexer) {
 		return next[i].Config().Priority < next[j].Config().Priority
 	})
 	m.clients = next
+	for _, client := range old {
+		m.retiringUsage.Go(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			client.closeUsage(ctx)
+		})
+	}
 	keep := make(map[string]struct{}, len(next))
 	keepPace := make(map[string]struct{}, len(next))
 	for _, cl := range next {
@@ -193,14 +236,6 @@ func (m *Manager) reloadLocked(cfgs []config.Indexer) {
 // ApplyConfig reloads indexers and the search-cache TTL from a full
 // config snapshot; subscribe it to config.Store changes.
 func (m *Manager) ApplyConfig(cfg config.Config) {
-	indexers := append([]config.Indexer(nil), cfg.Indexers...)
-	if cfg.Prowlarr.Disabled {
-		for i := range indexers {
-			if indexers[i].ProwlarrImport != nil {
-				indexers[i].Enabled = false
-			}
-		}
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.opts.ClientIdentity = cfg.ClientIdentity
@@ -211,7 +246,7 @@ func (m *Manager) ApplyConfig(cfg config.Config) {
 			cl.SetCacheTTL(d)
 		}
 	}
-	m.reloadLocked(indexers)
+	m.reloadLocked(cfg.EffectiveIndexers())
 }
 
 // Clients returns the enabled and disabled clients in priority order.
@@ -290,7 +325,7 @@ func (m *Manager) SearchRescueWith(ctx context.Context, req core.SearchRequest, 
 	if pseenv.PassiveWork(ctx) {
 		return nil, nil
 	}
-	if core.SpeculativeIndexerWork(ctx) {
+	if !rescueAllowed(ctx, lane.SiteRescueManager) {
 		return nil, nil
 	}
 	ctx = core.WithIndexerPurpose(ctx, core.IndexerPurposeRescue)
@@ -427,7 +462,22 @@ func (f *fleetSearchFailures) add(err error, name string) {
 func (f fleetSearchFailures) err() error {
 	switch {
 	case f.eligible > 0 && f.budgetErrors == f.eligible:
-		return core.PublicIndexerBudget(errors.Join(f.budgetCauses...))
+		var earliest *core.SourceCooldownError
+		for _, cause := range f.budgetCauses {
+			var cooldown *core.SourceCooldownError
+			if !errors.As(cause, &cooldown) {
+				earliest = nil
+				break
+			}
+			if earliest == nil || cooldown.Until.Before(earliest.Until) {
+				earliest = cooldown
+			}
+		}
+		budget := core.PublicIndexerBudget(errors.Join(f.budgetCauses...))
+		if earliest != nil {
+			return &core.PlaybackCooldownError{SourceCooldownError: &core.SourceCooldownError{Account: earliest.Account, Until: earliest.Until, Cause: budget}}
+		}
+		return budget
 	case f.firstNonBudgetErr != nil:
 		return f.firstNonBudgetErr
 	case f.budgetErrors > 0:
@@ -505,7 +555,7 @@ func (m *Manager) SearchWith(ctx context.Context, req core.SearchRequest, arrive
 		return supplement, nil
 	}
 	clients := m.Clients()
-	ctx = m.reuseWarmSearch(ctx, req, clients)
+	m.logSearchAdmission(ctx)
 	type slot struct {
 		results  []core.Release
 		err      error
@@ -787,13 +837,25 @@ func (m *Manager) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) 
 		if err != nil {
 			return nil, err
 		}
-		if len(out.TorrentData) == 0 {
+		if len(out.TorrentData()) == 0 {
 			return nil, fmt.Errorf("indexer returned no torrent file")
 		}
-		return out.TorrentData, nil
+		return out.TorrentData(), nil
 	}
 	b, _, err := cl.fetchNZBReporting(ctx, r)
 	return b, namedBudgetError(err, cl.Config().Name)
+}
+
+// SourceCooldown checks the originating account without fetching the NZB.
+func (m *Manager) SourceCooldown(ctx context.Context, r core.Release) error {
+	if r.Protocol != core.ProtocolUsenet || vault.KeyOf(r) != "" {
+		return nil
+	}
+	c, err := m.releaseClient(r)
+	if err != nil {
+		return nil
+	}
+	return c.activeCooldown()
 }
 
 func namedBudgetError(err error, name string) error {

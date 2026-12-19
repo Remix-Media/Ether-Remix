@@ -26,6 +26,13 @@ import (
 // ETHER_SEARCH_SCALE=1 to compare three sizes and sweep client request shapes.
 // TMPDIR controls where their SQLite databases are created.
 func TestPlezyMixedSearch(t *testing.T) {
+	traceSQL := os.Getenv("ETHER_SEARCH_SQL") == "1"
+	if traceSQL {
+		store.CaptureCallSites(true)
+		defer store.CaptureCallSites(false)
+		store.SetCallSiteDepth(6)
+		defer store.SetCallSiteDepth(1)
+	}
 	profiles := filepath.Join("..", "conform", "profiles", "jellyfin")
 	protocol, err := mbconform.Load("jellyfin", profiles)
 	if err != nil {
@@ -95,9 +102,13 @@ func TestPlezyMixedSearch(t *testing.T) {
 						r.Header.Set("Authorization", `MediaBrowser Client="Plezy", DeviceId="`+device.ID+`", Token="`+token+`"`)
 					}
 					w := httptest.NewRecorder()
-					start := time.Now()
 					handler.ServeHTTP(w, r)
-					t.Logf("%s/%s titles=%d status=%d queries=%d rows=%d time=%v db=%v", surface, name, shows*11, w.Code, stats.Queries(), stats.Rows(), time.Since(start), stats.DBTime())
+					t.Logf("%s/%s titles=%d status=%d queries=%d rows=%d", surface, name, shows*11, w.Code, stats.Queries(), stats.Rows())
+					if traceSQL && surface == "jellyfin" && strings.HasPrefix(name, "plezy") {
+						for _, st := range stats.Statements() {
+							t.Logf("SQL %d/%d %s %s", st.Count, st.Rows, st.Site, strings.Join(strings.Fields(st.SQL), " "))
+						}
+					}
 					if w.Code != http.StatusOK {
 						t.Errorf("%s %s returned %d: %s", method, path, w.Code, w.Body)
 					}
@@ -105,6 +116,18 @@ func TestPlezyMixedSearch(t *testing.T) {
 				}
 				if surface == "jellyfin" || surface == "emby" {
 					w, stats := run("plezy", requests[0].Method, plezyPath, "")
+					samples := map[string]*store.QueryStats{"first": stats}
+					if surface == "jellyfin" {
+						var keys []core.RatingKey
+						for id := int64(1); id <= 200; id++ {
+							keys = append(keys, core.ShowKey(id), core.EpisodeKey(id, 1, 1))
+						}
+						a.catalog.PreloadStored(ctx, keys)
+						_, warm := run("plezy-warm", requests[0].Method, plezyPath, "")
+						a.catalog.ClearTitleSnapshots()
+						_, cold := run("plezy-cold", requests[0].Method, plezyPath, "")
+						samples["warm"], samples["cold"] = warm, cold
+					}
 					var result struct {
 						Items []struct{ Name, Type string }
 					}
@@ -117,8 +140,10 @@ func TestPlezyMixedSearch(t *testing.T) {
 					// Bound statements and returned DB rows independently of
 					// library size. The ceiling allows 100 distinct parent
 					// shows on a rendered page as well as the candidate facts.
-					if stats.Queries() > 100 || stats.Rows() > 3200 {
-						t.Errorf("mixed search exceeded DB budget: %d statements, %d rows", stats.Queries(), stats.Rows())
+					for name, work := range samples {
+						if work.Queries() > 100 || work.Rows() > 3200 {
+							t.Errorf("%s mixed search exceeded DB budget: %d statements, %d rows", name, work.Queries(), work.Rows())
+						}
 					}
 					if shows > 400 {
 						run("plezy-broad", http.MethodGet, strings.Replace(plezyPath, "loudermilk", "Fixture+Episode", 1), "")

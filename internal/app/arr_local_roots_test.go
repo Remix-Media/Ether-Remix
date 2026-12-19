@@ -21,6 +21,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/libraries"
 	"github.com/braedonsaunders/ether/internal/localmedia"
 	"github.com/braedonsaunders/ether/internal/localmedia/identify"
+	"github.com/braedonsaunders/ether/internal/localmedia/scan"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -114,6 +115,57 @@ func writeBackdated(t *testing.T, root, rel, body string) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+func TestComputeArrDiscoverySamplesSmallSecondaryRoot(t *testing.T) {
+	ctx := context.Background()
+	a := arrRootsTestApp(t)
+	base := t.TempDir()
+	primary := filepath.Join(base, "primary")
+	secondary := filepath.Join(base, "secondary")
+	const body = "video"
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v3/rootfolder" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]collections.ArrRootFolder{{ID: 1, Path: primary}, {ID: 2, Path: secondary}})
+	}))
+	defer server.Close()
+	row := config.ArrIntegration{ID: "sonarr-roots", Kind: "sonarr", URL: server.URL, APIKey: "k"}
+
+	// The first stored title alone exceeds the old 512-file budget.
+	item := collections.ArrItem{ID: 1, Path: filepath.Join(primary, "Show")}
+	for i := 1; i <= 513; i++ {
+		rel := fmt.Sprintf("Show/episode-%03d.mkv", i)
+		if i <= maxArrDiscoveryChecks {
+			writeBackdated(t, primary, rel, body)
+		}
+		item.EpisodePaths = append(item.EpisodePaths, collections.ArrEpisodePath{
+			Season: 1, Episode: i, Path: filepath.Join(primary, filepath.FromSlash(rel)), Size: int64(len(body)),
+		})
+	}
+	seedArrSnapshot(t, a, row, item, core.ShowKey(1001))
+	episode := writeBackdated(t, secondary, "Anime/episode-001.mkv", body)
+	seedArrSnapshot(t, a, row, collections.ArrItem{
+		ID: 2, Path: filepath.Join(secondary, "Anime"),
+		EpisodePaths: []collections.ArrEpisodePath{{Season: 1, Episode: 1, Path: episode, Size: int64(len(body))}},
+	}, core.ShowKey(1002))
+
+	disc, err := a.computeArrDiscovery(ctx, row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(disc.Unseen) != 0 || len(disc.Mappings) != 2 {
+		t.Fatalf("expected both Arr roots to be discovered: %+v", disc)
+	}
+	for i, root := range []string{primary, secondary} {
+		want := ArrPathMapping{ArrRoot: normalizeArrPath(root), EtherRoot: root}
+		if disc.Mappings[i] != want {
+			t.Fatalf("mapping %d = %+v, want %+v", i, disc.Mappings[i], want)
+		}
+	}
 }
 
 func TestDiscoverArrLocalRootsFakeArr(t *testing.T) {
@@ -603,6 +655,127 @@ func TestHasAnyLocalEpisodeRespectsOnlineAndReadable(t *testing.T) {
 	}
 	if issue := a.localTitleFileIssue(ctx, row, title); issue != "unknown" {
 		t.Fatalf("offline root should not report episode playable, got %q", issue)
+	}
+}
+
+func TestLocalArrScanPathsMatchFolderRel(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "tv")
+	sibling := filepath.Join(base, "tv2")
+	season := filepath.Join(root, "show", "season")
+	for _, dir := range []string{season, sibling} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"one.mkv", "two.mkv"} {
+			if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	rootAlias := filepath.Join(base, "library")
+	outer := filepath.Join(root, "outer")
+	inner := filepath.Join(root, "inner")
+	if err := os.Symlink(root, rootAlias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	link := func(target, path string) {
+		t.Helper()
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(season, inner)
+	link(inner, outer)
+	link(sibling, filepath.Join(root, "escape"))
+	link(filepath.Join(sibling, "one.mkv"), filepath.Join(season, "file-link.mkv"))
+	paths := newLocalArrScanPaths(rootAlias, scan.LinkPaths{})
+
+	check := func(paths *localArrScanPaths, path, want string, wantOK bool) {
+		t.Helper()
+		if old, ok := folderRel(rootAlias, path); old != want || ok != wantOK {
+			t.Fatalf("existing folderRel(%q) = (%q, %t), want (%q, %t)", path, old, ok, want, wantOK)
+		}
+		if got, ok := paths.relative(path); got != want || ok != wantOK {
+			t.Fatalf("scan relative(%q) = (%q, %t), want (%q, %t)", path, got, ok, want, wantOK)
+		}
+	}
+	check(paths, filepath.Join(outer, "one.mkv"), "show/season/one.mkv", true)
+	check(paths, filepath.Join(outer, "two.mkv"), "show/season/two.mkv", true)
+	check(paths, filepath.Join(outer, "file-link.mkv"), "", false)
+	check(paths, filepath.Join(outer, "missing.mkv"), "show/season/missing.mkv", true)
+	check(paths, filepath.Join(outer, "missing", "one.mkv"), "show/season/missing/one.mkv", true)
+	check(paths, filepath.Join(root, "escape", "one.mkv"), "", false)
+	check(paths, filepath.Join(sibling, "one.mkv"), "", false)
+
+	if err := os.Remove(inner); err != nil {
+		t.Fatal(err)
+	}
+	link(sibling, inner)
+	check(newLocalArrScanPaths(rootAlias, scan.LinkPaths{}), filepath.Join(outer, "one.mkv"), "", false)
+}
+
+func TestLocalArrFileLinkMapping(t *testing.T) {
+	ctx := context.Background()
+	a := arrRootsTestApp(t)
+	root, mount, outside := t.TempDir(), t.TempDir(), t.TempDir()
+	row := config.ArrIntegration{
+		ID: "radarr", Kind: "radarr", Name: "Radarr", URL: "http://radarr.test", APIKey: "test",
+		ArrPath: "/movies", EtherPath: root,
+		MountPairs: []config.ArrMountPair{{ArrPath: "/arr-mount", EtherPath: mount}},
+	}
+	if err := a.cfg.Update(func(c *config.Config) error {
+		c.ArrIntegrations = []config.ArrIntegration{row}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	writeBackdated(t, root, "plain.mkv", "plain")
+	writeBackdated(t, root, "real/dir.mkv", "directory")
+	tests := []struct {
+		name, arrPath, link, target, want string
+	}{
+		{"approved file link", "/movies/link.mkv", "link.mkv", writeBackdated(t, mount, "file.mkv", "file"), "link.mkv"},
+		{"unapproved escape", "/movies/escape.mkv", "escape.mkv", writeBackdated(t, outside, "file.mkv", "outside"), ""},
+		{"plain file", "/movies/plain.mkv", "", "", "plain.mkv"},
+		{"directory link", "/movies/alias/dir.mkv", "alias", filepath.Join(root, "real"), "real/dir.mkv"},
+		{"Arr mount target", "/arr-mount/target.mkv", "renamed.mkv", writeBackdated(t, mount, "target.mkv", "target"), "renamed.mkv"},
+		{"translated file link", "/movies/translated.mkv", "translated.mkv", filepath.FromSlash("../arr-mount/translated.mkv"), "translated.mkv"},
+	}
+	writeBackdated(t, mount, "translated.mkv", "translated")
+	for i, tt := range tests {
+		if tt.link != "" {
+			if err := os.Symlink(tt.target, filepath.Join(root, tt.link)); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+		}
+		id := int64(i + 1)
+		seedArrSnapshot(t, a, row, collections.ArrItem{
+			ID: int(id), TMDB: id, HasFile: true, MovieFile: collections.ArrFile{Path: tt.arrPath},
+		}, core.MovieKey(id))
+	}
+
+	matches, err := a.localArrForRoot(ctx, localmedia.Root{Path: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			id := int64(i + 1)
+			var got []string
+			for rel, match := range matches {
+				if match.IDs.TMDB == id {
+					got = append(got, rel)
+				}
+			}
+			if tt.want == "" && len(got) == 0 {
+				return
+			}
+			if len(got) != 1 || got[0] != tt.want {
+				t.Fatalf("Arr path %q mapped to %q, want %q", tt.arrPath, got, tt.want)
+			}
+		})
 	}
 }
 

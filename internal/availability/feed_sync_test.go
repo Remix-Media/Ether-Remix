@@ -215,7 +215,8 @@ func TestLargeFreshBurstDoesNotDiscardOlderGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	after, _ := x.s.checkpoint(t.Context(), f.sources[0])
-	if before != after {
+	if before.target != after.target || before.feedCursor != after.feedCursor ||
+		after.bridge != before.head || after.front.offset != 199 || after.head != "r1000" {
 		t.Fatalf("lost gap while fresh burst exceeded page cap: %+v -> %+v", before, after)
 	}
 	x.c.Availability.MaxPages = 5
@@ -316,8 +317,8 @@ func TestPassivePollPreservesPendingCatchup(t *testing.T) {
 	x.s.d.Feeds = f
 	src := f.sources[0]
 	src.SinglePage = true
-	saved := feedCheckpoint{head: "r5", target: "r150", offset: 99, tail: "r104", started: 42}
-	if err := x.s.saveCheckpoint(t.Context(), src, saved, "pending", 0, false); err != nil {
+	saved := feedCheckpoint{stored: true, head: "r5", target: "r150", offset: 99, tail: "r104", started: 42}
+	if err := x.s.saveCheckpoint(t.Context(), src, saved, "pending", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	defer pseenv.Replace(map[string]string{"PSE_INDEXER_PASSIVE": "yes"})()

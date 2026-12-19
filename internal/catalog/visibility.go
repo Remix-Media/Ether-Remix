@@ -48,11 +48,10 @@ func (c *Catalog) visibilityFor(ctx context.Context) *libraryfilter.Filter {
 	if core.CatalogCandidates(ctx) {
 		return nil
 	}
-	policy := c.viewerFilter(core.CatalogViewerID(ctx), core.DiscoveryRulesWaived(ctx))
 	if f, ok := core.LibraryVisibilityScope(ctx); ok {
-		return libraryBrowsePolicy(f, policy)
+		return c.libraryViewerPolicy(f, core.CatalogViewerID(ctx), core.DiscoveryRulesWaived(ctx))
 	}
-	return policy
+	return c.viewerFilter(core.CatalogViewerID(ctx), core.DiscoveryRulesWaived(ctx))
 }
 
 func (c *Catalog) searchFilter() *libraryfilter.Filter {
@@ -102,14 +101,27 @@ type requestStoredRatingFacts struct {
 }
 
 func (c *Catalog) storedRatingMemo(ctx context.Context, generation uint64) *requestStoredRatingFacts {
+	if snapshot := c.searchSnapshots(ctx); snapshot != nil {
+		generation = snapshot.generation
+	}
 	facts, _ := reqmemo.Do(ctx, fmt.Sprintf("catalog:stored-ratings:%p:%d", c, generation), func() (*requestStoredRatingFacts, error) {
 		return &requestStoredRatingFacts{byKey: make(map[core.RatingKey]storedRatingFacts)}, nil
 	})
 	return facts
 }
 
-func storedEnforcementSQL() string {
-	return `CASE WHEN enforcement_rating<>'' THEN enforcement_rating WHEN content_rating='' AND (` + adultKeywordsExistsSQL("catalog_titles.key") + `) THEN '` + contentrating.UncertifiedAdult + `' ELSE '' END`
+func storedEnforcementSQL(table string) string {
+	return `CASE WHEN enforcement_rating<>'' THEN enforcement_rating WHEN content_rating='' AND (` + adultKeywordsExistsSQL(table+".key") + `) THEN '` + contentrating.UncertifiedAdult + `' ELSE '' END`
+}
+
+func (c *Catalog) rememberStoredRatings(ctx context.Context, generation uint64, ratings map[core.RatingKey]storedRatingFacts) {
+	if len(ratings) == 0 {
+		return
+	}
+	memo := c.storedRatingMemo(ctx, generation)
+	memo.mu.Lock()
+	maps.Copy(memo.byKey, ratings)
+	memo.mu.Unlock()
 }
 
 // loadStoredRatings copies known local certifications onto remote summaries.
@@ -128,7 +140,7 @@ func (c *Catalog) loadStoredRatings(ctx context.Context, out []core.Title, idx m
 			missing = append(missing, key)
 		}
 	}
-	enfCol := storedEnforcementSQL()
+	enfCol := storedEnforcementSQL("catalog_titles")
 	for part := range store.Chunks(missing, 200) {
 		args := make([]any, len(part))
 		for i, key := range part {
@@ -413,7 +425,11 @@ func (c *Catalog) PreviewVisibilityScoped(ctx context.Context, specs []core.Libr
 	if p.Visible < 0 {
 		p.Visible = 0
 	}
-	p.Items, err = c.queryTitles(ctx, `SELECT `+prefixedCols("t")+` FROM catalog_titles t WHERE `+base+` ORDER BY t.popularity DESC,t.key LIMIT 24`, args...)
+	read := c.queryTitles
+	if scopeFilter != nil && ownedLibrarySource(*scopeFilter) {
+		read = c.queryPagedTitles
+	}
+	p.Items, err = read(ctx, `SELECT `+prefixedCols("t")+` FROM catalog_titles t WHERE `+base+` ORDER BY t.popularity DESC,t.key LIMIT 24`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -422,7 +438,7 @@ func (c *Catalog) PreviewVisibilityScoped(ctx context.Context, specs []core.Libr
 	}
 	shownWhere, shownArgs := f.SQLHidden()
 	shownArgs = append(append([]any(nil), scopeArgs...), shownArgs...)
-	p.Shown, err = c.queryTitles(ctx, `SELECT `+prefixedCols("t")+` FROM catalog_titles t WHERE `+scope+` AND NOT (`+shownWhere+`) ORDER BY t.popularity DESC,t.key LIMIT 24`, shownArgs...)
+	p.Shown, err = read(ctx, `SELECT `+prefixedCols("t")+` FROM catalog_titles t WHERE `+scope+` AND NOT (`+shownWhere+`) ORDER BY t.popularity DESC,t.key LIMIT 24`, shownArgs...)
 	if err != nil {
 		return nil, err
 	}

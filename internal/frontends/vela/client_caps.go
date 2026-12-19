@@ -60,7 +60,14 @@ func (i *instance) clientCapabilities(r *http.Request, v *frontend.Viewer, c cli
 		if (c.HLS || c.MSE) && format == "webvtt" {
 			profile.SubtitleProfiles = append(profile.SubtitleProfiles, caps.SubtitleProfile{Format: "ether-vtt-window", Method: "External"})
 		}
-		profile.SubtitleProfiles = append(profile.SubtitleProfiles, caps.SubtitleProfile{Format: format, Method: "External"})
+		if frontend.ImageSubtitleWindowFormat(format) == "" {
+			profile.SubtitleProfiles = append(profile.SubtitleProfiles, caps.SubtitleProfile{Format: format, Method: "External"})
+		}
+	}
+	for _, format := range c.ImageSubtitleWindowFormats {
+		if format == "pgs" || format == "vobsub" {
+			profile.SubtitleProfiles = append(profile.SubtitleProfiles, caps.SubtitleProfile{Format: format, Method: "External"})
+		}
 	}
 	hdr, dv := false, false
 	for _, format := range c.HDR {
@@ -72,7 +79,15 @@ func (i *instance) clientCapabilities(r *http.Request, v *frontend.Viewer, c cli
 		}
 	}
 	result, err := i.host.Capabilities.Build(i.identityContext(r), frontend.CapabilityRequest{Viewer: v, Device: caps.DeviceInfo{Protocol: "vela", Product: "Vela", Platform: c.Device.Platform, Version: c.Device.AppVersion, ClientID: c.Device.ID, DeviceName: c.Device.Name, HDR10: hdr, DolbyVision: dv, VideoCodecs: c.VideoCodecs, AudioCodecs: c.AudioCodecs, Containers: c.Containers, SubtitleCodecs: c.SubtitleFormats, MaxHeight: maxHeight, MaxBitrateKbps: clientBitrateKbps(c.MaxBitrate)}, Profile: profile, UserAgent: r.UserAgent()})
+	if c.OriginalPlayback.Valid() {
+		result.Client.OriginalPlayback = c.OriginalPlayback
+	}
+	result.Client.ImageSubtitleWindowsExplicit = c.ImageSubtitleWindowFormats != nil
 	result.Client.NativeBrowserLiveHLS = c.HLS && !c.MSE && strings.EqualFold(c.Device.Platform, "web")
+	// Chromium can wait for a cold manifest. Safari and native Apple clients
+	// need a playable response within a fraction of the target duration.
+	result.Client.DeferLivePlaylist = (c.HLS || c.MSE) && strings.EqualFold(c.Device.Platform, "web") &&
+		strings.Contains(r.UserAgent(), "Chrome/")
 	result.Client.AwaitAdmissionIndex = result.Client.AwaitAdmissionIndex || (c.Features.AdaptiveHLS && (c.HLS || c.MSE))
 	// The synthetic profile lists codecs without VideoRangeType, which the
 	// builder reads as "every range" and so turns HDR10 on for any HEVC client.
@@ -118,6 +133,7 @@ func velaDolbyVisionProfiles(cc *frontend.ClientCaps, c client) {
 		cc.DolbyVision = false
 		return
 	}
+	cc.DV81Declared = slices.Contains(*c.DolbyVisionProfiles, "8.1")
 	if cc.DVProfilesForced || len(cc.DVProfiles) > 0 {
 		return
 	}

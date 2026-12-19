@@ -157,7 +157,7 @@ func TestPSEContinueQuantities(t *testing.T) {
 	for i := int64(1); i <= 3; i++ {
 		m, e := core.MovieKey(i), core.EpisodeKey(100+i, 1, 1)
 		statuses = append(statuses, core.WatchStatus{Key: m, LastViewedAt: daysAgo(int(i))}, core.WatchStatus{Key: e, LastViewedAt: daysAgo(int(i) + 10)})
-		titles = append(titles, core.Title{Key: m, Type: core.TypeMovie}, core.Title{Key: e, Type: core.TypeEpisode})
+		titles = append(titles, core.Title{Key: m, Type: core.TypeMovie}, core.Title{Key: e, Type: core.TypeEpisode, Season: 1, Episode: 1})
 	}
 	build := func(movies, shows int) Continue {
 		s := continuewatch.Defaults()
@@ -200,10 +200,10 @@ func TestPSEContinueScanLimit(t *testing.T) {
 	oldest := pseShow{tmdb: 999, viewed: daysAgo(400), released: daysAgo(10)}
 	shows = append(shows, oldest)
 
-	// Sans PSE : Ether n'examine que min(limite, 50) séries et ignore l'ancienne.
+	// Ether 0.4.1 examine toutes les séries dans la fenêtre de 200 entrées.
 	c, st := pseContinueFor(shows, nil)
 	got, _ := c.InProgress(context.Background(), &core.User{ID: 1}, core.TypeShow, 200)
-	if len(got) != 50 || st.limits[0] != 200 {
+	if len(got) != len(shows) || st.limits[0] != 200 {
 		t.Fatalf("comportement d'Ether modifié : %d séries, limites %v", len(got), st.limits)
 	}
 	// Plafond par défaut (200) : toutes les séries sont examinées, l'ancienne remonte (sortie il y a 10 jours).
@@ -290,7 +290,7 @@ func TestPSEContinueQuantitiesBoundTheWideningLoop(t *testing.T) {
 	for i := int64(1); i <= 25; i++ {
 		e := core.EpisodeKey(i, 1, 1)
 		statuses = append(statuses, core.WatchStatus{Key: e, LastViewedAt: daysAgo(int(i))})
-		titles = append(titles, core.Title{Key: e, Type: core.TypeEpisode})
+		titles = append(titles, core.Title{Key: e, Type: core.TypeEpisode, Season: 1, Episode: 1})
 	}
 	run := func(maxShows int) int {
 		s := continuewatch.Defaults()
@@ -313,8 +313,8 @@ func TestPSEContinueQuantitiesBoundTheWideningLoop(t *testing.T) {
 	if n := run(2); n != 1 {
 		t.Fatalf("appendNext relancé %d fois malgré le plafond atteint", n)
 	}
-	if n := run(0); n < 2 {
-		t.Fatalf("sans quantité, la boucle d'élargissement d'Ether doit rester inchangée (%d)", n)
+	if n := run(0); n != 1 {
+		t.Fatalf("une seule lecture après élargissement de la fenêtre attendue (%d)", n)
 	}
 	var c Continue
 	if c.pseLimit(core.TypeShow, 7) != 7 {

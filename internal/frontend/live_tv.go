@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -45,11 +46,13 @@ type LiveChannelRevision struct {
 
 // LiveChannel contains public metadata, never provider URLs or credentials.
 type LiveChannel struct {
+	PINRequired                          bool
 	ArchiveDays                          int `json:"archiveDays,omitempty"`
 	Groups                               []LiveGroup
 	ID, Number, Name, Kind, Logo, Rating string
 	Group                                string
 	Favorite                             bool
+	LastPlayed                           time.Time
 	Images                               []Image
 }
 type LiveProgramme struct {
@@ -62,10 +65,16 @@ type LiveProgramme struct {
 	Title, Summary, Rating, Artwork string
 	ShowTitle, EpisodeTitle         string
 	Season, Episode                 int
+	Live, Premiere                  bool
 	Images                          []Image
 }
 
-const MaxLiveGuideExportChannels = 32
+const (
+	MaxLiveGuideExportChannels = 32
+	MaxLiveGuideSpan           = 7 * 24 * time.Hour
+)
+
+var ErrLiveGuideQuery = errors.New("invalid live guide query")
 
 type LiveGuideQuery struct {
 	// PerChannelLimit applies Limit separately to each of at most
@@ -75,6 +84,7 @@ type LiveGuideQuery struct {
 	From, Until     time.Time
 	Limit           int
 	Device          core.Device
+	SkipImages      bool
 }
 
 // LiveGuidePageQuery selects a page of one immutable guide window. Snapshot
@@ -83,17 +93,93 @@ type LiveGuidePageQuery struct {
 	LiveGuideQuery
 	Offset   int
 	Snapshot string
+	// CountOnly skips page enrichment while still returning Total and Snapshot.
+	CountOnly bool
+	// StopAtLimit allows a single page to return an observed count without a snapshot.
+	StopAtLimit bool
+	Filter      LiveGuideFilter
+}
+
+// LiveGuideFilter uses inclusive date bounds. EndsAfter is exclusive, for
+// queries selecting programmes airing at an instant.
+type LiveGuideFilter struct {
+	MinStart, MaxStart, MinEnd, MaxEnd, EndsAfter time.Time
+	IncludeCategories, ExcludeCategories          []string
+	Genres                                        []string
+	GenreIDs                                      map[string]bool
+	AirTime                                       time.Time
+	IsAiring, HasAired                            *bool
+}
+
+func (f LiveGuideFilter) MatchesDates(start, end time.Time) bool {
+	// Jellyfin 10.10 treats IsAiring=false as future OR ended.
+	if f.IsAiring != nil && *f.IsAiring != (!start.After(f.AirTime) && !end.Before(f.AirTime)) {
+		return false
+	}
+	if f.HasAired != nil {
+		// Jellyfin uses inclusive end bounds for both HasAired values.
+		if (*f.HasAired && end.After(f.AirTime)) || (!*f.HasAired && end.Before(f.AirTime)) {
+			return false
+		}
+	}
+	return (f.MinStart.IsZero() || !start.Before(f.MinStart)) &&
+		(f.MaxStart.IsZero() || !start.After(f.MaxStart)) &&
+		(f.MinEnd.IsZero() || !end.Before(f.MinEnd)) &&
+		(f.MaxEnd.IsZero() || !end.After(f.MaxEnd)) &&
+		(f.EndsAfter.IsZero() || end.After(f.EndsAfter))
+}
+
+func (f LiveGuideFilter) HasGenreFilters() bool {
+	return len(f.Genres)+len(f.GenreIDs)+len(f.IncludeCategories)+len(f.ExcludeCategories) > 0
+}
+
+func (f LiveGuideFilter) MatchesGenres(genres []string) bool {
+	matchedName, matchedID := len(f.Genres) == 0, len(f.GenreIDs) == 0
+	for _, genre := range genres {
+		if !matchedID && f.GenreIDs[FacetID("genre", genre)] {
+			matchedID = true
+		}
+		for _, name := range f.Genres {
+			if strings.EqualFold(name, genre) {
+				matchedName = true
+				break
+			}
+		}
+	}
+	return matchedName && matchedID
+}
+
+func (f LiveGuideFilter) MatchesCategories(p LiveProgramme) bool {
+	for _, category := range f.ExcludeCategories {
+		if p.InCategory(category) {
+			return false
+		}
+	}
+	for _, category := range f.IncludeCategories {
+		if p.InCategory(category) {
+			return true
+		}
+	}
+	return len(f.IncludeCategories) == 0
 }
 
 type LiveGuidePage struct {
 	Items    []LiveProgramme
 	Snapshot string
 	More     bool
+	Total    int
+	Channels map[string]LiveChannel
 }
 
 // LiveGuidePager keeps metadata enrichment bounded to the requested page.
 type LiveGuidePager interface {
 	GuidePage(context.Context, *Viewer, LiveGuidePageQuery) (LiveGuidePage, error)
+}
+
+// LiveGuideChannelResolver maps channel GUIDs to guide filters in request order.
+// GuidePage applies viewer policy to the returned channel IDs.
+type LiveGuideChannelResolver interface {
+	ResolveGuideChannelGUIDs(context.Context, *Viewer, []string) ([]string, error)
 }
 
 type LiveGuideWindowState string
@@ -350,10 +436,28 @@ type LiveRecording struct {
 	RuleID string
 }
 
-// LiveRecordingRule is a "record series" rule a viewer made.
+// LiveRecordingRuleKind describes what a rule can match.
+type LiveRecordingRuleKind string
+
+const (
+	LiveRecordingSeries  LiveRecordingRuleKind = "series"
+	LiveRecordingMovie   LiveRecordingRuleKind = "movie"
+	LiveRecordingKeyword LiveRecordingRuleKind = "keyword"
+)
+
+// LiveRecordingKeepMode carries policies with no signed count.
+type LiveRecordingKeepMode string
+
+const (
+	LiveRecordingUntilWatched LiveRecordingKeepMode = "watched"
+	LiveRecordingUntilSpace   LiveRecordingKeepMode = "space"
+)
+
+// LiveRecordingRule is a recording rule a viewer made.
 type LiveRecordingRule struct {
 	ID, Title, ChannelID, ProgrammeID string
 	ShowGUID                          string
+	Kind                              LiveRecordingRuleKind
 	Options                           LiveRecordingOptions
 }
 
@@ -386,8 +490,15 @@ type LiveRecordingOptions struct {
 	PrePad, PostPad *time.Duration
 	NewOnly         *bool
 	KeepLatest      *int
+	KeepMode        LiveRecordingKeepMode
 	ChannelID       *string
 	SlotMinute      *int
+}
+
+// LiveRecordingCatalogue locates the existing libraries for finished recordings.
+// The experience still checks library and item access when reading a page.
+type LiveRecordingCatalogue interface {
+	LiveRecordingLibrary(context.Context, *Viewer, bool) (View, error)
 }
 
 // LiveDVR extends recording for clients with editable subscription settings.

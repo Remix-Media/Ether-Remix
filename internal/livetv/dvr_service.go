@@ -3,14 +3,13 @@ package livetv
 import (
 	"context"
 	"errors"
-	"sort"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/livetv/dvr"
-	"github.com/braedonsaunders/ether/internal/transcode"
 )
 
 // DVRSettings is the recording configuration the app supplies.
@@ -56,8 +55,7 @@ type dvrRuntime struct {
 	watched dvr.WatchedFunc
 	// changed is told when a recording finishes or is deleted, so the
 	// recordings library follows.
-	changed     atomic.Pointer[func()]
-	viewerTunes atomic.Int32
+	changed atomic.Pointer[func()]
 }
 
 // SetDVRRecordingsChanged registers the callback the recordings library
@@ -186,103 +184,108 @@ func (s *Service) dvrLoop() {
 // begun, and finishes jobs a stopped node left recording.
 func (d *dvrRuntime) startDue(ctx context.Context) {
 	now := d.s.o.Now()
-	jobs, err := d.store.Jobs(ctx, dvr.JobQuery{Statuses: []dvr.JobStatus{dvr.JobScheduled, dvr.JobConflict, dvr.JobRecording}, Until: now.Add(4 * time.Hour), Limit: 256})
+	jobs, err := d.store.DueJobs(ctx, now.Add(dvrStartEarly), 256)
 	if err != nil {
 		d.s.logger().Warn("dvr jobs unavailable", "error", err)
 		return
 	}
-	sort.SliceStable(jobs, func(i, j int) bool { return jobs[i].Priority > jobs[j].Priority })
 	for _, j := range jobs {
-		start, end := j.Window()
-		if start.After(now.Add(dvrStartEarly)) {
-			continue
+		start, _ := j.Window()
+		if !start.After(now.Add(dvrStartEarly)) {
+			d.startJob(ctx, j.ID)
+		}
+	}
+}
+
+// leaseJob reloads the job after claiming it so every scheduling decision
+// uses the window that belongs to the current attempt.
+func (d *dvrRuntime) leaseJob(ctx context.Context, id string) (dvr.Job, time.Time, time.Time, dvr.Lease, error) {
+	lease, err := d.store.ClaimLease(ctx, id, d.holder, dvrLeaseFor)
+	if err != nil {
+		return dvr.Job{}, time.Time{}, time.Time{}, dvr.Lease{}, err
+	}
+	job, err := d.store.Job(ctx, id)
+	if err != nil {
+		_ = d.store.ReleaseClaim(context.WithoutCancel(ctx), lease)
+		return dvr.Job{}, time.Time{}, time.Time{}, dvr.Lease{}, err
+	}
+	start, end := job.Window()
+	return job, start, end, lease, nil
+}
+
+func (d *dvrRuntime) startJob(ctx context.Context, id string) {
+	// Register before claiming so a concurrent local cancellation sees
+	// the recorder while the job is being reloaded.
+	d.mu.Lock()
+	if d.active[id] != nil {
+		d.mu.Unlock()
+		return
+	}
+	rec := &dvrRecorder{d: d}
+	d.active[id] = rec
+	d.mu.Unlock()
+
+	job, start, end, lease, err := d.leaseJob(ctx, id)
+	done := func() {
+		if lease.Generation != "" {
+			_ = d.store.ReleaseClaim(context.WithoutCancel(ctx), lease)
 		}
 		d.mu.Lock()
-		_, running := d.active[j.ID]
-		if running {
-			d.mu.Unlock()
-			continue
-		}
-		if !end.After(now) {
-			d.mu.Unlock()
-			// Missed entirely, or left recording by a node that stopped.
-			d.finishOrphan(ctx, j)
-			continue
-		}
-		// Register before acquiring the DB lease so a concurrent local cancel
-		// always sees the active recorder instead of reporting another node.
-		rec := &dvrRecorder{d: d, job: j, userID: j.UserID}
-		d.active[j.ID] = rec
+		delete(d.active, id)
 		d.mu.Unlock()
-		drop := func() {
-			d.mu.Lock()
-			delete(d.active, j.ID)
-			d.mu.Unlock()
-		}
-		ok, err := d.store.AcquireLease(ctx, j.ID, d.holder, now.Add(dvrLeaseFor))
-		if err != nil || !ok {
-			drop()
-			continue
-		}
-		fresh, err := d.store.Job(ctx, j.ID)
-		if err != nil || (!fresh.Status.Pending() && fresh.Status != dvr.JobRecording) {
-			_ = d.store.ReleaseLease(context.WithoutCancel(ctx), j.ID, d.holder)
-			drop()
-			continue
-		}
-		start, end = fresh.Window()
-		if start.After(now.Add(dvrStartEarly)) || !end.After(now) {
-			_ = d.store.ReleaseLease(context.WithoutCancel(ctx), j.ID, d.holder)
-			drop()
-			continue
-		}
-		if fresh.Status.Pending() && fresh.RuleID != "" {
-			rule, err := d.store.Rule(ctx, fresh.RuleID)
-			if err != nil || !rule.Enabled || !rule.Eligible(fresh.Programme, d.planner.Location) {
-				_ = d.store.ReleaseLease(context.WithoutCancel(ctx), j.ID, d.holder)
-				drop()
-				continue
+	}
+	if err != nil || (!job.Status.Pending() && job.Status != dvr.JobRecording) {
+		done()
+		return
+	}
+
+	rec.job, rec.lease, rec.end = job, lease, end
+	d.mu.Lock()
+	rec.userID = job.UserID
+	d.mu.Unlock()
+	now := d.s.o.Now()
+	switch {
+	case rec.stopRequested():
+		rec.cancelBeforeStart(context.WithoutCancel(ctx))
+	case !end.After(now):
+		rec.finishOrphan(ctx)
+	case start.After(now.Add(dvrStartEarly)):
+		// The window moved. A later scheduling pass will pick it up.
+	default:
+		if job.Status.Pending() && job.RuleID != "" {
+			rule, err := d.store.Rule(ctx, job.RuleID)
+			if err != nil || !rule.Enabled || !rule.Eligible(job.Programme, d.planner.Location) {
+				break
 			}
-		}
-		rec.job = fresh
-		rec.userID = fresh.UserID
-		if rec.stopRequested() {
-			rec.cancelBeforeStart(context.WithoutCancel(ctx))
-			_ = d.store.ReleaseLease(context.WithoutCancel(ctx), j.ID, d.holder)
-			drop()
-			continue
+			if !rule.RecordAgain {
+				recorded, err := d.store.HasProgrammeRecording(ctx, job.UserID, job.Programme)
+				if err != nil {
+					d.s.logger().Warn("dvr recording history unavailable", "error", err)
+					break
+				}
+				if recorded {
+					rec.job.Status, rec.job.Reason = dvr.JobSkipped, dvr.ReasonAlreadyRecorded
+					if err := rec.updateJob(ctx); err != nil {
+						d.s.logger().Warn("dvr job update failed", "error", err)
+					}
+					break
+				}
+			}
 		}
 		d.s.wg.Add(1)
 		go func() {
 			defer d.s.wg.Done()
+			defer done()
 			rec.run(ctx)
-			_ = d.store.ReleaseLease(context.WithoutCancel(ctx), j.ID, d.holder)
-			drop()
 		}()
+		return
 	}
+	done()
 }
 
-// finishOrphan closes a job whose window ended without a recorder here: a
-// job that never started fails; a job another process was recording keeps
-// what it wrote.
-func (d *dvrRuntime) finishOrphan(ctx context.Context, j dvr.Job) {
-	ok, err := d.store.AcquireLease(ctx, j.ID, d.holder, d.s.o.Now().Add(dvrLeaseFor))
-	if err != nil || !ok {
-		return
-	}
-	defer d.store.ReleaseLease(context.WithoutCancel(ctx), j.ID, d.holder)
-	j, err = d.store.Job(ctx, j.ID)
-	if err != nil || (!j.Status.Pending() && j.Status != dvr.JobRecording) {
-		return
-	}
-	rec := &dvrRecorder{d: d, job: j}
-	if _, err := d.store.RecordingForJob(ctx, j.ID); err == nil {
-		rec.finishInterrupted(ctx)
-		return
-	} else if !errors.Is(err, core.ErrNotFound) {
-		return
-	}
-	rec.fail(ctx, "the server was stopped when this recording was due")
+// finishOrphan closes an expired job, keeping any media already written.
+func (r *dvrRecorder) finishOrphan(ctx context.Context) {
+	r.finishOrFail(ctx, "the server was stopped when this recording was due")
 }
 
 // stop ends a running job early. It reports whether the job was recording
@@ -302,8 +305,12 @@ func (d *dvrRuntime) stop(id string) bool {
 // user's channel access, parental rules and stream limit.
 func (s *Service) dvrUser(ctx context.Context, id int64) (*core.User, error) {
 	if s.o.InputUser != nil {
-		if u, err := s.o.InputUser(ctx); err == nil && u != nil && u.ID == id {
+		u, err := s.o.InputUser(ctx)
+		if err == nil && u != nil && u.ID == id {
 			return u, nil
+		}
+		if err != nil && s.o.Users == nil {
+			return nil, fmt.Errorf("could not look up the recording account: %w", err)
 		}
 	}
 	if s.o.Users == nil {
@@ -311,7 +318,7 @@ func (s *Service) dvrUser(ctx context.Context, id int64) (*core.User, error) {
 	}
 	users, err := s.o.Users.Users(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("could not list recording accounts: %w", err)
 	}
 	for _, u := range users {
 		if u.ID == id {
@@ -389,7 +396,7 @@ func dvrProgramme(p Programme, channelName string) dvr.Programme {
 		ID: p.ID, ChannelID: p.ChannelID, ChannelName: channelName, Start: p.Start, End: p.End,
 		Title: it.Title, ShowTitle: it.ShowTitle, EpisodeTitle: it.EpisodeTitle, Summary: it.Summary,
 		GUID: it.GUID, ShowGUID: it.ShowGUID, MediaType: it.MediaType, Thumb: it.Thumb, Rating: it.Rating,
-		Genres: append([]string(nil), it.Genres...), Season: it.Season, Episode: it.Episode, Premiere: it.Premiere, ReleasedMS: it.ReleasedMS,
+		Genres: append([]string(nil), it.Genres...), Season: it.Season, Episode: it.Episode, Premiere: it.Premiere, ReleasedMS: it.ReleasedMS, ReleaseDateKnown: it.ReleaseDateDigits != 0,
 	}
 }
 
@@ -397,78 +404,3 @@ func dvrProgramme(p Programme, channelName string) dvr.Programme {
 var errDVROff = errors.New("recording is not available")
 
 type dvrTuneKey struct{}
-
-// yieldForViewer drops one recording subscription when it can free the
-// resource a viewer needs. The recorder can retry once admission finishes.
-func (d *dvrRuntime) yieldForViewer(ctx context.Context, u *core.User, channelID string, tuneErr error) bool {
-	providerBusy := errors.Is(tuneErr, ErrProviderBusy)
-	providerPaced := errors.Is(tuneErr, ErrProviderPaced)
-	// ErrProviderBusy and ErrProviderPaced wrap core.ErrStreamLimit; only a
-	// per-viewer stream limit restricts yielding to the viewer's own jobs.
-	streamLimit := errors.Is(tuneErr, core.ErrStreamLimit) && !providerBusy && !providerPaced
-	if !streamLimit && !providerBusy && !errors.Is(tuneErr, transcode.ErrTooManyTranscodes) {
-		return false
-	}
-	if u == nil {
-		return false
-	}
-	s := d.s
-	var accounts map[string]bool
-	var userID int64
-	if streamLimit {
-		userID = u.ID
-	}
-	if providerBusy {
-		c, err := s.Channel(ctx, channelID)
-		if err != nil {
-			return false
-		}
-		accounts = map[string]bool{c.SourceID: true}
-		for _, src := range c.StreamSources {
-			accounts[providerSourceID(c, src)] = true
-		}
-	}
-	if !d.yieldSession(ctx, userID, accounts) {
-		return false
-	}
-	if providerBusy {
-		for account := range accounts {
-			s.preemptIdleProvider(account, channelID)
-		}
-	} else if !streamLimit {
-		s.broadcasts.yieldIdleForCapacity(ctx, nil)
-	}
-	return true
-}
-
-func (d *dvrRuntime) yieldSession(ctx context.Context, userID int64, accounts map[string]bool) bool {
-	s := d.s
-	d.mu.Lock()
-	var chosen *dvrRecorder
-	var id string
-	for _, rec := range d.active {
-		if userID != 0 && rec.userID != userID {
-			continue
-		}
-		if sessionID := rec.session.Load(); sessionID != nil {
-			s.mu.Lock()
-			ss := s.sessions[*sessionID]
-			s.mu.Unlock()
-			if ss == nil {
-				continue
-			}
-			ss.mu.Lock()
-			account := providerSourceID(ss.info.Channel, ss.inputSource)
-			ss.mu.Unlock()
-			if accounts == nil || accounts[account] {
-				chosen, id = rec, *sessionID
-				break
-			}
-		}
-	}
-	d.mu.Unlock()
-	if chosen == nil {
-		return false
-	}
-	return s.Stop(ctx, id, &core.User{ID: chosen.userID}) == nil
-}

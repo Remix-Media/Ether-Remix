@@ -1,3 +1,4 @@
+import { readScreen, type ScreenSize } from "./screen";
 import { configFieldMessage, configFieldTarget } from "./config-fields";
 import { settingsIndex } from "./settings-index";
 import type { FieldError } from "./types";
@@ -5,6 +6,7 @@ import { t, tn, getLocale } from "../i18n";
 import {
   formatBytes,
   formatDate,
+  formatDateTime,
   formatNumber,
   isPlainObject,
   parseTime,
@@ -36,6 +38,8 @@ export interface HealthItem {
   details: string[];
   /** Explain a known limitation without presenting it as a running check. */
   statusLabel?: string;
+  /** Distinguishes rows that share an id, such as one row per cluster node. */
+  key?: string;
   note?: string;
   /** Where the owner fixes this, for "Needs attention" and health links. */
   href: string;
@@ -621,8 +625,14 @@ export function remoteHealth(v: unknown): HealthItem {
   if (str(v.ownerUsername)) details.push(t("Claimed by {name}", { name: str(v.ownerUsername) }));
   if (str(v.publicAddress))
     details.push(t("Public address {address}", { address: str(v.publicAddress) }));
-  details.push(presence.connected ? t("Connected to plex.tv") : t("Not connected to plex.tv"));
-  if (v.listed === false) details.push(t("Not yet published to plex.tv"));
+  const clustered = typeof v.clusterStatus === "string";
+  const leaderReady = v.clusterStatus === "ready";
+  const presenceKnown =
+    !clustered || (leaderReady && Boolean(presence.connected || presence.lastError));
+  if (presenceKnown)
+    details.push(presence.connected ? t("Connected to plex.tv") : t("Not connected to plex.tv"));
+  if (v.listed === false && (!clustered || (leaderReady && parseTime(v.lastPublish))))
+    details.push(t("Not yet published to plex.tv"));
   if (v.serverTokenRequired === true) {
     const diagnostic = isPlainObject(v.tokenDiagnostics) ? v.tokenDiagnostics : {};
     const registrationDetails: string[] = [];
@@ -675,8 +685,32 @@ export function remoteHealth(v: unknown): HealthItem {
       summary: t("Shared users are not syncing"),
       details: [...details, str(v.friendSyncError)],
     };
-  if (presence.connected === false)
+  if (presenceKnown && presence.connected === false)
     return { ...base, level: "warn", summary: t("plex.tv connection lost"), details };
+  if (clustered) {
+    const node = isPlainObject(v.nodeWan) ? v.nodeWan : {};
+    const checked = parseTime(node.checkedAt);
+    if (checked) details.push(t("Last checked {when}", { when: formatDateTime(checked) }));
+    if (node.state === "unreachable")
+      return { ...base, level: "warn", summary: t("Not reachable away from home."), details };
+    if (!presenceKnown) return { ...base, level: "unknown", summary: t("Not reported"), details };
+    if (node.state === "reachable")
+      return {
+        ...base,
+        level: "ok",
+        summary:
+          node.reason === "self_check" ? t("Connected to plex.tv") : t("Reachable away from home."),
+        details,
+      };
+    if (v.remoteAccess === false && !str(node.address))
+      return { ...base, level: "off", summary: t("Local network only"), details };
+    return {
+      ...base,
+      level: "ok",
+      summary: t("Connected to plex.tv"),
+      details: node.reason === "self_check_failed" ? [...details, t("Not confirmed")] : details,
+    };
+  }
   // remoteAccess is the saved setting (registrar refreshConfigStatus), not a
   // reachability result. plexReachable is only plex.tv's last notifyConnectivity
   // verdict and is not tied to a particular published route.
@@ -897,7 +931,7 @@ export function transcodeHealth(v: unknown): HealthItem | null {
  * there is something to report.
  */
 export function databaseHealth(v: unknown, now = new Date()): HealthItem | null {
-  const base = { id: "database" as const, label: t("Database"), href: "/maintenance/backups" };
+  const base = { id: "database" as const, label: t("Database"), href: "/maintenance/database" };
   if (!isPlainObject(v)) return null;
   if (v.clustered === true) {
     const held = num(v.held);
@@ -926,6 +960,15 @@ export function databaseHealth(v: unknown, now = new Date()): HealthItem | null 
           ? t("Shared PostgreSQL database reachable")
           : t("Not reported"),
       details: [],
+    };
+  }
+  if (v.engine === "postgres") {
+    const reachable = v.reachable === true;
+    return {
+      ...base,
+      level: !reachable ? "error" : v.state === "recovering" ? "warn" : "ok",
+      summary: !reachable ? t("Database unavailable") : t("PostgreSQL is reachable"),
+      details: [str(v.message)].filter(Boolean),
     };
   }
   // Wait for an integrity observation before adding a health item.
@@ -1164,6 +1207,7 @@ export interface NowPlaying {
   decision: string;
   decisionReason: string;
   qualityFallback?: string;
+  screen?: ScreenSize;
   /** Whether the current decision copies each stream; a remux with audioCopy false is transcoding only the audio. */
   videoCopy: boolean;
   audioCopy: boolean;
@@ -1178,6 +1222,7 @@ export interface NowPlaying {
   /** 0..1 when the server reports a playback position, else null. */
   progress: number | null;
   release: string;
+  releaseId?: string;
   /** Where the release streams from: "Usenet" or a debrid service such as "Real-Debrid". */
   origin: string;
   sourceIndexer?: string;
@@ -1342,6 +1387,7 @@ export function normalizeSessions(v: unknown): NowPlaying[] {
       ...(platform ? { platform } : {}),
       decision: str(pick(s, "Decision", "decision")),
       decisionReason: str(pick(s, "decisionReason", "DecisionReason")),
+      screen: readScreen(s.screen),
       qualityFallback: str(pick(s, "qualityFallback", "QualityFallback")),
       videoCopy: pick(s, "decisionVideoCopy", "DecisionVideoCopy") === true,
       audioCopy: pick(s, "decisionAudioCopy", "DecisionAudioCopy") === true,
@@ -1353,6 +1399,7 @@ export function normalizeSessions(v: unknown): NowPlaying[] {
       startedAt: parseTime(pick(s, "StartedAt", "startedAt")),
       durationMs,
       progress,
+      releaseId: str(source?.releaseId) || str(pick(release, "id", "ID")) || undefined,
       release: source
         ? str(source.releaseName)
         : str(pick(release, "name", "Name")) || str(pick(s, "release", "Release")),

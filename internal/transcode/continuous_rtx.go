@@ -42,6 +42,7 @@ type continuousPicture struct {
 type continuousChild struct {
 	rtx         bool
 	hardware    bool
+	accel       core.HWAccel
 	plan        continuousRTXPlan
 	attemptKey  continuousRTXAttemptKey
 	startSeq    int64
@@ -59,6 +60,8 @@ type continuousChild struct {
 	rtxCloseOne sync.Once
 	rtxErr      error
 	ioWG        sync.WaitGroup
+
+	releaseLookahead func()
 }
 
 func (m *Manager) continuousRTXPlanFor(r EncoderRequest, holdingPermit bool) (continuousRTXPlan, continuousRTXAttemptKey, bool) {
@@ -377,6 +380,9 @@ func (c *continuousChild) retire() {
 		picture := <-c.video
 		picture.frame.ReleaseVideo()
 	}
+	if c.releaseLookahead != nil {
+		c.releaseLookahead()
+	}
 }
 
 func (c *continuousChild) drainInputsAndWait(e *continuousEncoder, targetSeq int64) {
@@ -548,32 +554,44 @@ func (e *continuousEncoder) startOrdinaryChild(startSeq, startTick, tsOffsetTick
 		sockets = append(sockets, s)
 	}
 	hw := e.hardware()
-	accel := hw.hw
-	if e.forceCPU {
-		accel = core.HWAccel{Name: AccelNone}
-	}
-	enc, hardware := videoEncoder(e.req.Decision.VideoCodec, accel, hw.feat)
-	args := e.m.continuousEncodeArgsAtFor(hw, e.req, sockets, e.store.url(), startSeq, tsOffsetTick, accel)
 	w, h := outputSize(e.req.Source.Width, e.req.Source.Height, e.req.Decision.MaxHeight)
-	cmd := Command{Path: hw.ffmpeg, Args: args, Dir: e.dir, Stdout: e.stream, hardwareLoad: hardwareLoad{width: w, height: h}, hardwareDevice: accel.Device}
-	p, err := e.m.startContinuousCommand(e.ctx, cmd, false, sockets, nil, e.speedObserver)
+	var p *continuousProcess
+	var err error
+	var enc string
+	var hardware bool
+	var accel core.HWAccel
+	for _, candidate := range append(hw.devices(), emptyHardwareState) {
+		accel = candidate.hw
+		enc, hardware = videoEncoder(e.req.Decision.VideoCodec, accel, hw.feat)
+		if candidate != emptyHardwareState && (!hardware || e.forceCPU || e.gpuFailover.failed[routeFor(accel)]) {
+			continue
+		}
+		runHW := candidate
+		if candidate == emptyHardwareState {
+			runHW = hw
+		}
+		args := e.m.continuousEncodeArgsAtFor(runHW, e.req, sockets, e.store.url(), startSeq, tsOffsetTick, accel)
+		cmd := Command{Path: hw.ffmpeg, Args: args, Dir: e.dir, Stdout: e.stream,
+			hardwareLoad: hardwareLoad{width: w, height: h}, hardwareDevice: accel.Device, hardwareTry: true}
+		p, err = e.m.startContinuousCommand(e.ctx, cmd, false, sockets, nil, e.speedObserver)
+		if err == nil || !hardware || e.ctx.Err() != nil {
+			break
+		}
+		if !errors.Is(err, errHardwareCapacity) {
+			e.m.log.Warn("continuous hardware encoder could not start", "session", e.req.SessionID, "hwaccel", accel.Name, "encoder", enc, "err", err)
+			e.gpuFailover.reject(accel, "live graphics processor could not start")
+		}
+	}
 	if err != nil {
 		for _, s := range sockets {
 			s.close()
 		}
-		if hardware && !e.forceCPU && e.ctx.Err() == nil && (!errors.Is(err, errHardwareCapacity) || e.m.hasHardwareFallbackCPU()) {
-			e.forceCPU = true
-			if e.m != nil && e.m.log != nil {
-				e.m.log.Warn("continuous hardware encoder failed to start; falling back to software",
-					"session", e.req.SessionID,
-					"hwaccel", accel.Name,
-					"encoder", enc,
-					"err", err)
-			}
-			return e.startOrdinaryChild(startSeq, startTick, tsOffsetTick)
-		}
 		return nil, err
 	}
+	if !hardware && e.gpuFailover.from.Name != "" {
+		e.forceCPU = true
+	}
+	e.gpuFailover.emit(e.m, e.req.SessionID, hw.hw, accel, enc)
 	if e.m != nil && e.m.log != nil {
 		e.m.log.Debug("continuous encoder started",
 			"session", e.req.SessionID,
@@ -584,12 +602,16 @@ func (e *continuousEncoder) startOrdinaryChild(startSeq, startTick, tsOffsetTick
 	}
 	rtxDone := make(chan struct{})
 	close(rtxDone)
+	depth, releaseLookahead := ReserveRawLookahead(e.req.Source, 2, 8)
 	child := &continuousChild{
+		releaseLookahead: releaseLookahead,
+
 		rtx:       false,
 		hardware:  hardware,
+		accel:     accel,
 		startSeq:  startSeq,
 		startTick: startTick,
-		video:     make(chan continuousPicture, 8),
+		video:     make(chan continuousPicture, depth),
 		audio:     make(chan []byte, 8),
 		draining:  make(chan struct{}),
 		proc:      p,
@@ -706,7 +728,6 @@ func (e *continuousEncoder) startRTXChild(startSeq, startTick, tsOffsetTick int6
 		attemptKey: key,
 		startSeq:   startSeq,
 		startTick:  startTick,
-		video:      make(chan continuousPicture, 16),
 		audio:      make(chan []byte, 128),
 		draining:   make(chan struct{}),
 		rtxCtx:     rtxCtx,
@@ -760,6 +781,9 @@ func (e *continuousEncoder) startRTXChild(startSeq, startTick, tsOffsetTick int6
 		return nil, muxErr
 	}
 	child.proc = muxProc
+	depth, releaseLookahead := ReserveRawLookahead(e.req.Source, 8, 16)
+	child.video = make(chan continuousPicture, depth)
+	child.releaseLookahead = releaseLookahead
 
 	child.ioWG.Add(1)
 	go func() {

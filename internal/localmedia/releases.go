@@ -3,7 +3,9 @@ package localmedia
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -14,12 +16,26 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/releaseparse"
+	"github.com/braedonsaunders/ether/internal/reqmemo"
 )
 
-// GUIDPrefix namespaces native local-file releases: "local-file:<file id>".
+// GUIDPrefix namespaces native local-file references.
 const GUIDPrefix = "local-file:"
 
 func GUIDFor(fileID int64) string { return GUIDPrefix + strconv.FormatInt(fileID, 10) }
+
+// ReleaseGUID binds a playback selection to the file's scanned version and
+// current title and episode mapping. A pure move keeps the same selection.
+func (f File) ReleaseGUID() string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%d/%d/%d/%d/%d/%q/%q/%d/%d/%q/%d/%d/%d/%q/",
+		f.Size, timeNano(f.ModTime), f.Key.Volume, f.Key.Index, f.Kind,
+		f.MatchState, f.MatchKind, f.TitleKey, f.TMDB, f.IMDB, f.TVDB, f.AniDB, f.Season, f.ExtraType)
+	for _, ep := range f.Episodes {
+		fmt.Fprintf(h, "%d/%d/%d/", ep.Season, ep.Episode, ep.Absolute)
+	}
+	return fmt.Sprintf("%s:%x", GUIDFor(f.ID), h.Sum(nil))
+}
 
 // ReleaseIDFor returns the deterministic release ID for a local-file GUID.
 func ReleaseIDFor(guid string) string {
@@ -32,7 +48,8 @@ func ParseGUID(guid string) (int64, bool) {
 	if !ok {
 		return 0, false
 	}
-	id, err := strconv.ParseInt(rest, 10, 64)
+	rawID, _, _ := strings.Cut(rest, ":")
+	id, err := strconv.ParseInt(rawID, 10, 64)
 	return id, err == nil && id > 0
 }
 
@@ -102,76 +119,100 @@ func (s *Service) appendAllowedLibrariesFilter(ctx context.Context, matchKind, q
 	return q + ` AND r.library_id IN (` + strings.Join(placeholders, ",") + `)`, args
 }
 
-// LocalReleases offers the matched local files for one title as releases on
-// the catalogue title (spec item 2). One indexed query; season<0 asks for a
-// movie, otherwise the file must carry that season/episode. Files on an
-// offline root, or marked missing, are not offered, so playback falls back
-// to streaming without anyone noticing. Quality and HDR facts come from
-// the import probe when one is stored, else from the file name.
-func (s *Service) LocalReleases(ctx context.Context, id TitleIdentity, season, episode int) ([]core.Release, error) {
+// eligibleReleaseIDs seeks by identity first, then checks file status, access,
+// and (for an episode) the requested coordinate.
+func (s *Service) eligibleReleaseIDs(ctx context.Context, id TitleIdentity, season, episode int) (string, []any, bool) {
 	cte, args, ok := identityMatchCTE(id)
+	if !ok {
+		return "", nil, false
+	}
+	q := cte + `, eligible(id) AS (
+		SELECT f.id FROM matches m
+		JOIN local_files f ON f.id=m.id
+		JOIN local_roots r ON r.id=f.root_id` + RootNodeJoinSQL + `
+		WHERE ` + RootOnlineSQL + `<>0 AND f.match_state='matched' AND f.missing_since=0 AND f.unreadable=0 AND (f.size>0 OR f.kind=?)
+		AND f.kind IN (?, ?, ?) AND f.extra_type='' AND f.match_kind=?`
+	matchKind := "movie"
+	if season >= 0 {
+		matchKind = "episode"
+	}
+	args = append(args, s.nodeID, int(KindDisc), int(KindVideo), int(KindDisc), int(KindStrm), matchKind)
+	if season >= 0 {
+		q += ` AND EXISTS (SELECT 1 FROM local_file_episodes e WHERE e.file_id=f.id AND e.season=? AND e.episode=?)`
+		args = append(args, season, episode)
+	}
+	q, args = s.appendAllowedLibrariesFilter(ctx, matchKind, q, args)
+	return q + `) `, args, true
+}
+
+// LocalReleases offers the matched local files for a movie (season < 0) or
+// an episode. The query hydrates coordinates for each eligible file to bind its playback selection.
+func (s *Service) LocalReleases(ctx context.Context, id TitleIdentity, season, episode int) ([]core.Release, error) {
+	if reqmemo.Active(ctx) {
+		// Shelves can ask for a local version of every title. On a server
+		// without online roots, one read per request answers all of them.
+		online, err := reqmemo.Do(ctx, fmt.Sprintf("localmedia:online-roots:%p", s.db), func() (bool, error) {
+			var found bool
+			err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM local_roots WHERE online<>0)`).Scan(&found)
+			return found, err
+		})
+		if err == nil && !online {
+			return nil, nil
+		}
+	}
+	cte, args, ok := s.eligibleReleaseIDs(ctx, id, season, episode)
 	if !ok {
 		return nil, nil
 	}
-	var q string
-	if season < 0 {
-		q = cte + `SELECT f.id, f.relpath, f.size, f.mtime, f.match_kind, f.season, f.edition, f.probe, f.kind, -1, 0
-			FROM matches m
-			JOIN local_files f ON f.id=m.id
-			JOIN local_roots r ON r.id=f.root_id
-			WHERE r.online<>0 AND f.match_state='matched' AND f.missing_since=0 AND f.unreadable=0 AND (f.size>0 OR f.kind=?)
-			AND f.kind IN (?, ?, ?) AND f.match_kind='movie'`
-		args = append(args, int(KindDisc), int(KindVideo), int(KindDisc), int(KindStrm))
-		q, args = s.appendAllowedLibrariesFilter(ctx, "movie", q, args)
-		q += ` ORDER BY f.size DESC, f.id`
-	} else {
-		q = cte + `SELECT f.id, f.relpath, f.size, f.mtime, f.match_kind, f.season, f.edition, f.probe, f.kind,
-			COALESCE(ep.season, -1), COALESCE(ep.episode, 0)
-			FROM matches m
-			JOIN local_files f ON f.id=m.id
-			JOIN local_roots r ON r.id=f.root_id
+	const files = ` FROM eligible e JOIN (SELECT ` + fileCols + ` FROM local_files) f ON f.id=e.id
+        JOIN local_roots r ON r.id=f.root_id`
+	const physicalFields = `r.library_id, r.path, r.device_id, `
+	q := cte + `SELECT f.*, ` + physicalFields + `-1, 0, 0` + files + ` ORDER BY f.size DESC, f.id`
+	if season >= 0 {
+		q = cte + `SELECT f.*, ` + physicalFields + `COALESCE(ep.season, -1), COALESCE(ep.episode, 0), COALESCE(ep.absolute, 0)` + files + `
 			LEFT JOIN local_file_episodes ep ON ep.file_id=f.id
-			WHERE r.online<>0 AND f.match_state='matched' AND f.missing_since=0 AND f.unreadable=0 AND (f.size>0 OR f.kind=?)
-			AND f.kind IN (?, ?, ?) AND f.match_kind='episode'
-			AND EXISTS (SELECT 1 FROM local_file_episodes e WHERE e.file_id=f.id AND e.season=? AND e.episode=?)`
-		args = append(args, int(KindDisc), int(KindVideo), int(KindDisc), int(KindStrm), season, episode)
-		q, args = s.appendAllowedLibrariesFilter(ctx, "episode", q, args)
-		q += ` ORDER BY f.size DESC, f.id, ep.season, ep.episode`
+			ORDER BY f.size DESC, f.id, ep.season, ep.episode`
 	}
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
+	type physicalRelease struct {
+		library             core.LibraryID
+		device, path, parts string
+		key                 FileKey
+		size, mtime         int64
+		kind                Kind
+	}
 	type hit struct {
-		fileID, size, mt   int64
-		rel, kind, edition string
-		season             int
-		episodes           []int
-		probe              string
-		strm               bool
+		File
+		physical physicalRelease
+		rootPath string
 	}
 	var hits []hit
 	for rows.Next() {
-		var fileID, size, mt int64
-		var rel, kind, edition string
-		var fSeason, fileKind, epSeason, epNum int
-		var probe *string
-		if err := rows.Scan(&fileID, &rel, &size, &mt, &kind, &fSeason, &edition, &probe, &fileKind, &epSeason, &epNum); err != nil {
+		var ep EpisodeRef
+		var physical physicalRelease
+		var rootPath string
+		f, err := scanFile(rows, &physical.library, &rootPath, &physical.device, &ep.Season, &ep.Episode, &ep.Absolute)
+		if err != nil {
 			return nil, err
 		}
-		if len(hits) == 0 || hits[len(hits)-1].fileID != fileID {
-			hits = append(hits, hit{
-				fileID: fileID, size: size, mt: mt,
-				rel: rel, kind: kind, edition: edition, season: fSeason,
-				strm: Kind(fileKind) == KindStrm,
-			})
-			if probe != nil {
-				hits[len(hits)-1].probe = *probe
+		if len(hits) == 0 || hits[len(hits)-1].ID != f.ID {
+			physical.key, physical.size, physical.mtime, physical.kind = f.Key, f.Size, timeNano(f.ModTime), f.Kind
+			if f.Key.Index == 0 {
+				disk := f.DiskRelPath
+				if disk == "" {
+					disk = f.RelPath
+				}
+				physical.path = filepath.Join(rootPath, filepath.FromSlash(disk))
 			}
+			hits = append(hits, hit{File: f, physical: physical, rootPath: rootPath})
 		}
-		if kind == "episode" && epSeason == fSeason && epNum > 0 {
-			hits[len(hits)-1].episodes = append(hits[len(hits)-1].episodes, epNum)
+		if ep.Season >= 0 {
+			hit := &hits[len(hits)-1]
+			hit.Episodes = append(hit.Episodes, ep)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -179,98 +220,109 @@ func (s *Service) LocalReleases(ctx context.Context, id TitleIdentity, season, e
 	}
 	_ = rows.Close()
 	var out []core.Release
+	seen := make(map[physicalRelease]bool, len(hits))
 	for _, h := range hits {
-		name := path.Base(h.rel)
+		name := path.Base(h.RelPath)
 		info := releaseparse.Parse(name)
-		if h.edition != "" {
-			info.Edition = h.edition
+		if h.Edition != "" {
+			info.Edition = h.Edition
 		}
-		size := h.size
-		if h.strm {
+		size := h.Size
+		if h.Kind == KindStrm {
 			// A .strm is a link: its byte size says nothing about the
 			// media, and a tiny size would read as a sample.
 			size = 0
 		}
-		if p, ok := ParseProbe(h.probe); ok {
+		if p, ok := ParseProbe(h.Probe); ok {
 			p.ApplyTo(&info)
 			if size <= 0 && p.Info.Size > 0 {
 				size = p.Info.Size // disc folder: probed feature size
 			}
 		}
-		if parts, perr := s.PartsOf(ctx, h.fileID); perr == nil && len(parts) > 1 {
-			if total, terr := s.partsTotalSize(ctx, h.fileID, parts); terr == nil && total > size {
-				size = total
-			}
+		stack, err := s.stackManifest(ctx, h.ID)
+		if errors.Is(err, core.ErrNotAvailable) {
+			continue
 		}
+		if err != nil {
+			return nil, err
+		}
+		if len(stack.members) > 0 {
+			size = stack.size
+			var paths []string
+			for _, member := range stack.members {
+				paths = append(paths, filepath.Join(h.rootPath, filepath.FromSlash(member.diskPath)))
+			}
+			h.physical.parts = strings.Join(paths, "\x00")
+		}
+		if seen[h.physical] {
+			continue
+		}
+		seen[h.physical] = true
+		var coordinate core.EpisodeNumber
 		category := 2000
-		if h.kind == "episode" {
+		if h.MatchKind == "episode" {
 			category = 5000
-			info.Seasons = []int{h.season}
-			info.Episodes = append([]int(nil), h.episodes...)
+			coordinate = core.EpisodeNumber{Season: season, Episode: episode}
+			info.Seasons = []int{season}
+			info.AbsoluteEpisodes = nil
+			info.Episodes = nil
+			for _, ep := range h.Episodes {
+				if ep.Season != season {
+					continue
+				}
+				if ep.Episode > 0 {
+					info.Episodes = append(info.Episodes, ep.Episode)
+				}
+				if ep.Absolute > 0 {
+					info.AbsoluteEpisodes = append(info.AbsoluteEpisodes, ep.Absolute)
+				}
+			}
 			if len(info.Episodes) == 0 && episode > 0 {
 				info.Episodes = []int{episode}
 			}
 			info.FullSeason, info.AirDate = false, ""
 		}
-		guid := GUIDFor(h.fileID)
+		guid := stack.releaseGUID(h.File)
 		out = append(out, core.Release{
 			ID:   ReleaseIDFor(guid),
 			GUID: guid, Name: name, Indexer: "Local files", Protocol: "direct",
-			Size: size, Info: info, Category: category,
+			Size: size, Info: info, Category: category, LocalEpisode: coordinate,
 			TitleIDs: core.IDs{TMDB: id.TMDB, IMDB: id.IMDB, TVDB: id.TVDB}, TitleIDsEchoed: true,
-			PubDate: nanoOrZero(h.mt), Grabs: 1_000_000,
+			PubDate: h.ModTime, Grabs: 1_000_000,
 		})
 	}
 	return out, nil
 }
 
-// partsTotalSize sums the stored sizes of a file's stacked parts in
-// its own root (one indexed read per part; parts are few).
-func (s *Service) partsTotalSize(ctx context.Context, fileID int64, parts []string) (int64, error) {
-	f, err := s.GetFile(ctx, fileID)
-	if err != nil {
-		return 0, err
-	}
-	var total int64
-	for _, rel := range parts {
-		var size int64
-		err := s.db.QueryRowContext(ctx, `SELECT size FROM local_files WHERE root_id=? AND relpath=? AND missing_since=0`,
-			f.RootID, rel).Scan(&size)
-		if err != nil {
-			return total, err
-		}
-		total += size
-	}
-	return total, nil
-}
-
-// HasLocalFile is the presence check: one indexed query, no filesystem I/O.
+// HasLocalFile checks whether the title has a ready indexed release.
 func (s *Service) HasLocalFile(ctx context.Context, id TitleIdentity, season, episode int) bool {
-	cte, args, ok := identityMatchCTE(id)
+	cte, args, ok := s.eligibleReleaseIDs(ctx, id, season, episode)
 	if !ok {
 		return false
 	}
-	q := cte + `SELECT 1
-		FROM matches m
-		JOIN local_files f ON f.id=m.id
-		JOIN local_roots r ON r.id=f.root_id
-		WHERE r.online<>0 AND f.match_state='matched' AND f.missing_since=0 AND f.unreadable=0 AND (f.size>0 OR f.kind=?)
-		AND f.kind IN (?, ?, ?)`
-	args = append(args, int(KindDisc), int(KindVideo), int(KindDisc), int(KindStrm))
-	matchKind := "episode"
-	if season < 0 {
-		q += ` AND f.match_kind='movie'`
-		matchKind = "movie"
-	} else {
-		q += ` AND f.match_kind='episode' AND EXISTS (SELECT 1 FROM local_file_episodes e
-			WHERE e.file_id=f.id AND e.season=? AND e.episode=?)`
-		args = append(args, season, episode)
+	rows, err := s.db.QueryContext(ctx, cte+`SELECT id FROM eligible`, args...)
+	if err != nil {
+		return false
 	}
-	q, args = s.appendAllowedLibrariesFilter(ctx, matchKind, q, args)
-	q += ` LIMIT 1`
-	var one int
-	err := s.db.QueryRowContext(ctx, q, args...).Scan(&one)
-	return err == nil && one == 1
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return false
+		}
+		ids = append(ids, id)
+	}
+	_ = rows.Close()
+	if rows.Err() != nil {
+		return false
+	}
+	for _, id := range ids {
+		if _, err := s.stackManifest(ctx, id); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func identityForSearch(req core.SearchRequest) (TitleIdentity, int, int, bool) {
@@ -317,18 +369,31 @@ func (s *Service) HasLocalFileForSearch(ctx context.Context, req core.SearchRequ
 	return ok && s.HasLocalFile(ctx, id, season, episode)
 }
 
-// AbsolutePath resolves a file id to the path Ether sees: the root path as
-// entered, joined with the stored relative path. It enforces viewer library
-// permissions, online root status, and lexical containment within the root.
+// AbsolutePath returns the resolved path for a permitted, available file.
 func (s *Service) AbsolutePath(ctx context.Context, fileID int64) (string, Root, File, error) {
-	f, err := s.GetFile(ctx, fileID)
+	full, root, f, err := s.libraryFilePath(ctx, fileID)
+	if err != nil {
+		return "", root, f, err
+	}
+	resolved, err := s.linkResolver(ctx, root).Resolve(full)
+	return resolved, root, f, err
+}
+
+// libraryFilePath validates access and returns the file's name in its library.
+func (s *Service) libraryFilePath(ctx context.Context, fileID int64) (string, Root, File, error) {
+	var root Root
+	var online int
+	f, err := scanFile(s.db.QueryRowContext(ctx, `SELECT f.*, r.id, r.library_id, r.path, r.binding_generation, `+RootOnlineSQL+`
+		FROM (SELECT `+fileCols+` FROM local_files WHERE id=?) f
+		JOIN local_roots r ON r.id=f.root_id`+RootNodeJoinSQL, fileID, s.nodeID),
+		&root.ID, &root.LibraryID, &root.Path, &root.generation, &online)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", Root{}, File{}, ErrNotFound
+	}
 	if err != nil {
 		return "", Root{}, File{}, err
 	}
-	root, err := s.GetRoot(ctx, f.RootID)
-	if err != nil {
-		return "", Root{}, File{}, err
-	}
+	root.Online = online != 0
 	matchKind := ""
 	if f.MatchState == StateMatched && (f.MatchKind == "movie" || f.MatchKind == "episode") {
 		matchKind = f.MatchKind
@@ -351,27 +416,48 @@ func (s *Service) AbsolutePath(ctx context.Context, fileID int64) (string, Root,
 	return full, root, f, nil
 }
 
+// validateRelease checks the same file observation used to resolve the path.
+func (s *Service) validateRelease(ctx context.Context, f File, stack stackManifest, guid, releaseID string) error {
+	if f.Unreadable || (f.MatchState != StateMatched && f.MatchState != StatePersonal) {
+		return core.ErrNotAvailable
+	}
+	if f.MatchKind == "episode" {
+		episodes, err := s.fileEpisodes(ctx, f.ID)
+		if err != nil {
+			return err
+		}
+		f.Episodes = episodes
+	}
+	current := stack.releaseGUID(f)
+	if guid != "" && guid != current || releaseID != "" && releaseID != ReleaseIDFor(current) {
+		return core.ErrNotAvailable
+	}
+	return nil
+}
+
 // OpenFile opens a matched or personal local video/disc file by id for
-// playback. Opening goes through os.OpenRoot so symlinks escaping the root
-// cannot be followed. .strm files are refused here: use OpenSTRM at prepare
-// time so links are never opened as raw media.
+// playback. Opening is confined to library folders and approved mounts.
+// Use OpenSTRM at prepare time to resolve .strm links.
 func (s *Service) OpenFile(ctx context.Context, fileID int64) (*os.File, error) {
-	return s.openRootRegularFile(ctx, fileID, func(k Kind) bool {
+	return s.openRootRegularFile(ctx, fileID, "", func(k Kind) bool {
 		return k == KindVideo || k == KindDisc
 	})
 }
 
 // OpenSTRM opens a matched or personal .strm link file by id for prepare-time
 // URL resolution, enforcing viewer permissions, online root status, and
-// symlink containment via os.OpenRoot.
+// symlink containment within library folders and approved mounts.
 func (s *Service) OpenSTRM(ctx context.Context, fileID int64) (*os.File, error) {
-	return s.openRootRegularFile(ctx, fileID, func(k Kind) bool {
+	if _, err := s.stackManifest(ctx, fileID); err != nil {
+		return nil, core.ErrNotAvailable
+	}
+	return s.openRootRegularFile(ctx, fileID, "", func(k Kind) bool {
 		return k == KindStrm
 	})
 }
 
-func (s *Service) openRootRegularFile(ctx context.Context, fileID int64, allowKind func(Kind) bool) (*os.File, error) {
-	_, root, f, err := s.AbsolutePath(ctx, fileID)
+func (s *Service) openRootRegularFile(ctx context.Context, fileID int64, guid string, allowKind func(Kind) bool) (*os.File, error) {
+	full, root, f, err := s.libraryFilePath(ctx, fileID)
 	if err != nil {
 		return nil, err
 	}
@@ -379,20 +465,12 @@ func (s *Service) openRootRegularFile(ctx context.Context, fileID int64, allowKi
 		(f.MatchState != StateMatched && f.MatchState != StatePersonal) {
 		return nil, core.ErrNotAvailable
 	}
-	onDisk := f.DiskRelPath
-	if onDisk == "" {
-		onDisk = f.RelPath
+	if guid != "" {
+		if err := s.validateRelease(ctx, f, stackManifest{}, guid, ""); err != nil {
+			return nil, err
+		}
 	}
-	onDisk, err = validateDiskRelPath(onDisk)
-	if err != nil {
-		return nil, core.ErrNotAvailable
-	}
-	rootFS, err := os.OpenRoot(root.Path)
-	if err != nil {
-		return nil, core.ErrNotAvailable
-	}
-	defer func() { _ = rootFS.Close() }()
-	of, err := rootFS.Open(filepath.FromSlash(onDisk))
+	of, err := s.fileOpener(ctx, root)(full)
 	if err != nil {
 		return nil, core.ErrNotAvailable
 	}
@@ -410,7 +488,12 @@ func (s *Service) OpenGUID(ctx context.Context, guid string) (*os.File, error) {
 	if !ok {
 		return nil, core.ErrNotAvailable
 	}
-	return s.OpenFile(ctx, id)
+	if guid == GUIDFor(id) {
+		return s.OpenFile(ctx, id)
+	}
+	return s.openRootRegularFile(ctx, id, guid, func(k Kind) bool {
+		return k == KindVideo || k == KindDisc
+	})
 }
 
 // OpenSTRMGUID opens the .strm link file named by a "local-file:<id>" GUID.
@@ -419,17 +502,24 @@ func (s *Service) OpenSTRMGUID(ctx context.Context, guid string) (*os.File, erro
 	if !ok {
 		return nil, core.ErrNotAvailable
 	}
-	return s.OpenSTRM(ctx, id)
+	return s.openRootRegularFile(ctx, id, guid, func(k Kind) bool {
+		return k == KindStrm
+	})
 }
 
 // SetProbe stores wave 2's probe JSON for a file.
 func (s *Service) SetProbe(ctx context.Context, fileID int64, probe json.RawMessage) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE local_files SET probe=?, personal_runtime=?, updated_at=? WHERE id=?`,
-		string(probe), int64(probeDuration(string(probe))), s.now().Unix(), fileID)
+	_, err := s.db.ExecContext(ctx, `UPDATE local_files SET probe=?, probe_failed=0, personal_runtime=?, video_resolution=?, updated_at=? WHERE id=?`,
+		string(probe), int64(probeDuration(string(probe))), probeResolution(string(probe)), s.now().Unix(), fileID)
 	return err
 }
 
 // --- Needs a look ---
+
+// needsLookFile includes failed probes without changing a file's match or
+// removing it from its library.
+const needsLookFile = `(match_state='needs_look' OR
+	(probe_failed<>0 AND missing_since=0 AND match_state<>'ignored'))`
 
 // NeedsLook returns the queue, newest first, capped by limit (owner API).
 func (s *Service) NeedsLook(ctx context.Context, libraryID core.LibraryID, limit int) ([]NeedsLookItem, error) {
@@ -438,7 +528,7 @@ func (s *Service) NeedsLook(ctx context.Context, libraryID core.LibraryID, limit
 	}
 	q := `SELECT f.id, f.root_id, f.relpath, f.size, f.match_kind, f.match_source, f.confidence
 		FROM local_files f JOIN local_roots r ON r.id=f.root_id
-		WHERE f.match_state='needs_look'`
+		WHERE ` + needsLookFile
 	var args []any
 	if libraryID != 0 {
 		q += ` AND r.library_id=?`
@@ -468,6 +558,22 @@ func (s *Service) NeedsLook(ctx context.Context, libraryID core.LibraryID, limit
 			return nil, err
 		}
 		out[i].Candidates = cands
+		if out[i].MatchKind == "episode" {
+			f, err := s.GetFile(ctx, out[i].FileID)
+			if errors.Is(err, ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			season, episodes, err := s.importedEpisodes(ctx, f)
+			if err != nil {
+				return nil, err
+			}
+			if len(episodes) > 0 {
+				out[i].Season, out[i].Episodes = &season, episodes
+			}
+		}
 	}
 	return out, nil
 }
@@ -500,22 +606,34 @@ type ManualMatch struct {
 	Edition   string
 }
 
+var errEpisodeMapping = errors.New("Enter a season and one or more episode numbers.")
+
+func validEpisodeMapping(season int, episodes []int) bool {
+	return season >= 0 && len(episodes) > 0 && !slices.ContainsFunc(episodes, func(ep int) bool { return ep <= 0 })
+}
+
 // ResolveNeedsLook applies an owner's answer to one file.
 func (s *Service) ResolveNeedsLook(ctx context.Context, fileID int64, m ManualMatch) error {
-	f, err := s.GetFile(ctx, fileID)
-	if err != nil {
-		return err
+	if m.Kind == "episode" && !validEpisodeMapping(m.Season, m.Episodes) {
+		return fmt.Errorf("%w: %w", ErrInvalid, errEpisodeMapping)
 	}
-	root, err := s.GetRoot(ctx, f.RootID)
-	if err != nil {
-		return err
-	}
-	now := s.now().Unix()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	f, found, err := s.getFileByIDTx(ctx, tx, fileID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return ErrNotFound
+	}
+	var libraryID core.LibraryID
+	if err := tx.QueryRowContext(ctx, `SELECT library_id FROM local_roots WHERE id=?`, f.RootID).Scan(&libraryID); err != nil {
+		return err
+	}
+	now := s.now().Unix()
 	var newKey core.RatingKey
 	switch m.Kind {
 	case "ignored":
@@ -528,7 +646,7 @@ func (s *Service) ResolveNeedsLook(ctx context.Context, fileID int64, m ManualMa
 		if _, err := tx.ExecContext(ctx, `DELETE FROM local_file_episodes WHERE file_id=?`, fileID); err != nil {
 			return err
 		}
-		if err := s.deletePersonalTx(ctx, tx, root.LibraryID, fileID); err != nil {
+		if err := s.deletePersonalTx(ctx, tx, libraryID, fileID); err != nil {
 			return err
 		}
 	case "personal":
@@ -541,7 +659,7 @@ func (s *Service) ResolveNeedsLook(ctx context.Context, fileID int64, m ManualMa
 		if _, err := tx.ExecContext(ctx, `DELETE FROM local_file_episodes WHERE file_id=?`, fileID); err != nil {
 			return err
 		}
-		if err := s.upsertPersonalTx(ctx, tx, root.LibraryID, fileID, timeNano(f.ModTime), personalChain(f.RelPath), personalTitle(f.RelPath)); err != nil {
+		if err := s.upsertPersonalTx(ctx, tx, libraryID, fileID, timeNano(f.ModTime), personalChain(f.RelPath), personalTitle(f.RelPath)); err != nil {
 			return err
 		}
 	case "movie", "episode", "extra":
@@ -554,12 +672,18 @@ func (s *Service) ResolveNeedsLook(ctx context.Context, fileID int64, m ManualMa
 		if m.Kind != "movie" {
 			season = m.Season
 		}
+		var extraType, extraOf string
+		if m.Kind == "extra" {
+			extraType, extraOf = f.ExtraType, f.ExtraOf
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE local_files SET match_state='matched', match_source='manual',
-			confidence=1, match_kind=?, title_key=?, tmdb=?, imdb=?, tvdb=?, anidb=?, season=?, edition=?, manual=1, updated_at=? WHERE id=?`,
-			m.Kind, int64(newKey), c.TMDB, c.IMDB, c.TVDB, c.AniDB, season, m.Edition, now, fileID); err != nil {
+			confidence=1, catalogue_pending=CASE WHEN match_state='matched' AND tmdb=? AND match_kind=? AND season=?
+				THEN catalogue_pending ELSE 1 END, match_kind=?, title_key=?, tmdb=?, imdb=?, tvdb=?, anidb=?, season=?, edition=?,
+			extra_type=?, extra_of=?, manual=1, updated_at=? WHERE id=?`,
+			c.TMDB, m.Kind, season, m.Kind, int64(newKey), c.TMDB, c.IMDB, c.TVDB, c.AniDB, season, m.Edition, extraType, extraOf, now, fileID); err != nil {
 			return err
 		}
-		if err := s.deletePersonalTx(ctx, tx, root.LibraryID, fileID); err != nil {
+		if err := s.deletePersonalTx(ctx, tx, libraryID, fileID); err != nil {
 			return err
 		}
 		epProp := Proposal{Season: m.Season}
@@ -569,24 +693,42 @@ func (s *Service) ResolveNeedsLook(ctx context.Context, fileID int64, m ManualMa
 		if err := s.replaceEpisodesTx(ctx, tx, fileID, epProp); err != nil {
 			return err
 		}
-		if err := s.addMembershipTx(ctx, tx, root.LibraryID, newKey); err != nil {
+		if err := s.addMembershipTx(ctx, tx, libraryID, newKey); err != nil {
 			return err
 		}
 	default:
 		return fmt.Errorf("%w: unknown match kind %q", ErrInvalid, m.Kind)
 	}
 	if f.TitleKey != 0 && f.TitleKey != newKey {
-		if err := s.dropMembershipIfLastTx(ctx, tx, root.LibraryID, f.TitleKey, fileID); err != nil {
+		if err := s.dropMembershipIfLastTx(ctx, tx, libraryID, f.TitleKey, fileID); err != nil {
 			return err
 		}
+	}
+	if err := s.updateReviewCountTx(ctx, tx, f, m.Kind != "ignored" && f.probeFailed && f.MissingSince.IsZero()); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
 	if f.TitleKey != 0 || newKey != 0 {
-		s.notifyMembershipChanged(root.LibraryID)
+		s.notifyMembershipChanged(libraryID)
 	}
-	return s.refreshCounts(ctx, f.RootID)
+	return nil
+}
+
+// updateReviewCountTx adjusts only the file's contribution. The scan's
+// regular recount still reconciles health counts after bulk changes.
+func (s *Service) updateReviewCountTx(ctx context.Context, tx *sql.Tx, before File, needsLook bool) error {
+	wasInReview := before.MatchState == StateNeedsLook ||
+		(before.probeFailed && before.MissingSince.IsZero() && before.MatchState != StateIgnored)
+	if wasInReview == needsLook {
+		return nil
+	}
+	delta := b2i(needsLook) - b2i(wasInReview)
+	_, err := tx.ExecContext(ctx, `UPDATE local_roots SET
+		needs_look_count=CASE WHEN needs_look_count+?>=0 THEN needs_look_count+? ELSE 0 END,
+		updated_at=? WHERE id=?`, delta, delta, s.now().Unix(), before.RootID)
+	return err
 }
 
 // Unmatch clears a file's match back to unmatched (owner undo), including a
@@ -632,7 +774,7 @@ func (s *Service) ListPersonal(ctx context.Context, libraryID core.LibraryID, li
 	if offset < 0 {
 		offset = 0
 	}
-	q := `SELECT f.id, f.root_id, p.library_id, p.parent_path, f.relpath, p.folder_chain, p.title, f.size, f.mtime, f.probe, COALESCE(pf.id, 0)
+	q := `SELECT f.id, f.root_id, p.library_id, p.parent_path, f.relpath, p.folder_chain, p.title, f.size, f.mtime, f.probe, COALESCE(pf.id, 0), f.mtime, f.key_volume, f.key_index
 		FROM local_personal p
 		JOIN local_files f ON f.id=p.file_id
 		LEFT JOIN local_personal_folders pf ON pf.library_id=p.library_id AND pf.path=p.parent_path

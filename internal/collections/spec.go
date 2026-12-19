@@ -45,31 +45,33 @@ var (
 type fieldClass int
 
 const (
-	classTags   fieldClass = iota + 1 // multi-valued names: genre, country, language, contentRating
-	classRefs                         // TMDB entities by id or name: keyword, person, studio, network, collection, watchProvider
-	classNumber                       // year, decade, rating, votes, popularity, runtime
-	classDate                         // released, addedAt, latestEpisode, latestSeasonPremiere
-	classBool                         // watched, inProgress (per user)
-	classTitle                        // catalogue RatingKey or plugin ItemRef
+	classTags      fieldClass = iota + 1 // multi-valued names: genre, country, language, contentRating
+	classRefs                            // TMDB entities by id or name: keyword, person, studio, network, collection, watchProvider
+	classNumber                          // year, decade, rating, votes, popularity, runtime
+	classDate                            // released, addedAt, latestEpisode, latestSeasonPremiere
+	classBool                            // watched, inProgress (per user)
+	classTitle                           // catalogue RatingKey or plugin ItemRef
+	classTitleText                       // catalogue title search
 )
 
 var ruleFields = map[string]fieldClass{
-	"title": classTitle, "genre": classTags, "country": classTags, "language": classTags, "contentRating": classTags,
+	"title": classTitle, "titleText": classTitleText, "genre": classTags, "country": classTags, "language": classTags, "contentRating": classTags,
 	"keyword": classRefs, "person": classRefs, "studio": classRefs, "network": classRefs,
 	"collection": classRefs, "watchProvider": classRefs,
 	"year": classNumber, "decade": classNumber, "rating": classNumber, "votes": classNumber,
 	"popularity": classNumber, "runtime": classNumber,
-	"released": classDate, "addedAt": classDate, "latestEpisode": classDate, "latestSeasonPremiere": classDate,
+	"released": classDate, "addedAt": classDate, "etherAdded": classDate, "displayAddedAt": classDate, "latestEpisode": classDate, "latestSeasonPremiere": classDate,
 	"watched": classBool, "inProgress": classBool,
 }
 
 var classOps = map[fieldClass]map[string]bool{
-	classTags:   {"is": true, "isNot": true, "in": true, "notIn": true},
-	classTitle:  {"is": true, "isNot": true, "in": true, "notIn": true},
-	classRefs:   {"is": true, "isNot": true, "in": true, "notIn": true},
-	classNumber: {"is": true, "isNot": true, "in": true, "notIn": true, "gte": true, "lte": true, "between": true},
-	classDate:   {"gte": true, "lte": true, "between": true, "within": true},
-	classBool:   {"is": true, "isNot": true},
+	classTags:      {"is": true, "isNot": true, "in": true, "notIn": true},
+	classTitleText: {"is": true},
+	classTitle:     {"is": true, "isNot": true, "in": true, "notIn": true},
+	classRefs:      {"is": true, "isNot": true, "in": true, "notIn": true},
+	classNumber:    {"is": true, "isNot": true, "in": true, "notIn": true, "gte": true, "lte": true, "between": true},
+	classDate:      {"gte": true, "lte": true, "between": true, "within": true},
+	classBool:      {"is": true, "isNot": true},
 }
 
 // ValidationError lists the problems with a spec, keyed by field path
@@ -120,6 +122,15 @@ func Normalize(s *core.CollectionSpec) {
 					*rules = out
 				}
 			}
+		}
+	}
+	// The original Recently Added template explicitly described release/air
+	// dates. Other saved addedAt rules were labeled Added to Ether.
+	if s.TemplateID == "recently-added" && len(s.Rules) == 1 {
+		r := &s.Rules[0]
+		if r.Field == "addedAt" && r.Op == "within" && string(r.Value) == `"14d"` {
+			s.Rules = slices.Clone(s.Rules)
+			s.Rules[0].Field = "displayAddedAt"
 		}
 	}
 	if canonical, ok := canonicalPluginMediaType(s.MediaType); ok {
@@ -307,6 +318,15 @@ func validateWith(reg *KindRegistry, s *core.CollectionSpec, allowMissing map[st
 	}
 	if len(s.Rules)+len(s.Exclude) > 50 {
 		ve.add("rules", "at most 50 rules")
+	}
+	if len(s.ExcludeKeys) > maxExcludedKeys {
+		ve.add("excludeKeys", fmt.Sprintf("at most %d removed titles", maxExcludedKeys))
+	}
+	for _, raw := range s.ExcludeKeys {
+		if key, err := core.ParseRatingKey(raw); err != nil || !key.IsTitleKey() {
+			ve.add("excludeKeys", "Removed titles must be catalogue titles")
+			break
+		}
 	}
 	for i, r := range s.Rules {
 		if _, err := compileRule(r); err != nil {

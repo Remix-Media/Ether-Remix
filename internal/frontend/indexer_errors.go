@@ -2,7 +2,9 @@ package frontend
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/rowtext"
@@ -65,25 +67,59 @@ func IndexersPausedMessage(err error, languages ...string) string {
 	return ""
 }
 
+// PlaybackSourceCoolingDown lets client adapters skip duplicate failure logs.
+func PlaybackSourceCoolingDown(err error) bool {
+	return !core.SourceRetryAt(err).IsZero()
+}
+
 func PlaybackSourceProblemText(err error, languages ...string) string {
 	_, _, message := PlaybackSourceProblem(err, languages...)
 	return message
+}
+
+// Retry wording is ordered by playbackErrorLocaleMatcher.
+var playbackRetryText = [...]string{
+	"This title can't play right now. Try again in about %d min.",
+	"Dieser Titel kann gerade nicht abgespielt werden. Versuche es in etwa %d Min. erneut.",
+	"Este título no se puede reproducir ahora. Inténtalo de nuevo en unos %d min.",
+	"Ce titre ne peut pas être lu pour le moment. Réessaie dans environ %d min.",
+	"Non è possibile riprodurre questo titolo al momento. Riprova tra circa %d min.",
+	"現在このタイトルを再生できません。約%d分後にもう一度お試しください。",
+	"지금은 이 제목을 재생할 수 없습니다. 약 %d분 후 다시 시도하세요.",
+	"Deze titel kan nu niet worden afgespeeld. Probeer het over ongeveer %d min. opnieuw.",
+	"Denne tittelen kan ikke spilles av akkurat nå. Prøv igjen om ca. %d min.",
+	"Nie można teraz odtworzyć tego tytułu. Spróbuj ponownie za około %d min.",
+	"Não é possível reproduzir este título agora. Tente novamente em cerca de %d min.",
+	"Сейчас это видео нельзя воспроизвести. Повторите попытку примерно через %d мин.",
+	"Den här titeln kan inte spelas just nu. Försök igen om ca %d min.",
+	"Bu içerik şu anda oynatılamıyor. Yaklaşık %d dk. sonra tekrar deneyin.",
+	"Зараз цей матеріал не можна відтворити. Спробуйте ще раз приблизно через %d хв.",
+	"此内容暂时无法播放。请约 %d 分钟后重试。",
+	"此內容暫時無法播放。請約 %d 分鐘後再試。",
+	"Denne titel kan ikke afspilles lige nu. Prøv igen om ca. %d min.",
+	"Tätä nimikettä ei voi toistaa juuri nyt. Yritä uudelleen noin %d min kuluttua.",
+	"Tento titul teď nelze přehrát. Zkuste to znovu asi za %d min.",
 }
 
 // PlaybackSourceProblem maps internal causes to viewer messages and media response status.
 func PlaybackSourceProblem(err error, languages ...string) (code string, status int, message string) {
 	_, locale := language.MatchStrings(playbackErrorLocaleMatcher, languages...)
 	text := viewerPlaybackText[locale]
+	if delay := time.Until(core.SourceRetryAt(err)); delay > 0 {
+		minutes := (delay + time.Minute - 1) / time.Minute
+		return "playback_unavailable", http.StatusServiceUnavailable, fmt.Sprintf(playbackRetryText[locale], minutes)
+	}
 	var pin *core.PinnedReleaseError
 	var noMatch *core.NoProfileReleaseError
 	var paused *core.IndexersPausedError
 	var throttled *core.DebridThrottleError
 	var picked *core.PickedVersionError
 	var limit *core.ServerStreamLimitError
+	var uncached *core.UncachedError
 	switch {
 	case errors.Is(err, core.ErrUnreleased):
 		return "title_unreleased", http.StatusConflict, unreleasedMessage(err, locale)
-	case errors.As(err, &pin), errors.Is(err, core.ErrReleaseIdentity):
+	case errors.As(err, &pin):
 		return "version_unavailable", http.StatusUnprocessableEntity, text.version
 	case errors.As(err, &picked), errors.Is(err, core.ErrVersionUnavailable):
 		return "version_unavailable", http.StatusConflict, text.version
@@ -98,6 +134,16 @@ func PlaybackSourceProblem(err error, languages ...string) (code string, status 
 	case errors.Is(err, core.ErrTrackNotInRelease):
 		message := core.TrackNotInReleaseMessage
 		return "track_not_in_release", http.StatusUnprocessableEntity, rowtext.Template(message).Render(rowtext.Locale(languages...), message)
+	case errors.Is(err, core.ErrWrongContent):
+		message := core.CopyTitleMismatchMessage
+		return "version_unavailable", http.StatusUnprocessableEntity, rowtext.Label(message).Render(rowtext.Locale(languages...), message)
+	case errors.As(err, &uncached) && !errors.Is(err, core.ErrDownloadQueued) &&
+		!errors.Is(err, core.ErrDownloadRefused) && !errors.Is(err, core.ErrPreparing):
+		message := core.CopyNotReadyMessage
+		return "playback_unavailable", http.StatusNotFound, rowtext.Label(message).Render(rowtext.Locale(languages...), message)
+	case errors.Is(err, core.ErrDebridAddPaced):
+		message := core.CopyCheckTimeoutMessage
+		return "playback_unavailable", http.StatusServiceUnavailable, rowtext.Label(message).Render(rowtext.Locale(languages...), message)
 	case errors.Is(err, core.ErrKindCandidatesRejected), errors.Is(err, core.ErrArchiveUnstreamable),
 		errors.Is(err, core.ErrReleaseRejected), errors.Is(err, core.ErrArticleMissing), errors.Is(err, core.ErrArticleCorrupt):
 		return "playback_unavailable", http.StatusUnprocessableEntity, text.unavailable

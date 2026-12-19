@@ -135,6 +135,11 @@ func encodedRampOpening(span, steady time.Duration, a adaptiveSettings, encoders
 			return nil
 		}
 	}
+	return steadyEncodeOpeningCuts(span, steady, a)
+}
+
+// steadyEncodeOpeningCuts preserves short opening segments on one encoder run.
+func steadyEncodeOpeningCuts(span, steady time.Duration, a adaptiveSettings) []time.Duration {
 	if steady <= 0 {
 		steady = DefaultSegmentDuration
 	}
@@ -570,13 +575,14 @@ func fastStartDecision(d core.Decision, info core.MediaInfo, a adaptiveSettings)
 	audioKbps := decisionAudioKbps(info, d)
 	out.BitrateKbps = bitrateCeiling(h, codec) + audioKbps
 	// Never spend more bits on the ramp than the steady stream.
-	if info.BitrateKbps > 0 && info.BitrateKbps < out.BitrateKbps {
-		out.BitrateKbps = info.BitrateKbps
+	if steady := decisionTotalKbps(info, d); steady > 0 && steady < out.BitrateKbps {
+		out.BitrateKbps = steady
 	}
 	if v != nil && encodedRange(v) != rangeSDR && codec == "h264" {
 		out.ToneMap = true
 	}
 	out.Reason = d.Reason + "; fast-start ramp encode"
+	out.BitrateKbps = decisionTotalKbps(info, out)
 	return out
 }
 
@@ -602,6 +608,11 @@ func clampDecision(d core.Decision, info core.MediaInfo, kbps int) core.Decision
 	if v != nil && encodedRange(v) != rangeSDR && out.VideoCodec == "h264" {
 		out.ToneMap = true
 	}
-	out.Reason = d.Reason + "; VBR spike clamp"
+	out.BitrateKbps = decisionTotalKbps(info, out)
+	if out.BitrateKbps > kbps {
+		out.Reason = d.Reason + "; " + minimumBitrateReason(out.BitrateKbps)
+	} else {
+		out.Reason = d.Reason + "; VBR spike clamp"
+	}
 	return out
 }

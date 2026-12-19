@@ -56,8 +56,8 @@ func (m *Manager) guardDecode(spec *runSpec, release string) {
 }
 
 func (s runSpec) vaapiLiveOpening() bool {
-	return s.LiveInput && s.LiveKeyframeOpening && s.Accel.Name == AccelVAAPI &&
-		s.Start == 0 && s.Info.Container == "mpegts"
+	return s.LiveInput && s.Accel.Name == AccelVAAPI && s.Start == 0 &&
+		(s.LiveKeyframeInput || s.LiveKeyframeOpening && s.Info.Container == "mpegts")
 }
 
 func (m *Manager) recordDecodeFallback(log *slog.Logger, spec runSpec, session, release, reason, line string) {
@@ -133,8 +133,11 @@ func (s *Session) fallbackDecodeLocked(r *run, reason, line string) bool {
 	if s.closed || r.finished || r.stopped || r.decodeFallback != "" || (s.cur != r && s.handoff != r) {
 		return false
 	}
-	s.softwareDecode = true
 	r.decodeFallback = reason
+	if !s.measuredArchive && s.m.tryAlternateDecode(s.hardware(), &s.gpuFailover, r.spec, s.id) {
+		return true
+	}
+	s.softwareDecode = true
 	s.m.recordDecodeFallback(s.log, r.spec, s.id, r.releaseID, reason, line)
 	return true
 }
@@ -142,6 +145,24 @@ func (s *Session) fallbackDecodeLocked(r *run, reason, line string) bool {
 func hasHardwareDecode(args []string) bool {
 	i := slices.Index(args, "-hwaccel")
 	return i >= 0 && i+1 < len(args) && args[i+1] != "none"
+}
+
+// An owned relay can splice a lower-resolution encode with a new init.
+// Scale software-decoded UHD frames early, before upload and encode, to
+// reduce downstream work. Full-resolution HEVC decode itself still costs CPU.
+func boundLiveSoftwareDecode(spec *runSpec, args []string) bool {
+	v := spec.Info.Video()
+	if v == nil || NormalizeCodec(v.Codec) != "hevc" || (v.Height < 2160 && v.Width < 3840) ||
+		!spec.Decision.EncodesVideo(spec.Info) || hasHardwareDecode(args) {
+		return false
+	}
+	spec.SoftwareDecode = true
+	if spec.Decision.MaxHeight > 0 && spec.Decision.MaxHeight <= 720 {
+		return false
+	}
+	spec.Decision.MaxHeight = 720
+	spec.Decision.BitrateKbps = min(spec.Decision.BitrateKbps, bitrateCeiling(720, spec.Decision.VideoCodec))
+	return true
 }
 
 // Locally readable files have no network producer to starve. For network
@@ -158,6 +179,28 @@ func trackDecodeInput(input string, lease core.EncoderInputLease) decodeInput {
 	}
 	stat, err := os.Stat(input)
 	return decodeInput{local: err == nil && stat.Mode().IsRegular()}
+}
+
+// consumedInput tracks completed source writes only: a text-burn preload
+// counts as alive while the encoder keeps reading, never on a held write.
+type consumedInput struct {
+	lease interface{ EncoderInputWroteSince(time.Time) bool }
+}
+
+func trackConsumedInput(input string, lease core.EncoderInputLease) consumedInput {
+	if !isNetworkURL(input) {
+		return consumedInput{}
+	}
+	wrote, _ := lease.(interface{ EncoderInputWroteSince(time.Time) bool })
+	return consumedInput{lease: wrote}
+}
+
+func (in consumedInput) flowing(now, started time.Time, timeout time.Duration) bool {
+	since := now.Add(-timeout / 2)
+	if started.After(since) {
+		since = started
+	}
+	return in.lease != nil && in.lease.EncoderInputWroteSince(since)
 }
 
 func (in decodeInput) flowing(now time.Time, timeout time.Duration) bool {

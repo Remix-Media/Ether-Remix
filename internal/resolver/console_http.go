@@ -27,7 +27,8 @@ type ConsoleCatalog interface {
 
 // ConsoleDeps wires the release console's owner API.
 type ConsoleDeps struct {
-	Catalog ConsoleCatalog
+	Catalog         ConsoleCatalog
+	BlockBadRelease func(context.Context, BlockRequest, string) (BlockEntry, error)
 	// Invalidate drops anything prepared for a title (playback's
 	// pre-resolved warm entries) so the next play honours a change.
 	Invalidate func(core.RatingKey)
@@ -95,7 +96,10 @@ func (s *Service) ConsoleHandler(deps ConsoleDeps) http.Handler {
 	mux.HandleFunc("POST /pins/batch", h.pinBatch)
 	mux.HandleFunc("DELETE /pins/{key}", h.unpin)
 	mux.HandleFunc("GET /blocklist", h.blocklist)
-	mux.HandleFunc("POST /blocklist", h.block)
+	mux.HandleFunc("POST /blocklist", func(w http.ResponseWriter, r *http.Request) { h.block(w, r, false) })
+	if deps.BlockBadRelease != nil {
+		mux.HandleFunc("POST /bad-release", func(w http.ResponseWriter, r *http.Request) { h.block(w, r, true) })
+	}
 	mux.HandleFunc("DELETE /blocklist/{id}", h.unblock)
 	mux.HandleFunc("PUT /title-blocks/{key}", h.titleBlock)
 	mux.HandleFunc("GET /history", h.history)
@@ -110,8 +114,10 @@ func (s *Service) ConsoleHandler(deps ConsoleDeps) http.Handler {
 		consoleError(w, http.StatusNotFound, "not_found", "no such release console endpoint")
 	})
 	// Indexer requests the owner starts here are console searches.
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mux.ServeHTTP(w, r.WithContext(core.WithIndexerPurpose(r.Context(), core.IndexerPurposeConsole)))
+	return route.Wrap(mux, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(core.WithIndexerPurpose(r.Context(), core.IndexerPurposeConsole)))
+		})
 	})
 }
 
@@ -700,7 +706,7 @@ func (h *consoleAPI) blocklist(w http.ResponseWriter, r *http.Request) {
 	consoleJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }
 
-func (h *consoleAPI) block(w http.ResponseWriter, r *http.Request) {
+func (h *consoleAPI) block(w http.ResponseWriter, r *http.Request, live bool) {
 	var in struct {
 		ReleaseID string `json:"releaseId"`
 		Key       string `json:"key"`
@@ -732,12 +738,18 @@ func (h *consoleAPI) block(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	e, err := h.s.Block(r.Context(), req, in.Reason)
+	block := h.s.Block
+	if live {
+		block = h.deps.BlockBadRelease
+	}
+	e, err := block(r.Context(), req, in.Reason)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	h.invalidate(e.TitleKey)
+	if !live {
+		h.invalidate(e.TitleKey)
+	}
 	consoleJSON(w, http.StatusOK, e)
 }
 

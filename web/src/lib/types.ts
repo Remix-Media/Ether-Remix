@@ -1,3 +1,4 @@
+import type { ScreenSize } from "./screen";
 /** Mirrors of the Go config/API types (internal/config, internal/admin). */
 
 import type { ViewerLifecycle } from "./contract";
@@ -188,6 +189,7 @@ export interface IndexerTestResult extends TestResult {
   ruleId?: string;
   requestType?: string;
   route?: string;
+  note?: { dailyCapResetAt: number };
 }
 
 /** Result from POST /test/indexer-identity. */
@@ -486,6 +488,7 @@ export interface ConfigResponse {
 }
 
 export interface EtherConfig {
+  prowlarr?: { disabled?: boolean };
   frontends?: Record<
     string,
     {
@@ -561,6 +564,8 @@ export interface EtherConfig {
     prefetchSharePercent?: number;
     /** First read of a direct-play range may send an article's start before its CRC is checked (default off). */
     serveArticlePrefix?: boolean;
+    /** Play may start after the first stage of a Usenet health check; the rest runs in the background (default off). */
+    stagedHealth?: boolean;
     repair?: {
       enabled: boolean;
       wholeSlices?: boolean;
@@ -651,6 +656,7 @@ export interface EtherConfig {
     searchCacheTtl: string;
     unavailableCooloff: string;
     maxCandidates: number;
+    oneVersionPerResolution?: boolean;
     sameQualityAlternatives: number;
     alternativesPerResolution?: boolean;
     alternativesPerSource?: boolean;
@@ -1020,6 +1026,7 @@ export interface SetupStatus {
 export interface Bootstrap {
   /** Set when a administrator (not the owner) is signed in. */
   admins?: AdminsSession | null;
+  ownerApiTokens?: boolean;
   capabilities?: Record<string, boolean>;
   locked?: string[];
   environmentLocks?: Record<string, string>;
@@ -1070,13 +1077,31 @@ export interface ProviderSpeedResult {
 export interface TestResult {
   ok: boolean;
   error?: string;
+  message?: string;
   durationMs: number;
 }
+export interface LogFacets {
+  categoryCounts?: Record<string, number>;
+  componentCounts?: Record<string, number>;
+}
+
+export interface LogSummary extends LogFacets {
+  total: number;
+  components?: string[];
+  oldestId?: number;
+  newestId?: number;
+}
+
+export interface LogSnapshot extends LogSummary {
+  entries: LogEntry[] | null;
+}
+
 export interface LogEntry {
   category?: string;
   id: number;
   time: string;
   level: string;
+  severity?: number;
   message: string;
   attrs?: Record<string, string>;
 }
@@ -1095,6 +1120,7 @@ export interface AuditLogEntry {
 export interface AuditLogPage {
   entries: AuditLogEntry[];
   next?: number;
+  nextCursor?: string;
   categories: { category: string; count: number }[];
 }
 export interface DiskInfo {
@@ -1236,8 +1262,29 @@ export interface LLMModel {
   label?: string;
 }
 
+/** Indexer budget status from the local or remote source node. */
+export interface IndexerStatus {
+  id: string;
+  indexer: string;
+  day: string;
+  hitsUsed: number;
+  hitsLimit: number;
+  hitsRemaining: number;
+  unlimitedDailyLimit?: boolean;
+  grabsUsed: number;
+  grabsLimit: number;
+  grabsRemaining: number;
+  retryAt?: number;
+  pausedUntil?: number;
+  missingDefinition?: boolean;
+  enabled: boolean;
+  torrent: boolean;
+}
+
 /** GET /dashboard: one JSON blob per wired status provider. */
 export interface DashboardData {
+  dashboardGeneration?: string;
+  dashboardRevision?: number;
   configWarnings?: FieldError[] | null;
   sections: Record<string, unknown>;
   names: string[];
@@ -1270,6 +1317,7 @@ export interface CandidateTrace {
   route?: string;
 }
 export interface ResolverTrace {
+  screen?: ScreenSize;
   playbackReason?: string;
   pluginKind?: boolean;
   downgrade?: string;
@@ -1381,6 +1429,7 @@ export interface ClusterStatus {
     transition: { node: string; role: string; phase: "drain" | "restart" };
   };
   mode: "solo" | "postgres";
+  engine?: "sqlite" | "postgres";
   self: ClusterNode;
   selfRuntime?: ClusterSelfRuntime;
   leader?: string;
@@ -1419,6 +1468,12 @@ export interface CreatedJoinToken {
 /** One machine-load reading (internal/sysload). Percentages cover all cores. */
 export interface LoadSample {
   at: string;
+  cpuAt?: string;
+  gpuAt?: string;
+  procCpuValid?: boolean;
+  networkValid?: boolean;
+  /** Total memory when this sample was taken. */
+  memTotal?: number;
   cpu: number;
   memUsed: number;
   netRxBps: number;
@@ -1460,7 +1515,8 @@ export interface ClusterSetupRequest {
 }
 export interface ClusterSetupStatus {
   available: boolean;
-  state: "idle" | "checking" | "restarting" | "applying" | "complete" | "failed";
+  canPromote?: boolean;
+  state: "idle" | "restarting" | "applying" | "starting" | "complete" | "failed";
   message?: string;
 }
 

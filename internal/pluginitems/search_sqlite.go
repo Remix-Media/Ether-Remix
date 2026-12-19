@@ -20,10 +20,11 @@ func init() {
 		text, _ := args[0].(string)
 		query, _ := args[1].(string)
 		words := strings.FieldsFunc(foldSearchText(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-		tokens := tokenizeSearchQuery(foldSearchText(query))
+		tokens := tokenizeSearchQuery(query)
 		for idx, token := range tokens {
 			found := false
 			prefix := searchTokenPrefix(token, idx, len(tokens))
+			token = foldSearchText(token)
 			for _, word := range words {
 				if word == token || prefix && strings.HasPrefix(word, token) {
 					found = true
@@ -48,19 +49,41 @@ func foldSearchText(text string) string {
 }
 
 func sqliteIndexFTS(ctx context.Context, tx *sql.Tx, seq int64, ref core.ItemRef, libraryID core.LibraryID, title, fieldsText, peopleText string) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM plugin_item_fts WHERE rowid = ?`, seq); err != nil {
-		return err
-	}
-	title = strings.TrimSpace(title)
-	fieldsText = strings.TrimSpace(fieldsText)
-	peopleText = strings.TrimSpace(peopleText)
-	if title != "" || fieldsText != "" || peopleText != "" {
-		if err := sqliteInsertFTS(ctx, tx, seq, ref, libraryID, title, fieldsText, peopleText); err != nil {
+	return sqliteIndexDocuments(ctx, tx, []reindexFTSWrite{{
+		seq: seq, itemRef: string(ref), libraryID: libraryID, title: title, fields: fieldsText, people: peopleText,
+	}})
+}
+
+// Collection inserts using json_each open a statement savepoint, making
+// FTS5 flush pending terms. Finish the chunk's search documents first so
+// those inserts flush once per chunk instead of once per item. Both passes
+// stay in the same transaction and each item occurs once in the chunk.
+func sqliteIndexDocuments(ctx context.Context, tx *sql.Tx, docs []reindexFTSWrite) error {
+	for i := range docs {
+		d := &docs[i]
+		if _, err := tx.ExecContext(ctx, `DELETE FROM plugin_item_fts WHERE rowid = ?`, d.seq); err != nil {
 			return err
 		}
-		return refreshSQLiteCollectionPostings(ctx, tx, ref, title+" "+fieldsText+" "+peopleText, true)
+		d.title = strings.TrimSpace(d.title)
+		d.fields = strings.TrimSpace(d.fields)
+		d.people = strings.TrimSpace(d.people)
+		if d.title != "" || d.fields != "" || d.people != "" {
+			if err := sqliteInsertFTS(ctx, tx, d.seq, core.ItemRef(d.itemRef), d.libraryID, d.title, d.fields, d.people); err != nil {
+				return err
+			}
+		}
 	}
-	return refreshSQLiteCollectionTerms(ctx, tx, ref)
+	for _, d := range docs {
+		ref := core.ItemRef(d.itemRef)
+		if d.title != "" || d.fields != "" || d.people != "" {
+			if err := refreshSQLiteCollectionPostings(ctx, tx, ref, d.title+" "+d.fields+" "+d.people, true); err != nil {
+				return err
+			}
+		} else if err := refreshSQLiteCollectionTerms(ctx, tx, ref); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func sqliteInsertFTS(ctx context.Context, tx *sql.Tx, seq int64, ref core.ItemRef, libraryID core.LibraryID, title, fieldsText, peopleText string) error {
@@ -135,10 +158,12 @@ func (s *Service) searchSQLite(ctx context.Context, q SearchQuery, tokens []stri
 		return BrowsePage{}, err
 	}
 	appendBrowseExcludeQuery(&where, &args, q.ExcludeQuery, false)
+	appendExcludedMemberKeys(&where, &args, q.ExcludeKeys, false)
 	viewerID := q.ViewerID
 	if viewerID <= 0 {
 		viewerID = core.CatalogViewerID(ctx)
 	}
+	appendWatchedFilter(&where, &args, q.Watched, viewerID, false)
 	if err := s.appendVisibilityForViewer(ctx, &where, &args, q.LibraryID, q.Policy, q.Hidden, viewerID); err != nil {
 		return BrowsePage{}, err
 	}
@@ -162,14 +187,14 @@ func (s *Service) searchSQLite(ctx context.Context, q SearchQuery, tokens []stri
 		rankSQL = "CASE WHEN plugin_search_text(i.title, ?) = 1 THEN 0 ELSE 1 END"
 	}
 
+	order, err := s.resolveSearchOrder(ctx, q, viewerID)
+	if err != nil {
+		return BrowsePage{}, err
+	}
 	exactTitle, exactSort, prefixTitle, prefixSort := searchTitleTierArgs(q.Query)
 	titleEq := store.FoldEqSQL(store.SQLite, "i.title", exactTitle)
 	titleLike := store.FoldLikeSQL(store.SQLite, "i.title", prefixTitle)
-	querySQL := `SELECT ` + prefixedItemCols("i.") + `
-FROM ` + from + `
-WHERE ` + where.String() + `
-ORDER BY
-	CASE
+	relevanceSQL := `	CASE
 		WHEN ` + titleEq + ` OR i.sort_title = ? THEN 0
 		WHEN ` + titleLike + ` OR i.sort_title LIKE ? ESCAPE '\' THEN 1
 		ELSE 2
@@ -181,31 +206,15 @@ ORDER BY
 	` + rankSQL + ` ASC,
 	i.rating DESC,
 	i.sort_title ASC,
-	i.item_ref ASC
-LIMIT ?`
-	qArgs := append(append([]any(nil), args...), exactTitle, exactSort, prefixTitle, prefixSort, exactTitle, exactSort, prefixTitle, prefixSort)
+	i.item_ref ASC`
+	relevanceArgs := []any{exactTitle, exactSort, prefixTitle, prefixSort, exactTitle, exactSort, prefixTitle, prefixSort}
 	if small {
-		qArgs = append(qArgs, q.Query)
+		relevanceArgs = append(relevanceArgs, q.Query)
 	}
-	qArgs = append(qArgs, limit+1)
-	var titleMatch string
+	var titleMatch, otherMatch string
 	if !small && len(tokens) > 1 {
 		titleMatch = "title : (" + matchExpr + ")"
+		otherMatch = "(" + matchExpr + ") NOT (" + titleMatch + ")"
 	}
-	items, err := s.searchItemWindow(ctx, querySQL, qArgs, matchArg, titleMatch, limit)
-	if err != nil {
-		return BrowsePage{}, err
-	}
-	hasMore := len(items) > limit
-	if hasMore {
-		items = items[:limit]
-	}
-
-	total, totalExact, err := s.resolveSearchTotal(ctx, q,
-		`SELECT COUNT(*) FROM `+from+` WHERE `+where.String(),
-		where.String(), args, hasMore, len(items))
-	if err != nil {
-		return BrowsePage{}, err
-	}
-	return BrowsePage{Items: items, Total: total, TotalExact: totalExact && q.CollectionID == 0}, nil
+	return s.pageSearch(ctx, q, limit, order, from, where.String(), args, matchArg, titleMatch, otherMatch, relevanceSQL, relevanceArgs)
 }

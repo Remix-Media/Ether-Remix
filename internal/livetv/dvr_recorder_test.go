@@ -53,6 +53,21 @@ func mockDVRFreeSpace(t *testing.T) {
 	t.Cleanup(func() { dvrDiskUsage = old })
 }
 
+// Direct recorder fixtures claim a job just as startDue does.
+func claimDVRFixture(t *testing.T, r *dvrRecorder) func() {
+	t.Helper()
+	var err error
+	r.job, _, r.end, r.lease, err = r.d.leaseJob(t.Context(), r.job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := r.d.store.ReleaseClaim(t.Context(), r.lease); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestDVRRecorderWritesSessionSegments(t *testing.T) {
 	mockDVRFreeSpace(t)
 	nowFn, wait := dvrTestClock()
@@ -72,8 +87,19 @@ func TestDVRRecorderWritesSessionSegments(t *testing.T) {
 		if u.ID != owner.ID || caps.Product != "Ether DVR" || !strings.HasPrefix(client, "ether-dvr-") {
 			t.Errorf("tune for %+v with %+v", u, caps)
 		}
-		ss := &session{info: SessionInfo{ID: "dvr-fixture", UserID: owner.ID, Channel: Channel{ID: channel}}, user: *owner, ready: true}
-		ownedRelayFixture(t, s, ss, &growingLiveRelay{}, core.Decision{Container: "mpegts"}, relaySegment)
+		ss := &session{info: SessionInfo{ID: "dvr-fixture", UserID: owner.ID, Channel: Channel{ID: channel}}, user: *owner, ready: true, ctx: t.Context()}
+		dec := core.Decision{Container: "mpegts"}
+		producer := s.newRelayProducer(ss, core.MediaInfo{}, core.ClientCaps{}, dec, relaySegment)
+		// The relay and the scheduled programme must use the same clock.
+		producer.tl.now = nowFn
+		if err := producer.adopt("relay-fixture", &growingLiveRelay{}, func() {}, core.MediaInfo{}, dec, relaySegment, true); err != nil {
+			t.Fatal(err)
+		}
+		ss.owned = s.runRelay(ss, producer)
+		t.Cleanup(ss.owned.close)
+		if err := s.awaitOwnedStart(ctx, ss); err != nil {
+			return SessionInfo{}, err
+		}
 		s.mu.Lock()
 		s.sessions[ss.info.ID] = ss
 		s.mu.Unlock()
@@ -96,6 +122,7 @@ func TestDVRRecorderWritesSessionSegments(t *testing.T) {
 		t.Fatal(err)
 	}
 	job = rec.job
+	defer claimDVRFixture(t, rec)()
 	rec.run(t.Context())
 
 	got, err := s.recorder.store.Job(t.Context(), job.ID)
@@ -157,7 +184,10 @@ func TestDVRShutdownKeepsRecording(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec, f, err := (&dvrRecorder{d: s.recorder, job: job}).open(ctx)
+	fixture := &dvrRecorder{d: s.recorder, job: job}
+	releaseFixture := claimDVRFixture(t, fixture)
+	rec, f, err := fixture.open(ctx)
+	releaseFixture()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +224,7 @@ func TestDVRShutdownKeepsRecording(t *testing.T) {
 	s.wg.Wait()
 
 	got, err := s.recorder.store.Job(ctx, job.ID)
-	if err != nil || got.Status != dvr.JobRecording {
+	if err != nil || got.Status != dvr.JobConflict {
 		t.Fatalf("job status = %q, reason = %q, error = %v", got.Status, got.Reason, err)
 	}
 	data, err := os.ReadFile(rec.Path + dvrPartialSuffix)
@@ -228,6 +258,7 @@ func TestDVRRecorderShutdownBeforeAccessDoesNotMarkRevoked(t *testing.T) {
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	rec := &dvrRecorder{d: s.recorder, job: job, waitFor: wait}
+	defer claimDVRFixture(t, rec)()
 	rec.run(canceled)
 
 	got, err := s.recorder.store.Job(ctx, job.ID)
@@ -259,6 +290,7 @@ func TestDVRCancelBeforeOpenMarksCancelledNotFailed(t *testing.T) {
 	jobCtx, cancel := context.WithCancel(ctx)
 	rec := &dvrRecorder{d: s.recorder, job: job, waitFor: wait, cancel: cancel}
 	rec.requestStop()
+	defer claimDVRFixture(t, rec)()
 	rec.run(jobCtx)
 
 	got, err := s.recorder.store.Job(ctx, job.ID)
@@ -288,9 +320,11 @@ func TestDVRRecorderFailsWithoutMedia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	(&dvrRecorder{d: s.recorder, job: job, waitFor: wait}).run(t.Context())
+	rec := &dvrRecorder{d: s.recorder, job: job, waitFor: wait}
+	defer claimDVRFixture(t, rec)()
+	rec.run(t.Context())
 	got, _ := s.recorder.store.Job(t.Context(), job.ID)
-	if got.Status != dvr.JobFailed || !strings.Contains(got.Reason, "tuning failed") {
+	if got.Status != dvr.JobFailed || got.Reason != "could not tune the channel" {
 		t.Fatalf("job = %+v", got)
 	}
 	if recs, _ := s.recorder.store.Recordings(t.Context(), 0); len(recs) != 0 {
@@ -300,7 +334,7 @@ func TestDVRRecorderFailsWithoutMedia(t *testing.T) {
 
 func TestParseDVRPlaylist(t *testing.T) {
 	media := parseDVRPlaylist("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MAP:URI=\"/livetv/sessions/a/0/resource/init%2Emp4?g=1\"\n#EXTINF:5.5,\n/livetv/sessions/a/0/relay/7.ts?grant=x\n#EXTINF:6,\nrelay/8.ts\n")
-	if media.target != 6*time.Second || media.init != "init.mp4" || len(media.segments) != 2 || media.segments[0].n != 7 || media.segments[0].duration != 5500*time.Millisecond || media.segments[1].n != 8 {
+	if media.target != 6*time.Second || len(media.segments) != 2 || media.segments[0].init != "init.mp4" || media.segments[1].init != "init.mp4" || media.segments[0].n != 7 || media.segments[0].duration != 5500*time.Millisecond || media.segments[1].n != 8 {
 		t.Fatalf("media = %+v", media)
 	}
 	master := parseDVRPlaylist("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n/livetv/sessions/a/0/resource/video.m3u8?g=1\n#EXT-X-STREAM-INF:BANDWIDTH=2\n/livetv/sessions/a/0/resource/other.m3u8\n")
@@ -426,7 +460,7 @@ func TestDVRRecorderOpenConcurrentSameProgramme(t *testing.T) {
 	dir := t.TempDir()
 	s := testService(t, Options{DVR: func() DVRSettings { return DVRSettings{Dir: dir} }})
 	at := time.Date(2026, 11, 27, 21, 0, 0, 0, time.UTC)
-	p := dvr.Programme{Title: "Show", Season: 1, Episode: 2, Start: at, End: at.Add(time.Hour)}
+	p := dvr.Programme{ChannelID: "c", Title: "Show", Season: 1, Episode: 2, Start: at, End: at.Add(time.Hour)}
 	const n = 4
 	var wg sync.WaitGroup
 	recs := make([]dvr.Recording, n)
@@ -438,6 +472,11 @@ func TestDVRRecorderOpenConcurrentSameProgramme(t *testing.T) {
 			defer wg.Done()
 			r := &dvrRecorder{d: s.recorder, job: dvr.Job{ID: fmt.Sprintf("job-%d", i), UserID: 1, Programme: p}}
 			<-start
+			if err := s.recorder.store.InsertJob(t.Context(), &r.job); err != nil {
+				errs[i] = err
+				return
+			}
+			defer claimDVRFixture(t, r)()
 			rec, f, err := r.open(t.Context())
 			recs[i], errs[i] = rec, err
 			if err == nil {
@@ -465,8 +504,12 @@ func TestDVRRecorderOpenResumesAfterRestart(t *testing.T) {
 	dir := t.TempDir()
 	s := testService(t, Options{DVR: func() DVRSettings { return DVRSettings{Dir: dir} }})
 	at := time.Date(2026, 11, 27, 21, 0, 0, 0, time.UTC)
-	job := dvr.Job{ID: "job-restart", UserID: 1, Programme: dvr.Programme{Title: "Show", Season: 1, Episode: 3, Start: at, End: at.Add(time.Hour)}}
+	job := dvr.Job{ID: "job-restart", UserID: 1, Programme: dvr.Programme{ChannelID: "c", Title: "Show", Season: 1, Episode: 3, Start: at, End: at.Add(time.Hour)}}
+	if err := s.recorder.store.InsertJob(t.Context(), &job); err != nil {
+		t.Fatal(err)
+	}
 	first := &dvrRecorder{d: s.recorder, job: job}
+	releaseFirst := claimDVRFixture(t, first)
 	rec, f, err := first.open(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -476,8 +519,10 @@ func TestDVRRecorderOpenResumesAfterRestart(t *testing.T) {
 	}
 	f.Close()
 
-	// The process stopped after opening the file, before the job was updated.
+	// A new attempt resumes the file reserved by the previous attempt.
+	releaseFirst()
 	again := &dvrRecorder{d: s.recorder, job: job}
+	defer claimDVRFixture(t, again)()
 	resumed, f, err := again.open(t.Context())
 	if err != nil {
 		t.Fatal(err)

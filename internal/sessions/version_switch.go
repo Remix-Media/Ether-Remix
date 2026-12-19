@@ -29,7 +29,7 @@ var _ frontend.VersionSwitcher = (*Broker)(nil)
 //
 // If the target needs more than the caller's preparation budget, the active
 // session keeps playing while the source opens for a later retry.
-func (b *Broker) SwitchVersion(ctx context.Context, a frontend.SessionAccess, sessionID, versionHandle string, position time.Duration) (frontend.PlayPlan, error) {
+func (b *Broker) SwitchVersion(ctx context.Context, a frontend.SessionAccess, sessionID, versionHandle string, position time.Duration) (_ frontend.PlayPlan, switchErr error) {
 	if versionHandle == "" || position < 0 || b.deps.DB == nil {
 		return frontend.PlayPlan{}, core.ErrNotFound
 	}
@@ -58,6 +58,11 @@ func (b *Broker) SwitchVersion(ctx context.Context, a frontend.SessionAccess, se
 	}
 	if s.live || s.restored {
 		return frontend.PlayPlan{}, core.ErrNotAvailable
+	}
+	conversionForbidden := s.allowTranscoding != nil && !*s.allowTranscoding
+	if conversionForbidden {
+		ctx = core.WithClientConversionDisabled(ctx)
+		defer func() { switchErr = frontend.WithoutPlaybackConversion(switchErr) }()
 	}
 	caps := s.versionAdmission.caps
 	b.stampViewerTranscoding(viewer, &caps)
@@ -162,9 +167,12 @@ func (b *Broker) SwitchVersion(ctx context.Context, a frontend.SessionAccess, se
 			return frontend.PlayPlan{}, err
 		}
 	}
-	if !isPlugin && isAuto && !entry.Requested.AudioSet && !s.manualSubtitle &&
-		(s.allowTranscoding == nil || *s.allowTranscoding) {
+	if !isPlugin && isAuto && !entry.Requested.AudioSet && !s.manualSubtitle {
 		ctx = b.withSourceDecision(ctx, planReq)
+	}
+	originalCopy := conversionForbidden && planReq.Protocol == "vela" && opts.DirectPlay && planReq.Intent.OriginalPlayback.Valid()
+	if originalCopy {
+		ctx = b.withOriginalSource(ctx, planReq)
 	}
 
 	var previous *core.PlaySession
@@ -228,7 +236,8 @@ func (b *Broker) SwitchVersion(ctx context.Context, a frontend.SessionAccess, se
 				openCtx = core.WithPickedVersionSlot(openCtx, targetSelector, slot)
 			}
 		}
-		if exact && chosen != nil && chosen.Availability == core.VersionUnavailable && chosen.Release.Protocol != core.ProtocolTorrent &&
+		if exact && !originalCopy && chosen != nil && chosen.Availability == core.VersionUnavailable && chosen.Release.Protocol != core.ProtocolTorrent &&
+			core.VersionSlotLanguage(targetSelector) == "" &&
 			(chosen.Release.ID == targetSelector || chosen.ID == targetSelector) {
 			err = &core.PickedVersionError{}
 		} else {
@@ -244,7 +253,7 @@ func (b *Broker) SwitchVersion(ctx context.Context, a frontend.SessionAccess, se
 		case errors.Is(err, core.ErrVideoTranscodingDisabled):
 			return frontend.PlayPlan{}, &frontend.NoCompatiblePathError{
 				RejectedPaths: []frontend.RejectedPlaybackPath{{Path: "video", Reasons: []string{reasonVideoTranscodingOff}}},
-				Cause:         core.ErrVideoTranscodingDisabled,
+				Cause:         err,
 			}
 		case errors.As(err, new(*core.RequiredAudioLanguageError)):
 			return frontend.PlayPlan{}, err
@@ -255,7 +264,7 @@ func (b *Broker) SwitchVersion(ctx context.Context, a frontend.SessionAccess, se
 	if ps == nil {
 		return frontend.PlayPlan{}, core.ErrVersionUnavailable
 	}
-	if exact && !ps.Resolution.MatchesVersion(targetSelector) {
+	if exact && !ps.Resolution.AcceptsVersion(targetSelector) {
 		if !existed || previous == nil || previous.ID != ps.ID {
 			if ps.ID != s.playID {
 				b.deps.Playback.Stop(ps.ID)
@@ -312,6 +321,11 @@ func (b *Broker) SwitchVersion(ctx context.Context, a frontend.SessionAccess, se
 		planReq.Intent.AudioSet = false
 		if !applyLanguageSlotAudio(&planReq.Intent, ps.Info, fulfilled, chosenID, selector, targetSelector) {
 			planReq.Intent.AudioSet = carried
+			if fallback := ps.AudioFallback; fallback != nil && fallback.Audio >= 0 && ps.Resolution != nil &&
+				ps.Resolution.AudioFallbackVersion == targetSelector {
+				planReq.Intent.Options.AudioStream = fallback.Audio
+				planReq.Intent.AudioSet = true
+			}
 		}
 	}
 	if b.deps.SelectScopedTracks != nil || b.deps.SelectTracks != nil {

@@ -100,6 +100,15 @@ func testAdaptiveHLSCopySwitchClock(t *testing.T, codec, audio, videoRange, chan
 			if got := s.AdaptiveRungs(); len(got) != 1 || got[0].ID != lower.Rung.ID {
 				t.Fatalf("peak cap did not exclude base: %+v", got)
 			}
+			s.adaptiveMaxKbps--
+			if got := s.AdaptiveRungs(); len(got) != 1 || got[0].ID != lower.Rung.ID || got[0].Bandwidth != rungs[1].Bandwidth {
+				t.Fatalf("cap below the ladder lost the lowest encode or changed its declared peak: %+v", got)
+			}
+			w := httptest.NewRecorder()
+			s.ServeRungPlaylist(w, httptest.NewRequest(http.MethodGet, "/", nil), lower.Rung.ID)
+			if w.Code != http.StatusOK {
+				t.Fatalf("above-cap fallback playlist returned %d", w.Code)
+			}
 			s.adaptiveMaxKbps = 0
 			durations := func(id string) []string {
 				w := httptest.NewRecorder()
@@ -361,5 +370,29 @@ func TestAdaptivePrimeUsesFirstOpeningVariant(t *testing.T) {
 	s.mu.Unlock()
 	if runner.startCount() != 1 || primed.ID != master[0].ID || primed.Bandwidth != master[0].Bandwidth {
 		t.Fatalf("started %d encoders, primed %+v, first master variant %+v", runner.startCount(), primed, master[0])
+	}
+}
+
+func TestAdaptiveOpeningKeepsHDRPicture(t *testing.T) {
+	for _, dynamicRange := range []string{rangeHDR10, rangeHLG, rangeDV} {
+		t.Run(dynamicRange, func(t *testing.T) {
+			top := core.HLSRung{ID: "base", Height: 2160, Bandwidth: 40_000_000, Codec: "hevc", DynamicRange: dynamicRange}
+			sdr := core.HLSRung{ID: "sdr", Height: 720, Bandwidth: 4_000_000, Codec: "h264", DynamicRange: rangeSDR}
+			otherCodec := core.HLSRung{ID: "av1", Height: 720, Bandwidth: 5_000_000, Codec: "av1", DynamicRange: dynamicRange}
+			hdr1080 := core.HLSRung{ID: "hdr1080", Height: 1080, Bandwidth: 8_000_000, Codec: top.Codec, DynamicRange: dynamicRange}
+			hdr720 := core.HLSRung{ID: "hdr720", Height: 720, Bandwidth: 6_000_000, Codec: top.Codec, DynamicRange: dynamicRange}
+			for _, tc := range []struct {
+				rungs []core.HLSRung
+				want  string
+			}{
+				{[]core.HLSRung{top, otherCodec, sdr}, top.ID},
+				{[]core.HLSRung{top, hdr1080, otherCodec, sdr}, hdr1080.ID},
+				{[]core.HLSRung{top, hdr1080, hdr720, otherCodec, sdr}, hdr720.ID},
+			} {
+				if got := AdaptiveOpeningRungs(tc.rungs)[0].ID; got != tc.want {
+					t.Fatalf("opening rendition = %q, want %q", got, tc.want)
+				}
+			}
+		})
 	}
 }

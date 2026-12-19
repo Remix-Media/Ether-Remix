@@ -1,3 +1,4 @@
+import type { ScreenSize } from "./screen";
 import { localized, t } from "../i18n";
 import { apiFetch } from "./api";
 import type { QualityProfile, ResolverTrace, ReleasePreferenceResult } from "./types";
@@ -15,6 +16,11 @@ export function releaseReasonLabel(reason: string): string {
     return t("Choose this 3D copy in Play Version.");
   }
   return reason;
+}
+
+export function guideImportWarning(warning: string): string {
+  const rule = /^Language rule left out \((.*)\)\.$/s.exec(warning)?.[1];
+  return rule ? t("Language rule left out ({rule}).", { rule }) : warning;
 }
 
 export interface ReleaseInfo {
@@ -40,6 +46,7 @@ export interface ReleaseInfo {
 }
 
 export interface Release {
+  indexerId?: string;
   id: string;
   guid?: string;
   indexer: string;
@@ -129,6 +136,7 @@ export interface ConsoleSearch {
   titleName: string;
   profile: string;
   cached: boolean;
+  indexerStatus?: "failed" | "partial";
   searchedAt: string;
   duration: number;
   winner?: string;
@@ -181,11 +189,13 @@ export interface BlockEntry {
   reason: string;
   source: "auto" | "owner";
   manual: boolean;
+  health?: HealthResult;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface HistoryRecord {
+  screen?: ScreenSize;
   played?: boolean;
   playbackDevice?: string;
   playbackReason?: string;
@@ -485,6 +495,8 @@ export const releaseConsole = {
     indexer?: string;
   }) => post<BlockEntry>("/blocklist", body),
   unblock: (releaseId: string) => del(`/blocklist/${encodeURIComponent(releaseId)}`),
+  blockBadRelease: (body: { key: string; releaseId: string; name?: string }) =>
+    apiFetch<unknown>(`${base}/bad-release`, { method: "POST", body: JSON.stringify(body) }),
   setTitleBlock: (key: string, body: { releaseId: string; name?: string; blocked: boolean }) =>
     apiFetch<null>(`${base}/title-blocks/${encodeURIComponent(key)}`, {
       method: "PUT",

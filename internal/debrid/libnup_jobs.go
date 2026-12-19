@@ -187,7 +187,7 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 		saved.StreamURL = ""
 		saved.StreamHeaders = nil
 		saved.StreamOrigin = ""
-		saved.TorrentData = nil
+		saved.UseTorrentSource(nil)
 		saved.TorrentFiles = nil
 		raw, _ := json.Marshal(saved)
 		// Reserve before POST. A crash or transport failure stays ambiguous rather

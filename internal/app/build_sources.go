@@ -54,7 +54,11 @@ func (a *App) buildSources(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("segment cache: %w", err)
 	}
-	a.closers = append(a.closers, func() { a.cache.Close() })
+	a.closers = append(a.closers, func() {
+		if err := a.cache.Close(); err != nil {
+			log.Warn("close segment cache", "err", err)
+		}
+	})
 	// Keep part of the cache's volume free whatever the budget says.
 	cacheDir := a.cache.Directory()
 	diskUsage := a.opts.diskUsage
@@ -210,6 +214,8 @@ func (a *App) buildSources(ctx context.Context, cfg config.Config) error {
 		}
 		return a.livetv.AcquireProvider(ctx, id)
 	}, DB: a.db, Logger: log.With("component", "debrid"), OnChange: a.publishDashboard, Events: a.eventBus})
+	// Own the writer even if startup ends before the plugin runtime is built.
+	a.closers = append(a.closers, a.debrid.Close)
 	a.debrid.SetVault(a.vault)
 	innerIndexer := core.Indexer(a.indexers)
 	if a.opts.FixtureMedia != nil {
@@ -318,10 +324,14 @@ func (a *App) buildSources(ctx context.Context, cfg config.Config) error {
 			return nil, err
 		}
 		return a.episodeorder.SeasonSplits(ctx, show, layout)
-	}, LocalSeasonSplit: a.catalog.LocalReleaseSeasonSplit, EpisodeIdentity: a.catalog.EpisodeIdentity, SpecialTitles: a.cachedSpecialTitles, Now: parityClock(), SearchObserved: a.observeSearch, Discovered: a.discoveredReleases, Observed: a.observeRelease, Invalidated: a.invalidateRelease, SeriesYearConflict: a.seriesYearConflict, ReleaseTitleIDs: releaseTitleIDs, VerifyTitleIDs: verifyTitleIDs, SeriesNamesake: a.seriesNamesake, AnimeCour: animeCour, AnimeIDs: animeIDs, LibraryProfiles: a.libProfiles, UsenetServing: usenetServing, Logger: log.With("component", "resolver")})
+	}, LocalSeasonSplit: a.catalog.LocalReleaseSeasonSplit, EpisodeIdentity: a.catalog.EpisodeIdentity, MovieTitleConflict: a.catalog.MovieTitleConflict, SpecialTitles: a.cachedSpecialTitles, Now: parityClock(), PersistSearch: a.observeSearch, Discovered: a.discoveredReleases, BeginObservation: a.beginReleaseObservation, Invalidated: a.invalidateRelease, SeriesYearConflict: a.seriesYearConflict, ReleaseTitleIDs: releaseTitleIDs, VerifyTitleIDs: verifyTitleIDs, SeriesNamesake: a.seriesNamesake, AnimeCour: animeCour, AnimeIDs: animeIDs, LibraryProfiles: a.libProfiles, UsenetServing: usenetServing, Logger: log.With("component", "resolver")})
 	a.resolver.SetSourceSignals(a.debrid)
 	a.resolver.SetSubtitled(a.pseSubtitled)
-	a.closers = append(a.closers, func() { a.resolver.Close() })
+	a.closers = append(a.closers, func() {
+		if err := a.resolver.Close(); err != nil {
+			a.log.Warn("resolver: writes still pending at shutdown", "err", err)
+		}
+	})
 
 	a.load = sysload.New(sysload.Options{Logger: log.With("component", "sysload"), DisableGPU: cfg.Transcode.VideoEncodeBlocked()})
 

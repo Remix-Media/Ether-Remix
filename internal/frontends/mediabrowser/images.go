@@ -3,13 +3,15 @@ package mediabrowser
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/authhdr"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/ids"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/route"
-	"net/http"
-	"strconv"
-	"strings"
 )
 
 type cardArtworkKey struct{}
@@ -29,6 +31,9 @@ func withRowCardArtwork(r *http.Request, row frontend.Row) *http.Request {
 }
 
 func (i *instance) withLibraryCardArtwork(r *http.Request, viewer *frontend.Viewer, viewID string) *http.Request {
+	if !supportsCardArtwork(r) {
+		return r
+	}
 	card, _ := r.Context().Value(cardArtworkKey{}).(cardArtwork)
 	if card.shape != "" {
 		return r
@@ -57,37 +62,41 @@ func applyCardArtwork(r *http.Request, item map[string]any) {
 	if !card.preview && card.shape != "landscape" && card.shape != "square" {
 		return
 	}
+	if !supportsCardArtwork(r) {
+		return
+	}
 	tags, _ := item["ImageTags"].(map[string]string)
 	backdrops, _ := item["BackdropImageTags"].([]string)
 	var tag, kind string
-	if card.shape == "landscape" {
-		tag, kind = tags["Thumb"], "Thumb"
+	ratio := float64(16) / 9
+	switch {
+	case card.shape == "square" && !card.preview:
+		kind, tag, ratio = "Disc", tags["Disc"], 1
+	case card.shape == "landscape":
+		kind, tag = "Thumb", tags["Thumb"]
 	}
-	if (card.preview || tag == "") && len(backdrops) > 0 && backdrops[0] != "" {
-		tag, kind = backdrops[0], "Backdrop"
-	}
-	if card.shape == "square" && !card.preview {
-		if tags["Primary"] != "" {
-			item["PrimaryImageAspectRatio"] = float64(1)
-		}
-		return
+	if kind != "Disc" && (card.preview || tag == "") && len(backdrops) > 0 && backdrops[0] != "" {
+		kind, tag = "Backdrop", backdrops[0]
 	}
 	if tag == "" {
-		if card.shape == "landscape" && tags["Primary"] != "" {
-			item["PrimaryImageAspectRatio"] = float64(16) / 9
+		if tags["Primary"] != "" && (card.shape == "landscape" || kind == "Disc") {
+			// Automatic cards can crop the existing Primary when the library
+			// requests a different shape and there is no matching source.
+			item["PrimaryImageAspectRatio"] = ratio
 		}
 		return
 	}
 
-	// Automatic cards use the Primary ratio, while clients asking for
-	// a Thumb or Backdrop can still use the original image tags.
+	// Automatic cards choose Primary; keep the source type on its grant so
+	// the image route can validate it without treating a backdrop as a poster.
+	primaryTag := primaryCardImageTag(kind, tag)
 	primaryTags := make(map[string]string, len(tags)+1)
 	for key, value := range tags {
 		primaryTags[key] = value
 	}
-	primaryTags["Primary"] = tag
+	primaryTags["Primary"] = primaryTag
 	item["ImageTags"] = primaryTags
-	item["PrimaryImageAspectRatio"] = float64(16) / 9
+	item["PrimaryImageAspectRatio"] = ratio
 	if old, ok := item["ImageBlurHashes"].(map[string]any); ok {
 		hashes := make(map[string]any, len(old))
 		for key, values := range old {
@@ -96,10 +105,72 @@ func applyCardArtwork(r *http.Request, item map[string]any) {
 			}
 		}
 		if byTag, ok := old[kind].(map[string]string); ok && byTag[tag] != "" {
-			hashes["Primary"] = map[string]string{tag: byTag[tag]}
+			hashes["Primary"] = map[string]string{primaryTag: byTag[tag]}
 		}
 		item["ImageBlurHashes"] = hashes
 	}
+}
+
+// Native clients can reuse list artwork on details. Only clients that render
+// the Jellyfin Web interface (in a browser, the desktop shells or the Android
+// app's web view) treat the substituted Primary as card artwork.
+func supportsCardArtwork(r *http.Request) bool {
+	product := device(r).Product
+	return strings.EqualFold(product, "Jellyfin Web") || strings.EqualFold(product, "Jellyfin Android") ||
+		isDesktopMediaBrowserClient(product)
+}
+
+// Square is a frame in Jellyfin Web. Its explicit square artwork preference
+// is Disc, so use that slot only for an existing image with known square pixels.
+func isSquareImage(img frontend.Image) bool {
+	return img.Width > 0 && img.Width == img.Height
+}
+
+func aliasImageTag(kind, tag string) string {
+	return kind + "." + tag
+}
+
+func primaryCardImageTag(kind, tag string) string {
+	if kind != "Disc" {
+		return aliasImageTag(kind, tag)
+	}
+	// A Disc tag already carries the source type. Primary grants can use
+	// their own route without the alias.
+	if grant, ok := strings.CutPrefix(tag, "Primary."); ok {
+		return grant
+	}
+	return tag
+}
+
+func imageAliasRequest(r *http.Request, tag string) (*http.Request, string) {
+	source, secret, ok := strings.Cut(tag, ".")
+	if !ok || secret == "" {
+		return r, tag
+	}
+	requested := strings.ToLower(r.PathValue("imageType"))
+	switch source {
+	case "Primary":
+		if requested != "disc" {
+			return r, tag
+		}
+	case "Thumb", "Backdrop":
+		if requested != "primary" && requested != "disc" {
+			return r, tag
+		}
+	default:
+		return r, tag
+	}
+	const marker = "/images/"
+	at := strings.LastIndex(strings.ToLower(r.URL.Path), marker)
+	if at < 0 {
+		return r, tag
+	}
+	start := at + len(marker)
+	aliased := r.Clone(r.Context())
+	aliased.URL.Path = r.URL.Path[:start] + source + r.URL.Path[start+len(requested):]
+	aliased.URL.RawPath = ""
+	aliased.SetPathValue("imageType", source)
+	return aliased, secret
 }
 
 // Infuse can identify itself in the client fields or just in its user agent.
@@ -146,7 +217,48 @@ func (i *instance) gridListImages(r *http.Request, titles []frontend.Title) map[
 	if kinds == nil {
 		return i.gridImagesWithParents(r, titles)
 	}
-	return i.gridImageRows(r, titles, nil, kinds)
+	images := i.gridImageRows(r, titles, nil, kinds)
+	return filterDiscImageSources(r, images)
+}
+
+// filterDiscImageSources removes image types loaded solely to find square art.
+func filterDiscImageSources(r *http.Request, images map[frontend.RatingKey]map[string]any) map[frontend.RatingKey]map[string]any {
+	enabled := map[string]bool{}
+	for _, value := range route.Query(r.URL.Query(), "EnableImageTypes") {
+		for _, kind := range strings.Split(value, ",") {
+			enabled[strings.ToLower(strings.TrimSpace(kind))] = true
+		}
+	}
+	if !enabled["disc"] {
+		return images
+	}
+	for _, row := range images {
+		if !enabled["primary"] {
+			delete(row, "AlbumPrimaryImageTag")
+		}
+		tags, _ := row["ImageTags"].(map[string]string)
+		hashes, _ := row["ImageBlurHashes"].(map[string]any)
+		for kind := range tags {
+			if !enabled[strings.ToLower(kind)] {
+				delete(tags, kind)
+				delete(hashes, kind)
+			}
+		}
+		if !enabled["primary"] {
+			delete(row, "PrimaryImageAspectRatio")
+		}
+		if !enabled["backdrop"] {
+			delete(row, "BackdropImageTags")
+			delete(hashes, "Backdrop")
+		}
+		if len(tags) == 0 {
+			delete(row, "ImageTags")
+		}
+		if len(hashes) == 0 {
+			delete(row, "ImageBlurHashes")
+		}
+	}
+	return images
 }
 
 // Sign a page and its parent images together. Both sets use the same policy
@@ -167,24 +279,38 @@ func (i *instance) gridImagesWithParents(r *http.Request, titles []frontend.Titl
 	for _, title := range titles {
 		seen[title.Key] = true
 	}
-	var parents []frontend.RatingKey
+	parents := map[frontend.RatingKey]bool{}
 	for _, title := range titles {
 		if title.Type != "episode" && title.Type != "season" {
 			continue
 		}
 		show := parentShowKey(title)
-		if _, ok := cache[show]; show == 0 || ok || seen[show] {
+		if _, ok := cache[show]; show == 0 || ok {
 			continue
 		}
-		seen[show] = true
-		parents = append(parents, show)
-		batch = append(batch, frontend.Title{Key: show})
+		parents[show] = true
+		if !seen[show] {
+			batch = append(batch, frontend.Title{Key: show})
+			seen[show] = true
+		}
 	}
 	rows := i.gridImageRows(r, batch, nil, nil)
-	for _, key := range parents {
+	for key := range parents {
 		cache[key] = rows[key]
 	}
 	return rows
+}
+
+func listIncludesThumb(r *http.Request) bool {
+	if v := route.Query(r.URL.Query(), "EnableImages"); len(v) == 1 && strings.EqualFold(v[0], "false") {
+		return false
+	}
+	types := route.Query(r.URL.Query(), "EnableImageTypes")
+	return len(types) == 0 || slices.ContainsFunc(types, func(value string) bool {
+		return slices.ContainsFunc(strings.Split(value, ","), func(kind string) bool {
+			return strings.EqualFold(strings.TrimSpace(kind), "thumb")
+		})
+	})
 }
 
 // listImageKinds maps EnableImages/EnableImageTypes to image kinds: nil is
@@ -212,6 +338,8 @@ func listImageKinds(r *http.Request) []string {
 			switch strings.ToLower(strings.TrimSpace(t)) {
 			case "primary":
 				add(frontend.ImagePoster, frontend.ImageStill)
+			case "disc":
+				add(frontend.ImagePoster, frontend.ImageStill, frontend.ImageThumb, frontend.ImageBackdrop)
 			case "backdrop":
 				add(frontend.ImageBackdrop)
 			case "thumb":
@@ -231,12 +359,73 @@ func listImageKinds(r *http.Request) []string {
 }
 
 func (i *instance) gridImageRows(r *http.Request, titles []frontend.Title, keys []frontend.RatingKey, kinds []string) map[frontend.RatingKey]map[string]any {
+	if len(kinds) > 0 && !slices.Contains(kinds, frontend.ImagePoster) {
+		return i.signGridImageRows(r, titles, keys, kinds)
+	}
+	seen := make(map[frontend.RatingKey]bool, len(titles))
+	for _, title := range titles {
+		seen[title.Key] = true
+	}
+	batch := titles
+	var covers map[frontend.RatingKey]frontend.RatingKey
+	var added []frontend.RatingKey
+	for _, title := range titles {
+		album := trackCoverAlbum(title)
+		if album == 0 {
+			continue
+		}
+		if covers == nil {
+			covers = make(map[frontend.RatingKey]frontend.RatingKey)
+		}
+		covers[title.Key] = album
+		if !seen[album] {
+			if len(added) == 0 {
+				batch = append([]frontend.Title(nil), titles...)
+			}
+			added = append(added, album)
+			seen[album] = true
+			batch = append(batch, frontend.Title{Key: album})
+		}
+	}
+	if len(added) > 0 && len(keys) > 0 {
+		keys = append(append([]frontend.RatingKey(nil), keys...), added...)
+	}
+	rows := i.signGridImageRows(r, batch, keys, kinds)
+	for track, album := range covers {
+		if tag := primaryGridImageTag(rows[album]); tag != "" {
+			if rows[track] == nil {
+				rows[track] = map[string]any{}
+			}
+			rows[track]["AlbumPrimaryImageTag"] = tag
+		}
+	}
+	for _, album := range added {
+		delete(rows, album)
+	}
+	return rows
+}
+
+func trackCoverAlbum(title frontend.Title) frontend.RatingKey {
+	if track, ok := title.MusicTrack(); ok && track.CoverOwner != title.Key {
+		return track.CoverOwner
+	}
+	return 0
+}
+
+func primaryGridImageTag(row map[string]any) string {
+	tags, _ := row["ImageTags"].(map[string]string)
+	return tags["Primary"]
+}
+
+func (i *instance) signGridImageRows(r *http.Request, titles []frontend.Title, keys []frontend.RatingKey, kinds []string) map[frontend.RatingKey]map[string]any {
 	out := make(map[frontend.RatingKey]map[string]any)
 	token := authhdr.MediaBrowserToken(r)
 	if len(titles) > 0 {
 		if signer, ok := i.host.ImageGrants.(frontend.ImagePageSigner); ok {
-			for start := 0; start < len(titles); start += 50 {
-				end := min(start+50, len(titles))
+			// A full browse page and its distinct parents fit one signing call.
+			const pageBatch = 1000
+			for start := 0; start < len(titles); start += pageBatch {
+				end := min(start+pageBatch, len(titles))
 				rows, err := signer.SignPage(r.Context(), frontend.ImagePageRequest{Ranked: rankedRowRanks(r), Credential: token, Device: device(r), Titles: titles[start:end], Kinds: gridKinds(kinds)})
 				if err != nil {
 					continue
@@ -290,12 +479,15 @@ func (i *instance) collectGridImages(out map[frontend.RatingKey]map[string]any, 
 		backdrops := []string{}
 		result := map[string]any{}
 		primarySelected := false
+		var square string
 		for _, img := range row.Images {
 			if img.Secret == "" {
 				continue
 			}
+			kind := ""
 			switch img.Image.Kind {
 			case frontend.ImagePoster:
+				kind = "Primary"
 				tags["Primary"] = img.Secret
 				primarySelected = true
 				i.addImageMetadata(result, "Primary", img.Secret, img.Image)
@@ -304,6 +496,7 @@ func (i *instance) collectGridImages(out map[frontend.RatingKey]map[string]any, 
 					setMissing(result, "PrimaryImageAspectRatio", float64(2)/3)
 				}
 			case frontend.ImageStill:
+				kind = "Primary"
 				if !primarySelected && !hasPoster {
 					tags["Primary"] = img.Secret
 					primarySelected = true
@@ -311,18 +504,27 @@ func (i *instance) collectGridImages(out map[frontend.RatingKey]map[string]any, 
 					setMissing(result, "PrimaryImageAspectRatio", float64(16)/9)
 				}
 			case frontend.ImageBackdrop:
+				kind = "Backdrop"
 				backdrops = append(backdrops, img.Secret)
 				i.addImageMetadata(result, "Backdrop", img.Secret, img.Image)
 			case frontend.ImageLogo:
 				tags["Logo"] = img.Secret
 				i.addImageMetadata(result, "Logo", img.Secret, img.Image)
 			case frontend.ImageThumb:
+				kind = "Thumb"
 				tags["Thumb"] = img.Secret
 				i.addImageMetadata(result, "Thumb", img.Secret, img.Image)
 			case frontend.ImageBanner:
 				tags["Banner"] = img.Secret
 				i.addImageMetadata(result, "Banner", img.Secret, img.Image)
 			}
+			if square == "" && kind != "" && isSquareImage(img.Image) {
+				square = aliasImageTag(kind, img.Secret)
+				i.addImageMetadata(result, "Disc", square, img.Image)
+			}
+		}
+		if square != "" {
+			tags["Disc"] = square
 		}
 		if len(tags) > 0 {
 			result["ImageTags"] = tags
@@ -335,6 +537,17 @@ func (i *instance) collectGridImages(out map[frontend.RatingKey]map[string]any, 
 }
 
 func (i *instance) imageTags(r *http.Request, detail frontend.ItemDetail, token string) (map[string]any, []string, map[string]any) {
+	tags, backdrops, metadata := i.ownImageTags(r, detail, token)
+	if album := trackCoverAlbum(detail.Title); album != 0 {
+		rows := i.signGridImageRows(r, []frontend.Title{{Key: album}}, nil, []string{frontend.ImagePoster})
+		if tag := primaryGridImageTag(rows[album]); tag != "" {
+			metadata["AlbumPrimaryImageTag"] = tag
+		}
+	}
+	return tags, backdrops, metadata
+}
+
+func (i *instance) ownImageTags(r *http.Request, detail frontend.ItemDetail, token string) (map[string]any, []string, map[string]any) {
 	tags := map[string]any{}
 	backdrops := []string{}
 	metadata := map[string]any{}
@@ -354,6 +567,7 @@ func (i *instance) imageTags(r *http.Request, detail frontend.ItemDetail, token 
 				secrets[n] = granted.Secret
 			}
 			tags, backdrops, metadata = i.tagGrantedImages(images, secrets)
+			detailPrimaryAspectRatio(metadata, tags, detail.Title.Key)
 			return tags, backdrops, metadata
 		}
 	}
@@ -403,9 +617,28 @@ func (i *instance) imageTags(r *http.Request, detail frontend.ItemDetail, token 
 				primarySelected = true
 			}
 			i.addImageMetadata(metadata, kind, grant, img)
+			if (kind == "Primary" || kind == "Thumb" || kind == "Backdrop") && tags["Disc"] == nil && isSquareImage(img) {
+				square := aliasImageTag(kind, grant)
+				tags["Disc"] = square
+				i.addImageMetadata(metadata, "Disc", square, img)
+			}
 		}
 	}
+	detailPrimaryAspectRatio(metadata, tags, detail.Title.Key)
 	return tags, backdrops, metadata
+}
+
+// Jellyfin Web defaults the detail frame to square when Primary has no ratio.
+func detailPrimaryAspectRatio(metadata, tags map[string]any, key frontend.RatingKey) {
+	if tags["Primary"] == nil {
+		return
+	}
+	switch key.Kind() {
+	case frontend.KindMovie, frontend.KindShow, frontend.KindSeason, frontend.KindCollection, frontend.KindSmart:
+		setMissing(metadata, "PrimaryImageAspectRatio", float64(2)/3)
+	case frontend.KindEpisode:
+		setMissing(metadata, "PrimaryImageAspectRatio", float64(16)/9)
+	}
 }
 
 func (i *instance) tagGrantedImages(images []frontend.Image, secrets []string) (map[string]any, []string, map[string]any) {
@@ -552,8 +785,14 @@ func (i *instance) image(w http.ResponseWriter, r *http.Request) {
 	}
 	r = pseImageSize(r) // PSE-HOOK: taille demandée par l'application — voir docs/pse/FORK.fr.md
 	tags := route.Query(r.URL.Query(), "tag")
-	if len(tags) == 1 && tags[0] != "" && i.serveImageTag(w, r, tags[0]) {
-		return
+	if len(tags) == 1 && tags[0] != "" {
+		grantRequest, grant := imageAliasRequest(r, tags[0])
+		if i.serveImageTag(w, grantRequest, grant) {
+			return
+		}
+		if grantRequest != r && strings.EqualFold(r.PathValue("imageType"), "Primary") {
+			r = grantRequest
+		}
 	}
 	if len(tags) > 1 {
 		mediaBrowserError(w, r, http.StatusNotFound)
@@ -649,7 +888,7 @@ func (i *instance) serveTaglessImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := ids.ParseGUID(ids.Programme, wireID); err == nil && i.host.LiveTV != nil {
-		p, err := i.host.LiveTV.ResolveProgrammeGUID(r.Context(), v, wireID, programmeLookupQuery(r))
+		p, err := i.host.LiveTV.ResolveProgrammeGUID(r.Context(), v, wireID, i.programmeLookupQuery(r))
 		if err == nil {
 			if image, ok := taglessImage(p.Images, imageType, index); ok {
 				grant, err := i.host.ImageGrants.Issue(r.Context(), frontend.ProgrammeImageGrant(p, image, token, device(r)))
@@ -780,6 +1019,16 @@ func taglessImage(images []frontend.Image, imageType string, index int) (fronten
 		kinds = []string{frontend.ImageThumb, frontend.ImageStill}
 	case "banner":
 		kinds = []string{frontend.ImageBanner}
+	case "disc":
+		for _, img := range images {
+			if img.Path != "" && isSquareImage(img) && (img.Kind == frontend.ImagePoster || img.Kind == frontend.ImageThumb || img.Kind == frontend.ImageBackdrop || img.Kind == frontend.ImageStill) {
+				if index == 0 {
+					return img, true
+				}
+				break
+			}
+		}
+		return frontend.Image{}, false
 	default:
 		return frontend.Image{}, false
 	}
@@ -839,7 +1088,7 @@ func (i *instance) itemImages(w http.ResponseWriter, r *http.Request) {
 	detail.Title.Key = key
 	tags, backdrops, _ := i.imageTags(r, detail, token)
 	images := []map[string]any{}
-	for _, kind := range []string{"Primary", "Logo", "Thumb", "Banner"} {
+	for _, kind := range []string{"Primary", "Logo", "Thumb", "Banner", "Disc"} {
 		if tag, ok := tags[kind].(string); ok && tag != "" {
 			images = append(images, map[string]any{"ImageType": kind, "ImageIndex": 0, "ImageTag": tag, "Size": 0, "Width": 0, "Height": 0})
 		}

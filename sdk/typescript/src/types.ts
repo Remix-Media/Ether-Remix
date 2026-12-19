@@ -32,7 +32,29 @@ export type Capability =
   | "matcher"
   | "poster_badges"
   | "live_events"
-  | "metadata";
+  | "metadata"
+  | "sign_in";
+
+export interface SignInVerifyRequest {
+  username: string;
+  password: string;
+}
+
+export interface SignInFindRequest {
+  username: string;
+}
+
+export interface SignInLookupRequest {
+  externalId: string;
+}
+
+export interface SignInIdentity {
+  active: boolean;
+  externalId?: string;
+  displayName?: string;
+  email?: string;
+  groups?: { id: string; name: string }[];
+}
 
 export type LegacyEtherEventName =
   | "playback.started"
@@ -260,6 +282,11 @@ export interface FieldOption {
   hint?: string;
 }
 
+/** Show a field when another setting matches one of the specified values. */
+export type SettingVisibility = { key: string } & (
+  { equals: unknown; in?: never } | { in: unknown[]; equals?: never }
+);
+
 export interface SettingField {
   key: string;
   kind: SettingFieldKind;
@@ -267,6 +294,7 @@ export interface SettingField {
   hint?: string;
   required?: boolean;
   default?: unknown;
+  visibleWhen?: SettingVisibility;
   options?: FieldOption[];
   fields?: SettingField[];
   min?: number;
@@ -441,6 +469,7 @@ export interface PageMeta {
 export type SlotKind =
   | "page"
   | "title.panel"
+  | "title.detail"
   | "viewer.tab"
   | "dashboard.panel"
   | "actionMenu.title"
@@ -1083,6 +1112,10 @@ export interface KindLyrics {
 export interface FrontendAdapterMeta {
   /** Exact credential-less POST subpaths for token or Basic sign-in. */
   pairingPaths?: string[];
+  /** One-time code length in Connect apps, from 6 to 10 (default 10). */
+  pairingCodeLength?: number;
+  /** Exact subpaths that accept GET without Authorization on token or Basic adapters. */
+  publicPaths?: string[];
   key: string;
   label: string;
   protocolHint: "opds" | "subsonic" | "custom";
@@ -1138,11 +1171,22 @@ export interface SetupStep {
   optional?: boolean;
   grant?: "folders";
   appToken?: string;
+  pairing?: SetupPairing;
   link?: string;
   linkLabel?: string;
 }
 
+/** Two distinct plugin routes under /ether/v1/setup/<step>/. */
+export interface SetupPairing {
+  start: string;
+  poll: string;
+}
+
 export interface SetupMeta {
+  /** Markdown shown before the steps. Supports $t: strings. */
+  intro?: string;
+  /** Markdown shown after all steps pass or are skipped. Supports $t: strings. */
+  closing?: string;
   steps: SetupStep[];
 }
 
@@ -1627,7 +1671,7 @@ export interface StreamUrlOptions {
   fallback?: boolean;
   partIndex?: number;
   source?: string;
-  /** Return an absolute URL (`<origin>/ether/v1/kind-media/<token>`) using the active request origin or the adapter's first published address; default stays root-relative. */
+  /** Use the request origin or the adapter's first published address for an absolute ticket URL. Adapter calls default to a root-relative URL under the adapter mount. */
   absolute?: boolean;
   /** Hold a download response during preparation. Omit for players. Ether caps this at 1800 seconds. */
   wait?: { maxSeconds: number };
@@ -1707,6 +1751,30 @@ export interface SetupTestResult {
   ok: boolean;
   detail?: string;
   fields?: Record<string, string>;
+}
+
+export interface SetupPairingStartRequest {
+  step: string;
+}
+
+export interface SetupPairingPollRequest extends SetupPairingStartRequest {
+  handle: string;
+}
+
+export interface SetupPairingChallenge {
+  code: string;
+  verificationUrl: string;
+  /** RFC 3339 timestamp. */
+  expiresAt: string;
+  /** Opaque plugin value sent back to the poll route. */
+  handle: string;
+  intervalSeconds?: number;
+}
+
+export interface SetupPairingResult {
+  status: "pending" | "paired" | "expired" | "failed";
+  detail?: string;
+  retryAfterSeconds?: number;
 }
 
 export interface EtherManifestBlock {
@@ -1812,6 +1880,14 @@ export interface StreamEtherExt {
   languages?: string[];
   lazy?: boolean;
   file?: string;
+  /** Category search only. Stable ID for GET /ether/nzb/{id}. Set one of nzb, nzbXml or nzbRef. */
+  nzb?: string;
+  /** Category search only. Inline NZB document as XML text. */
+  nzbXml?: string;
+  /** Category search only. Permanent NZB vault reference returned by nzb_request. */
+  nzbRef?: string;
+  /** Optional archive password for the supplied NZB. */
+  password?: string;
 }
 
 export interface StreamItem {
@@ -1819,7 +1895,10 @@ export interface StreamItem {
   title?: string;
   description?: string;
   url?: string;
+  /** For Live TV, RFC 3339 time when the URL expires. Ether can reopen the stream before then. */
+  expiresAt?: string;
   infoHash?: string;
+  nzbUrl?: string;
   fileIdx?: number;
   ytId?: string;
   externalUrl?: string;
@@ -1865,8 +1944,13 @@ export interface SourceSearchRequest {
   purpose?: string;
 }
 
-/** Answers in the stream route's shape: lazy streams (`ether.lazy`, `ether.id`, `ether.releaseName`), a file inside an owner-granted folder (`ether.file`, needs `folders: read`), or torrents (`infoHash`). */
+/** Answers with lazy streams, owner-granted files, torrents or Usenet releases. */
 export type SourceSearchResponse = StreamResponse;
+
+/** GET /ether/nzb/{id} for an NZB a category search supplied by route ID. Return the XML document as text. */
+export interface SourceNZBRequest {
+  id: string;
+}
 
 /** GET /ether/files/{id} for a lazy release a search answered. */
 export interface ReleaseFilesRequest {

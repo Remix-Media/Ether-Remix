@@ -171,13 +171,19 @@ func (f localIdentity) titleShared(rel core.Release) bool {
 // evidence returns a non-empty reason when rel positively identifies the
 // requested episode's series without contradicting its IDs, year, or episode.
 func (f localIdentity) evidence(rel core.Release, t *core.Title, req core.SearchRequest) string {
+	return f.evidenceAfterCheck(rel, t, req, f.reject(rel, t, req))
+}
+
+// evidenceAfterCheck reuses the rejection already computed for this
+// release and request. Checking sibling titles can scan an entire season.
+func (f localIdentity) evidenceAfterCheck(rel core.Release, t *core.Title, req core.SearchRequest, rejection string) string {
 	if req.Type != core.TypeEpisode {
 		return ""
 	}
 	if rel.OwnerMatch && vault.KeyOf(rel) != "" {
 		return "owner-matched vault release"
 	}
-	if f.reject(rel, t, req) != "" {
+	if rejection != "" {
 		return ""
 	}
 	matched, conflict := releaseparse.CompareTitleIDs(rel.ReportedTitleIDs(), req.IDs)
@@ -232,9 +238,20 @@ func identityAmbiguousReason(detail string, req core.SearchRequest, allowAnimeSt
 
 // Phrase matching keeps word boundaries and ignores release punctuation. Short
 // or generic episode names cannot establish a competing show's identity.
+// A standalone "x" between words is the separator release names write for
+// a title's "×" ("A.x.Brutal.x.Battlefield" for "A × Brutal × Battlefield"),
+// which the split already drops, so it is dropped as well.
 func identityWords(s string) string {
 	s = strings.NewReplacer("'", "", "’", "").Replace(strings.ToLower(s))
-	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ")
+	words := strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	out := words[:0]
+	for i, w := range words {
+		if w == "x" && i > 0 && i < len(words)-1 {
+			continue
+		}
+		out = append(out, w)
+	}
+	return strings.Join(out, " ")
 }
 func identityPhrase(name, title string) bool {
 	phrase := identityWords(title)
@@ -487,29 +504,16 @@ func (f localIdentity) seasonName(t *core.Title, req core.SearchRequest) string 
 }
 
 func seasonAllowedByRelease(rel core.Release, req core.SearchRequest, season int) bool {
-	if rel.Info.FullSeason && slices.Contains(rel.Info.Seasons, req.Season) && slices.Contains(rel.Info.Seasons, season) {
-		return true
-	}
 	if seasonSplitTarget(rel, req) && slices.Contains(rel.Info.Seasons, season) {
 		return true
 	}
-	for _, alias := range core.EpisodeAliases(req) {
-		if alias.Season != season {
-			continue
-		}
-		if rel.Info.FullSeason {
-			if slices.Contains(rel.Info.Seasons, season) {
-				return true
-			}
-		} else if releaseparse.EpisodeMatches(rel.Info, alias.Season, alias.Episode) {
-			return true
-		}
-	}
 	if rel.Info.FullSeason {
-		for _, target := range req.ReleasePackTargets {
-			if target.Season == season && slices.Contains(rel.Info.Seasons, season) {
-				return true
-			}
+		selectedSeason, _, ok := packNumbers(rel.Info, req)
+		return ok && selectedSeason == season && slices.Contains(rel.Info.Seasons, season)
+	}
+	for _, alias := range core.EpisodeAliases(req) {
+		if alias.Season == season && releaseparse.EpisodeMatches(rel.Info, alias.Season, alias.Episode) {
+			return true
 		}
 	}
 	return false

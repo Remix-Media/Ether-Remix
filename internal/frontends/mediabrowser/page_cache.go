@@ -45,6 +45,15 @@ type detailWarm struct {
 }
 
 type releaseBoundaryKey struct{}
+type changingVersionMenuKey struct{}
+
+// An indexer search can change the version menu without changing any of the
+// catalogue revisions in the browse cache key.
+func noteChangingVersionMenu(r *http.Request) {
+	if changing, ok := r.Context().Value(changingVersionMenuKey{}).(*bool); ok {
+		*changing = true
+	}
+}
 
 // detailWarmKey carries a *detailWarm the detail handler sets when it starts
 // an item's play warm-up, so the cached page can repeat it.
@@ -101,10 +110,12 @@ func (c *browseCache) wrap(next http.Handler, fresh func() frontend.PageFreshnes
 		// finished stays on the background worker; the cache must not wait for it.
 		var until time.Time
 		var warmed detailWarm
+		var changingVersionMenu bool
 		ctx := context.WithValue(frontend.WithoutSynchronousArtworkMetadata(r.Context()), releaseBoundaryKey{}, &until)
 		ctx = context.WithValue(ctx, detailWarmKey{}, &warmed)
+		ctx = context.WithValue(ctx, changingVersionMenuKey{}, &changingVersionMenu)
 		next.ServeHTTP(cap, r.WithContext(ctx))
-		if cap.code == http.StatusOK && cap.buf.Len() > 0 && cap.buf.Len() <= browseCacheMaxBody {
+		if !changingVersionMenu && cap.code == http.StatusOK && cap.buf.Len() > 0 && cap.buf.Len() <= browseCacheMaxBody {
 			c.put(key, cachedBody{code: cap.code, ctype: cap.Header().Get("Content-Type"), body: append([]byte(nil), cap.buf.Bytes()...), at: time.Now(), until: until, warm: warmed})
 		}
 	})
@@ -142,6 +153,9 @@ func cacheableBrowse(r *http.Request) bool {
 		return false
 	}
 	p := r.URL.Path
+	if playlistBrowse(r) {
+		return false
+	}
 	if strings.HasSuffix(p, "/NextUp") && (frontend.MixedNextUp(r) || firstQuery(r, "fromItemId") != "") {
 		return false
 	}
@@ -160,6 +174,36 @@ func cacheableBrowse(r *http.Request) bool {
 		return false
 	}
 	return strings.Contains(p, "/Items") || strings.HasSuffix(p, "/NextUp")
+}
+
+// Playlist reads must reflect edits made through any frontend.
+func playlistBrowse(r *http.Request) bool {
+	if strings.HasPrefix(r.URL.Path, "/Playlists/") || requestedSpecialItems(r) == specialPlaylists {
+		return true
+	}
+	isPlaylist := func(id string) bool {
+		key, err := ids.ParseRatingKeyGUID(strings.TrimSpace(id))
+		return err == nil && key.Kind() == frontend.KindPlaylist
+	}
+	if _, tail, ok := strings.Cut(r.URL.Path, "/Items/"); ok {
+		item, _, _ := strings.Cut(tail, "/")
+		if isPlaylist(item) {
+			return true
+		}
+	}
+	for _, parent := range libraryParents(r) {
+		if isPlaylist(parent) {
+			return true
+		}
+	}
+	for _, value := range route.Query(r.URL.Query(), "Ids") {
+		for _, id := range strings.Split(value, ",") {
+			if isPlaylist(id) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func personalParent(r *http.Request) bool {

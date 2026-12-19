@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,7 +59,7 @@ func (i *instance) refreshOutput(ctx context.Context, id string, s *playSession)
 		url, _ := path["url"].(string)
 		hls := path["transport"] == "hls"
 		masterURL, query, _ := strings.Cut(url, "?")
-		master := hls && strings.HasSuffix(masterURL, "/master.m3u8")
+		master := hls && strings.HasSuffix(masterURL, "/master.m3u8") && s.rungFor(path) == ""
 		if s.client.Features.AdaptiveHLS && hls && path["id"] == adaptivePathID && path["readiness"] == "on-demand" && url == "" {
 			if s.adaptiveUnavailable != "" {
 				delete(path, "adaptive")
@@ -70,7 +71,8 @@ func (i *instance) refreshOutput(ctx context.Context, id string, s *playSession)
 			continue
 		}
 		handoff := master && path["id"] == adaptivePathID && s.plan["selectedPathId"] == adaptivePathID && s.plan["serverHandoff"] == "completed"
-		if handoff {
+		// A primed burn-in handoff already has an opening rendition.
+		if handoff && query != "start=opening" {
 			path["url"] = masterURL + "?start=low"
 		}
 		if s.client.Features.AdaptiveHLS && (hls || path["id"] == s.plan["selectedPathId"]) &&
@@ -154,22 +156,25 @@ func (i *instance) refreshOutput(ctx context.Context, id string, s *playSession)
 				setAdaptiveUnavailable(path, reason, s.accessDevice.Language)
 			}
 		}
+		adaptive := path["adaptive"] == true
+		delete(path, "initialRenditionId")
+		if adaptive {
+			if opening, ok := hs.(interface{ PrimedOpeningRenditionID() string }); ok {
+				id := opening.PrimedOpeningRenditionID()
+				if id != "" && slices.ContainsFunc(adaptiveRungs, func(r frontend.HLSRung) bool { return r.ID == id }) {
+					path["initialRenditionId"] = id
+				}
+			}
+		}
 		if ladder, ok := hs.(interface{ Rungs() []frontend.HLSRung }); ok {
 			qualities := []object{}
-			delete(path, "initialRenditionId")
 			base := hlsDirectory(masterURL)
 			rungs := adaptiveRungs
 			if rungs == nil {
 				rungs = ladder.Rungs()
 			}
-			adaptive := path["adaptive"] == true
 			initial := s.rungFor(path)
-			if adaptive {
-				initial = ""
-				if opening, ok := hs.(interface{ PrimedOpeningRenditionID() string }); ok {
-					initial = opening.PrimedOpeningRenditionID()
-				}
-			} else if initial == "" {
+			if !adaptive && initial == "" {
 				initial = "base"
 				if len(adaptiveRungs) == 1 {
 					initial = adaptiveRungs[0].ID
@@ -196,9 +201,9 @@ func (i *instance) refreshOutput(ctx context.Context, id string, s *playSession)
 						}
 					}
 				}
-				if r.ID == initial {
+				if !adaptive && r.ID == initial {
 					path["initialRenditionId"] = r.ID
-					if !adaptive && path["quality"] != nil {
+					if path["quality"] != nil {
 						target := qualityTarget(r)
 						target["videoCodec"], target["codecStatus"] = q["videoCodec"], q["codecStatus"]
 						path["quality"] = target

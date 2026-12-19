@@ -2,6 +2,7 @@ package plex
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"sync"
@@ -233,6 +234,13 @@ func (s *Server) runPlayIntentProbes(ctx context.Context, pr *Request, t *fronte
 	vhp, hasVersionProber := s.playback().(frontend.VersionHeaderProber)
 	caps := s.clientCapsForKey(pr, t.Key)
 
+	probeVersions := func(ctx context.Context) {
+		if err := vhp.ProbeVersionHeaders(ctx, pr.User, t.Key, caps); err != nil &&
+			!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			s.log.Debug("version header discovery failed", "key", t.Key, "err", err)
+		}
+	}
+
 	// playIntentVersionKey lets this title's version menu read beyond the
 	// local caches. It is set only once the source is known, so rendering
 	// never waits on a cold search either.
@@ -240,7 +248,7 @@ func (s *Server) runPlayIntentProbes(ctx context.Context, pr *Request, t *fronte
 		pr.playIntentVersionKey = t.Key
 		if hasVersionProber {
 			vCtx, vCancel := context.WithTimeout(versionCtx, versionTail)
-			_ = vhp.ProbeVersionHeaders(vCtx, pr.User, t.Key, caps)
+			probeVersions(vCtx)
 			vCancel()
 		}
 		return
@@ -261,7 +269,7 @@ func (s *Server) runPlayIntentProbes(ctx context.Context, pr *Request, t *fronte
 
 	go func() {
 		defer close(versionsDone)
-		_ = vhp.ProbeVersionHeaders(vCtx, pr.User, t.Key, caps)
+		probeVersions(vCtx)
 	}()
 
 	var autoErr error

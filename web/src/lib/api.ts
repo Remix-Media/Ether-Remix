@@ -69,7 +69,7 @@ import type {
   IndexerPreviewRequest,
   LLMModel,
   LLMProvider,
-  LogEntry,
+  LogSnapshot,
   AuditLogPage,
   QualityAnswer,
   QualityDevices,
@@ -89,7 +89,7 @@ import type {
   UpdateStatus,
   UsenetProvider,
 } from "./types";
-import { t } from "../i18n";
+import { getLocale, t } from "../i18n";
 
 export interface SupportDevice {
   id: string;
@@ -103,6 +103,7 @@ export interface SupportDevice {
 export interface SupportCapture {
   /** The owner-recorded problem a finished recording became. */
   problemId?: string;
+  autoFinished?: boolean;
   id: string;
   state: string;
   deviceConfirmed: boolean;
@@ -113,8 +114,20 @@ export interface SupportCapture {
   note?: string;
   device?: SupportDevice;
   discovery?: SupportDevice[];
-  observations: { at: string; kind: string; count?: number; status?: number; route?: string }[];
-  hypotheses: { code: string; text: string }[];
+  observations: {
+    at: string;
+    kind: string;
+    textKey?: string;
+    count?: number;
+    status?: number;
+    route?: string;
+    uncorrelated?: boolean;
+    beforeRecording?: boolean;
+    code?: string;
+    durationMs?: number;
+    outcome?: string;
+  }[];
+  hypotheses: { code: string; text: string; at?: string }[];
   coverage: { collector: string; status: string; detail: string }[];
   preview?: {
     files?: string[];
@@ -131,7 +144,7 @@ export interface SupportCapture {
   };
 }
 
-export interface SupportStart {
+export interface SupportStart extends Partial<SupportFinish> {
   deviceId?: string;
   category?: string;
   note?: string;
@@ -282,7 +295,11 @@ function authHeaders(init: RequestInit, withSession = true): Headers {
   return headers;
 }
 
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+  read?: (res: Response) => Promise<T>,
+): Promise<T> {
   let res: Response;
   try {
     const headers = authHeaders(init);
@@ -297,6 +314,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     );
   }
   if (isProxyRedirect(res)) throw new ApiError(401, "proxy_redirect", res.statusText);
+  if (res.ok && read) return read(res);
   const text = await res.text();
   let data: unknown = null;
   if (text) {
@@ -489,6 +507,25 @@ export interface SignInLockout {
 
 export type TestFn = () => Promise<TestResult>;
 
+function withIndexerTestNote<T extends IndexerTestResult>(res: T): T {
+  if (!res.ok || !res.note) return res;
+  const time = new Intl.DateTimeFormat(getLocale(), {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+    timeZoneName: "short",
+  }).format(new Date(res.note.dailyCapResetAt * 1000));
+  return {
+    ...res,
+    message: t(
+      "Connected. Ether has used up its daily cap. Searches resume at {time} or when you raise the cap.",
+      { time },
+    ),
+  };
+}
+
 export const api = {
   // ---- Bootstrap, sign-in, setup -----------------------------------------
   redeemSetupCode: (code: string) => post<{ ok: boolean }>("/setup/code", { code }),
@@ -532,10 +569,19 @@ export const api = {
     apiFetch<{ done: boolean }>(`/plex/pin/${encodeURIComponent(id)}`, { method: "POST" }),
   claim: (code?: string) =>
     post<{ ok: boolean }>("/plex/claim", code === undefined ? undefined : { code }),
+  checkPlexRemote: () =>
+    post<{
+      state: string;
+      reason?: string;
+      address?: string;
+      checkedAt?: string;
+      complete: boolean;
+    }>("/plex/remote/check"),
   syncPlexFriends: () => post<{ ok: boolean }>("/plex/friends/sync"),
 
   // ---- Config ---------------------------------------------------------------
   getConfig: async () => (await apiFetch<ConfigResponse>("/config")).config,
+  getConfigDefaults: async () => (await apiFetch<ConfigResponse>("/config/defaults")).config,
   getConfigResponse: (includeStreamLimit: boolean) =>
     apiFetch<ConfigResponse>(includeStreamLimit ? "/config?include=streamLimit" : "/config"),
   putConfig: async (config: EtherConfig) =>
@@ -597,7 +643,8 @@ export const api = {
   testUsenet: (p: UsenetProvider) => post<TestResult>("/test/usenet", p),
   setupPreset: (id: string) =>
     apiFetch<{ name: string; url: string }>(`/setup/presets/${encodeURIComponent(id)}`),
-  testIndexer: (ix: Indexer) => post<IndexerTestResult>("/test/indexer", ix),
+  testIndexer: (ix: Indexer) =>
+    post<IndexerTestResult>("/test/indexer", ix).then(withIndexerTestNote),
   /** The one indexer search order: owner indexers and plugin sources together. */
   indexerOrder: (signal?: AbortSignal) => apiFetch<IndexerOrder>("/indexer-order", { signal }),
   saveIndexerOrder: (order: string[]) => put<IndexerOrder>("/indexer-order", { order }),
@@ -606,7 +653,7 @@ export const api = {
     post<IdentityTestResult>("/test/indexer-identity", {
       indexerId,
       ...(rules ? { rules } : {}),
-    }),
+    }).then(withIndexerTestNote),
   testDebrid: (p: DebridProvider) => post<TestResult>("/test/debrid", p),
   testTVDB: (key: string) => post<TestResult>("/test/tvdb", { key }),
   testTMDB: (key: string) => post<TestResult>("/test/tmdb", { key }),
@@ -691,9 +738,8 @@ export const api = {
     q?: string;
     category?: string;
     component?: string;
-  }) =>
-    apiFetch<{ entries: LogEntry[]; total: number; components?: string[] }>(`/logs${qs(params)}`),
-  clearLogs: () => apiFetch<{ ok: boolean }>("/logs", { method: "DELETE" }),
+  }) => apiFetch<LogSnapshot>(`/logs${qs(params)}`),
+  clearLogs: () => apiFetch<{ ok: boolean; oldestId?: number }>("/logs", { method: "DELETE" }),
   admins: () => apiFetch<AdminsState>("/admins"),
   saveAdminsRole: (role: Partial<AdminsRole>) =>
     role.id
@@ -705,25 +751,31 @@ export const api = {
     put<{ ok: boolean }>(`/admins/members/${userId}`, { roleId }),
   removeAdminsMember: (userId: number) =>
     apiFetch<{ ok: boolean }>(`/admins/members/${userId}`, { method: "DELETE" }),
-  auditlog: (params: {
-    q?: string;
-    /** Comma-separated categories; empty keeps all. */
-    category?: string;
-    before?: number;
-    limit?: number;
-  }) => apiFetch<AuditLogPage>(`/audit-log${qs(params)}`),
+  auditlog: (
+    params: {
+      q?: string;
+      /** Comma-separated categories; empty keeps all. */
+      category?: string;
+      before?: number;
+      cursor?: string;
+      limit?: number;
+    },
+    signal?: AbortSignal,
+  ) => apiFetch<AuditLogPage>(`/audit-log${qs(params)}`, { signal }),
   supportDevices: () => apiFetch<{ devices: SupportDevice[] }>("/support/devices"),
   supportStart: (body: SupportStart) => post<SupportCapture>("/support/captures", body),
   supportGet: (id: string) =>
     apiFetch<SupportCapture>(`/support/captures/${encodeURIComponent(id)}`),
   supportSelect: (id: string, deviceId: string) =>
     post<SupportCapture>(`/support/captures/${encodeURIComponent(id)}/device`, { deviceId }),
+  supportFlags: (id: string, body: SupportFinish) =>
+    send<void>("PATCH", `/support/captures/${encodeURIComponent(id)}/flags`, body),
   supportFinish: (id: string, body: SupportFinish) =>
     post<SupportCapture>(`/support/captures/${encodeURIComponent(id)}/finish`, body),
   supportDiscard: (id: string) =>
     apiFetch<{ ok: boolean }>(`/support/captures/${encodeURIComponent(id)}`, { method: "DELETE" }),
   supportArchive: (id: string) =>
-    apiBlob(`${API_BASE}/support/captures/${encodeURIComponent(id)}/archive`),
+    apiFetch(`/support/captures/${encodeURIComponent(id)}/archive`, {}, (res) => res.blob()),
 
   maintenanceStatus: (signal?: AbortSignal) =>
     apiFetch<{ canRun: boolean; tasks: MaintenanceTask[] }>("/maintenance", { signal }),
@@ -1038,6 +1090,8 @@ export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 401) return t("Your session has expired. Sign in again.");
     if (err.code === "collection_favorite_sign_in") return t("Sign in to save favorites.");
+    if (err.code === "ambiguous_profile")
+      return t("More than one guide profile matches. Choose the profile again.");
     if (err.code === "invalid_favorite")
       return t("Choose whether to save this collection as a favorite.");
     if (err.code === "cache_file_retained")

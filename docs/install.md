@@ -173,13 +173,14 @@ Keep `/config` on a disk in this machine. Ether checks the filesystem under
 it at startup, and the error or warning always names the filesystem type and
 the path it found:
 
-| Where `/config` lives | What happens |
-| --- | --- |
-| A local disk: ext4, XFS, Btrfs, ZFS, f2fs, bcachefs, NTFS (`ntfs3`), JFS, ReiserFS, NILFS2, tmpfs or overlay on Linux; NTFS or ReFS on Windows; APFS or HFS+ on macOS; ZFS or UFS on FreeBSD | Fully supported. |
-| A Docker named volume (`-v ether-config:/config`), including on Docker Desktop | Fully supported. The volume is ext4 inside Docker's VM. |
-| Any other local filesystem (exFAT, FAT32, `fuseblk`/ntfs-3g, mergerfs, ecryptfs...) or a **Docker Desktop bind mount** of a folder from your Mac or PC (`virtiofs`, `fakeowner`, `9p`, `grpcfuse`) | Ether tests the folder at startup (file locking, atomic rename, file identity, fsync). If every check passes, it is fully supported. If not, Ether still starts, cleans up its cache in **safe mode**, and the Overview page shows a *Data folder* warning. |
-| A network share (NFS, SMB/CIFS, Ceph, sshfs, rclone...) | With the built-in SQLite database Ether **won't start**: SQLite's locking is not safe over a network. With PostgreSQL it starts with cache cleanup in safe mode. |
-| An Unraid user share (`/mnt/user/...`, `fuse.shfs`) | With SQLite Ether **won't start**, as for network shares. Map the pool or disk path instead (see below). |
+| Where `/config` lives                                                                                                                                                                        | What happens                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A local disk: ext4, XFS, Btrfs, ZFS, f2fs, bcachefs, NTFS (`ntfs3`), JFS, ReiserFS, NILFS2, tmpfs or overlay on Linux; NTFS or ReFS on Windows; APFS or HFS+ on macOS; ZFS or UFS on FreeBSD | Fully supported.                                                                                                                                                                               |
+| A Docker named volume (`-v ether-config:/config`), including on Docker Desktop                                                                                                               | Fully supported. The volume is ext4 inside Docker's VM.                                                                                                                                        |
+| A Docker host folder shared from macOS or Windows (`virtiofs`, `9p`, `fakeowner`, `grpcfuse`, `osxfs`), or a FUSE filesystem                                                                 | SQLite uses a rollback journal and turns off memory-mapped access. Ether shows a Problem with a recommendation for moving the data folder. Ether also checks the filesystem for cache cleanup. |
+| Other local filesystems (exFAT, FAT32, ecryptfs...)                                                                                                                                          | Ether tests the folder at startup (file locking, atomic rename, file identity, fsync). If a check fails, Ether still starts and cleans up its cache in **safe mode**.                          |
+| A network share (NFS, SMB/CIFS, Ceph, sshfs, rclone...)                                                                                                                                      | With the built-in SQLite database Ether **won't start**: SQLite's locking is not safe over a network. With PostgreSQL it starts with cache cleanup in safe mode.                               |
+| An Unraid user share (`/mnt/user/...`, `fuse.shfs`)                                                                                                                                          | With SQLite Ether **won't start**, as for network shares. Map the pool or disk path instead (see below).                                                                                       |
 
 Safe mode only changes one thing. Ether can't use file locks on that
 filesystem to prove that a crashed run has stopped using its files, so it
@@ -188,11 +189,15 @@ before cleaning them up. After a normal shutdown nothing is kept. Playback,
 resume and everything else work as usual. To clear the warning, move
 `/config` to one of the fully supported places above.
 
-**On Docker Desktop (Windows and macOS), use a named volume for `/config`**
-rather than a bind mount of a folder on your computer, for example
-`-v ether-config:/config`. Named volumes are faster and always fully
-supported. A bind mount depends on how Docker Desktop shares that folder, and
-it may land in safe mode.
+**On macOS and Windows, use a named Docker volume for `/config`.**
+This applies to Docker Desktop and OrbStack. Use
+`-v ether-config:/config` with Docker, or `ether-config:/config` in Compose
+with `ether-config:` declared under the top-level `volumes:` key. A named
+volume keeps the database inside Docker's Linux VM, where SQLite can use its
+normal storage settings. Host-shared folders can interrupt catalog updates
+even when they pass the cache checks. If you are moving an existing install,
+stop Ether and copy the entire contents of `/config` to the named volume
+before starting the container with the new mount.
 
 **On Unraid, don't map `/config` from a user share (`/mnt/user/...`).** User
 shares are FUSE (`shfs`). Use the pool or disk path instead, for example
@@ -269,6 +274,7 @@ from support bundles.
 | `ETHER_PUBLISHED_ADDRESSES` | Comma-separated app addresses such as `jellyfin=https://jf.example.com,vela=https://vela.example.com`. Each entry replaces and locks that app’s published-address list. |
 | `ETHER_JELLYFIN_WEB_THEME` | Locks the Jellyfin Web theme. Use `cinematic-doc`, `mochi`, `marquee`, `jellytwin`, `index`, `lounge`, `latenight`, `kids`, `broadcast` or an empty value for the Jellyfin default. |
 | `ETHER_JELLYFIN_CUSTOM_CSS` | Locks the public Jellyfin Web stylesheet. Accepts up to 64 KiB of CSS. An empty value clears the effective custom CSS. |
+| `ETHER_VIEWER_TAGS` | Optional JSON object keyed by existing viewer ID, for example `{"4":{"allowedTags":["family"],"excludedTags":["scary"]}}`. Ether saves the supplied lists on startup. An empty list clears that restriction and an omitted list keeps its saved value. |
 | `ETHER_TRAKT_CLIENT_ID`, `ETHER_TRAKT_CLIENT_SECRET` | Trakt app credentials. Setting either enables Trakt and locks its switch. |
 | `ETHER_SIMKL_CLIENT_ID`, `ETHER_SIMKL_CLIENT_SECRET` | Simkl app credentials. Setting either enables Simkl and locks its switch. |
 | `ETHER_OPENSUBTITLES_API_KEY`, `ETHER_OPENSUBTITLES_USERNAME`, `ETHER_OPENSUBTITLES_PASSWORD` | OpenSubtitles API key and account credentials. |
@@ -808,6 +814,30 @@ this node** or on that node's *General* page (`server.clusterWeight` in its `con
 gets twice the share of a node at the default of `1`. Weights are listed on
 the Cluster page.
 
+### Using PostgreSQL on one machine
+
+In **Maintenance › Database**, check the current database and choose **Move to
+PostgreSQL** to move a SQLite installation. Provide an empty database on
+PostgreSQL 14 or later and test the connection. Once playback is idle, Ether
+makes a backup, stops background work, copies and checks the data, and
+restarts on PostgreSQL. It keeps the original SQLite file and the backup. If
+the move fails before Ether is ready, Ether resumes on SQLite and shows where
+the move stopped. Use a fresh empty destination if the failed attempt already
+prepared its schema.
+
+Deployments can use `ETHER_DATABASE_URL` to open PostgreSQL directly and
+`ETHER_DATABASE_MODE=standalone` to run without cluster membership. Set
+`ETHER_DATABASE_MODE=cluster` to select clustering explicitly. Existing
+PostgreSQL installations without a mode keep their cluster behavior. The
+Database tab shows the effective environment URL with the password masked.
+For a standalone PostgreSQL server whose mode is managed in the console,
+**Cluster › Add node** uses the existing database and restarts so you can
+create a join token.
+
+To return to SQLite with current data, take a fresh backup and restore it
+onto a separate Ether installation using SQLite. Check the restored data
+before redirecting clients.
+
 ### Backups
 
 Scheduled backups run on whichever node leads and are saved on that node.
@@ -862,7 +892,7 @@ Ether listens as soon as its data directory is locked, before it opens the
 database. Until it is ready, `/ether/` shows what it is doing (waiting for
 PostgreSQL, updating the database step by step, restoring a backup) and
 `/ether/api/startup-status` reports the same as read-only JSON without
-credentials; every other request, the Plex API included, gets `503` with
+credentials, error text or the database's address; every other request, the Plex API included, gets `503` with
 `Retry-After`, and GDM discovery and plex.tv publishing wait. A start that
 fails (for example a damaged database or a database that refuses the
 connection) stays on that page with what to do and retries by itself; the
@@ -880,8 +910,8 @@ restore. Sign in as the owner first, with:
   the data directory and to its log while it cannot start. It works once,
   and not through a reverse proxy.
 
-Sign-ins are rate limited and only open the restore actions on that page,
-for 15 minutes. Before setup is finished, the local network needs none.
+Sign-ins are rate limited and only open the restore actions and the
+error behind the failure on that page, for 15 minutes. Before setup is finished, the local network needs none.
 The recovery code also reaches whatever collects Ether's log: the system
 journal under systemd, `docker logs` in a container. Treat those as being as
 private as the data directory.

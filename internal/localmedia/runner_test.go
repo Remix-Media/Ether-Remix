@@ -468,6 +468,7 @@ func TestManualMatchProbeStartsOnPlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	writeRel(t, root.Path, "m/film.mkv", "film")
 	add(t, svc, root.ID, "m/film.mkv", 1)
 	file := onlyFile(t, svc, root.ID, "m")
 	runner := localmedia.NewRunner(svc, localmedia.RunnerOptions{
@@ -487,5 +488,33 @@ func TestManualMatchProbeStartsOnPlay(t *testing.T) {
 	runner.Close()
 	if probe, ok, err := svc.FileProbe(ctx, file.ID); err != nil || !ok || probe.Info.Duration != time.Hour {
 		t.Fatalf("played file probe: %+v, %v, %v", probe, ok, err)
+	}
+}
+
+func TestLazyProbeFailureBeforeRootLifecycle(t *testing.T) {
+	ctx := t.Context()
+	_, svc := openSvcDB(t, localmedia.Options{})
+	root, err := svc.CreateRoot(ctx, 7, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRel(t, root.Path, "m/film.mkv", "film")
+	add(t, svc, root.ID, "m/film.mkv", 1)
+	file := onlyFile(t, svc, root.ID, "m")
+	var calls int
+	runner := localmedia.NewRunner(svc, localmedia.RunnerOptions{
+		ProbeFile: func(context.Context, string) (localmedia.Probe, error) {
+			calls++
+			return localmedia.Probe{}, errors.New("cannot probe file")
+		},
+	})
+	t.Cleanup(runner.Close)
+	for range 2 {
+		if err := runner.EnsureProbed(ctx, file.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("failed probe should be recorded, got %d attempts", calls)
 	}
 }

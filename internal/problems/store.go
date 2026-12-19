@@ -119,24 +119,25 @@ var ErrNotFound = errors.New("problem not found")
 
 // record is one stored problem.
 type record struct {
-	ID           string
-	Ref          int64
-	CameBack     int
-	Type         string
-	Subject      Subject
-	Severity     string
-	Status       string
-	storedStatus string
-	storedLast   int64
-	Headline     string
-	Occurrences  int
-	FirstSeen    time.Time
-	LastSeen     time.Time
-	ResolvedAt   time.Time
-	ResolvedBy   string
-	Affected     stored
-	Facts        map[string]string
-	LogLines     int
+	ID                string
+	Ref               int64
+	CameBack          int
+	Type              string
+	Subject           Subject
+	Severity          string
+	Status            string
+	storedStatus      string
+	storedLast        int64
+	storedOccurrences int
+	Headline          string
+	Occurrences       int
+	FirstSeen         time.Time
+	LastSeen          time.Time
+	ResolvedAt        time.Time
+	ResolvedBy        string
+	Affected          stored
+	Facts             map[string]string
+	LogLines          int
 }
 
 // stored is the affected column.
@@ -180,6 +181,7 @@ func scanRecord(row scanner) (*record, error) {
 	r.FirstSeen, r.LastSeen = time.UnixMilli(first).UTC(), time.UnixMilli(last).UTC()
 	r.storedStatus = r.Status
 	r.storedLast = last
+	r.storedOccurrences = r.Occurrences
 	if resolved > 0 {
 		r.ResolvedAt = time.UnixMilli(resolved).UTC()
 	}
@@ -241,9 +243,9 @@ func (s *Service) insert(ctx context.Context, tx *sql.Tx, r *record) error {
 func (s *Service) update(ctx context.Context, tx *sql.Tx, r *record) error {
 	affected, _ := json.Marshal(r.Affected)
 	facts, _ := json.Marshal(r.Facts)
-	result, err := tx.ExecContext(ctx, `UPDATE problems SET type=?,came_back=?,subject_name=?,severity=?,status=?,headline=?,occurrences=?,first_seen=?,last_seen=?,resolved_at=?,resolved_by=?,affected=?,facts=?,log_lines=? WHERE id=? AND status=? AND last_seen=?`,
+	result, err := tx.ExecContext(ctx, `UPDATE problems SET type=?,came_back=?,subject_name=?,severity=?,status=?,headline=?,occurrences=?,first_seen=?,last_seen=?,resolved_at=?,resolved_by=?,affected=?,facts=?,log_lines=? WHERE id=? AND status=? AND last_seen=? AND occurrences=?`,
 		r.Type, r.CameBack, r.Subject.Name, r.Severity, r.Status, r.Headline, r.Occurrences, r.FirstSeen.UnixMilli(), r.LastSeen.UnixMilli(), unixMilli(r.ResolvedAt), r.ResolvedBy,
-		string(affected), string(facts), r.LogLines, r.ID, r.storedStatus, r.storedLast)
+		string(affected), string(facts), r.LogLines, r.ID, r.storedStatus, r.storedLast, r.storedOccurrences)
 	if err != nil {
 		return err
 	}
@@ -285,8 +287,12 @@ type execQuerier interface {
 }
 
 // addStep appends a timeline row and returns its sequence number. The
-// oldest rows beyond MaxTimeline are dropped, always keeping the first.
+// oldest rows beyond the timeline budget are dropped, always keeping the first.
 func (s *Service) addStep(ctx context.Context, q execQuerier, problemID string, e TimelineEntry) (int64, error) {
+	limit := MaxTimeline
+	if strings.HasPrefix(problemID, recordedProblemPrefix) {
+		limit += maxRecordedEarlierSteps
+	}
 	var seq int64
 	if err := q.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM problem_timeline WHERE problem_id=?`, problemID).Scan(&seq); err != nil {
 		return 0, err
@@ -305,8 +311,8 @@ func (s *Service) addStep(ctx context.Context, q execQuerier, problemID string, 
 		problemID, seq, e.At.UnixMilli(), e.Kind, clip(e.Text, 500), detail, logs); err != nil {
 		return 0, err
 	}
-	if seq > MaxTimeline {
-		if _, err := q.ExecContext(ctx, `DELETE FROM problem_timeline WHERE problem_id=? AND seq>1 AND seq<=?`, problemID, seq-MaxTimeline+1); err != nil {
+	if seq > int64(limit) {
+		if _, err := q.ExecContext(ctx, `DELETE FROM problem_timeline WHERE problem_id=? AND seq>1 AND seq<=?`, problemID, seq-int64(limit)+1); err != nil {
 			return 0, err
 		}
 	}
@@ -382,18 +388,52 @@ func (s *Service) related(ctx context.Context, id string) ([]Summary, error) {
 	return out, found.Err()
 }
 
+// The first part of the problem type determines its console area. Keep the
+// expression shared by filtering and facets so they classify every row alike.
+var areaExpression = func() string {
+	groups := []struct {
+		area     string
+		prefixes []string
+	}{
+		{"recorded", []string{"recorded"}},
+		{"playback", []string{"playback", "experience", "play"}},
+		{"indexers", []string{"indexer"}},
+		{"providers", []string{"provider", "usenet", "debrid"}},
+		{"livetv", []string{"livetv"}},
+		{"libraries", []string{"library", "metadata"}},
+		{"plugins", []string{"plugin"}},
+	}
+	const normalized = "LOWER(REPLACE(REPLACE(REPLACE(type, '_', '.'), ':', '.'), '-', '.'))"
+	var sql strings.Builder
+	sql.WriteString("(CASE")
+	for _, group := range groups {
+		var conditions []string
+		for _, prefix := range group.prefixes {
+			conditions = append(conditions, normalized+"='"+prefix+"'", normalized+" LIKE '"+prefix+".%'")
+		}
+		sql.WriteString(" WHEN " + strings.Join(conditions, " OR ") + " THEN '" + group.area + "'")
+	}
+	sql.WriteString(" ELSE 'server' END)")
+	return sql.String()
+}()
+
+var errProblemStatus = errors.New("unknown problem status")
+var errProblemCursor = errors.New("bad cursor")
+
 // Query filters the list.
 type Query struct {
-	Status string
-	Q      string
-	Type   string
-	Limit  int
-	Cursor string
+	Status   string
+	Q        string
+	Type     string
+	Severity string
+	Area     string
+	Limit    int
+	Cursor   string
 }
 
 // List returns one page, newest activity first.
 func (s *Service) List(ctx context.Context, q Query) (Page, error) {
-	page := Page{Items: []Summary{}}
+	page := Page{Items: []Summary{}, Areas: []string{}}
 	limit := q.Limit
 	if limit <= 0 || limit > 200 {
 		limit = 50
@@ -410,7 +450,7 @@ func (s *Service) List(ctx context.Context, q Query) (Page, error) {
 		where = append(where, "status=?")
 		args = append(args, StatusMuted)
 	default:
-		return page, fmt.Errorf("unknown status %q", q.Status)
+		return page, errProblemStatus
 	}
 	if t := strings.TrimSpace(q.Type); t != "" {
 		where = append(where, "type=?")
@@ -424,11 +464,28 @@ func (s *Service) List(ctx context.Context, q Query) (Page, error) {
 		where = append(where, `(LOWER(headline) LIKE ? ESCAPE '\' OR LOWER(subject_name) LIKE ? ESCAPE '\' OR LOWER(type) LIKE ? ESCAPE '\')`)
 		args = append(args, like, like, like)
 	}
+	// Facets describe the search across all pages, so the filter remains
+	// usable for switching to another area.
+	if q.Cursor == "" {
+		var err error
+		page.Areas, err = s.listAreas(ctx, where, args)
+		if err != nil {
+			return page, err
+		}
+	}
+	if severity := strings.TrimSpace(q.Severity); severity != "" {
+		where = append(where, "severity=?")
+		args = append(args, severity)
+	}
+	if area := strings.TrimSpace(q.Area); area != "" {
+		where = append(where, areaExpression+"=?")
+		args = append(args, area)
+	}
 	if q.Cursor != "" {
 		ms, id, ok := strings.Cut(q.Cursor, ":")
 		at, err := strconv.ParseInt(ms, 10, 64)
 		if !ok || err != nil {
-			return page, fmt.Errorf("bad cursor")
+			return page, errProblemCursor
 		}
 		where = append(where, "(last_seen<? OR (last_seen=? AND id<?))")
 		args = append(args, at, at, id)
@@ -451,11 +508,29 @@ func (s *Service) List(ctx context.Context, q Query) (Page, error) {
 		}
 		page.Items = append(page.Items, r.summary())
 	}
-	if err := rows.Err(); err != nil {
+	if err := errors.Join(rows.Close(), rows.Err()); err != nil {
 		return page, err
 	}
 	page.Counts, err = s.counts(ctx)
 	return page, err
+}
+
+func (s *Service) listAreas(ctx context.Context, where []string, args []any) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT `+areaExpression+
+		` FROM problems WHERE `+strings.Join(where, " AND ")+` ORDER BY 1`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	areas := []string{}
+	for rows.Next() {
+		var area string
+		if err := rows.Scan(&area); err != nil {
+			return nil, err
+		}
+		areas = append(areas, area)
+	}
+	return areas, rows.Err()
 }
 
 func (s *Service) counts(ctx context.Context) (Counts, error) {
@@ -521,7 +596,7 @@ func (s *Service) dropResolvedBefore(ctx context.Context, cutoff int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"problem_timeline", "problem_scopes"} {
+	for _, table := range []string{"problem_timeline", "problem_scopes", "problem_viewer_reports"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE problem_id IN (SELECT id FROM problems WHERE status<>? AND last_seen<?)`, StatusOpen, cutoff); err != nil {
 			return err
 		}

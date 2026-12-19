@@ -1,7 +1,10 @@
 package events
 
+import "time"
+
 // Canonical provider (Usenet & debrid) event type names.
 const (
+	EventProviderPlaybackTimeout      = "provider.playback.timeout"
 	EventProviderServiceOutage        = "provider.service.outage"
 	EventProviderServiceRecovered     = "provider.service.recovered"
 	EventProviderAuthRejected         = "provider.auth.rejected"
@@ -11,6 +14,13 @@ const (
 	EventProviderDebridFailed         = "provider.debrid.failed"
 	EventProviderConnectionsSaturated = "provider.connections.saturated"
 )
+
+// ProviderPlaybackTimeoutPayload records a provider timeout during playback.
+type ProviderPlaybackTimeoutPayload struct {
+	ProviderID   string `json:"providerId" event:"label=Provider ID;example=usenet_primary"`
+	ProviderName string `json:"providerName" event:"label=Provider name;example=My Usenet provider"`
+	TitleName    string `json:"titleName,omitempty" event:"label=Title name"`
+}
 
 // ProviderServiceOutagePayload is emitted when a Usenet or debrid provider enters outage backoff.
 type ProviderServiceOutagePayload struct {
@@ -51,12 +61,13 @@ type ProviderQuotaWarningPayload struct {
 
 // ProviderQuotaExhaustedPayload is emitted when a provider quota or active download limit is exhausted.
 type ProviderQuotaExhaustedPayload struct {
-	ProviderID   string `json:"providerId" event:"label=Provider ID;example=debrid_rd"`
-	ProviderName string `json:"providerName" event:"label=Provider name;example=Real-Debrid"`
-	Kind         string `json:"kind" event:"label=Provider kind;example=realdebrid"`
-	Metric       string `json:"metric" event:"label=Quota metric;example=active_downloads"`
-	Used         int64  `json:"used" event:"label=Used quota;example=10"`
-	Limit        int64  `json:"limit" event:"label=Quota limit;example=10"`
+	ProviderID   string     `json:"providerId" event:"label=Provider ID;example=debrid_rd"`
+	ProviderName string     `json:"providerName" event:"label=Provider name;example=Real-Debrid"`
+	Kind         string     `json:"kind" event:"label=Provider kind;example=realdebrid"`
+	Metric       string     `json:"metric" event:"label=Quota metric;example=active_downloads"`
+	ResetsAt     *time.Time `json:"resetsAt,omitempty" event:"label=Try again at;example=2026-11-19T12:05:00Z"`
+	Used         int64      `json:"used" event:"label=Used quota;example=10"`
+	Limit        int64      `json:"limit" event:"label=Quota limit;example=10"`
 }
 
 // ProviderDebridCachedPayload is emitted when a debrid torrent becomes cached and ready.
@@ -155,6 +166,14 @@ func RegisterProviderSchemas(r *Registry) {
 		Domain:      "provider",
 		Label:       "Debrid acquisition failed",
 		Description: "Emitted when a debrid torrent acquisition or download fails.",
+		Owner:       OwnerBuiltin,
+	})
+	registerMediaSchema[ProviderPlaybackTimeoutPayload](r, EventSchema{
+		Type:        EventProviderPlaybackTimeout,
+		Version:     1,
+		Domain:      "provider",
+		Label:       "Provider took too long during playback",
+		Description: "Emitted when a playback read times out waiting for the provider.",
 		Owner:       OwnerBuiltin,
 	})
 	registerMediaSchema[ProviderConnectionsSaturatedPayload](r, EventSchema{

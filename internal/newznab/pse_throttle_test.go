@@ -106,6 +106,8 @@ func TestServicePauseGrowsThenResetsOnSuccess(t *testing.T) {
 			t.Fatalf("refusal %d: pause %v, want %v", i+1, got, p)
 		}
 		clock.add(p + time.Second)
+		// The host pacer uses real time, unlike the simulated account clock.
+		c.hosts = NewHostLimiter(0)
 	}
 	// A refusal received during a pause (request already in flight) does not extend it.
 	c.rate.mu.Lock()
@@ -145,6 +147,8 @@ func TestRetryAfterWinsOverGrowingPause(t *testing.T) {
 		_, err := c.FetchNZB(ctx, rel)
 		throttledErr(t, err)
 		clock.add(p + time.Second)
+		// The host pacer uses real time, unlike the simulated account clock.
+		c.hosts = NewHostLimiter(0)
 	}
 	a.retryAfter.Store("120")
 	_, err := c.FetchNZB(ctx, rel)
@@ -209,15 +213,15 @@ func TestManagerReportsPausedIndexerAndOthersAnswered(t *testing.T) {
 	}
 }
 
-func TestHumanErrorStillShowsDailyLimit(t *testing.T) {
+func TestHumanErrorDistinguishesServiceThrottle(t *testing.T) {
 	err := humanError("Fake", apiError(429, "too many requests"))
-	if err == nil || err.Error() != `indexer "Fake": daily API limit reached` {
+	if err == nil || err.Error() != `indexer "Fake": the service asked Ether to wait because it received too many requests` {
 		t.Fatalf("humanError: %v", err)
 	}
 	// The setup wizard probe keeps the original *APIError, not the wrapper.
 	a := newThrottleAddon(t)
 	got := TestWithOptions(context.Background(), testConfig(a.srv.URL), Options{})
-	if got == nil || got.Error() != `indexer "Fake": daily API limit reached` {
+	if got == nil || got.Error() != `indexer "Fake": the service asked Ether to wait because it received too many requests` {
 		t.Fatalf("wizard probe: %v", got)
 	}
 }
@@ -266,6 +270,8 @@ func TestBackendPathThrottleGrowsAndNoRequestKeepsStep(t *testing.T) {
 			t.Fatalf("pause %v, want %v", got, p)
 		}
 		clock.add(p + time.Second)
+		// The host pacer uses real time, unlike the simulated account clock.
+		c.hosts = NewHostLimiter(0)
 	}
 	// A search without identifier sends nothing: the step must not reset.
 	b.mode = "noid"

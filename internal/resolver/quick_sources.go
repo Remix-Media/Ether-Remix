@@ -86,6 +86,9 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 			}
 		}
 		trace.SearchDuration += time.Since(searchStart)
+		if errors.Is(err, context.Canceled) {
+			return nil, err
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}

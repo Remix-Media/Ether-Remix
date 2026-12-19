@@ -72,9 +72,9 @@ func (s *Service) nativeLocalFilesFor(ctx context.Context, req core.ResolveReque
 		ctx = core.WithCatalogViewer(ctx, req.User)
 	}
 	sreq := s.cachedSearchRequest(req.Title)
-	if !s.mayHaveLocalFileFor(ctx, sreq) {
-		return nil
-	}
+	// The native lookup already scopes and validates its matches. The broader
+	// presence check also reads folder plugin grants, which cannot supply a
+	// native release and would repeat for every title on a shelf.
 	rels := s.localFilesFor(ctx, sreq)
 	if len(rels) == 0 {
 		return nil
@@ -166,6 +166,10 @@ func (s *Service) admitLocalFiles(ctx context.Context, req core.ResolveRequest, 
 	var failed []string
 	// Keep the rest of the local choices available if opening the first fails.
 	for i, c := range ranked {
+		if c.autoVideo == autoVideoEncode {
+			// Leave the file in the main slate if a video copy can win.
+			continue
+		}
 		winner, payload, err := s.validateCandidates(ctx, ranked[i:i+1], trace, 1)
 		if err == nil && winner == 0 {
 			s.rememberReleases(req.Title, []core.Release{c.rel})

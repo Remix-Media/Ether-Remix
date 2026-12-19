@@ -4,6 +4,8 @@
 
 - La recherche de la console retrouve les rubriques Remix en français et en anglais, avec ou sans accents. Tapez "Réparer" pour ouvrir les serveurs Plex. La fiche précise pourquoi le compte propriétaire est exclu et quand enregistrer l’association.
 
+- Dans Contenus > Livres audio, recherchez un ebook ou saisissez son titre et son auteur, confirmez la demande EPUB et suivez son état sans quitter Remix. Piper reste facultatif.
+
 - Dans Sources > Livres audio, connectez EbookRequest pour convertir les EPUB de vos demandes terminées avec Piper local. La sélection et le téléchargement sont manuels.
 
 - Quand deux morceaux ont le même ISRC, Remix écarte le résultat si les deux artistes renseignés diffèrent après normalisation. Un artiste absent ne suffit pas à rejeter la correspondance.

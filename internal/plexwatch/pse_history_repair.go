@@ -55,7 +55,7 @@ const repairCandidates = `SELECT w.rating_key,h.id,w.version,s.pms_key,h.viewed_
  FROM plexwatch_pms_sent s JOIN state_watch w ON w.user_id=s.user_id AND w.rating_key=s.rating_key
  JOIN state_history h ON h.user_id=w.user_id AND h.rating_key=w.rating_key
  JOIN plexwatch_pms_viewer o ON o.server_id=s.server_id AND o.owner=1 AND o.user_id<>w.user_id
- WHERE s.server_id=? AND s.user_id=? AND s.remote_watched=1 AND s.local_watched=1 AND s.sent_at=0 AND s.offset_ms=0 AND s.pms_key>0
+ WHERE s.server_id=? AND s.user_id=? AND s.remote_watched=1 AND s.local_watched=1 AND s.sent_at=0 AND s.offset_ms IN (-1,0) AND s.pms_key>0
  AND NOT EXISTS(SELECT 1 FROM plexwatch_pms_sent other WHERE other.user_id=s.user_id AND other.rating_key=s.rating_key AND other.server_id<>s.server_id)
  AND w.view_count=1 AND w.counted=1 AND w.view_offset_ns=0 AND w.last_viewed_at=h.viewed_at AND w.watch_at=h.viewed_at AND s.local_at=h.viewed_at
  AND h.imported=1 AND h.completed=1 AND h.viewed_at>0 AND h.view_type=1 AND h.device_id=0 AND h.snapshot=''

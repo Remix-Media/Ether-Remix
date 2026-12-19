@@ -2,6 +2,7 @@ package pluginitems
 
 import (
 	"context"
+	"database/sql"
 	"strconv"
 	"strings"
 	"time"
@@ -42,25 +43,14 @@ func (s *Service) runPlaylistIndexWorker() {
 }
 
 func (s *Service) ensurePlaylistIndex(ctx context.Context) (bool, error) {
-	const status = `SELECT COALESCE((SELECT indisvalid FROM pg_index
-		WHERE indexrelid=to_regclass('plugin_item_members_by_member')),false)`
-	var valid bool
-	if err := s.db.QueryRowContext(ctx, status).Scan(&valid); err != nil || valid || !s.leader() {
+	const name = "plugin_item_members_by_member"
+	valid, err := store.PostgresIndexValid(ctx, s.db, name)
+	if err != nil || valid || !s.leader() {
 		return valid, err
 	}
-	unlock, acquired, err := store.TrySessionLock(ctx, s.db, "plugin-items-playlist-reverse-index")
-	if err != nil || !acquired {
-		return false, err
-	}
-	defer unlock()
-	if err := s.db.QueryRowContext(ctx, status).Scan(&valid); err != nil || valid {
-		return valid, err
-	}
-	if _, err := s.db.ExecContext(ctx, `DROP INDEX CONCURRENTLY IF EXISTS plugin_item_members_by_member`); err != nil {
-		return false, err
-	}
-	_, err = s.db.ExecContext(ctx, `CREATE INDEX CONCURRENTLY plugin_item_members_by_member ON plugin_item_members(item_ref,member_ref,position)`)
-	return err == nil, err
+	return store.TryPostgresIndexBuild(ctx, s.db, func(conn *sql.Conn) error {
+		return store.BuildPostgresIndex(ctx, conn, name, `plugin_item_members(item_ref,member_ref,position)`)
+	})
 }
 
 type PlaylistGrant struct {
@@ -172,7 +162,9 @@ func (s *Service) GrantedPlaylistOrderedPage(ctx context.Context, q BrowseQuery,
 		playlistColumn := "m.item_ref"
 		if ready {
 			from = "plugin_playlist_order m" + mJoin
-			sortExpr = "m." + col
+			if col != "updated_at" {
+				sortExpr = "m." + col
+			}
 			playlistColumn = "m.playlist_ref"
 		}
 		scope = playlistColumn + `=? AND EXISTS (
@@ -221,7 +213,7 @@ func (s *Service) GrantedPlaylistOrderedPage(ctx context.Context, q BrowseQuery,
 	}
 	statement := selectWord + "i.item_ref,m.position," + sortExpr + " AS order_value FROM " + from + " WHERE " + scope + " AND " + where +
 		" ORDER BY order_value " + dir + ",m.position " + dir + " LIMIT ?"
-	if ready && !useReverse && q.MaxContentRating != "" {
+	if ready && !useReverse && col != "updated_at" && q.MaxContentRating != "" {
 		cap := int(contentrating.EnforceLevelOf(q.MaxContentRating))
 		if cap <= 0 {
 			return GrantedPlaylistResult{}, nil

@@ -2,6 +2,10 @@ package identify
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -185,16 +189,16 @@ func (ix *index) collectItems() []item {
 		case KindDisc:
 			add("disc\x00"+e.RelPath, e, 0, true, false)
 		case KindVideo, KindStrm:
-			stem := stemOf(baseOf(e.RelPath))
-			base, num, isPart := splitPart(stem)
-			if isPart && base != "" {
-				add("part\x00"+dirOf(e.RelPath)+"\x00"+strings.ToLower(base), e, num, false, true)
+			if key, num, ok := StackPart(e.RelPath); ok {
+				add("part\x00"+key, e, num, false, true)
 			} else {
 				add("one\x00"+e.RelPath, e, 0, false, false)
 			}
 		}
 	}
-	canStack := func(parts []partEntry) bool {
+	// Keep candidate groups with gaps or mixed kinds together so playback can
+	// withhold them until all parts are available.
+	canGroup := func(parts []partEntry) bool {
 		if len(parts) < 2 || parts[0].num != 1 {
 			return false
 		}
@@ -223,7 +227,7 @@ func (ix *index) collectItems() []item {
 			return g.parts[i].rel < g.parts[j].rel
 		})
 		if g.isPart && len(g.parts) > 1 {
-			if !canStack(g.parts) {
+			if !canGroup(g.parts) {
 				for _, p := range g.parts {
 					items = append(items, item{rel: p.rel, disc: g.disc, modTime: p.mt})
 				}
@@ -311,14 +315,26 @@ func (ix *index) hasTVShowNFO(dir string) bool {
 	return false
 }
 
-// identifyItem produces the Proposal for one item.
-func (ix *index) identifyItem(ctx context.Context, it item) (Proposal, error) {
-	rel := it.rel
-	fc := contextFor(rel, it.disc)
-	p := Proposal{RelPath: rel, Season: -1, Source: "none", Parts: it.parts}
+// ParseEpisodeCoordinates reads numbered episodes using the same path rules
+// as Identify. Dates and absolute numbers need a catalogue mapping first.
+func ParseEpisodeCoordinates(rel string, disc, stacked bool) (season int, episodes []int, recognized bool) {
+	parsed, _, _ := parseItemName(normalizePath(rel), disc, stacked, nil)
+	if parsed.Season < 0 || len(parsed.Episodes) == 0 {
+		return -1, nil, false
+	}
+	for _, episode := range parsed.Episodes {
+		if episode <= 0 {
+			return -1, nil, false
+		}
+	}
+	return parsed.Season, parsed.Episodes, true
+}
+
+func parseItemName(rel string, disc, stacked bool, hasTVShowNFO func(string) bool) (parsedName, folderContext, string) {
+	fc := contextFor(rel, disc)
 
 	nameForParse := stemOf(baseOf(rel))
-	if it.disc {
+	if disc {
 		nameForParse = baseOf(rel)
 		if up := strings.ToUpper(nameForParse); up == "BDMV" || up == "VIDEO_TS" {
 			nameForParse = baseOf(dirOf(rel))
@@ -326,7 +342,7 @@ func (ix *index) identifyItem(ctx context.Context, it item) (Proposal, error) {
 		nameForParse = stemOf(nameForParse) // drop .iso
 	}
 	// For a stacked set parse the shared base, not "… cd1".
-	if len(it.parts) > 0 {
+	if stacked {
 		if base, _, ok := splitPart(nameForParse); ok {
 			nameForParse = base
 		}
@@ -336,7 +352,7 @@ func (ix *index) identifyItem(ctx context.Context, it item) (Proposal, error) {
 	// folder if the file carries its own episode signal or the parent folder
 	// has a tvshow.nfo. Otherwise "Movies/42/42 (2013).mkv" or
 	// "Family/2023/07/Beach.mp4" stays a movie or personal clip.
-	if fc.seasonBare && !ix.hasTVShowNFO(fc.titleFolder) {
+	if fc.seasonBare && (hasTVShowNFO == nil || !hasTVShowNFO(fc.titleFolder)) {
 		probe := parseStem(nameForParse, fc.titleName, fc.titleYear, -1)
 		if !probe.IsTV {
 			fc.season = -1
@@ -347,6 +363,41 @@ func (ix *index) identifyItem(ctx context.Context, it item) (Proposal, error) {
 	}
 
 	parsed := parseStem(nameForParse, fc.titleName, fc.titleYear, fc.season)
+	if len(parsed.Episodes) == 0 && parsed.AirDate == "" && len(parsed.Absolute) == 0 &&
+		fc.extraType == "" && extraFromSuffix(nameForParse) == "" && !reSE.MatchString(nameForParse) {
+		// A single episode marker in the directory chain can name the
+		// episode when the file has none. A contradictory folder chain
+		// cannot supply coordinates.
+		season, episodes := folderEpisodeCoordinates(fc)
+		if len(episodes) > 0 {
+			parsed.IsTV, parsed.Season, parsed.Episodes = true, season, episodes
+		}
+	}
+	return parsed, fc, nameForParse
+}
+
+func folderEpisodeCoordinates(fc folderContext) (int, []int) {
+	season := -1
+	var episodes []int
+	for _, dir := range fc.dirComps {
+		if !reSE.MatchString(dir) {
+			continue
+		}
+		dirSeason, dirEpisodes, _, _, _ := parseEpisodeMarker(dir, -1)
+		if len(dirEpisodes) == 0 || (fc.season >= 0 && fc.season != dirSeason) ||
+			(season >= 0 && (season != dirSeason || !slices.Equal(episodes, dirEpisodes))) {
+			return -1, nil
+		}
+		season, episodes = dirSeason, dirEpisodes
+	}
+	return season, episodes
+}
+
+// identifyItem produces the Proposal for one item.
+func (ix *index) identifyItem(ctx context.Context, it item) (Proposal, error) {
+	rel := it.rel
+	p := Proposal{RelPath: rel, Season: -1, Source: "none", Parts: it.parts}
+	parsed, fc, nameForParse := parseItemName(rel, it.disc, len(it.parts) > 0, ix.hasTVShowNFO)
 	if !it.modTime.IsZero() {
 		parsed.FileYear = it.modTime.Year()
 	}
@@ -355,14 +406,36 @@ func (ix *index) identifyItem(ctx context.Context, it item) (Proposal, error) {
 	p.Edition = parsed.Edition
 	p.Sidecars = ix.sidecarsFor(rel)
 
+	refresh := func(ids IDs, nfo nfoData, role string) bool {
+		if ix.opts.RefreshMatch == nil {
+			return true
+		}
+		data, _ := json.Marshal(struct {
+			Name        parsedName
+			IDs         IDs
+			NFO         nfoData
+			Role, Owner string
+		}{parsed, ids, nfo, role, p.ExtraOf})
+		p.MatchEvidence = fmt.Sprintf("%x", sha256.Sum256(data))
+		p.CompanionsOnly = !ix.opts.RefreshMatch(rel, p.MatchEvidence, p.ArrEvidence)
+		return !p.CompanionsOnly
+	}
+	arrMatch := func(arr ArrInfo) Proposal {
+		p.ArrEvidence = arr.Evidence()
+		if !refresh(IDs{}, nfoData{}, "") {
+			return p
+		}
+		return ix.arrProposal(p, arr, parsed, fc)
+	}
+
 	// 1. Arr: authoritative. Checked before extras and name-based rules so
 	// an Arr-managed film (e.g. "The Interview") is never misclassified.
 	if arr, ok := ix.opts.Arr[rel]; ok {
-		return ix.arrProposal(p, arr, parsed, fc), nil
+		return arrMatch(arr), nil
 	}
 	for _, part := range it.parts {
 		if arr, ok := ix.opts.Arr[part]; ok {
-			return ix.arrProposal(p, arr, parsed, fc), nil
+			return arrMatch(arr), nil
 		}
 	}
 
@@ -378,8 +451,11 @@ func (ix *index) identifyItem(ctx context.Context, it item) (Proposal, error) {
 		// folder, so extras are shared across editions of the title.
 		p.ExtraOf = fc.titleFolder
 		p.Confidence = 1
+		refresh(IDs{}, nfoData{}, extraType)
 		return p, nil
 	}
+
+	p.NeedsLook = parsed.InvalidEpisodeRange
 
 	// Kind from signals gathered so far.
 	if parsed.IsTV {
@@ -396,6 +472,9 @@ func (ix *index) identifyItem(ctx context.Context, it item) (Proposal, error) {
 		ids.merge(parseIDTags(fc.dirComps[i]))
 	}
 	if !ids.empty() {
+		if !refresh(ids, nfoData{}, "") {
+			return p, nil
+		}
 		p.Candidates = []Candidate{{IDs: ids, Title: parsed.Title, Year: parsed.Year, Kind: searchKind(parsed), Score: 1}}
 		p.Confidence, p.Source = 1, "tag"
 		ix.finishEpisodeNumbers(&p, parsed, ids)
@@ -404,11 +483,15 @@ func (ix *index) identifyItem(ctx context.Context, it item) (Proposal, error) {
 	}
 
 	// 3. NFO.
-	if nd, ok := ix.nfoFor(it, fc, parsed); ok && nd.HasIDs {
+	nd, foundNFO := ix.nfoFor(it, fc, parsed)
+	if !refresh(IDs{}, nd, "") {
+		return p, nil
+	}
+	if foundNFO && nd.HasIDs {
 		if nd.Season >= 0 {
 			p.Season = nd.Season
 		}
-		if nd.Episode >= 0 && len(p.Episodes) == 0 {
+		if nd.Episode >= 0 && len(p.Episodes) == 0 && !parsed.InvalidEpisodeRange {
 			p.Episodes = []int{nd.Episode}
 			p.Kind = KindEpisode
 		}
@@ -429,7 +512,12 @@ func (ix *index) identifyItem(ctx context.Context, it item) (Proposal, error) {
 	// 4. Parse + scored search.
 	cands, err := ix.search(ctx, parsed)
 	if err != nil {
-		return Proposal{}, err
+		if ix.opts.OnMatchError == nil || ctx.Err() != nil {
+			return Proposal{}, err
+		}
+		ix.opts.OnMatchError(rel, err)
+		p.CompanionsOnly, p.RetryMatch = true, true
+		return p, nil
 	}
 	p.Candidates = cands
 	p.Source = "parse+search"
@@ -473,13 +561,15 @@ func sameIDs(a, b IDs) bool {
 	return a == b && !a.empty()
 }
 
-func (ix *index) arrProposal(p Proposal, arr ArrInfo, parsed parsedName, fc folderContext) Proposal {
+func (ix *index) arrProposal(p Proposal, info ArrInfo, parsed parsedName, fc folderContext) Proposal {
+	arr := info.assignment()
+	p.ArrEvidence = arr.evidence()
 	p.Source = "arr"
 	p.Confidence = 1
 	p.NeedsLook = false
 	kind := arr.Kind
 	if kind == "" {
-		if arr.Season > 0 || len(arr.Episodes) > 0 || len(arr.Absolute) > 0 || arr.AirDate != "" || parsed.IsTV {
+		if arr.Season > 0 || len(arr.Coordinates) > 0 || len(arr.Absolute) > 0 || arr.AirDate != "" || parsed.IsTV {
 			kind = KindEpisode
 		} else {
 			kind = KindMovie
@@ -491,18 +581,31 @@ func (ix *index) arrProposal(p Proposal, arr ArrInfo, parsed parsedName, fc fold
 		p.Episodes = nil
 		p.Absolute = nil
 		p.AirDate = ""
-	} else {
-		if arr.Season > 0 || (arr.Season == 0 && (len(arr.Episodes) > 0 || p.Season < 0)) {
-			p.Season = arr.Season
+	} else if len(arr.Coordinates) > 0 {
+		p.Season = arr.Coordinates[0].Season
+		p.Episodes, p.Absolute, p.AirDate = nil, nil, ""
+		if arr.Coordinates[len(arr.Coordinates)-1].Season != p.Season {
+			// A local file match can only publish episodes in one season.
+			p.NeedsLook = true
+			p.Season = -1
+		} else {
+			for _, ep := range arr.Coordinates {
+				p.Episodes = append(p.Episodes, ep.Episode)
+			}
 		}
-		if len(arr.Episodes) > 0 {
-			p.Episodes = arr.Episodes
+	} else {
+		if arr.Season > 0 || (arr.Season == 0 && p.Season < 0) {
+			p.Season = arr.Season
 		}
 		if len(arr.Absolute) > 0 {
 			p.Absolute = arr.Absolute
 		}
 		if arr.AirDate != "" {
 			p.AirDate = arr.AirDate
+		}
+		ix.finishEpisodeNumbers(&p, parsed, arr.IDs)
+		if parsed.InvalidEpisodeRange && len(p.Episodes) == 0 && len(arr.Absolute) == 0 && arr.AirDate == "" {
+			p.NeedsLook = true
 		}
 	}
 	if !arr.IDs.empty() {
@@ -512,7 +615,6 @@ func (ix *index) arrProposal(p Proposal, arr ArrInfo, parsed parsedName, fc fold
 		}
 		p.Candidates = []Candidate{{IDs: arr.IDs, Title: parsed.Title, Year: parsed.Year, Kind: ck, Score: 1}}
 	}
-	ix.finishEpisodeNumbers(&p, parsed, arr.IDs)
 	ix.setVersionGroup(&p, parsed, fc)
 	return p
 }
@@ -579,6 +681,7 @@ func (ix *index) nfoFor(it item, fc folderContext, parsed parsedName) (nfoData, 
 			return nfoData{}, false
 		}
 		d := parseNFO(data)
+		d.Revision = fmt.Sprintf("%x", sha256.Sum256(data))
 		ix.nfoCache[rel] = d
 		return d, true
 	}
@@ -599,6 +702,7 @@ func (ix *index) nfoFor(it item, fc folderContext, parsed parsedName) (nfoData, 
 		if rel, ok := find(dir, stemOf(baseOf(it.rel))+".nfo"); ok {
 			if d, ok := read(rel); ok && d.Root == "episodedetails" {
 				out.Season, out.Episode, out.Aired = d.Season, d.Episode, d.Aired
+				out.Revision = d.Revision
 				found = true
 			}
 		}
@@ -608,6 +712,7 @@ func (ix *index) nfoFor(it item, fc folderContext, parsed parsedName) (nfoData, 
 			if rel, ok := find(d, "tvshow.nfo"); ok {
 				if nd, ok := read(rel); ok {
 					out.IDs.merge(nd.IDs)
+					out.Revision += nd.Revision
 					out.HasIDs = !out.IDs.empty()
 					found = true
 					break

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -70,11 +69,12 @@ func (run *scanRun) listAndDiff(ctx context.Context, rel, diskRel, abs string, d
 	seen := make(map[string]bool, len(prior))
 	presentSubs := make(map[string]bool)
 	var subs []subDir
-	var addedHere []Entry
+	var changedHere []Entry
 	dirChanged := false
 	dirIncomplete := false
 
 	currentFiles := 0
+	hasLinks := false
 	for _, de := range raw {
 		name := de.Name()
 		if isClutter(name) || isPartialName(name) {
@@ -85,9 +85,10 @@ func (run *scanRun) listAndDiff(ctx context.Context, rel, diskRel, abs string, d
 		childAbs := filepath.Join(abs, name)
 		isDir := de.IsDir()
 		var linkTarget string
-		if de.Type()&fs.ModeSymlink != 0 {
-			resolved, ok := run.resolveLink(childAbs)
-			if !ok {
+		if IsLink(de.Type()) {
+			hasLinks = true
+			resolved, err := run.links.Resolve(childAbs)
+			if err != nil {
 				run.sum.SkippedLinks = append(run.sum.SkippedLinks, childRel)
 				continue
 			}
@@ -114,9 +115,8 @@ func (run *scanRun) listAndDiff(ctx context.Context, rel, diskRel, abs string, d
 					}
 					continue
 				}
-				run.noteSeen(e, priorByKey, seen, &dirChanged, &addedHere, ctx)
-				if run.emitErr != nil {
-					return nil, run.emitErr
+				if err := run.noteSeen(e, priorByKey, seen, &dirChanged, &changedHere); err != nil || run.offline {
+					return nil, err
 				}
 				currentFiles++
 				continue
@@ -144,6 +144,9 @@ func (run *scanRun) listAndDiff(ctx context.Context, rel, diskRel, abs string, d
 		if kind == Other {
 			continue
 		}
+		if linkTarget != "" {
+			childAbs = linkTarget
+		}
 		e, serr := run.entryFor(childRel, childDiskRel, childAbs, kind)
 		if serr != nil {
 			if !errors.Is(serr, fs.ErrNotExist) {
@@ -158,9 +161,8 @@ func (run *scanRun) listAndDiff(ctx context.Context, rel, diskRel, abs string, d
 			continue
 		}
 		currentFiles++
-		run.noteSeen(e, priorByKey, seen, &dirChanged, &addedHere, ctx)
-		if run.emitErr != nil {
-			return nil, run.emitErr
+		if err := run.noteSeen(e, priorByKey, seen, &dirChanged, &changedHere); err != nil || run.offline {
+			return nil, err
 		}
 	}
 
@@ -186,25 +188,8 @@ func (run *scanRun) listAndDiff(ctx context.Context, rel, diskRel, abs string, d
 	if len(missingHere) > 0 {
 		dirChanged = true
 	}
-	addedHere, missingHere = pairMoves(addedHere, missingHere, func(c Change) {
-		if run.emitErr == nil {
-			run.emitErr = run.emit(ctx, c)
-		}
-	})
-	if run.emitErr != nil {
-		return nil, run.emitErr
-	}
-	for _, e := range addedHere {
-		for _, c := range run.moves.addAdded(e) {
-			if err := run.emit(ctx, c); err != nil {
-				return nil, err
-			}
-		}
-	}
-	for _, e := range missingHere {
-		if err := run.movesMissing(ctx, e); err != nil {
-			return nil, err
-		}
+	if err := run.reconcileDirectory(ctx, changedHere, missingHere, priorByKey); err != nil {
+		return nil, err
 	}
 	// Vanished subdirectories: their recorded files go Missing.
 	for _, ks := range vanishedSubs {
@@ -222,6 +207,10 @@ func (run *scanRun) listAndDiff(ctx context.Context, rel, diskRel, abs string, d
 	// fingerprint so the next scan lists this directory again.
 	if run.pendingInDir == 0 && !dirIncomplete {
 		fp := DirFingerprint{ModTime: dirInfo.ModTime(), EntryCount: len(raw)}
+		// A link can change on its mount without touching this directory.
+		if hasLinks {
+			fp.ModTime = time.Time{}
+		}
 		if diskRel != rel {
 			fp.DiskRel = diskRel
 		}
@@ -233,30 +222,46 @@ func (run *scanRun) listAndDiff(ctx context.Context, rel, diskRel, abs string, d
 }
 
 // noteSeen compares a current entry with its prior record.
-func (run *scanRun) noteSeen(e Entry, priorByKey map[string]Entry, seen map[string]bool, dirChanged *bool, addedHere *[]Entry, ctx context.Context) {
+func (run *scanRun) noteSeen(e Entry, priorByKey map[string]Entry, seen map[string]bool, dirChanged *bool, changed *[]Entry) error {
 	seen[e.RelPath] = true
-	p, ok := priorByKey[e.RelPath]
-	if !ok {
-		*dirChanged = true
-		if run.settled(e) {
-			*addedHere = append(*addedHere, e)
-		} else {
-			run.pendingInDir++
-			run.sum.Pending = append(run.sum.Pending, e)
+	if p, ok := priorByKey[e.RelPath]; ok {
+		if !p.version().Changed(e.version()) {
+			return nil
 		}
-		return
-	}
-	if p.Size != e.Size || !p.ModTime.Equal(e.ModTime) {
-		*dirChanged = true
-		if run.settled(e) {
-			if run.emitErr == nil {
-				run.emitErr = run.emit(ctx, Change{Op: Modified, Entry: e})
+		if run.sum.Status.SameStorage && !e.VerifiedRootVolume && p.Key.SameIndexOnDifferentVolume(e.Key) {
+			// The root may have remounted after the scan started. Verify the
+			// new volume before applying the same-index exception.
+			if offline, err := run.checkOffline(); offline || err != nil {
+				return err
 			}
-		} else {
-			run.pendingInDir++
-			run.sum.Pending = append(run.sum.Pending, e)
+			e.VerifiedRootVolume = e.Key.Volume == run.sum.Status.FileKeyVolume
+		}
+		if e.volumeOnlyChangeFrom(p) {
+			// A different OS volume alone needs no quiet period or mtime fallback.
+			*changed = append(*changed, e)
+			return nil
 		}
 	}
+	*dirChanged = true
+	if run.settled(e) {
+		*changed = append(*changed, e)
+	} else {
+		run.pendingInDir++
+		run.sum.Pending = append(run.sum.Pending, e)
+	}
+	return nil
+}
+
+func (e Entry) rekeys(p Entry) bool {
+	return e.VerifiedRootVolume && p.Key.SameIndexOnDifferentVolume(e.Key)
+}
+
+func (e Entry) volumeOnlyChangeFrom(p Entry) bool {
+	return e.rekeys(p) && p.Size == e.Size && p.ModTime.Equal(e.ModTime) && p.Kind == e.Kind && p.DiskRelPath == e.DiskRelPath
+}
+
+func (e Entry) version() FileVersion {
+	return FileVersion{Size: e.Size, ModTime: e.ModTime, Key: e.Key}
 }
 
 // settled reports whether a file stopped changing long enough ago and is no
@@ -264,31 +269,32 @@ func (run *scanRun) noteSeen(e Entry, priorByKey map[string]Entry, seen map[stri
 func (run *scanRun) settled(e Entry) bool {
 	s := run.s
 	key := e.RootID + "\x00" + e.RelPath
-	ageOK := !e.ModTime.After(run.now.Add(-s.settleAge()))
-
 	s.pendingMu.Lock()
 	defer s.pendingMu.Unlock()
-	if prev, wasPending := s.pending[key]; wasPending {
-		if prev.size != e.Size || !prev.mod.Equal(e.ModTime) {
-			// Still growing or changing: hold pending even if the copy tool
-			// preserved an older mtime or the NAS clock lags behind.
-			s.pending[key] = pendingSample{size: e.Size, mod: e.ModTime}
-			return false
-		}
-		if ageOK {
-			delete(s.pending, key)
-			return true
-		}
-		return false
+	prev, wasPending := s.pending[key]
+	changed := wasPending && prev.version.Changed(e.version())
+	observed := run.now
+	if wasPending && !changed {
+		observed = prev.observed
 	}
-	if !ageOK {
+	// A clock ahead of Ether must not keep a file pending forever.
+	// In that case, give the observed version a full quiet period.
+	quietSince := e.ModTime
+	if quietSince.After(observed) {
+		quietSince = observed
+	}
+	if !changed && !quietSince.After(run.now.Add(-s.settleAge())) {
+		delete(s.pending, key)
+		return true
+	}
+	if !wasPending || changed {
 		if s.pending == nil {
 			s.pending = make(map[string]pendingSample)
 		}
-		s.pending[key] = pendingSample{size: e.Size, mod: e.ModTime}
-		return false
+		s.pending[key] = pendingSample{version: e.version(), observed: observed}
+		run.sum.Recheck = append(run.sum.Recheck, e)
 	}
-	return true
+	return false
 }
 
 func (run *scanRun) entryFor(rel, diskRel, abs string, kind Kind) (Entry, error) {
@@ -311,7 +317,7 @@ func (run *scanRun) entryFor(rel, diskRel, abs string, kind Kind) (Entry, error)
 	return Entry{
 		RootID: run.root.ID, RelPath: rel, DiskRelPath: diskRel,
 		Size: size, ModTime: mod, Kind: kind,
-		Key: key,
+		Key: key, VerifiedRootVolume: run.sum.Status.SameStorage && key.Volume != 0 && key.Volume == run.sum.Status.FileKeyVolume,
 	}, nil
 }
 
@@ -325,39 +331,6 @@ func discModTime(abs string, base time.Time) time.Time {
 		}
 	}
 	return latest
-}
-
-// resolveLink follows a symlink only when the target stays inside one of
-// the registered roots.
-func (run *scanRun) resolveLink(abs string) (string, bool) {
-	target, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		return "", false
-	}
-	target = filepath.Clean(target)
-	for _, r := range run.s.roots {
-		rootAbs, err := filepath.EvalSymlinks(r.Path)
-		if err != nil {
-			rootAbs = r.Path
-		}
-		if pathInside(filepath.Clean(rootAbs), target) {
-			return target, true
-		}
-	}
-	return "", false
-}
-
-func pathInside(root, target string) bool {
-	r := fold(root)
-	t := fold(target)
-	if r == t {
-		return true
-	}
-	rel, err := filepath.Rel(r, t)
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func keyIn(k FileKey, list []FileKey) bool {

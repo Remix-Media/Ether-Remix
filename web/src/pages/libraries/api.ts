@@ -381,6 +381,7 @@ export interface Library {
   createdAt: string;
   updatedAt: string;
   itemCount?: number;
+  fileCount?: number;
   containerCount?: number;
   storedItems?: number;
   pluginItems?: number;
@@ -390,7 +391,18 @@ export interface Library {
   pluginName?: string;
 }
 
+export type PluginDetailTarget = { ref: string } | { partKey: string };
+
+export interface PluginItemDetail {
+  item: KindItem;
+  kind?: MediaKind;
+  children?: KindItem[];
+  matches?: MatchRecord[];
+  resolution?: Record<string, unknown>;
+}
+
 export interface KindItem {
+  partKey?: number;
   unavailable?: { code: string; detail?: string };
   ref: string;
   key: number;
@@ -452,6 +464,7 @@ export interface SetupStepSpec {
   optional?: boolean;
   grant?: "folders";
   appToken?: string;
+  pairing?: { start: string; poll: string };
   link?: string;
   linkLabel?: string;
 }
@@ -461,7 +474,27 @@ export interface SetupStep extends SetupStepSpec {
   detail?: string;
 }
 
-export interface PluginSetup {
+export interface SetupCopy {
+  intro?: string;
+  closing?: string;
+}
+
+export interface SetupPairingSession {
+  code: string;
+  verificationUrl: string;
+  expiresInMs: number;
+  intervalSeconds?: number;
+  qr: string;
+  ticket: string;
+}
+
+export interface SetupPairingResult {
+  status: "pending" | "paired" | "expired" | "failed";
+  detail?: string;
+  retryAfterSeconds?: number;
+}
+
+export interface PluginSetup extends SetupCopy {
   pluginId: string;
   pluginName: string;
   steps: SetupStep[];
@@ -688,13 +721,12 @@ export const librariesApi = {
     }>(`/libraries/${id}/facets/${encodeURIComponent(field)}${qs ? `?${qs}` : ""}`, { signal });
   },
   item: (id: number, ref: string, signal?: AbortSignal) =>
-    apiFetch<{
-      item: KindItem;
-      children: KindItem[];
-      matches: MatchRecord[];
-      kind?: MediaKind;
-      resolution?: Record<string, unknown>;
-    }>(`/libraries/${id}/item/${encodeURIComponent(ref)}`, { signal }),
+    apiFetch<PluginItemDetail>(`/libraries/${id}/item/${encodeURIComponent(ref)}`, { signal }),
+  chapter: (id: number, partKey: string, signal?: AbortSignal) =>
+    apiFetch<Pick<PluginItemDetail, "item" | "kind">>(
+      `/libraries/${id}/chapter/${encodeURIComponent(partKey)}`,
+      { signal },
+    ),
   sync: (id: number, opts: boolean | LibrarySyncRequest = false) => {
     const body: LibrarySyncRequest = typeof opts === "boolean" ? { fullWalk: opts } : opts;
     return apiFetch<LibrarySyncResponse>(`/libraries/${id}/sync`, {
@@ -758,6 +790,22 @@ export const librariesApi = {
     apiFetch<{ detail?: string; job?: string }>(
       `/plugins-setup/${encodeURIComponent(plugin)}/${encodeURIComponent(step)}/action?locale=${encodeURIComponent(locale)}`,
       { method: "POST" },
+    ),
+  startSetupPairing: (plugin: string, step: string, locale: string, signal: AbortSignal) =>
+    apiFetch<SetupPairingSession>(
+      `/plugins-setup/${encodeURIComponent(plugin)}/${encodeURIComponent(step)}/pairing/start?locale=${encodeURIComponent(locale)}`,
+      { method: "POST", signal },
+    ),
+  pollSetupPairing: (
+    plugin: string,
+    step: string,
+    locale: string,
+    ticket: string,
+    signal: AbortSignal,
+  ) =>
+    apiFetch<SetupPairingResult>(
+      `/plugins-setup/${encodeURIComponent(plugin)}/${encodeURIComponent(step)}/pairing/poll?locale=${encodeURIComponent(locale)}`,
+      { method: "POST", body: JSON.stringify({ ticket }), signal },
     ),
   skipSetupStep: (plugin: string, step: string) =>
     apiFetch<{ ok: boolean }>(

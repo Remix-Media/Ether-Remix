@@ -14,6 +14,8 @@ admin/admin.go routes GET /api/auth/lockouts | read
 admin/admin.go routes GET /api/bootstrap | read
 admin/admin.go routes GET /api/config | read
 admin/admin.go routes GET /api/config/{section} | read
+admin/admin.go routes GET /api/config/defaults | read
+admin/admin.go routes GET /api/openapi.json | read
 admin/admin.go routes GET /api/dashboard | read
 admin/admin.go routes GET /api/disk | read
 admin/admin.go routes GET /api/frontends | read
@@ -32,15 +34,22 @@ admin/admin.go routes GET /api/maintenance | read
 admin/admin.go routes GET /api/me | read
 admin/admin.go routes GET /api/me/apps | read
 admin/admin.go routes GET /api/me/apps/{surface}/logo | derived
+admin/admin.go routes GET /api/me/contact-info | read
+admin/admin.go routes GET /api/me/content-guide | read
 admin/admin.go routes GET /api/me/devices | read
 admin/admin.go routes GET /api/me/favorite-episode-alert | read
 admin/admin.go routes GET /api/me/favorites-mirror | read
 admin/admin.go routes GET /api/me/identities | read
+admin/admin.go routes GET /api/me/kids | read
+admin/admin.go routes GET /api/me/kids/{id}/policy | read
 admin/admin.go routes GET /api/me/owner-contact | read
+admin/admin.go routes GET /api/me/reports | read
 admin/admin.go routes GET /api/me/season | derived
 admin/admin.go routes GET /api/me/season/prefs | read
+admin/admin.go routes GET /api/me/watch-together | read
 admin/admin.go routes GET /api/metadata/sources | read
 admin/admin.go routes GET /api/outbound/connection | read
+admin/admin.go routes GET /api/owner-api-tokens | read
 admin/admin.go routes GET /api/plex/status | read
 admin/admin.go routes GET /api/poster-folders | read
 admin/admin.go routes GET /api/posters/status | read
@@ -48,6 +57,7 @@ admin/admin.go routes GET /api/problems | read
 admin/admin.go routes GET /api/problems/summary | read
 admin/admin.go routes GET /api/problems/{id} | read
 admin/admin.go routes GET /api/problems/{id}/bundle | read
+admin/admin.go routes GET /api/profile-photo/{id}/{tag} | read
 admin/admin.go routes GET /api/season | derived
 admin/admin.go routes GET /api/server/console-listener | read
 admin/admin.go routes GET /api/server/proxy-hint | read
@@ -66,6 +76,7 @@ admin/admin.go routes GET /api/users/{id} | read
 admin/admin.go routes GET /api/users/{id}/devices | read
 admin/admin.go routes GET /api/users/{id}/identities | read
 admin/admin.go routes GET /api/viewers/{id}/apps | read
+admin/admin.go routes GET /api/viewers/{id}/contact-info | read
 admin/admin.go routes GET /api/viewers/{id}/favorite-episode-alert | read
 admin/admin.go routes GET /api/viewers/{id}/favorites-mirror | read
 admin/admin.go routes GET /api/viewers/{id}/not-interested | read
@@ -81,6 +92,7 @@ admin/admin.go routes pattern prefix + "/" | mount
 admin/admin.go routes pattern prefix | mount
 admin/collections_api.go collectionRoutes GET /api/catalog/interpret | read
 admin/collections_api.go collectionRoutes GET /api/catalog/lookup | read
+admin/collections_api.go collectionRoutes GET /api/catalog/poster/{key} | derived
 admin/collections_api.go collectionRoutes GET /api/catalog/tags | read
 admin/collections_api.go collectionRoutes GET /api/catalog/title/{key}/library | read
 admin/collections_api.go collectionRoutes GET /api/catalog/title/{key}/matches | read
@@ -135,6 +147,7 @@ admin/prerolls_api.go prerollRoutes GET /api/admin/prerolls | read
 admin/prerolls_api.go prerollRoutes GET /api/admin/prerolls/{id}/plays | read
 admin/prerolls_api.go prerollRoutes GET /api/admin/prerolls/{id}/preview | read
 admin/prerolls_api.go prerollRoutes GET /api/admin/prerolls/{id}/thumb | derived
+admin/profile_groups.go profileGroupRoutes GET /api/viewer-groups | read
 admin/vela.go velaRoutes pattern method + " /api/vela/" + action | mount
 admin/vela_skins.go velaSkinRoutes GET /api/vela/skins | read
 admin/viewers_api.go personalizationRoutes GET /api/insights/activity | read
@@ -143,8 +156,10 @@ admin/viewers_api.go personalizationRoutes GET /api/insights/recommendations | r
 admin/viewers_api.go personalizationRoutes GET /api/insights/recommendations/row | read
 admin/viewers_api.go personalizationRoutes GET /api/insights/rows | read
 admin/viewers_api.go personalizationRoutes GET /api/viewers | read
+admin/viewers_api.go personalizationRoutes GET /api/viewers/sign-in-providers | read
 admin/viewers_api.go personalizationRoutes GET /api/viewers/{id} | read
 admin/viewers_api.go personalizationRoutes GET /api/viewers/{id}/catalog-rules | read
+admin/viewers_api.go personalizationRoutes GET /api/viewers/{id}/directory-account | read
 admin/viewers_api.go personalizationRoutes GET /api/viewers/{id}/plex-watch | read
 admin/viewers_api.go personalizationRoutes GET /api/viewers/{id}/taste | read
 admin/viewers_api.go personalizationRoutes GET /api/viewers/{id}/trakt/unmatched | read
@@ -187,6 +202,7 @@ app/cluster.go clusterHandler GET /nodes/{id}/role-preflight | read
 app/cluster.go clusterHandler GET /{$} | read
 app/cluster_setup.go clusterSetupHandler GET /setup | read
 app/console_stream.go consoleStreamHandlers mount "stream" | mount
+app/database_move.go databaseHandler GET /{$} | read
 app/diagnostics.go diagnosticsHandler GET / | read
 app/discovery.go discoveryHandlers mount "discovery" | mount
 app/discovery.go discoveryHandlers mount "discovery/overlays" | mount
@@ -197,6 +213,7 @@ app/extensions.go extensionHandlers mount "availability" | mount
 app/extensions.go extensionHandlers mount "cache" | mount
 app/extensions.go extensionHandlers mount "calendar" | mount
 app/extensions.go extensionHandlers mount "cluster" | mount
+app/extensions.go extensionHandlers mount "database" | mount
 app/extensions.go extensionHandlers mount "experience" | mount
 app/extensions.go extensionHandlers mount "indexer-order" | mount
 app/extensions.go extensionHandlers mount "indexer-sites" | mount
@@ -213,6 +230,7 @@ app/extensions.go extensionHandlers mount "quality" | mount
 app/extensions.go extensionHandlers mount "releases" | mount
 app/extensions.go extensionHandlers mount "safety/diagnostics" | mount
 app/extensions.go extensionHandlers mount "safety/policies" | mount
+app/extensions.go extensionHandlers mount "safety/viewers" | mount
 app/extensions.go extensionHandlers mount "server/restart" | mount
 app/extensions.go extensionHandlers mount "simkl" | mount
 app/extensions.go extensionHandlers mount "stats" | mount
@@ -224,6 +242,7 @@ app/frontend_adapter.go mountAdapterMedia pattern frontendadapter.KindMediaPath 
 app/libraries_console.go handler GET /catalogue-sources | derived
 app/libraries_console.go handler GET /child-setup | read
 app/libraries_console.go handler GET /{id}/cache | read
+app/libraries_console.go handler GET /{id}/chapter/{key} | read
 app/libraries_console.go handler GET /{id}/facets/{field...} | derived
 app/libraries_console.go handler GET /{id}/item/{ref} | read
 app/libraries_console.go handler GET /{id}/item/{ref}/match | read
@@ -271,6 +290,7 @@ app/quality_explain.go qualityHandler GET /devices | read
 app/quality_explain.go qualityHandler GET /summary | read
 app/recovery.go handler pattern "GET " + prefix + "/access" | mount
 app/recovery.go handler pattern "GET " + prefix + "/backups" | mount
+app/recovery.go handler pattern "GET " + prefix + "/details" | mount
 app/restart.go restartHandler GET /{$} | read
 app/specialist_server.go buildServerRole * / | shell
 app/specialist_server.go buildServerRole * /ether | shell
@@ -282,6 +302,7 @@ app/vault_admin.go registerVaultAdmin GET /vault/import/{id} | read
 app/vault_admin.go registerVaultAdmin GET /vault/releases | read
 app/vault_admin.go registerVaultAdmin pattern pattern | mount
 app/vault_cluster.go clusterVault GET /private/vault/{key} | protocol
+app/viewer_safety_console.go viewerSafetyHandler GET /{id} | read
 availability/presentation.go Handler GET / | read
 availability/presentation.go Handler GET /summary | read
 availability/presentation.go Handler GET /title/{key} | read

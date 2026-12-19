@@ -44,6 +44,7 @@ import type {
   ClientIdentityConfig,
   Indexer,
   IndexerProtocol,
+  IndexerStatus,
   PluginIndexerRow,
   SiteDefinition,
   SiteTestResult,
@@ -150,7 +151,7 @@ function IndexerRequestSummary({
                 time: relativeTime(new Date(reset * 1000)),
               })
             : cap > 0
-              ? tn(cap, "{count} API request a day", "{count} API requests a day")
+              ? formatDailyLimitLabel(cap)
               : t("Automatic limits")}
         {sourceNote ? ` · ${sourceNote}` : ""}
         {usage.enabled && usage.retryAt
@@ -161,6 +162,19 @@ function IndexerRequestSummary({
   );
 }
 
+type LiveIndexerStatus = Partial<
+  Pick<
+    IndexerStatus,
+    | "id"
+    | "indexer"
+    | "pausedUntil"
+    | "retryAt"
+    | "hitsRemaining"
+    | "grabsRemaining"
+    | "missingDefinition"
+  >
+>;
+
 /** A row's live search status from the dashboard: paused, waiting or capped. */
 function LiveStatusBadge({
   s,
@@ -168,7 +182,7 @@ function LiveStatusBadge({
   unlimitedDailyLimit,
   dailyGrabs,
 }: {
-  s: Record<string, unknown> | undefined;
+  s: LiveIndexerStatus | undefined;
   dailyLimit: number;
   unlimitedDailyLimit?: boolean;
   dailyGrabs: number;
@@ -460,10 +474,6 @@ export function IndexerList({
     () => new Set(indexers.filter(isBuiltin).map((ix) => ix.definition ?? "")),
     [indexers],
   );
-  const status = dashboard?.sections?.indexers;
-  const live = Array.isArray(status) ? status.filter(isPlainObject) : [];
-  const statFor = (ix: { id: string; name: string }) =>
-    live.find((s) => s.indexer === ix.name || s.id === ix.id);
   const usageFor = (ix: { id: string }) =>
     requestUsage.data?.indexers?.find((row) => row.id === ix.id);
   const notifyDefinitionsChanged = () => {
@@ -478,6 +488,26 @@ export function IndexerList({
       ? view !== "stremio" && !originKey
       : pseShowsIndexer(view, row.ix) && (!originKey || indexerOrigin(row.ix).key === originKey),
   );
+  const status = dashboard?.sections?.indexers;
+  const live: LiveIndexerStatus[] = Array.isArray(status) ? status.filter(isPlainObject) : [];
+  const liveByID = new Map<string, LiveIndexerStatus>();
+  const liveByName = new Map<string, LiveIndexerStatus | undefined>();
+  for (const entry of live) {
+    if (entry.id) liveByID.set(entry.id, entry);
+    if (entry.indexer) {
+      liveByName.set(entry.indexer, liveByName.has(entry.indexer) ? undefined : entry);
+    }
+  }
+  const nameCounts = new Map<string, number>();
+  for (const { name } of [...indexers, ...(order?.plugins ?? [])]) {
+    nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  }
+  const statFor = (ix: { id: string; name: string }) => {
+    const byID = liveByID.get(ix.id);
+    if (byID) return byID;
+    const legacy = liveByName.get(ix.name);
+    if (legacy && !legacy.id && nameCounts.get(ix.name) === 1) return legacy;
+  };
   const pluginsById = useMemo(() => {
     const raw = pluginsQuery.data;
     const list = Array.isArray(raw) ? raw : (raw?.plugins ?? []);
@@ -1073,6 +1103,7 @@ export function IndexerList({
                         ? { ...draft, url: normalizeAddonUrl(draft.url), protocol: "torrent" }
                         : draft,
                     );
+                    void requestUsage.reload();
                     return { ...res, detail: formatIndexerTestDiagnostic(res) };
                   })
                 }
@@ -1125,8 +1156,14 @@ export function IndexerList({
             {builtin && siteTest.result ? <SiteTestResults result={siteTest.result} /> : null}
             {builtin ? (
               <SettingsSection title={t("Site")}>
-                <TextRow label={t("Name")} value={draft.name} onChange={(v) => set({ name: v })} />
                 <TextRow
+                  setting="indexer-name"
+                  label={t("Name")}
+                  value={draft.name}
+                  onChange={(v) => set({ name: v })}
+                />
+                <TextRow
+                  setting="indexer-site-address"
                   label={t("Site address")}
                   type="url"
                   value={draft.url}
@@ -1141,6 +1178,7 @@ export function IndexerList({
                 />
                 {draftDef ? <SiteDefinitionRow def={draftDef} /> : null}
                 <SettingsRow
+                  setting="indexer-protocol"
                   title={t("Protocol")}
                   description={
                     isTorrent(draft)
@@ -1162,8 +1200,14 @@ export function IndexerList({
                     ? "Trouver une instance publique sur StremioFR"
                     : "Find a public instance on StremioFR"}
                 </a>
-                <TextRow label={t("Name")} value={draft.name} onChange={(v) => set({ name: v })} />
                 <TextRow
+                  setting="indexer-name"
+                  label={t("Name")}
+                  value={draft.name}
+                  onChange={(v) => set({ name: v })}
+                />
+                <TextRow
+                  setting="indexer-addon-url"
                   label={t("Addon URL")}
                   type="url"
                   value={draft.url}
@@ -1177,6 +1221,7 @@ export function IndexerList({
                   onChange={(v) => set({ url: v })}
                 />
                 <BoolRow
+                  setting="indexer-addon-order"
                   label={t("Use the add-on's order")}
                   help={t(
                     "Keep this add-on's result order instead of re-ranking with the quality profile. Compatibility, language, reject and health rules still apply, and indexer order places this source among other indexers.",
@@ -1203,8 +1248,14 @@ export function IndexerList({
               </SettingsSection>
             ) : zilean ? (
               <SettingsSection title={t("Instance")}>
-                <TextRow label={t("Name")} value={draft.name} onChange={(v) => set({ name: v })} />
                 <TextRow
+                  setting="indexer-name"
+                  label={t("Name")}
+                  value={draft.name}
+                  onChange={(v) => set({ name: v })}
+                />
+                <TextRow
+                  setting="indexer-instance-url"
                   label={t("Instance URL")}
                   type="url"
                   value={draft.url}
@@ -1219,6 +1270,7 @@ export function IndexerList({
             ) : (
               <SettingsSection title={t("Connection")}>
                 <SettingsRow
+                  setting="indexer-protocol"
                   title={t("Protocol")}
                   description={
                     isTorrent(draft)
@@ -1235,8 +1287,14 @@ export function IndexerList({
                     />
                   }
                 />
-                <TextRow label={t("Name")} value={draft.name} onChange={(v) => set({ name: v })} />
                 <TextRow
+                  setting="indexer-name"
+                  label={t("Name")}
+                  value={draft.name}
+                  onChange={(v) => set({ name: v })}
+                />
+                <TextRow
+                  setting="indexer-url"
                   label={t("URL")}
                   type="url"
                   value={draft.url}
@@ -1251,7 +1309,7 @@ export function IndexerList({
                   error={errors.url}
                   onChange={(v) => set({ url: v })}
                 />
-                <SettingsRow stacked title={t("API key")}>
+                <SettingsRow setting="indexer-api-key" stacked title={t("API key")}>
                   <SecretInput
                     ariaLabel={t("API key")}
                     value={draft.apiKey}
@@ -1281,6 +1339,7 @@ export function IndexerList({
               reveal={fileLocked || Boolean(errors.id) || Boolean(errors.dailyLimit)}
             >
               <TextRow
+                setting="indexer-source-id"
                 label={t("Source ID")}
                 value={draft.id}
                 readOnly={!isNew}
@@ -1288,6 +1347,7 @@ export function IndexerList({
                 error={errors.id}
               />
               <NumRow
+                setting="indexer-priority"
                 label={t("Priority")}
                 value={draft.priority}
                 onChange={(priority) => set({ priority })}
@@ -1301,6 +1361,7 @@ export function IndexerList({
                   )}
                 >
                   <SettingsRow
+                    setting="indexer-language"
                     title={t("Language")}
                     description={t("Automatic uses the site's own language, when it declares one.")}
                     control={
@@ -1331,6 +1392,9 @@ export function IndexerList({
                 <DailyLimitField
                   dailyLimit={draft.dailyLimit}
                   unlimitedDailyLimit={draft.unlimitedDailyLimit}
+                  usedToday={
+                    draftUsage ? draftUsage.today.hits + draftUsage.today.grabs : undefined
+                  }
                   prowlarrImport={draft.prowlarrImport}
                   error={errors.dailyLimit}
                   disabled={fileLocked}
@@ -1346,6 +1410,7 @@ export function IndexerList({
                 />
                 {stremio ? null : (
                   <NumRow
+                    setting="indexer-daily-grabs"
                     label={
                       isTorrent(draft) ? t("Torrent downloads per day") : t("NZB downloads per day")
                     }
@@ -1362,6 +1427,7 @@ export function IndexerList({
               {builtin || stremio ? null : (
                 <SettingsSection title={t("Timeouts")}>
                   <SettingsRow
+                    setting="indexer-request-timeout"
                     title={t("Request timeout (seconds)")}
                     description={
                       errors.timeoutSeconds ? (
@@ -1408,6 +1474,7 @@ export function IndexerList({
                     </p>
                   ) : null}
                   <SettingsRow
+                    setting="indexer-movie-categories"
                     stacked
                     title={t("Movie categories")}
                     description={t(
@@ -1424,6 +1491,7 @@ export function IndexerList({
                     />
                   </SettingsRow>
                   <SettingsRow
+                    setting="indexer-tv-categories"
                     stacked
                     title={t("TV categories")}
                     description={t("Empty uses the standard TV categories.")}
@@ -1544,6 +1612,7 @@ export function AddonStreamsSection() {
   return (
     <SettingsSection title={t("Add-on streams")}>
       <BoolRow
+        setting="addon-streams-open-links"
         label={t("Let availability checks open add-on streams")}
         value={draft}
         help={t(

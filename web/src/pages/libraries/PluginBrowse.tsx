@@ -2,12 +2,13 @@ import { useAppOptional } from "../../app-context";
 import { Button, EmptyState, cn } from "@braedonsaunders/appkit-ui";
 import { ChevronRight, Library as LibraryIcon, Plus, Radio, RefreshCw, Search } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, type NavigateOptions } from "react-router-dom";
 import { ErrorPanel, PosterSkeletons } from "../../components/feedback";
 import { ToolbarPicker } from "../../components/ToolbarPicker";
 import { t, tn } from "../../i18n";
 import { formatNumber } from "../../lib/format";
 import { useAsync, useDebouncedValue, useInterval } from "../../lib/hooks";
+import { useUrlSearchDraft } from "../../lib/useUrlSearchDraft";
 import { artUrl, formatItemDate, librariesApi, type KindItem, type Library } from "./api";
 import { CatalogSearch } from "./browser/CatalogSearch";
 import { CatalogueResults } from "./browser/CatalogueResults";
@@ -42,7 +43,7 @@ export function PluginBrowse({
   library: Library;
   ruleFilter?: Record<string, string>;
   controlledParams?: URLSearchParams;
-  onParams?: (p: URLSearchParams) => void;
+  onParams?: (p: URLSearchParams, options?: NavigateOptions) => void;
   notice?: ReactNode;
 }) {
   const [urlParams, setUrlParams] = useSearchParams();
@@ -66,6 +67,7 @@ export function PluginBrowse({
   const parentTitle = params.get("parentTitle") ?? "";
   const sort = params.get("sort") || kind?.browse.sorts?.[0] || "title";
   const selected = params.get("item") ?? "";
+  const chapter = params.get("chapter") ?? "";
   const facetValues = useMemo(() => {
     const out: Record<string, string> = {};
     for (const f of kind?.browse.facets ?? []) out[f] = params.get(`facet.${f}`) ?? "";
@@ -104,29 +106,33 @@ export function PluginBrowse({
     [library.id, requestKey, activeLiveTab?.key ?? ""],
   );
 
-  const update = (patch: Record<string, string>) => {
+  const update = (patch: Record<string, string>, options?: NavigateOptions) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) {
       if (v) next.set(k, v);
       else next.delete(k);
     }
-    setParams(next);
+    setParams(next, options);
   };
+  const [searchDraft, setSearchDraft] = useUrlSearchDraft(query, (q, options) =>
+    update({ q }, options),
+  );
 
   const currentPage = page.data?.requestKey === requestKey ? page.data : null;
   useInterval(() => void page.reload(), currentPage?.catalogueLoading ? 5000 : null);
   const more = extraPages.key === requestKey ? extraPages : null;
   const shown = [...(currentPage?.items ?? []), ...(more?.items ?? [])];
   const nextCursor = more ? more.cursor : (currentPage?.nextCursor ?? "");
-  const byRef = new Map(shown.map((item) => [item.ref, item]));
+  const cardKey = (item: KindItem) => item.partKey?.toString() ?? item.ref;
+  const byKey = new Map(shown.map((item) => [cardKey(item), item]));
   const cards = shown.map((item) => {
     const level = kind?.levels.find((lv) => lv.key === item.level)?.label;
     return {
-      key: item.ref,
+      key: cardKey(item),
       title: item.title,
       poster: artUrl(item),
       caption: [
-        pluginKindLabel(item.level, level),
+        item.partKey && kind?.media === "book" ? t("Chapter") : pluginKindLabel(item.level, level),
         formatItemDate(item, dateDisplay),
         item.childCount ? tn(item.childCount, "{count} inside", "{count} inside") : null,
       ]
@@ -165,10 +171,12 @@ export function PluginBrowse({
   };
 
   const openItem = (item: KindItem) => {
-    if (!item.playable && (item.childCount ?? 0) > 0) {
-      update({ parent: item.ref, parentTitle: item.title, item: "" });
+    if (item.partKey) {
+      update({ chapter: String(item.partKey), item: "" });
+    } else if (!item.playable && (item.childCount ?? 0) > 0) {
+      update({ parent: item.ref, parentTitle: item.title, item: "", chapter: "" });
     } else {
-      update({ item: item.ref });
+      update({ item: item.ref, chapter: "" });
     }
   };
 
@@ -244,8 +252,8 @@ export function PluginBrowse({
               {kind?.browse.search ? (
                 <CatalogSearch
                   label={t("Search {name}", { name: library.name })}
-                  value={query}
-                  onChange={(q) => update({ q })}
+                  value={searchDraft}
+                  onChange={setSearchDraft}
                 />
               ) : null}
               {visibleFacets.length ? (
@@ -287,7 +295,7 @@ export function PluginBrowse({
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() => update({ parent: "", parentTitle: "", item: "" })}
+                  onClick={() => update({ parent: "", parentTitle: "", item: "", chapter: "" })}
                 >
                   {library.name}
                 </Button>
@@ -363,8 +371,8 @@ export function PluginBrowse({
                 page={1}
                 hasMore={false}
                 loading={page.loading}
-                onInspect={(ref) => {
-                  const item = byRef.get(ref);
+                onInspect={(key) => {
+                  const item = byKey.get(key);
                   if (item) openItem(item);
                 }}
               />
@@ -378,12 +386,13 @@ export function PluginBrowse({
               </div>
             ) : null}
           </section>
-          {selected ? (
+          {chapter || selected ? (
             <PluginItemDrawer
+              key={chapter ? `chapter:${chapter}` : selected}
               library={library}
-              itemRef={selected}
-              onClose={() => update({ item: "" })}
-              onOpenItem={(ref) => update({ item: ref })}
+              target={chapter ? { partKey: chapter } : { ref: selected }}
+              onClose={() => update({ item: "", chapter: "" })}
+              onOpenItem={(ref) => update({ item: ref, chapter: "" })}
             />
           ) : null}
         </>

@@ -24,13 +24,8 @@ func (s *State) RepairImportedHistory(ctx context.Context, user int64, restore b
 	if err != nil {
 		return err
 	}
-	for _, key := range keys {
-		if s.pending != nil && !s.pending.latestAt(progressKey{user, key}).IsZero() {
-			return errors.New("state: playback pending")
-		}
-	}
-	if err = clearListingTx(ctx, tx, user); err != nil {
-		return err
+	if s.pending != nil && len(s.pending.snapshot(user, keys)) > 0 {
+		return errors.New("state: playback pending")
 	}
 	if err = tx.Commit(); err != nil {
 		return err
