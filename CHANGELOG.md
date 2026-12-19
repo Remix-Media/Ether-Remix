@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix — 2026-12-19
+
+- Le propriétaire peut examiner les lectures Plex potentiellement attribuées au mauvais spectateur (#327). Après mise en pause de la synchronisation du compte, chaque sélection est confirmée par identifiant, sauvegardée en base et réversible tant que les titres restent inchangés. Aucune correction automatique.
+
 ## Ether-Remix — 2026-12-18
 
 - Dans Intégrations > RemuxDB, deux options indépendantes permettent de conserver les analyses sur disque et de favoriser les sources avec une piste audio dans vos langues préférées. Elles sont désactivées par défaut.

@@ -211,3 +211,24 @@ func TestPlexServerStepAsideEndpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestRepairHistoryEndpoint(t *testing.T) {
+	cfgStore := newStore(t, func(c *config.Config) { seededConfig(c); c.SetupComplete = true })
+	db := store.OpenTest(t)
+	svc, err := plexwatch.NewServers(plexwatch.ServersOptions{DB: db, State: state.New(db, state.Options{}), Sealer: cfgStore})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	h := admin.NewHandler(admin.Deps{Config: cfgStore, IsOwnerToken: storedOwner(cfgStore), PlexServers: svc})
+	const path = "/ether/api/plex-servers/1/accounts/2/history-repair"
+	const body = `{"userId":8,"action":"apply","selected":["fake"]}`
+	if res := serve(h, req(http.MethodPost, path, body)); res.Code != http.StatusUnauthorized {
+		t.Fatal(res.Code)
+	}
+	r := req(http.MethodPost, path, body)
+	r.Header.Set("X-Plex-Token", ownerToken)
+	if res := serve(h, r); res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "review_again") {
+		t.Fatal(res.Code, res.Body)
+	}
+}

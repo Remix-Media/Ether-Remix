@@ -38,6 +38,7 @@ func (h *Handler) plexServerRoutes(api func(string, http.HandlerFunc)) {
 		return
 	}
 	h.pseplexLoginRoutes(api) // PSE-HOOK: Se connecter avec Plex — voir docs/pse/FORK.fr.md
+	api("POST /api/plex-servers/{id}/accounts/{account}/history-repair", h.pseRepairHistory)
 	api("GET /api/plex-servers", h.handlePlexServers)
 	api("GET /api/plex-servers/step-aside/explain", h.handlePlexServerStepAsideExplain)
 	api("POST /api/plex-servers", h.handlePlexServerAdd)

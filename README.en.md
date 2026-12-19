@@ -125,6 +125,7 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 - **Resume across apps**: history and Continue Watching, including new episodes of followed shows.
 - **Restricted profiles** can resume titles in custom libraries without access to the main sections. Publish each library to the apps in use, including Vela and Stremio for Nuvio. Collection rows are limited to the titles of those libraries. Filters and age limits still apply.
 - **External tracking**: add a Plex server with "Sign in with Plex"; Plex history and watched movie/episode imports, including marks without playback history, with no token to paste: each person’s access comes from plex.tv shares or a "Sign in with Plex" link; Scrob sync and per-viewer Nuvio linking.
+- **Repair a Plex import** — Set the viewer’s sync direction to Off, save and reopen the panel without removing the mapping. The owner can [preview, back up and remove suspected imports](docs/pse/plex-history-repair.md#english). Individual plays can be restored while the corresponding watch state remains unchanged.
 - **Video and music activity**: current sessions, history, trends and errors; source and debrid service shown when known. Older sessions without provenance remain marked as unknown.
 
 ### <img src="docs/assets/icons/adjustments-horizontal.svg" width="24" height="24" alt=""> Manage everything from the WebUI
