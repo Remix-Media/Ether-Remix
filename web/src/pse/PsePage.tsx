@@ -332,6 +332,13 @@ function PseSettings() {
       });
       setResets([]);
       setData(next);
+      // Un secret renvoyé masqué ne change pas la valeur enregistrée : sans ce
+      // rappel, le brouillon garde la saisie et la barre reste « non enregistré ».
+      const nv = valuesOf(next);
+      if (nv)
+        setDraft((d) =>
+          d ? { ...d, ...Object.fromEntries(Object.keys(values).map((k) => [k, nv[k] ?? ""])) } : d,
+        );
       toast.success(L("Réglages enregistrés", "Settings saved"));
     } catch (e) {
       setError(e);
