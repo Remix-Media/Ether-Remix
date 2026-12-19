@@ -41,6 +41,8 @@ Les favoris, historiques et playlists du mode Deezer conservent leurs identifian
 
 ## Fiabilité et limites
 
+Quand deux morceaux ont le même ISRC, Remix écarte le résultat si les deux artistes renseignés diffèrent après normalisation. Un artiste absent ne suffit pas à rejeter la correspondance. Les contrôles de titre, de version et de durée restent actifs. Deux crédits d’artiste différents pour un même enregistrement peuvent donc écarter un résultat valable.
+
 Audius utilise l'API officielle `api.audius.co`, et non une instance communautaire imposée. Seuls les résultats déclarés disponibles, lisibles et non restreints sont retenus. Une absence de métadonnées d'accès est un refus. Sans ISRC commun, artiste identique et durée à cinq secondes près sont obligatoires, puis le contrôle existant de titre/version/durée s'applique. Un morceau absent ne devient pas arbitrairement un remix ou une reprise.
 
 Les requêtes de recherche sont bornées à 12 secondes et 4 Mio. Une réponse 429 déclenche une pause d'au moins une minute (ou `Retry-After` s'il demande davantage). Les 401/403 ne déclenchent aucune extraction de cookie, authentification ni imitation d'un autre client. Le point d'entrée officiel `/tracks/{id}/stream` fournit une redirection fraîche ; les URL signées ne sont pas persistées ni journalisées par le résolveur.

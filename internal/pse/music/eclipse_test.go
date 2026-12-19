@@ -134,9 +134,12 @@ func TestBestHit(t *testing.T) {
 	if _, ok := bestHit([]eclipseHit{{id: "a", title: "Ça plane pour moi", artist: "Sonic Youth", duration: 180}}, tr); ok {
 		t.Fatal("autre artiste accepté")
 	}
-	// L'ISRC tranche, dans les deux sens.
+	// Un ISRC identique ne suffit pas si l’artiste est contradictoire.
 	tr.ISRC = "BEA017700010"
-	if h, ok := bestHit([]eclipseHit{{id: "i", title: "Ca Plane Pour Moi", artist: "X", isrc: "bea017700010"}}, tr); !ok || h.id != "i" {
+	if _, ok := bestHit([]eclipseHit{{id: "x", title: "Ca Plane Pour Moi", artist: "X", isrc: "bea017700010"}}, tr); ok {
+		t.Fatal("Artiste différent accepté malgré le conflit")
+	}
+	if h, ok := bestHit([]eclipseHit{{id: "i", title: "Ca Plane Pour Moi", artist: "Plastic Bertrand", isrc: "bea017700010"}}, tr); !ok || h.id != "i" {
 		t.Fatal("ISRC identique refusé")
 	}
 	if _, ok := bestHit([]eclipseHit{{id: "j", title: "Ça plane pour moi", artist: "Plastic Bertrand", isrc: "FRX000000001"}}, tr); ok {

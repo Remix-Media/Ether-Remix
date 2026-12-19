@@ -175,6 +175,8 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 
 ## Sources et intégrations
 
+**Musique**. Quand deux morceaux ont le même ISRC, Remix écarte le résultat si les deux artistes renseignés diffèrent après normalisation. Un artiste absent ne suffit pas à rejeter la correspondance.
+
 **Indexation passive sans débrideur**. Dans Remix > Indexation, suspendez les recherches automatiques par titre et la vérification de disponibilité. Les imports configurés restent disponibles. Ajoutez une connexion Torznab publique ou privée avec "Ajouter AIOSources". L’onglet Stremio renvoie vers [StremioFR](https://stremiofr.me/). [Fonctionnement et limites](docs/pse/SETUP.fr.md#indexation-passive).
 
 **Parcours des sources**. Le parcours Mes sources, Mon catalogue et Ma lecture propose quatre profils personnalisables. Le profil Liens puis Usenet essaie les Alkodiques, Usenet, les torrents via débrideur, le client BitTorrent puis Seedstrem.
