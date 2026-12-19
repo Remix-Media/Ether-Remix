@@ -15,7 +15,7 @@ import { IntegrationPanel } from "../../components/IntegrationPanel";
 import { ErrorPanel, MutationError } from "../../components/feedback";
 import { Field, SecretInput } from "../../components/fields";
 // PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md
-import { PlexHistoryRepair } from "../../pse/PlexHistoryRepair";
+import { PlexHistoryRepair, PlexRepairHint } from "../../pse/PlexHistoryRepair";
 import { PlexPersonAccess } from "../../pse/PlexPersonAccess";
 import { psePlexSyncText } from "../../pse/plexPersonText";
 import { PlexServerLogin, PlexServerAdvanced } from "../../pse/PlexServerLogin";
@@ -1047,6 +1047,8 @@ export function PlexServersManager({
                 name={viewerName(mapping.userId)}
                 paused={mapping.direction === 0}
               />
+            ) : mapping.account.owner || mapping.userId > 0 ? (
+              <PlexRepairHint owner={mapping.account.owner} />
             ) : null}
             {/* PSE-HOOK: jetons des personnes via plex.tv — voir docs/pse/FORK.fr.md */}
             {!mapping.account.owner ? (

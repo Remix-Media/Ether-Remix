@@ -1,3 +1,4 @@
+import { CATEGORIES } from "./navigation";
 import { SourceSteps } from "./SourceSteps";
 import { ReleaseHealthSection } from "../pages/sources/ReleaseHealthSettings";
 import { AudiobookTTS } from "./AudiobookTTS";
@@ -23,26 +24,6 @@ import { ProwlarrImport } from "../components/ProwlarrImport";
 import { Drawer } from "../components/Drawer";
 import { NewReleaseBudgetSection } from "../pages/libraries/browser/NewReleasesSettings";
 const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
-const CATEGORIES = [
-  ["stremio", "Stremio", "Stremio"],
-  [
-    "indexeurs",
-    "Indexeurs · Prowlarr / Jackett / NZBHydra2",
-    "Indexers · Prowlarr / Jackett / NZBHydra2",
-  ],
-  ["usenet", "Fournisseurs Usenet", "Usenet providers"],
-  ["debrid", "Debrid", "Debrid"],
-  ["torrent", "Clients BitTorrent", "BitTorrent clients"],
-  ["xdcc", "XDCC", "XDCC"],
-  ["amule", "aMule", "aMule"],
-  ["slskd", "Soulseek (slskd)", "Soulseek (slskd)"],
-  ["ftp", "FTP / SFTP", "FTP / SFTP"],
-  ["alko", "Alkodiques (API StreamFusion)", "Alkodiques (StreamFusion API)"],
-  ["musique", "Streaming musical", "Music streaming"],
-  ["local", "Fichiers locaux", "Local files"],
-  ["books", "Livres audio", "Audiobooks"],
-  ["iptv", "IPTV", "IPTV"],
-] as const;
 /** Catégories regroupées par usage ; celles de `expert` n’apparaissent qu’en mode Expert. */
 const GROUPS = [
   {

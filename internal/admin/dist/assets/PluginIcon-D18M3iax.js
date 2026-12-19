@@ -1,0 +1,1 @@
+import{Ms as e,Ud as t,kd as n,qd as r}from"./index-DU-fq0nh.js";var i=r(t(),1),a=n();function o({src:t,fallback:n,size:r,className:o}){let s=t&&/^(https?:|data:image\/|\/)/i.test(t)?t:void 0,[c,l]=(0,i.useState)(),u=e(s);return!u||c===s?n:(0,a.jsx)(`img`,{src:u,alt:``,"aria-hidden":!0,width:r,height:r,className:o,onError:()=>l(s)})}export{o as t};

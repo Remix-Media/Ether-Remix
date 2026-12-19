@@ -51,7 +51,7 @@ import { ThemeLibraries } from "./ThemeLibraries";
 import { LibraryLanguages } from "./LibraryLanguages";
 import { SearchPriority } from "./SearchPriority";
 import { RemixSources } from "./RemixSources";
-import { REMIX_TABS, visibleRemixViews, legacyRemixRoute } from "./navigation";
+import { CONTENT_TYPES, REMIX_TABS, visibleRemixViews, legacyRemixRoute } from "./navigation";
 import { RemixFrame } from "./RemixFrame";
 import { SimpleHome } from "./SimpleHome";
 import { RemixWizard } from "./RemixWizard";
@@ -539,19 +539,7 @@ function PseSettings() {
           ) : null}
           {tab === "contenus" ? (
             <>
-              {viewNav(
-                [
-                  { key: "films", fr: "Films", en: "Movies" },
-                  { key: "series", fr: "Séries", en: "Shows" },
-                  { key: "animes", fr: "Animes", en: "Anime" },
-                  { key: "musique", fr: "Musique", en: "Music" },
-                  { key: "livres-audio", fr: "Livres audio", en: "Audiobooks" },
-                  { key: "bibliotheques", fr: "Toutes les bibliothèques", en: "All libraries" },
-                ],
-                content,
-                "content",
-                L("Types de contenus", "Content types"),
-              )}
+              {viewNav(CONTENT_TYPES, content, "content", L("Types de contenus", "Content types"))}
               {content === "livres-audio" ? (
                 <>
                   {current.features
