@@ -6,6 +6,7 @@ const fields = [
   ["PSE_PLAYABLE_MIN", "Minimum de releases", "Minimum releases", "1"],
   ["PSE_PLAYABLE_SINGLE", "Afficher les titres à une release", "Show single-release titles", "off"],
   ["PSE_PLAYABLE_PENDING", "Inclure les titres en attente", "Include pending titles", "hide"],
+  ["PSE_INDEXER_PASSIVE", "Indexation passive", "Passive indexing", "off"],
   ["PSE_INDEXER", "Recherches de fond", "Background search", "off"],
   ["PSE_PREDB", "Annonces pre", "Pre announcements", "off"],
   ["PSE_LIBRARY_SORT", "Tri des bibliothèques", "Library sort", "title"],

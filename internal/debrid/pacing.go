@@ -10,6 +10,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/lru"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 const (
@@ -315,6 +316,9 @@ func (p *accountPacer) throttleError() error {
 
 func pacedCall[T any](ctx context.Context, p *accountPacer, r apiRequest, add bool, request func(context.Context, apiRequest) (T, error)) (T, error) {
 	var zero T
+	if pseenv.PassiveWork(ctx) {
+		return zero, errBackgroundUndecided
+	}
 	r.pace, r.paced = p, true
 	if _, bounded := core.DebridPlaybackDeadline(ctx); !bounded {
 		var cancel context.CancelFunc

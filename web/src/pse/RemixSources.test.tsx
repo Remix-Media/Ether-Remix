@@ -61,7 +61,7 @@ vi.mock("../pages/sources/Indexers", () => ({
     addRequest,
     onSaved,
   }: {
-    addRequest?: { type: string; name?: string } | null;
+    addRequest?: { type: string; name?: string; aioSources?: boolean; protocol?: string } | null;
     onSaved?: (name: string) => void;
   }) => (
     <>
@@ -72,7 +72,7 @@ vi.mock("../pages/sources/Indexers", () => ({
       <button onClick={() => onSaved?.("Seedstrem")}>Save addon fixture</button>
       {addRequest ? (
         <output data-testid="add-source">
-          {addRequest.type}:{addRequest.name}
+          {addRequest.type}:{addRequest.aioSources ? addRequest.protocol + "-aio" : addRequest.name}
         </output>
       ) : null}
     </>
@@ -171,6 +171,9 @@ it("renders torrent clients in their own source category", () => {
 
 it("offers Seedstrem through the existing Stremio form without a public instance default", () => {
   remix("?source=stremio");
+  expect(screen.getByRole("link", { name: /StremioFR/ }).getAttribute("href")).toBe(
+    "https://stremiofr.me/",
+  );
   const title = screen.getByText("Seedstrem", { selector: "h2" });
   const block = title.closest("details")!;
   expect(block.open).toBe(false);
@@ -193,4 +196,18 @@ it("reveals the source list immediately after saving an addon", () => {
   fireEvent.click(screen.getByRole("button", { name: "Save addon fixture" }));
   expect(screen.getByTestId("stremio-panel")).toHaveAttribute("open");
   expect(screen.getByRole("status")).toHaveTextContent("Seedstrem");
+});
+
+it("ouvre le formulaire AIOSources avec le protocole torrent depuis le parcours des sources", () => {
+  remix("?source=indexeurs");
+  expect(screen.getByRole("link", { name: /My catalog|Mon catalogue/ })).toHaveAttribute(
+    "href",
+    "/remix/indexation",
+  );
+  expect(screen.getByRole("link", { name: /My playback|Ma lecture/ })).toHaveAttribute(
+    "href",
+    "/remix/lecture?view=priorites",
+  );
+  fireEvent.click(screen.getByRole("button", { name: /AIOSources/ }));
+  expect(screen.getByTestId("add-source")).toHaveTextContent("newznab:torrent-aio");
 });

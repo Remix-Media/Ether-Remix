@@ -17,6 +17,8 @@ import (
 	"github.com/braedonsaunders/ether/internal/debuggate"
 	"github.com/braedonsaunders/ether/internal/logredact"
 	"github.com/braedonsaunders/ether/internal/vault"
+
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 // Manager holds all configured indexers and spreads searches across
@@ -285,6 +287,9 @@ func (m *Manager) SearchRescue(ctx context.Context, req core.SearchRequest) ([]c
 // Speculative work never fans out into one: under the rescue label it would
 // escape the speculative share, so it sends nothing.
 func (m *Manager) SearchRescueWith(ctx context.Context, req core.SearchRequest, arrived func([]core.Release)) ([]core.Release, error) {
+	if pseenv.PassiveWork(ctx) {
+		return nil, nil
+	}
 	if core.SpeculativeIndexerWork(ctx) {
 		return nil, nil
 	}
@@ -492,6 +497,12 @@ func (m *Manager) SearchWith(ctx context.Context, req core.SearchRequest, arrive
 				}
 			}
 		}
+	}
+	if pseenv.PassiveWork(ctx) {
+		if len(supplement) > 0 && arrived != nil {
+			arrived(supplement)
+		}
+		return supplement, nil
 	}
 	clients := m.Clients()
 	ctx = m.reuseWarmSearch(ctx, req, clients)
@@ -704,6 +715,9 @@ func mergeDedupeKey(r core.Release) string {
 // RefreshAddonStream bypasses the search cache and reselects only the
 // original stream from its originating add-on.
 func (m *Manager) RefreshAddonStream(ctx context.Context, ref core.AddonStreamRef) (core.Release, error) {
+	if pseenv.PassiveWork(ctx) {
+		return core.Release{}, core.ErrForegroundOnly
+	}
 	cl, err := m.releaseClient(core.Release{IndexerID: ref.IndexerID})
 	if err != nil {
 		return core.Release{}, err

@@ -37,6 +37,7 @@ export interface SourceProxy {
   password?: string;
 }
 export interface Indexer {
+  aioSources?: boolean;
   playbackLastResort?: boolean;
   requestProxy?: SourceProxy;
   streamProxy?: SourceProxy;
@@ -665,7 +666,14 @@ export interface EtherConfig {
     verifiedFiles?: string;
     failoverAttempts?: number;
     sourceOrder?: {
-      quick?: { enabled: boolean; order?: string[]; rank?: string[]; seedstremId?: string };
+      quick?: {
+        enabled: boolean;
+        explicit?: boolean;
+        allowQueue?: boolean;
+        order?: string[];
+        rank?: string[];
+        seedstremId?: string;
+      };
       families?: string[];
       content?: Record<string, string[]>;
     };

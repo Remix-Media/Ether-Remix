@@ -13,6 +13,8 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/flight"
 	"github.com/braedonsaunders/ether/internal/nzb"
+
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 // TorrentResolver fills a torrent release's info hash and magnet (by
@@ -289,6 +291,9 @@ func (x *Indexer) filterFinishedSearch(ctx context.Context, res core.IndexerSear
 // Start shared, bounded account reads only as a viewer searches. Matching
 // inventory remains advisory and is validated at acquisition.
 func (x *Indexer) warmAccountLists(ctx context.Context, req core.SearchRequest) {
+	if pseenv.PassiveWork(ctx) {
+		return
+	}
 	if req.UsenetOnly || x.svc == nil || ctx.Err() != nil || core.IsUnattendedSearch(ctx) {
 		return
 	}
@@ -776,7 +781,10 @@ func WithOriginalUsenetCheck(ctx context.Context, check func(context.Context, co
 // payload of the release's main video file (or the wanted episode of a
 // season pack); for anything else, the inner indexer's NZB.
 func (x *Indexer) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) {
-	if r.Protocol == core.ProtocolUsenet && x.svc.hasLibnup("nzb") {
+	if pseenv.PassiveWork(ctx) && (r.Protocol == core.ProtocolTorrent || r.Protocol == core.ProtocolHTTP || r.Protocol == core.ProtocolUsenet) {
+		return nil, core.ErrForegroundOnly
+	}
+	if core.QuickSource(ctx) != "usenet" && r.Protocol == core.ProtocolUsenet && x.svc.hasLibnup("nzb") {
 		return x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
 	}
 	if r.Protocol == core.ProtocolHTTP {

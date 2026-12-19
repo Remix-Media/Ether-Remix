@@ -24,6 +24,8 @@ import (
 	"github.com/braedonsaunders/ether/internal/safefetch"
 	"github.com/braedonsaunders/ether/internal/store"
 	"github.com/braedonsaunders/ether/internal/vault"
+
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 func init() {
@@ -484,6 +486,16 @@ func (s *Service) entryByID(id string) *entry {
 		}
 	}
 	return nil
+}
+
+// HasRemoteTorrentProvider excludes owner-operated download clients.
+func (s *Service) HasRemoteTorrentProvider() bool {
+	for _, e := range s.active() {
+		if !isLocalProvider(e.p) && e.config().Kind != "plugin:remix-torrent" {
+			return true
+		}
+	}
+	return false
 }
 
 // Enabled reports whether any provider can serve torrents.
@@ -1326,6 +1338,9 @@ func (s *Service) checkCachedDetail(ctx context.Context, hashes []string, refres
 }
 
 func (s *Service) checkCachedProviders(ctx context.Context, hashes []string, refresh bool, entries []*entry) (map[string]bool, map[string][]core.DebridServiceRef, bool) {
+	if pseenv.PassiveWork(ctx) {
+		return map[string]bool{}, map[string][]core.DebridServiceRef{}, false
+	}
 	out := map[string]bool{}
 	by := map[string][]core.DebridServiceRef{}
 	if len(hashes) == 0 || len(entries) == 0 || ctx.Err() != nil {
@@ -1559,6 +1574,9 @@ func (c *cacheCheckErrors) err(s *Service) error {
 // download queued by QueueDownload (cached-only off) is the exception it
 // follows, by torrent id, until it plays: core.ErrDownloadQueued meanwhile.
 func (s *Service) Acquire(ctx context.Context, rel core.Release) ([]byte, error) {
+	if pseenv.PassiveWork(ctx) {
+		return nil, core.ErrForegroundOnly
+	}
 	start := time.Now()
 	var lookup, queued, accounts, save time.Duration
 	defer func() {
@@ -1566,6 +1584,9 @@ func (s *Service) Acquire(ctx context.Context, rel core.Release) ([]byte, error)
 			"queued", queued, "accounts", accounts, "save", save, "took", time.Since(start))
 	}()
 	entries := s.active()
+	if core.QuickSource(ctx) == "debrid" {
+		entries = slices.DeleteFunc(entries, func(e *entry) bool { return isLocalProvider(e.p) || e.config().Kind == "plugin:remix-torrent" })
+	}
 	// PSE-HOOK: sequential source scope — see docs/pse/FORK.fr.md.
 	if core.QuickSource(ctx) == "torrent" {
 		filtered := entries[:0:0]
@@ -1594,7 +1615,7 @@ func (s *Service) Acquire(ctx context.Context, rel core.Release) ([]byte, error)
 	if rel.Private || magnet == "" {
 		magnet = bareMagnet(hash)
 	}
-	base := Payload{Key: key, NativeTorrentOnly: core.QuickSource(ctx) == "torrent", ReleaseID: rel.ID, InfoHash: hash, Magnet: magnet, Private: rel.Private, Target: rel.Target, Release: rel.Name}
+	base := Payload{Key: key, DebridOnly: core.QuickSource(ctx) == "debrid", NativeTorrentOnly: core.QuickSource(ctx) == "torrent", ReleaseID: rel.ID, InfoHash: hash, Magnet: magnet, Private: rel.Private, Target: rel.Target, Release: rel.Name}
 	choose := func(files []File) (File, error) {
 		s.recordTorrentFiles(ctx, rel, files)
 		return chooseReleaseFile(files, rel)
@@ -2257,6 +2278,9 @@ func (s *Service) followQueued(ctx context.Context, rel core.Release, entries []
 // download started, and core.ErrDownloadRefused (or core.ErrDownloadLimit)
 // when no provider would take it. Background checks never start downloads.
 func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, error) {
+	if pseenv.PassiveWork(ctx) || core.QuickSource(ctx) == "debrid" {
+		return nil, core.ErrForegroundOnly
+	}
 	if rel.Private {
 		return nil, core.ErrPrivateUncached
 	}
@@ -2870,7 +2894,7 @@ func (s *Service) Refresh(ctx context.Context, p Payload, force bool) (Payload, 
 		return p, nil
 	}
 	if !force && (p.IsPluginProvider() || config.DebridKindAllowed(p.Kind)) {
-		if stored, ok := s.storedPayload(ctx, p.Key); ok && (stored.IsPluginProvider() || config.DebridKindAllowed(stored.Kind)) && s.fresh(stored) && (!p.NativeTorrentOnly || stored.Kind == "plugin:remix-torrent") && stored.NativeTorrentOnly == p.NativeTorrentOnly && s.checkMediaPaused(stored.Provider, stored.URL) == nil && stored.Path == p.Path && stored.sameStreamEncoding(p) {
+		if stored, ok := s.storedPayload(ctx, p.Key); ok && (stored.IsPluginProvider() || config.DebridKindAllowed(stored.Kind)) && s.fresh(stored) && (!p.NativeTorrentOnly || stored.Kind == "plugin:remix-torrent") && stored.DebridOnly == p.DebridOnly && stored.NativeTorrentOnly == p.NativeTorrentOnly && s.checkMediaPaused(stored.Provider, stored.URL) == nil && stored.Path == p.Path && stored.sameStreamEncoding(p) {
 			return stored, nil
 		}
 		if s.fresh(p) && s.checkMediaPaused(p.Provider, p.URL) == nil {
@@ -2915,7 +2939,7 @@ func (s *Service) Refresh(ctx context.Context, p Payload, force bool) (Payload, 
 		}
 	}
 	// Standalone verified files must never fall back to torrent acquisition.
-	if p.VerifiedFile || p.NativeTorrentOnly {
+	if p.VerifiedFile || p.NativeTorrentOnly || p.DebridOnly {
 		if len(errs) == 0 {
 			return p, ErrNoProvider
 		}
@@ -2979,7 +3003,7 @@ func (s *Service) Refresh(ctx context.Context, p Payload, force bool) (Payload, 
 // a media host refuses connections. It never treats a different signed URL
 // on the same host as a change of route.
 func (s *Service) alternateProvider(ctx context.Context, p Payload) (Payload, error) {
-	if p.VerifiedFile || p.NativeTorrentOnly {
+	if p.VerifiedFile || p.NativeTorrentOnly || p.DebridOnly {
 		return p, core.ErrSourceUnavailable
 	}
 	entries := s.active()

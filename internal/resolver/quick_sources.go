@@ -39,19 +39,28 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 	seenSources := map[string]bool{}
 	seen := map[string]bool{}
 	var failures []error
+	var torrentResults []core.Release
+	var torrentErr error
+	torrentSearched := false
 	order := []string{}
+	if !cfg.Explicit {
+		cfg.Order = append(append([]string(nil), cfg.Order...), "addons")
+	}
 	for _, source := range cfg.Order {
 		switch source {
-		case "alko", "usenet", "torrent", "seedstrem":
+		case "alko", "usenet", "debrid", "torrent", "seedstrem", "addons":
 			order = append(order, source)
+			if source == "addons" {
+				order = append(order, "addons-rescue")
+			}
 		}
 	}
-	for _, source := range append(order, "addons", "addons-rescue") {
-		if seenSources[source] {
+	for _, source := range order {
+		if seenSources[source] || (s.quickReady != nil && !s.quickReady(source)) {
 			continue
 		}
 		switch source {
-		case "alko", "usenet", "torrent", "seedstrem", "addons", "addons-rescue":
+		case "alko", "usenet", "debrid", "torrent", "seedstrem", "addons", "addons-rescue":
 		default:
 			continue
 		}
@@ -62,7 +71,20 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 		}
 		stage := core.WithQuickSource(ctx, stageSource, nil)
 		searchStart := time.Now()
-		results, err := s.quickSearch(stage, search, source, cfg.SeedstremID)
+		torrentStage := source == "torrent" || source == "debrid"
+		var results []core.Release
+		var err error
+		if torrentStage && torrentSearched {
+			results = append([]core.Release(nil), torrentResults...)
+			err = torrentErr
+		} else {
+			results, err = s.quickSearch(stage, search, source, cfg.SeedstremID)
+			if torrentStage {
+				torrentSearched = true
+				torrentResults = append([]core.Release(nil), results...)
+				torrentErr = err
+			}
+		}
 		trace.SearchDuration += time.Since(searchStart)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -73,10 +95,15 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 		trace.Discovery = append(trace.Discovery, DiscoveryTrace{Path: "quick:" + source, Count: len(results), Rescue: stageSource == "addons"})
 		eligible := make([]core.Release, 0, len(results))
 		for _, r := range s.normalizeSearchResults(search, results) {
-			if seen[r.ID] || !quickReleaseAllowed(stageSource, r) {
+			// The same hash may still work on the local client after a debrid miss.
+			key := r.ID
+			if source == "debrid" {
+				key = "debrid:" + key
+			}
+			if seen[key] || !quickReleaseAllowed(stageSource, r) {
 				continue
 			}
-			seen[r.ID] = true
+			seen[key] = true
 			eligible = append(eligible, r)
 		}
 		s.rememberReleases(req.Title, eligible)
@@ -101,10 +128,13 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if index < 0 && source == "torrent" && core.PlaybackIntent(ctx) && !core.NoDownloadQueue(ctx) { // PSE-HOOK: recherche sans file de téléchargement — voir docs/pse/FORK.fr.md
+		if index < 0 && source == "torrent" && (!cfg.Explicit || cfg.AllowQueue) && core.PlaybackIntent(ctx) && !core.NoDownloadQueue(ctx) { // PSE-HOOK: recherche sans file de téléchargement - voir docs/pse/FORK.fr.md
 			if queuedIndex, queuedPayload, queuedErr, handled := s.uncachedOutcome(stage, candidates, eligible, &trace); handled {
 				index, payload, err = queuedIndex, queuedPayload, queuedErr
 			}
+		}
+		if errors.Is(err, core.ErrDownloadQueued) {
+			return nil, err
 		}
 		if index >= 0 && err == nil {
 			trace.Err = ""
@@ -125,7 +155,7 @@ func quickReleaseAllowed(source string, r core.Release) bool {
 		return strings.HasPrefix(r.ID, "sfr-alko:") && core.IsVerifiedFile(r) && r.InfoHash == "" && r.MagnetURL == ""
 	case "usenet":
 		return r.Protocol == core.ProtocolUsenet
-	case "torrent":
+	case "torrent", "debrid":
 		return r.Protocol == core.ProtocolTorrent
 	case "seedstrem":
 		return r.Protocol == core.ProtocolHTTP && r.StreamURL != "" && r.StreamDebrid == ""

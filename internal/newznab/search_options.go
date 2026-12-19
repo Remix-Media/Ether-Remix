@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"net/http"
 	"slices"
 	"strings"
@@ -301,6 +302,9 @@ func matchesIndexerFilter(set map[string]bool, id, name string) bool {
 // returning merged priority-ordered releases and per-indexer status for every
 // enabled indexer.
 func (m *Manager) SearchWithOptions(ctx context.Context, req core.SearchRequest, opts SearchOptions) (SearchResult, error) {
+	if pseenv.PassiveWork(ctx) {
+		return SearchResult{}, nil
+	}
 	allClients := m.Clients()
 	skipSet := normalizeIndexerFilter(opts.SkipIndexers)
 	onlySet := normalizeIndexerFilter(opts.OnlyIndexers)

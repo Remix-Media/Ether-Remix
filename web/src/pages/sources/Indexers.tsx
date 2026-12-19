@@ -379,6 +379,7 @@ export function IndexerList({
   addRequest?: {
     nonce: number;
     type: "site" | "newznab" | "stremio" | "zilean";
+    aioSources?: boolean;
     protocol?: "torrent" | "usenet";
     name?: string;
   } | null;
@@ -550,6 +551,7 @@ export function IndexerList({
           ? blankZileanIndexer(newPriority())
           : {
               ...blankIndexer(newPriority()),
+              ...(addRequest.aioSources ? { name: "AIOSources", aioSources: true } : {}),
               ...(addRequest.protocol ? { protocol: addRequest.protocol } : {}),
             },
     );
@@ -765,6 +767,18 @@ export function IndexerList({
                       label: t("Stremio addon URL…"),
                       icon: Puzzle,
                       onSelect: () => open(indexers.length, blankStremioIndexer(newPriority())),
+                    },
+                    {
+                      key: "aiosources",
+                      label: "AIOSources (Torznab)…",
+                      icon: Server,
+                      onSelect: () =>
+                        open(indexers.length, {
+                          ...blankIndexer(newPriority()),
+                          protocol: "torrent",
+                          name: "AIOSources",
+                          aioSources: true,
+                        }),
                     },
                     {
                       key: "zilean",
@@ -1137,6 +1151,16 @@ export function IndexerList({
               </SettingsSection>
             ) : stremio ? (
               <SettingsSection title={t("Addon")}>
+                <a
+                  href="https://stremiofr.me/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-sm underline"
+                >
+                  {getLocale().startsWith("fr")
+                    ? "Trouver une instance publique sur StremioFR"
+                    : "Find a public instance on StremioFR"}
+                </a>
                 <TextRow label={t("Name")} value={draft.name} onChange={(v) => set({ name: v })} />
                 <TextRow
                   label={t("Addon URL")}
@@ -1206,7 +1230,9 @@ export function IndexerList({
                       size="sm"
                       options={PROTOCOLS}
                       value={isTorrent(draft) ? "torrent" : "usenet"}
-                      onChange={(v) => set({ protocol: v })}
+                      onChange={(v) =>
+                        set({ protocol: v, aioSources: v === "torrent" ? draft.aioSources : false })
+                      }
                     />
                   }
                 />
@@ -1216,7 +1242,13 @@ export function IndexerList({
                   type="url"
                   value={draft.url}
                   placeholder="https://indexer.example.com"
-                  help={t("/api is added automatically.")}
+                  help={
+                    draft.aioSources
+                      ? getLocale().startsWith("fr")
+                        ? "Dans AIOSources, ouvrez Connexions > Torznab sur une instance publique ou privée. Copiez l’URL complète terminée par /api et la clé séparément. Choisissez une connexion sans vérification de cache débrideur."
+                        : "Open Connections > Torznab on a public or private AIOSources instance. Copy the full URL ending in /api and the key separately. Choose a connection without debrid cache checks."
+                      : t("/api is added automatically.")
+                  }
                   error={errors.url}
                   onChange={(v) => set({ url: v })}
                 />

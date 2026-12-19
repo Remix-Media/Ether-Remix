@@ -10,10 +10,13 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 // maxDailyFeedHits bounds the single-page recent-release poll per source.
@@ -40,15 +43,15 @@ func (m *Manager) FeedSources() []core.ReleaseFeed {
 		anime := animeOnly(cfg, caps)
 		categories := supportedCategories(recentCategories(cfg), caps)
 		feedLimit := maxDailyFeedHits
-		if cfg.UnlimitedDailyLimit {
+		if cfg.UnlimitedDailyLimit && !pseenv.Passive() {
 			feedLimit = 0
 		}
 		f := core.ReleaseFeed{
 			ID: c.indexerID(), Name: c.Name(), Generation: hex.EncodeToString(sum[:]), Protocol: cfg.Protocol,
 			Categories: categories, Supported: hasRecentFeed(cfg) && !anime && len(categories) > 0,
-			DailyLimit: c.DailyAPILimit(), UnlimitedDailyLimit: cfg.UnlimitedDailyLimit,
+			DailyLimit: c.DailyAPILimit(), UnlimitedDailyLimit: cfg.UnlimitedDailyLimit && !pseenv.Passive(),
 			PageMax: page, DailyFeedLimit: feedLimit,
-			SinglePage: cfg.UsesBackend(), AnimeOnly: anime,
+			SinglePage: cfg.UsesBackend() || pseenv.Passive(), AnimeOnly: anime,
 		}
 		if !f.Supported {
 			f.Reason = "This source has no recent-release listing; Ether searches it for a title when needed."
@@ -70,6 +73,9 @@ func (m *Manager) Recent(ctx context.Context, id string, offset, limit int) ([]c
 			return nil, fmt.Errorf("recent-release feed is not enabled")
 		}
 		ctx = core.WithIndexerPurpose(ctx, core.IndexerPurposeFeed)
+		if pseenv.Passive() && offset != 0 {
+			return nil, nil
+		}
 		if cfg.UsesBackend() {
 			if offset > 0 {
 				return nil, nil
@@ -85,6 +91,21 @@ func (m *Manager) Recent(ctx context.Context, id string, offset, limit int) ([]c
 // Newznab/Torznab API, or a built-in site's latest-releases page. Stremio
 // addons and plugin sources only answer title searches.
 func hasRecentFeed(cfg config.Indexer) bool {
+	if pseenv.Passive() {
+		if !cfg.AIOSources || cfg.UsesBackend() || !cfg.IsTorrent() {
+			return false
+		}
+		u, err := url.Parse(cfg.URL)
+		if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
+			return false
+		}
+		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+		if len(parts) < 3 || parts[len(parts)-1] != "api" {
+			return false
+		}
+		p := parts[len(parts)-3:]
+		return (p[0] == "public" && p[1] == "torznab") || (p[0] == "torznab" && p[1] != "" && p[1] != "." && p[1] != "..")
+	}
 	return !cfg.UsesBackend() || cfg.Kind == config.IndexerKindCardigann
 }
 

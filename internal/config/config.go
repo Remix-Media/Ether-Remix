@@ -453,6 +453,7 @@ type UsenetProvider struct {
 }
 
 type Indexer struct {
+	AIOSources         bool        `json:"aioSources,omitempty"`
 	PlaybackLastResort bool        `json:"playbackLastResort,omitempty"` // Stremio: search normally, play only after primary sources fail.
 	RequestProxy       SourceProxy `json:"requestProxy,omitempty"`
 	StreamProxy        SourceProxy `json:"streamProxy,omitempty"`
@@ -713,10 +714,13 @@ func (c Catalog) Bars() (minPopularity float64, minVotes int) {
 	return c.MinPopularity, c.MinVotes
 }
 
-// QuickSources is the opt-in sequential playback policy. An empty order selects only the final addon fallback.
+// QuickSources is the opt-in sequential playback policy. Legacy setups include an implicit addon fallback.
 type QuickSources struct {
-	Enabled bool     `json:"enabled"`
-	Order   []string `json:"order,omitempty"`
+	// Explicit preserves the legacy implicit addon fallback until the owner selects a new path.
+	Explicit   bool     `json:"explicit,omitempty"`
+	AllowQueue bool     `json:"allowQueue,omitempty"`
+	Enabled    bool     `json:"enabled"`
+	Order      []string `json:"order,omitempty"`
 	// Rank keeps the owner's display order of every quick source, selected or not.
 	Rank        []string `json:"rank,omitempty"`
 	SeedstremID string   `json:"seedstremId,omitempty"`

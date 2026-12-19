@@ -201,84 +201,97 @@ export function SourceOrder({ values = {} }: { values?: Record<string, string> }
       ) : (
         <div className="space-y-5 p-4">
           <QuickSources value={quick} onChange={setQuick} config={config.data} values={values} />
-          <section className="space-y-2">
-            <h3 className="text-sm font-medium">
-              {L("Par famille de sources", "By source family")}
-            </h3>
-            <OrderList
-              rows={familyIds.map((id) => ({ id, label: familyLabel(id) }))}
-              onMove={(at, delta) => setFamilies(moved(familyIds, at, delta))}
-            />
-            {families.length ? (
-              <Button onClick={() => setFamilies([])} size="sm" variant="ghost">
-                {L("Revenir au choix automatique", "Back to automatic")}
-              </Button>
-            ) : (
-              <p className="text-sm text-fg-muted">
-                {L(
-                  "Automatique tant que tu n'as rien déplacé.",
-                  "Automatic until you move something.",
-                )}
-              </p>
-            )}
-          </section>
-          <section className="space-y-2">
-            <h3 className="text-sm font-medium">
-              {L("Ordre global des sources", "Global source order")}
-            </h3>
-            <FamilyLists
-              families={familyIds}
-              ids={orderedIds}
-              familyOf={familyOfId}
-              rowOf={sourceRow}
-              onChange={setGlobalIds}
-            />
-          </section>
-          <section className="space-y-2">
-            <h3 className="text-sm font-medium">
-              {L("Sources par type de contenu", "Sources by content type")}
-            </h3>
-            <nav className="flex flex-wrap gap-2">
-              {CONTENTS.map((id) => (
-                <Button
-                  key={id}
-                  onClick={() => setSelected(id)}
-                  size="sm"
-                  variant={selected === id ? "default" : "outline"}
-                >
-                  {contentLabel(id)}
+          <details open={!quick.enabled} className="space-y-3">
+            <summary className="cursor-pointer font-medium">
+              {L(
+                "Priorités avancées hors configuration rapide",
+                "Advanced priorities outside quick setup",
+              )}
+            </summary>
+            <section className="space-y-2">
+              <h3 className="text-sm font-medium">
+                {L("Par famille de sources", "By source family")}
+              </h3>
+              <OrderList
+                rows={familyIds.map((id) => ({ id, label: familyLabel(id) }))}
+                onMove={(at, delta) => setFamilies(moved(familyIds, at, delta))}
+              />
+              {families.length ? (
+                <Button onClick={() => setFamilies([])} size="sm" variant="ghost">
+                  {L("Revenir au choix automatique", "Back to automatic")}
                 </Button>
-              ))}
-            </nav>
-            <FamilyLists
-              families={familyIds}
-              ids={contentIds}
-              familyOf={familyOfId}
-              rowOf={sourceRow}
-              onChange={(ids) => setContent({ ...content, [selected]: ids })}
-            />
-            {custom.length ? (
-              <Button
-                onClick={() => {
-                  const { [selected]: _removed, ...rest } = content;
-                  setContent(rest);
-                }}
-                size="sm"
-                variant="ghost"
-              >
-                {L("Reprendre l'ordre global", "Use the global order")}
-              </Button>
-            ) : (
-              <p className="text-sm text-fg-muted">
-                {L(
-                  "Ordre global tant que tu n'as rien déplacé.",
-                  "Global order until you move something.",
-                )}
-              </p>
-            )}
-          </section>
+              ) : (
+                <p className="text-sm text-fg-muted">
+                  {L(
+                    "Automatique tant que tu n'as rien déplacé.",
+                    "Automatic until you move something.",
+                  )}
+                </p>
+              )}
+            </section>
+            <section className="space-y-2">
+              <h3 className="text-sm font-medium">
+                {L("Ordre global des sources", "Global source order")}
+              </h3>
+              <FamilyLists
+                families={familyIds}
+                ids={orderedIds}
+                familyOf={familyOfId}
+                rowOf={sourceRow}
+                onChange={setGlobalIds}
+              />
+            </section>
+            <section className="space-y-2">
+              <h3 className="text-sm font-medium">
+                {L("Sources par type de contenu", "Sources by content type")}
+              </h3>
+              <nav className="flex flex-wrap gap-2">
+                {CONTENTS.map((id) => (
+                  <Button
+                    key={id}
+                    onClick={() => setSelected(id)}
+                    size="sm"
+                    variant={selected === id ? "default" : "outline"}
+                  >
+                    {contentLabel(id)}
+                  </Button>
+                ))}
+              </nav>
+              <FamilyLists
+                families={familyIds}
+                ids={contentIds}
+                familyOf={familyOfId}
+                rowOf={sourceRow}
+                onChange={(ids) => setContent({ ...content, [selected]: ids })}
+              />
+              {custom.length ? (
+                <Button
+                  onClick={() => {
+                    const { [selected]: _removed, ...rest } = content;
+                    setContent(rest);
+                  }}
+                  size="sm"
+                  variant="ghost"
+                >
+                  {L("Reprendre l'ordre global", "Use the global order")}
+                </Button>
+              ) : (
+                <p className="text-sm text-fg-muted">
+                  {L(
+                    "Ordre global tant que tu n'as rien déplacé.",
+                    "Global order until you move something.",
+                  )}
+                </p>
+              )}
+            </section>
+          </details>
           <div className="flex items-center gap-3">
-            <Button disabled={state === "saving"} onClick={() => void save()}>
+            <Button
+              disabled={
+                state === "saving" || (quick.enabled && quick.explicit && !quick.order?.length)
+              }
+              onClick={() => void save()}
+            >
               {L("Enregistrer", "Save")}
             </Button>
             {state === "saved" ? <span className="text-sm">{L("Enregistré", "Saved")}</span> : null}

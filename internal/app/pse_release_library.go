@@ -181,7 +181,7 @@ func (a *App) retainedReleaseLibrary(ctx context.Context, req core.SearchRequest
 		if strings.HasPrefix(r.IndexerID, "rss:") {
 			switch core.QuickSource(ctx) {
 			case "":
-			case "torrent":
+			case "torrent", "debrid":
 				if r.Protocol != core.ProtocolTorrent {
 					continue
 				}

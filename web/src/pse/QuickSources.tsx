@@ -6,16 +6,18 @@ import type { EtherConfig } from "../lib/types";
 import { moved } from "./SourceOrder";
 
 const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
-export const QUICK_SOURCES = ["alko", "usenet", "torrent", "seedstrem"];
+export const QUICK_SOURCES = ["alko", "usenet", "torrent", "seedstrem", "debrid", "addons"];
 export interface QuickSourceSettings {
   enabled: boolean;
+  explicit?: boolean;
+  allowQueue?: boolean;
   order?: string[];
   /** Ordre d’affichage complet, sources cochées ou non. */
   rank?: string[];
   seedstremId?: string;
 }
 
-/** Ordre complet des quatre sources : rang mémorisé, sinon sélection puis reste. */
+/** Ordre complet des sources : rang mémorisé, sinon sélection puis reste. */
 export function quickRows(value: QuickSourceSettings): string[] {
   const order = value.order ?? [];
   const rank = value.rank ?? [];
@@ -37,12 +39,39 @@ export function QuickSources({
   config: EtherConfig;
   values: Record<string, string>;
 }) {
-  const order = value.order ?? [];
+  const legacy = !value.explicit && !!config.resolver?.sourceOrder?.quick?.enabled;
+  const order = legacy
+    ? Array.from(new Set([...(value.order ?? []), "addons"]))
+    : (value.order ?? []);
   const rows = quickRows(value);
+  const recipes = [
+    {
+      label: L("Liens puis Usenet", "Links then Usenet"),
+      steps: ["alko", "usenet", "debrid", "torrent", "seedstrem"],
+    },
+    { label: L("Sans débrideur", "No debrid"), steps: ["usenet", "torrent", "seedstrem"] },
+    { label: L("Débrideur uniquement", "Debrid only"), steps: ["alko", "debrid"] },
+    { label: L("Stremio uniquement", "Stremio only"), steps: ["addons"] },
+  ];
+  const apply = (steps: string[]) =>
+    onChange({
+      ...value,
+      enabled: true,
+      explicit: true,
+      allowQueue: false,
+      order: steps,
+      rank: [...steps, ...QUICK_SOURCES.filter((id) => !steps.includes(id))],
+    });
   const [dragged, setDragged] = useState<number | null>(null);
   // Réordonne la liste complète ; l’ordre de lecture suit l’ordre affiché des sources cochées.
   const reorder = (next: string[], selected: string[] = order) =>
-    onChange({ ...value, rank: next, order: next.filter((id) => selected.includes(id)) });
+    onChange({
+      ...value,
+      explicit: true,
+      rank: next,
+      order: next.filter((id) => selected.includes(id)),
+      ...(!selected.includes("torrent") && value.allowQueue ? { allowQueue: false } : {}),
+    });
   const moveTo = (from: number, to: number) => {
     if (from === to || to < 0 || to >= rows.length) return;
     const next = [...rows];
@@ -53,6 +82,8 @@ export function QuickSources({
   const addons = indexers.filter((ix) => ix.kind === "stremio");
   const labels: Record<string, string> = {
     alko: L("StreamFusion Reborn — Alkodiques uniquement", "StreamFusion Reborn — Alkodiques only"),
+    debrid: L("Torrents via débrideur", "Torrents via debrid"),
+    addons: L("Addons Stremio", "Stremio addons"),
     usenet: "Usenet",
     torrent: L("BitTorrent — client distant Ether-Remix", "BitTorrent — Ether-Remix remote client"),
     seedstrem: "BitTorrent — Seedstrem",
@@ -60,9 +91,12 @@ export function QuickSources({
   const on = (key: string) => ["on", "true", "1"].includes(values[key] ?? "");
   const ready: Record<string, boolean> = {
     alko:
-      on("PSE_SFR") &&
-      !!values.PSE_SFR_URL &&
+      (on("PSE_ALKO") || (on("PSE_SFR") && !!values.PSE_SFR_URL)) &&
       !!config.debrid?.providers?.some((p) => p.enabled && p.kind === "alldebrid"),
+    debrid:
+      !!config.debrid?.providers?.some((p) => p.enabled && p.kind !== "plugin:remix-torrent") &&
+      indexers.some((ix) => ix.kind !== "stremio" && ix.protocol === "torrent"),
+    addons: addons.some((ix) => ix.id !== value.seedstremId),
     usenet:
       !!config.usenet?.providers?.some((p) => p.enabled) &&
       indexers.some((ix) => ix.kind !== "stremio" && ix.protocol !== "torrent"),
@@ -73,7 +107,9 @@ export function QuickSources({
     seedstrem: addons.some((ix) => ix.id === value.seedstremId),
   };
   const links: Record<string, string> = {
-    alko: "stremio",
+    alko: "alko",
+    debrid: "debrid",
+    addons: "stremio",
     usenet: "usenet",
     torrent: "torrent",
     seedstrem: "stremio",
@@ -81,15 +117,37 @@ export function QuickSources({
   return (
     <section className="space-y-3 rounded border border-border p-3">
       <h3 className="font-medium">
-        {L(
-          "Limiter le recours aux débrideurs, voire préférer le téléchargement & streaming BitTorrent/Usenet",
-          "Limit debrid usage, or even prefer BitTorrent/Usenet download & streaming",
-        )}
+        {L("Choisir un parcours de lecture", "Choose a playback path")}
       </h3>
+      <p className="text-sm text-fg-muted">
+        {L(
+          "Choisissez un profil, ajustez les étapes puis enregistrez. Les étapes non configurées restent visibles pour vous guider.",
+          "Choose a profile, adjust the steps, then save. Missing setup stays visible to guide you.",
+        )}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {recipes.map((r) => (
+          <Button
+            key={r.label}
+            size="sm"
+            variant="outline"
+            aria-pressed={value.enabled && order.join() === r.steps.join()}
+            onClick={() => apply(r.steps)}
+          >
+            {r.label}
+          </Button>
+        ))}
+      </div>
       <label className="flex items-center gap-2">
         <Switch
           checked={value.enabled}
-          onChange={(e) => onChange({ ...value, enabled: e.currentTarget.checked })}
+          onChange={(e) =>
+            onChange({
+              ...value,
+              enabled: e.currentTarget.checked,
+              ...(value.explicit || legacy ? {} : { explicit: true }),
+            })
+          }
         />
         {L("Configuration rapide", "Quick setup")}
       </label>
@@ -97,9 +155,23 @@ export function QuickSources({
         <>
           <p className="text-sm text-fg-muted">
             {L(
-              "Après les filtres obligatoires, les sources cochées sont essayées de haut en bas. Si l’une ne peut pas lire le titre, Remix passe à la suivante. Les autres addons Stremio, dont Debrider, sont le dernier recours. Réordonnez avec ↑ / ↓ ou par glisser-déposer.",
-              "After mandatory filters, checked sources are tried from top to bottom. If one cannot play the title, Remix moves to the next. Other Stremio addons, including Debrider, are the last resort. Reorder with ↑ / ↓ or drag and drop.",
+              "Remix suit les étapes cochées de haut en bas et s’arrête au premier succès. Les filtres de langue et de qualité restent obligatoires. Les addons peuvent contacter leurs propres services. Seedstrem utilise l’instance choisie séparément.",
+              "Remix follows checked steps from top to bottom and stops at the first success. Language and quality filters still apply. Addons may contact their own services. Seedstrem uses the separately selected instance.",
             )}
+          </p>
+          {legacy && (
+            <p className="text-sm">
+              {L(
+                "Votre ancien parcours conserve le repli Stremio. Décochez cette étape pour le retirer.",
+                "Your existing path keeps Stremio fallback. Uncheck this step to remove it.",
+              )}
+            </p>
+          )}
+          <p aria-live="polite" className="text-sm font-medium">
+            {order
+              .map((id) => labels[id])
+              .filter(Boolean)
+              .join(" → ")}
           </p>
           <ol className="space-y-2">
             {rows.map((id, at) => (
@@ -193,11 +265,24 @@ export function QuickSources({
               </li>
             ))}
           </ol>
+          {value.explicit && order.includes("torrent") && (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!!value.allowQueue}
+                onChange={(e) => onChange({ ...value, allowQueue: e.currentTarget.checked })}
+              />
+              {L(
+                "Autoriser la mise en file des torrents manquants sur mon client, selon ses propres permissions. Un ajout accepté arrête les essais. Seedstrem conserve ses propres règles.",
+                "Allow queuing missing torrents on my client according to its permissions. A successful enqueue stops further attempts. Seedstrem keeps its own rules.",
+              )}
+            </label>
+          )}
           {!order.length && (
             <p className="text-sm">
               {L(
-                "Aucune source sélectionnée : seuls les autres addons Stremio seront interrogés.",
-                "No source selected: only other Stremio addons will be queried.",
+                "Sélectionnez une étape ou désactivez la configuration rapide.",
+                "Select a step or disable quick setup.",
               )}
             </p>
           )}

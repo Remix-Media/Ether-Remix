@@ -164,7 +164,7 @@ export type GalleryChoice =
   | { type: "debrid"; kind: DebridKind }
   | { type: "usenet" }
   | { type: "site" }
-  | { type: "newznab"; protocol?: "torrent" | "usenet" }
+  | { type: "newznab"; aioSources?: boolean; protocol?: "torrent" | "usenet" }
   | { type: "stremio" }
   | { type: "prowlarr" };
 
@@ -302,6 +302,14 @@ function gallerySections(debridKinds: DebridKindInfo[]): GallerySection[] {
             "Add a tracker using its Torznab URL and Jackett API key. Repeat for each tracker; no automatic import.",
           ),
           choice: { type: "newznab", protocol: "torrent" },
+        },
+        {
+          name: "AIOSources",
+          description: L(
+            "Lire le catalogue Torznab d’une instance publique ou privée.",
+            "Read the Torznab catalog of a public or private instance.",
+          ),
+          choice: { type: "newznab", protocol: "torrent", aioSources: true },
         },
         {
           name: "NZBHydra2 (Newznab)",

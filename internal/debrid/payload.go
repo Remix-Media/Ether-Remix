@@ -50,6 +50,7 @@ type Payload struct {
 	LibnupNative      *Handle   `json:"libnupNative,omitempty"`
 	SourceProtocol    string    `json:"sourceProtocol,omitempty"`
 	PlaybackMode      string    `json:"playbackMode,omitempty"`
+	DebridOnly        bool      `json:"debridOnly,omitempty"`
 	NativeTorrentOnly bool      `json:"nativeTorrentOnly,omitempty"` // quick mode: fail through resolver, never through another debrid account
 	VerifiedFile      bool      `json:"verifiedFile,omitempty"`      // standalone file: never add a magnet
 	AddonID           string    `json:"addonId,omitempty"`
