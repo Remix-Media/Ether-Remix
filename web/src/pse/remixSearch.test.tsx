@@ -41,6 +41,14 @@ it("matches both languages, punctuation and accents only for available routes", 
     expect(remixSearch(q, false, new Set(["/remix"]))).toEqual([]);
     expect(remixSearch(q, false, new Set(["/services"]))).toEqual([]);
   }
+  for (const q of ["aiosources", "AIO Sources", "aio-sources"]) {
+    for (const fr of [true, false]) {
+      expect(remixSearch(q, fr, routes)[0]).toMatchObject({
+        title: expect.stringContaining("AIOSources"),
+        href: "/remix/sources?source=indexeurs",
+      });
+    }
+  }
   expect(remixSearch("SubMaker", false, routes)[0]?.href).toBe("/remix/lecture?view=soustitres");
   expect(remixSearch("EbookRequest", true, routes).map((h) => h.href)).toContain(
     "/remix/sources?source=books",

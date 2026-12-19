@@ -229,6 +229,19 @@ describe("Sources › Debrid", () => {
 });
 
 describe("Sources › Indexers protocol", () => {
+  it("finds AIOSources from home and opens the dedicated Torznab form", async () => {
+    renderApp("/");
+    const input = await screen.findByLabelText("Search Ether");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "aiosources" } });
+    const results = await screen.findByRole("listbox");
+    fireEvent.mouseDown(await within(results).findByRole("option", { name: /AIOSources/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add AIOSources" }));
+    expect(await screen.findByRole("radio", { name: "Torrent (Torznab)" })).toBeChecked();
+    expect(await screen.findByDisplayValue("AIOSources")).toBeVisible();
+    expect(await screen.findByText(/Open Connections .* Torznab/)).toBeVisible();
+  });
+
   it.each([
     ["Jackett", "Torrent (Torznab)"],
     ["NZBHydra2", "Usenet (Newznab)"],

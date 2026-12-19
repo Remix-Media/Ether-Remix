@@ -4,7 +4,7 @@ const aliases: Record<string, string> = {
   suivi: "notifications scrob nuvio last.fm lastfm scrobbling",
   sources: "mes sources my sources",
   stremio: "addons manifest StremioFR SeerrCatalog SFR Seedstrem dernier recours last resort",
-  indexeurs: "AIOSources Torznab Newznab proxy",
+  indexeurs: "Torznab Newznab proxy",
   debrid: "débrideurs AllDebrid Real-Debrid Premiumize Libnup MediaFlow",
   torrent: "qBittorrent Transmission Hydranos",
   xdcc: "Grabscher IRC",
