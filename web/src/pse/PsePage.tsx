@@ -372,6 +372,9 @@ function PseSettings() {
     />
   );
   const music = current.features.find((f) => f.id === "music");
+  const seerrStatus = current.features.find((f) => f.id === "seerrcatalog")?.status;
+  const seerrActive =
+    seerrStatus && "active" in seerrStatus ? seerrStatus.active === true : undefined;
   const musicPart = (placement: "source" | "content" | "tracking") =>
     music
       ? renderFeature(
@@ -430,6 +433,7 @@ function PseSettings() {
           {tab === "sources" ? (
             <RemixSources
               simple={mode === "simple"}
+              tabStatus={sourceTabStatus(current.features)}
               music={musicPart("source")}
               torrent={current.features
                 .filter((f) => ["torrent", "torrent2", "torrent3"].includes(f.id))
@@ -442,7 +446,19 @@ function PseSettings() {
               sfr={current.features.filter((f) => f.id === "sfr").map((f) => renderFeature(f))}
               stremio={
                 <>
-                  <CollapsibleBlock title="SeerrCatalog" id="seerrcatalog-integration">
+                  <CollapsibleBlock
+                    title={
+                      <>
+                        SeerrCatalog
+                        {seerrActive === undefined ? null : (
+                          <Badge variant={seerrActive ? "success" : "secondary"} className="ml-2">
+                            {seerrActive ? L("Actif", "On") : L("Inactif", "Off")}
+                          </Badge>
+                        )}
+                      </>
+                    }
+                    id="seerrcatalog-integration"
+                  >
                     <div className="space-y-4 p-4">
                       <a
                         className="text-sm underline"
@@ -1263,6 +1279,22 @@ function MusicTest({ field, url }: { field: string; url: string }) {
 }
 
 // --- état de chaque fonction ---
+
+/** Point d’état des onglets de Sources : seulement pour les catégories dont la fonction est connue. */
+function sourceTabStatus(features: Feature[]): Record<string, "on" | "error"> {
+  const out: Record<string, "on" | "error"> = {};
+  const of = (ids: string[]) => features.filter((f) => ids.includes(f.id));
+  const one = (id: string, failed: (s: Record<string, unknown>) => boolean) => {
+    const live = of([id]).filter((f) => f.status?.active === true);
+    if (live.length) out[id] = live.some((f) => failed(f.status!)) ? "error" : "on";
+  };
+  one("alko", (s) => (s.state as { state?: string } | undefined)?.state === "error");
+  one("sfr", (s) => (s.import as { state?: string } | undefined)?.state === "error");
+  for (const id of ["xdcc", "amule", "slskd", "ftp"]) one(id, () => false);
+  if (of(["torrent", "torrent2", "torrent3"]).some((f) => f.status?.active === true))
+    out.torrent = "on";
+  return out;
+}
 
 const num = (v: unknown) => (typeof v === "number" ? v.toLocaleString(getLocale()) : "0");
 

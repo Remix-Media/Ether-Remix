@@ -77,6 +77,10 @@ export const REMIX_UPDATES = [
         "Dans Sources > StreamFusion Reborn, renseignez l’adresse de l’API des torrents (StreamFusion 1.15.6 ou plus) et sa clé de lecture. Remix interroge StreamFusion au moment de lire, sans plafond de 200 résultats, et ne copie plus son catalogue. Les trackers privés et les torrents de provenance inconnue restent des options désactivées par défaut. L’ancienne lecture PostgreSQL est obsolète.",
         "In Sources > StreamFusion Reborn, enter the torrents API address (StreamFusion 1.15.6 or later) and its read key. Remix queries StreamFusion when you play, with no 200-result cap, and no longer copies its catalogue. Private trackers and torrents of unknown origin stay off by default. The old PostgreSQL reading is obsolete.",
       ],
+      [
+        "Dans Sources, chaque onglet affiche un point vert (source active) ou rouge (en erreur) quand son état est connu, et SeerrCatalog indique s’il est actif.",
+        "In Sources, each tab shows a green (active source) or red (error) dot when its state is known, and SeerrCatalog shows whether it is active.",
+      ],
     ],
   },
   {
