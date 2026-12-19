@@ -26,8 +26,23 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-20-french-catalogue-index",
+    id: "2026-12-19-sfr-api",
     version: "current",
+    date: "2026-12-20",
+    title: [
+      "StreamFusion Reborn se lit par son API",
+      "StreamFusion Reborn is read through its API",
+    ],
+    items: [
+      [
+        "Dans Sources > Stremio > StreamFusion Reborn, renseignez l’adresse de l’API des torrents (StreamFusion 1.15.6 ou plus) et sa clé de lecture. Remix interroge StreamFusion au moment de lire, sans plafond de 200 résultats, et ne copie plus son catalogue. Les trackers privés et les torrents de provenance inconnue restent des options désactivées par défaut. L’ancienne lecture PostgreSQL est obsolète.",
+        "In Sources > Stremio > StreamFusion Reborn, enter the torrents API address (StreamFusion 1.15.6 or later) and its read key. Remix queries StreamFusion when you play, with no 200-result cap, and no longer copies its catalogue. Private trackers and torrents of unknown origin stay off by default. The old PostgreSQL reading is obsolete.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-20-french-catalogue-index",
+    version: "0.2.37-remix.247.1",
     date: "2026-12-20",
     title: ["Filtrage du catalogue en français", "French catalogue filtering"],
     items: [
@@ -52,6 +67,21 @@ export const REMIX_UPDATES = [
   {
     id: "2026-12-19-remix-search",
     version: "0.2.37-remix.245.1",
+    date: "2026-12-19",
+    title: [
+      "StreamFusion Reborn se lit par son API",
+      "StreamFusion Reborn is read through its API",
+    ],
+    items: [
+      [
+        "Dans Sources > Stremio > StreamFusion Reborn, renseignez l’adresse de l’API des torrents (StreamFusion 1.15.6 ou plus) et sa clé de lecture. Remix interroge StreamFusion au moment de lire, sans plafond de 200 résultats, et ne copie plus son catalogue. Les trackers privés et les torrents de provenance inconnue restent des options désactivées par défaut. L’ancienne lecture PostgreSQL est obsolète.",
+        "In Sources > Stremio > StreamFusion Reborn, enter the torrents API address (StreamFusion 1.15.6 or later) and its read key. Remix queries StreamFusion when you play, with no 200-result cap, and no longer copies its catalogue. Private trackers and torrents of unknown origin stay off by default. The old PostgreSQL reading is obsolete.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-19-remix-search",
+    version: "0.2.37-remix.244.1",
     date: "2026-12-19",
     title: [
       "Retrouver les fonctions de Remix dans la recherche",

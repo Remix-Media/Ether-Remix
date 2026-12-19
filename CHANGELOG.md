@@ -8,6 +8,8 @@
 
 ## Ether-Remix — 2026-12-19
 
+- StreamFusion Reborn peut se lire par son API des torrents (version 1.15.6 ou plus récente, #349). Au lancement d’une lecture, Remix interroge StreamFusion en direct, sans le plafond de 200 résultats. Pour les listes (filtre français, catalogue lisible), il garde une seule ligne par titre, relue toutes les 3 heures et seulement si StreamFusion signale un changement : plus aucune copie du catalogue. Action requise pour l’utiliser : activer « Lecture des torrents » dans l’administration de StreamFusion, puis renseigner dans Sources > Stremio l’adresse de l’API et la clé. Les trackers privés et les torrents de provenance inconnue restent des options désactivées par défaut. L’ancienne lecture PostgreSQL reste possible mais est obsolète ; en la quittant, ses releases déjà importées sont retirées par petits lots. Les fichiers Alkodiques passent par leur propre source.
+
 - La recherche de la console retrouve les rubriques Remix en français et en anglais, avec ou sans accents. Tapez "AIOSources" pour accéder aux indexeurs ou "Réparer" pour ouvrir les serveurs Plex. La fiche précise pourquoi le compte propriétaire est exclu et quand enregistrer l’association.
 
 - Dans Contenus > Livres audio, recherchez un ebook ou saisissez son titre et son auteur, confirmez la demande EPUB et suivez son état sans quitter Remix. Piper reste facultatif.

@@ -1,6 +1,28 @@
-# Base StreamFusion Reborn auto-hébergée
+# StreamFusion Reborn auto-hébergé
 
 Option de **Sources → Stremio**. Elle met à jour le catalogue et la détection VF de Remix depuis votre propre base [StreamFusion Reborn](https://projetssd.github.io/ssdv2_docs/stream-fusion-reborn/installation/docker-compose-simple/#docker-compose-complet), en lecture seule. Elle ajoute aussi une source de recherche directe par film, saison et épisode dans le gestionnaire d’indexeurs de Remix. Les autres sources restent disponibles et les candidats passent par les vérifications habituelles de lecture. Aide : [Discord](https://discord.gg/B6GuEWxH4t).
+
+## Recommandé : l'API des torrents (StreamFusion 1.15.6 ou plus récent)
+
+Remix interroge StreamFusion par son API au moment de lire, sans copier son catalogue et sans accès à sa base PostgreSQL.
+
+1. Dans l'administration de StreamFusion (**Clés API → Lecture des torrents**), activez l'API, choisissez les langues, enregistrez et copiez la clé dédiée. Cochez les accès aux trackers privés ou aux torrents de provenance inconnue seulement si vous les voulez.
+2. Dans Remix (**Sources → Stremio → StreamFusion Reborn**), activez la source, renseignez l'adresse de l'API avec son préfixe, par exemple `http://stream-fusion:8080/api/torrents/v1` (nom du service à adapter, réseau Docker privé partagé, HTTPS pour un accès distant), puis la clé. La clé n'est jamais réaffichée ni écrite dans les journaux.
+3. Options : « Inclure les trackers privés » et « Inclure les torrents de provenance inconnue » (désactivées par défaut ; chacune exige l'autorisation côté StreamFusion, sinon Remix se limite aux torrents publics).
+
+Fonctionnement :
+
+- **À la lecture**, Remix demande les candidats d'un film ou d'un épisode à StreamFusion en direct, par pages, sans plafond de 200 : les filtres de saison et d'épisode sont appliqués par le serveur avant la limite. Les candidats passent par les vérifications habituelles de lecture. Au-delà de dix pages, le résultat est signalé comme incomplet.
+- **Pour les listes** (filtre français, catalogue lisible), Remix garde une seule ligne par titre : nombre de releases annoncées et répartition FR, MULTi, VOSTFR. Cette liste est relue toutes les 3 heures par défaut (minimum 30 minutes), et seulement si StreamFusion signale un changement. Aucune release n'est copiée dans Remix.
+- Les langues de ces résumés sont FR, MULTi et VOSTFR. Un titre dont les seules langues demandées par vos filtres sont d'autres versions (VFQ, VFF, anglais…) n'est pas rendu visible par ce résumé.
+- Si l'accès est refusé (clé retirée, option privée ou inconnue révoquée), si l'API est coupée ou si la source est désactivée, le résumé de cette source est effacé ; les autres sources ne sont pas touchées.
+- La disponibilité debrid n'est pas fournie par l'API : elle est vérifiée par vos fournisseurs avant la lecture.
+- Les fichiers Alkodiques ne passent pas par cette source : utilisez [Alkodiques par l'API](ALKODIQUES.fr.md).
+- En quittant la méthode PostgreSQL, les releases déjà importées de la source `sfr-db` ne comptent plus et sont retirées par petits lots après la première synchronisation réussie.
+
+## Ancienne méthode : base PostgreSQL (obsolète)
+
+La suite de ce guide décrit la lecture directe de la base PostgreSQL de StreamFusion. Elle est conservée pour la transition et sera retirée ; préférez l'API.
 
 ## Adapter le compose
 
