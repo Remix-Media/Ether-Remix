@@ -129,10 +129,14 @@ func (s *Service) runSFRAPI(ctx context.Context, cfg SFRSettings) {
 
 func sfrAPILogError(err error) string {
 	switch {
-	case errors.Is(err, sfrapi.ErrCle), errors.Is(err, sfrapi.ErrInterdit):
-		return "accès refusé"
+	case errors.Is(err, sfrapi.ErrCle):
+		return "clé refusée par StreamFusion"
+	case errors.Is(err, sfrapi.ErrInterdit):
+		return "option non autorisée côté StreamFusion"
 	case errors.Is(err, sfrapi.ErrAbsent):
 		return "API absente ou désactivée"
+	case errors.Is(err, sfrapi.ErrInjoignable):
+		return "StreamFusion injoignable"
 	}
 	return "synchronisation interrompue"
 }
