@@ -126,7 +126,7 @@ export function RemixSources({
     if (config.debrid?.providers?.some((p) => p.enabled)) known.debrid = "on";
     if (config.usenet?.providers?.some((p) => p.enabled)) known.usenet = "on";
   }
-  const summary = CATEGORIES.filter(([id]) => known[id]);
+  const summary = CATEGORIES.filter(([id]) => known[id] && (!simple || !EXPERT_ONLY.has(id)));
   function select(id: string) {
     setParams((p) => {
       const next = new URLSearchParams(p);
@@ -220,7 +220,12 @@ export function RemixSources({
             .map((id) => CATEGORIES.find(([key]) => key === id)!)
             .filter(([id]) => !simple || !EXPERT_ONLY.has(id) || id === category);
           return items.length ? (
-            <div key={group.fr} role="presentation" className="space-y-1">
+            <div
+              key={group.fr}
+              role="group"
+              aria-label={L(group.fr, group.en)}
+              className="space-y-1"
+            >
               <p aria-hidden="true" className="text-xs uppercase tracking-wide text-fg-muted">
                 {L(group.fr, group.en)}
               </p>

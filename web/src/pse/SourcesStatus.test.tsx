@@ -117,3 +117,14 @@ it("lists the configured sources in a summary and groups tabs by role", async ()
   expect(within(tabs).getByText("Playback accounts")).toBeTruthy();
   expect(within(tabs).getByText("Download and sharing")).toBeTruthy();
 });
+
+it("keeps expert-only sources out of the summary in Simple mode and names the groups", async () => {
+  window.localStorage.setItem("remix.mode", "simple");
+  mount({ debrid: { providers: [{ id: "d", enabled: true }] } }, [
+    feature("xdcc", { active: true }),
+  ]);
+  const summary = await screen.findByRole("group", { name: "My sources" });
+  expect(await within(summary).findByText("Debrid")).toBeTruthy();
+  expect(within(summary).queryByText("XDCC")).toBeNull();
+  expect(screen.getByRole("group", { name: "Playback accounts" })).toBeTruthy();
+});
