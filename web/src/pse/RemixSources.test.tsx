@@ -208,6 +208,7 @@ it("ouvre le formulaire AIOSources avec le protocole torrent depuis le parcours 
     "href",
     "/remix/lecture?view=priorites",
   );
-  fireEvent.click(screen.getByRole("button", { name: /AIOSources/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Add an indexer|Ajouter un indexeur/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /AIOSources/ }));
   expect(screen.getByTestId("add-source")).toHaveTextContent("newznab:torrent-aio");
 });

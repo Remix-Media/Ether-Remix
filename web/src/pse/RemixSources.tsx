@@ -1,5 +1,7 @@
 import { CATEGORIES } from "./navigation";
 import { SourceSteps } from "./SourceSteps";
+import { ActionMenu } from "../components/ActionMenu";
+import { Segmented } from "../components/fields";
 import { SourceNav } from "./sources/SourceNav";
 import { SourcePanel } from "./sources/SourcePanel";
 import type { TabState } from "./sources/StateDot";
@@ -270,6 +272,11 @@ export function RemixSources({
                     }}
                   />
                 </div>
+                {simple ? null : (
+                  <h2 className="pt-2 text-sm font-semibold text-fg">
+                    {L("Intégrations complémentaires", "Complementary integrations")}
+                  </h2>
+                )}
                 {!simple && <AddonStreamsSection />}
                 {simple ? null : (
                   <CollapsibleBlock title="Seedstrem" id="seedstrem-integration">
@@ -312,53 +319,54 @@ export function RemixSources({
             ) : null}
             {category === "indexeurs" ? (
               <>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={() => setImporting(true)}>
-                    {L("Importer depuis Prowlarr", "Import from Prowlarr")}
-                  </Button>
-                  <Button
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <Segmented
+                    ariaLabel={L("Protocoles des indexeurs", "Indexer protocols")}
+                    value={(protocol ?? "all") as "all" | "torrent" | "usenet"}
+                    onChange={(id) =>
+                      setParams((p) => {
+                        const n = new URLSearchParams(p);
+                        n.set("protocol", id);
+                        return n;
+                      })
+                    }
+                    options={[
+                      { value: "all", label: L("Tous", "All") },
+                      { value: "torrent", label: "BitTorrent" },
+                      { value: "usenet", label: L("Fournisseurs Usenet", "Usenet providers") },
+                    ]}
+                  />
+                  <ActionMenu
                     variant="outline"
-                    onClick={() => pick({ type: "newznab", protocol: "torrent", aioSources: true })}
+                    size="md"
+                    label={L("Ajouter un indexeur", "Add an indexer")}
+                    items={[
+                      {
+                        key: "prowlarr",
+                        label: L("Importer depuis Prowlarr", "Import from Prowlarr"),
+                        onSelect: () => setImporting(true),
+                      },
+                      {
+                        key: "aiosources",
+                        label: L("Ajouter AIOSources", "Add AIOSources"),
+                        onSelect: () =>
+                          pick({ type: "newznab", protocol: "torrent", aioSources: true }),
+                      },
+                      {
+                        key: "jackett",
+                        label: L("Ajouter un tracker Jackett", "Add a Jackett tracker"),
+                        onSelect: () => pick({ type: "newznab", protocol: "torrent" }),
+                      },
+                      {
+                        key: "nzbhydra",
+                        label: L("Ajouter NZBHydra2", "Add NZBHydra2"),
+                        onSelect: () => pick({ type: "newznab", protocol: "usenet" }),
+                      },
+                    ]}
                   >
-                    {L("Ajouter AIOSources", "Add AIOSources")}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => pick({ type: "newznab", protocol: "torrent" })}
-                  >
-                    {L("Ajouter un tracker Jackett", "Add a Jackett tracker")}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => pick({ type: "newznab", protocol: "usenet" })}
-                  >
-                    {L("Ajouter NZBHydra2", "Add NZBHydra2")}
-                  </Button>
+                    {L("Ajouter un indexeur", "Add an indexer")}
+                  </ActionMenu>
                 </div>
-                <nav
-                  className="flex gap-2"
-                  aria-label={L("Protocoles des indexeurs", "Indexer protocols")}
-                >
-                  {[
-                    ["all", "Tous", "All"],
-                    ["torrent", "BitTorrent", "BitTorrent"],
-                    ["usenet", "Fournisseurs Usenet", "Usenet providers"],
-                  ].map(([id, fr, en]) => (
-                    <Button
-                      key={id}
-                      variant={(protocol ?? "all") === id ? "default" : "outline"}
-                      onClick={() =>
-                        setParams((p) => {
-                          const n = new URLSearchParams(p);
-                          n.set("protocol", id!);
-                          return n;
-                        })
-                      }
-                    >
-                      {L(fr!, en!)}
-                    </Button>
-                  ))}
-                </nav>
                 <IndexerGroups
                   key={protocol ?? "all"}
                   view={
@@ -407,9 +415,15 @@ export function RemixSources({
             {category === "musique" ? <>{music}</> : null}
             {category === "books" ? (
               <>
-                <AudiobookSourceGuide />
-                <BookAcquisition />
-                <AudiobookTTS settingsOnly />
+                <SourcePanel title={L("Catalogues", "Catalogues")}>
+                  <AudiobookSourceGuide />
+                </SourcePanel>
+                <SourcePanel title={L("Acquisition", "Acquisition")}>
+                  <BookAcquisition />
+                </SourcePanel>
+                <SourcePanel title={L("Conversion EPUB", "EPUB conversion")}>
+                  <AudiobookTTS settingsOnly />
+                </SourcePanel>
               </>
             ) : null}
             {category === "local" ? (
