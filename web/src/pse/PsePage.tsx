@@ -1280,36 +1280,52 @@ function StatusLine({ feature }: { feature: Feature }) {
   if (feature.id === "sfr" && s.import && typeof s.import === "object") {
     const run = s.import as {
       state?: string;
+      last?: number;
       releases?: number;
       titles?: number;
       error?: string;
       api?: boolean;
     };
-    if (run.state === "running")
+    if (run.api && !active) {
+      // Source arrêtée : ses résumés sont effacés, rien à afficher en plus de « Inactif ».
+    } else if (run.api) {
+      const when = run.last ? new Date(run.last * 1000).toLocaleString(getLocale()) : "";
       items.push(
         <span key="sfr">
-          {L(
-            `Import en cours : ${num(run.releases)} releases`,
-            `Importing: ${num(run.releases)} releases`,
-          )}
-        </span>,
-      );
-    if (run.state === "ok")
-      items.push(
-        <span key="sfr">
-          {run.api
+          {run.last
             ? L(
-                `${num(run.titles)} titres suivis, ${num(run.releases)} releases annoncées`,
-                `${num(run.titles)} titles tracked, ${num(run.releases)} releases announced`,
+                `${num(run.titles)} titres suivis, ${num(run.releases)} releases annoncées · dernière synchronisation : ${when}`,
+                `${num(run.titles)} titles tracked, ${num(run.releases)} releases announced · last sync: ${when}`,
               )
-            : L(
-                `${num(run.releases)} releases importées pour ${num(run.titles)} titres`,
-                `${num(run.releases)} releases imported for ${num(run.titles)} titles`,
-              )}
+            : L("Pas encore synchronisé", "Not synced yet")}
         </span>,
       );
-    if (run.state === "error")
-      items.push(<span key="sfr">{L(`Échec : ${run.error}`, `Failed: ${run.error}`)}</span>);
+      if (run.state === "error")
+        items.push(
+          <span key="sfr-error">{L(`Échec : ${run.error}`, `Failed: ${run.error}`)}</span>,
+        );
+    } else {
+      if (run.state === "running")
+        items.push(
+          <span key="sfr">
+            {L(
+              `Import en cours : ${num(run.releases)} releases`,
+              `Importing: ${num(run.releases)} releases`,
+            )}
+          </span>,
+        );
+      if (run.state === "ok")
+        items.push(
+          <span key="sfr">
+            {L(
+              `${num(run.releases)} releases importées pour ${num(run.titles)} titres`,
+              `${num(run.releases)} releases imported for ${num(run.titles)} titles`,
+            )}
+          </span>,
+        );
+      if (run.state === "error")
+        items.push(<span key="sfr">{L(`Échec : ${run.error}`, `Failed: ${run.error}`)}</span>);
+    }
   }
   if (feature.id === "notify")
     items.push(

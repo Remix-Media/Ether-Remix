@@ -121,7 +121,10 @@ func (s *Service) runSFRAPI(ctx context.Context, cfg SFRSettings) {
 		wait = cfg.Every
 		if err := s.sfrAPICycle(ctx, cfg); err != nil && ctx.Err() == nil {
 			s.d.Logger.Warn("pse streamfusion api sync failed", "err", sfrAPILogError(err))
-			_ = s.st.sfrSetStatus(ctx, SFRStatus{State: "error", Error: sfrAPIStatusError(err), API: true})
+			// La dernière synchronisation réussie reste affichée avec l'échec.
+			st := s.st.LoadSFRStatus(ctx)
+			st.State, st.Error, st.API = "error", sfrAPIStatusError(err), true
+			_ = s.st.sfrSetStatus(ctx, st)
 			wait = min(cfg.Every, sfrRetry)
 		}
 	}
