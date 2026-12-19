@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-18-remuxdb-cache-audio",
+    id: "2026-12-19-plex-history-repair",
     version: "current",
+    date: "2026-12-19",
+    title: ["Réparer les visionnages Plex par spectateur", "Repair Plex history per viewer"],
+    items: [
+      [
+        "Dans la fiche de synchronisation Plex, le propriétaire peut examiner les lectures suspectes, choisir les titres à retirer et confirmer le spectateur. Remix sauvegarde chaque lecture avant le retrait et permet sa restauration tant que le titre reste inchangé.",
+        "In Plex sync settings, the owner can review suspected imports, select titles and confirm the viewer. Remix backs up each play before removal and can restore it while the title remains unchanged.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-18-remuxdb-cache-audio",
+    version: "0.2.37-remix.237.1",
     date: "2026-12-18",
     title: ["Cache et langues audio de RemuxDB", "RemuxDB cache and audio languages"],
     items: [
