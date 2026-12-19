@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-19-indexation-passive",
+    id: "2026-12-19-musique-artiste-isrc",
     version: "current",
+    date: "2026-12-19",
+    title: ["Musique et identification des artistes", "Music and artist matching"],
+    items: [
+      [
+        "Remix écarte un morceau si les deux artistes renseignés diffèrent après normalisation, même si les codes ISRC correspondent.",
+        "Remix rejects a track if both artist names are present and differ after normalization, even when the ISRCs match.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-19-indexation-passive",
+    version: "0.2.37-remix.239.1",
     date: "2026-12-19",
     title: ["Indexation passive et AIOSources", "Passive indexing and AIOSources"],
     items: [

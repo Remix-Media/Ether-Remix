@@ -88,6 +88,9 @@ func matchScore(c candidate, t Track) (score int, ok bool) {
 	}
 	if c.isrc != "" && t.ISRC != "" {
 		if strings.EqualFold(c.isrc, t.ISRC) {
+			if a, b := foldWords(c.artist), foldWords(t.Artist.Name); a != "" && b != "" && a != b {
+				return 0, false
+			}
 			if c.title != "" && t.Title != "" && recordingTitle(c.title) != recordingTitle(t.Title) {
 				return 0, false
 			}

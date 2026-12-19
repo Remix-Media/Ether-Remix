@@ -174,6 +174,8 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 
 ## Sources and integrations
 
+**Music**. When two tracks share an ISRC, Remix rejects the result if both artist names are present and differ after normalization. A missing artist alone does not rule out a match.
+
 **Passive indexing without debrid**. In Remix > Indexing, pause automatic per-title searches and availability checks while keeping scheduled imports. Use "Add AIOSources" for a public or private Torznab connection. The Stremio tab links to [StremioFR](https://stremiofr.me/). [How it works and limitations](docs/pse/SETUP.en.md#passive-indexing).
 
 **Source setup**. My sources, My catalog and My playback offer four customizable profiles. Links then Usenet tries Alkodiques, Usenet, torrents through debrid, the BitTorrent client and finally Seedstrem.

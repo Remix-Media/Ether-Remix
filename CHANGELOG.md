@@ -2,6 +2,8 @@
 
 ## Ether-Remix — 2026-12-19
 
+- Quand deux morceaux ont le même ISRC, Remix écarte le résultat si les deux artistes renseignés diffèrent après normalisation. Un artiste absent ne suffit pas à rejeter la correspondance.
+
 - L’indexation passive suspend les recherches automatiques par titre et les contrôles de disponibilité. Le nouvel accès AIOSources utilise Torznab public ou privé. StremioFR est accessible depuis la configuration des addons.
 - Le parcours Mes sources, Mon catalogue et Ma lecture propose quatre profils personnalisables. Le profil Liens puis Usenet essaie les Alkodiques, Usenet, les torrents via débrideur, le client BitTorrent puis Seedstrem.
 
