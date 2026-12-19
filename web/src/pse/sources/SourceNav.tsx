@@ -4,6 +4,37 @@ import { StateDot, type TabState } from "./StateDot";
 
 const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
 
+/** Élément de navigation commun : libellé tronqué, point d’état à droite. */
+function NavItem({
+  label,
+  state,
+  variant,
+  selected,
+  role,
+  onClick,
+}: {
+  label: string;
+  state?: TabState;
+  variant: "default" | "outline" | "ghost";
+  selected?: boolean;
+  role?: "tab";
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant={variant}
+      size="sm"
+      role={role}
+      aria-selected={role ? selected : undefined}
+      className="h-9 min-w-0 justify-start gap-2 px-3 text-left lg:w-full"
+      onClick={onClick}
+    >
+      <span className="min-w-0 truncate">{label}</span>
+      {state ? <StateDot state={state} className="ml-auto" /> : null}
+    </Button>
+  );
+}
+
 export type NavGroup = {
   fr: string;
   en: string;
@@ -35,18 +66,15 @@ export function SourceNav({
           <p className="text-xs uppercase tracking-wide text-fg-muted">
             {L("Mes sources", "My sources")}
           </p>
-          <div className="flex flex-wrap gap-2 lg:flex-col lg:items-stretch lg:gap-1">
+          <div className="flex flex-wrap gap-2 lg:flex-col lg:items-stretch lg:gap-1.5">
             {summary.map(([id, fr, en]) => (
-              <Button
+              <NavItem
                 key={id}
+                label={L(fr, en)}
+                state={known[id]}
                 variant="ghost"
-                size="sm"
-                className="lg:justify-start"
                 onClick={() => onSelect(id)}
-              >
-                {L(fr, en)}
-                <StateDot state={known[id]!} />
-              </Button>
+              />
             ))}
           </div>
         </div>
@@ -66,20 +94,17 @@ export function SourceNav({
             <p aria-hidden="true" className="text-xs uppercase tracking-wide text-fg-muted">
               {L(group.fr, group.en)}
             </p>
-            <div role="presentation" className="flex flex-wrap gap-2 lg:flex-col lg:gap-1">
+            <div role="presentation" className="flex flex-wrap gap-2 lg:flex-col lg:gap-1.5">
               {group.items.map(([id, fr, en]) => (
-                <Button
+                <NavItem
                   key={id}
-                  variant={id === current ? "default" : "outline"}
-                  size="sm"
                   role="tab"
-                  aria-selected={id === current}
-                  className="lg:w-full lg:justify-start"
+                  label={L(fr, en)}
+                  state={known[id]}
+                  variant={id === current ? "default" : "outline"}
+                  selected={id === current}
                   onClick={() => onSelect(id)}
-                >
-                  {L(fr, en)}
-                  {known[id] ? <StateDot state={known[id]} /> : null}
-                </Button>
+                />
               ))}
             </div>
           </div>

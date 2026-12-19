@@ -198,17 +198,10 @@ it("reveals the source list immediately after saving an addon", () => {
   expect(screen.getByRole("status")).toHaveTextContent("Seedstrem");
 });
 
-it("ouvre le formulaire AIOSources avec le protocole torrent depuis le parcours des sources", () => {
+it("n'affiche plus les boutons du parcours ni de doublon d'ajout d'indexeur", () => {
   remix("?source=indexeurs");
-  expect(screen.getByRole("link", { name: /My catalog|Mon catalogue/ })).toHaveAttribute(
-    "href",
-    "/remix/indexation",
-  );
-  expect(screen.getByRole("link", { name: /My playback|Ma lecture/ })).toHaveAttribute(
-    "href",
-    "/remix/lecture?view=priorites",
-  );
-  fireEvent.click(screen.getByRole("button", { name: /Add an indexer|Ajouter un indexeur/ }));
-  fireEvent.click(screen.getByRole("menuitem", { name: /AIOSources/ }));
-  expect(screen.getByTestId("add-source")).toHaveTextContent("newznab:torrent-aio");
+  expect(screen.queryByRole("link", { name: /My catalog|Mon catalogue/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /My playback|Ma lecture/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Add an indexer|Ajouter un indexeur/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Add a source|Ajouter une source/ })).toBeTruthy();
 });

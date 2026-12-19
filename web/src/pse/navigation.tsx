@@ -275,11 +275,7 @@ export function visibleRemixViews(
 
 export const CATEGORIES = [
   ["stremio", "Stremio", "Stremio"],
-  [
-    "indexeurs",
-    "Indexeurs · Prowlarr / Jackett / NZBHydra2 / AIOSources",
-    "Indexers · Prowlarr / Jackett / NZBHydra2 / AIOSources",
-  ],
+  ["indexeurs", "Indexeurs", "Indexers"],
   ["usenet", "Fournisseurs Usenet", "Usenet providers"],
   ["debrid", "Debrid", "Debrid"],
   ["torrent", "Clients BitTorrent", "BitTorrent clients"],
@@ -287,7 +283,7 @@ export const CATEGORIES = [
   ["amule", "aMule", "aMule"],
   ["slskd", "Soulseek (slskd)", "Soulseek (slskd)"],
   ["ftp", "FTP / SFTP", "FTP / SFTP"],
-  ["alko", "Alkodiques (API StreamFusion)", "Alkodiques (StreamFusion API)"],
+  ["alko", "Alkodiques", "Alkodiques"],
   ["sfr", "StreamFusion Reborn", "StreamFusion Reborn"],
   ["musique", "Streaming musical", "Music streaming"],
   ["local", "Fichiers locaux", "Local files"],

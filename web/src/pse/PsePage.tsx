@@ -944,7 +944,7 @@ function Control({
       return (
         <Select
           aria-label={label}
-          className="h-9 w-56 text-sm"
+          className="h-9 w-auto min-w-56 max-w-full text-sm sm:max-w-md"
           value={value}
           onChange={(e) => onChange(e.target.value)}
         >
@@ -993,7 +993,7 @@ function Control({
         <Input
           aria-label={label}
           type="password"
-          className="h-9 w-48"
+          className="h-9 w-full min-w-48 text-base sm:w-72 sm:text-base"
           value={value}
           autoComplete="new-password"
           spellCheck={false}
@@ -1009,7 +1009,7 @@ function Control({
               ? "h-9 min-w-0 flex-1 sm:w-96 sm:flex-none"
               : field.kind === "url"
                 ? "h-9 w-full min-w-72"
-                : "h-9 w-48"
+                : "h-9 w-full min-w-48 text-base sm:w-72 sm:text-base"
           }
           placeholder={field.placeholder}
           value={value}

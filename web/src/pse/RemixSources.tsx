@@ -1,9 +1,6 @@
 import { CATEGORIES } from "./navigation";
-import { SourceSteps } from "./SourceSteps";
-import { ActionMenu } from "../components/ActionMenu";
 import { Segmented } from "../components/fields";
 import { SourceNav } from "./sources/SourceNav";
-import { SourcePanel } from "./sources/SourcePanel";
 import type { TabState } from "./sources/StateDot";
 import { ReleaseHealthSection } from "../pages/sources/ReleaseHealthSettings";
 import { AudiobookTTS } from "./AudiobookTTS";
@@ -86,6 +83,17 @@ export function RemixSources({
   // Les ajouts et retraits se font dans des composants d'Ether qui ne préviennent
   // pas la page : les points d'état relisent la configuration à chaque changement
   // d'onglet et toutes les 20 secondes.
+  const top = useRef<HTMLDivElement>(null);
+  const firstCategory = useRef(true);
+  // Un changement de catégorie ramène le haut du contenu à l’écran.
+  useEffect(() => {
+    if (firstCategory.current) {
+      firstCategory.current = false;
+      return;
+    }
+    const el = top.current;
+    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView?.({ block: "start" });
+  }, [category]);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const timer = window.setInterval(() => setTick((t) => t + 1), 20_000);
@@ -176,7 +184,6 @@ export function RemixSources({
           </Button>
         </div>
       </div>
-      <SourceSteps current="sources" compact />
       {providerImport && (
         <ProviderImportDrawer
           open
@@ -187,7 +194,7 @@ export function RemixSources({
           }}
         />
       )}
-      <div className="grid gap-5 lg:grid-cols-[14rem_minmax(0,1fr)] lg:items-start">
+      <div ref={top} className="grid gap-5 lg:grid-cols-[14rem_minmax(0,1fr)] lg:items-start">
         <SourceNav
           groups={GROUPS.map((group) => ({
             fr: group.fr,
@@ -336,36 +343,6 @@ export function RemixSources({
                       { value: "usenet", label: L("Fournisseurs Usenet", "Usenet providers") },
                     ]}
                   />
-                  <ActionMenu
-                    variant="outline"
-                    size="md"
-                    label={L("Ajouter un indexeur", "Add an indexer")}
-                    items={[
-                      {
-                        key: "prowlarr",
-                        label: L("Importer depuis Prowlarr", "Import from Prowlarr"),
-                        onSelect: () => setImporting(true),
-                      },
-                      {
-                        key: "aiosources",
-                        label: L("Ajouter AIOSources", "Add AIOSources"),
-                        onSelect: () =>
-                          pick({ type: "newznab", protocol: "torrent", aioSources: true }),
-                      },
-                      {
-                        key: "jackett",
-                        label: L("Ajouter un tracker Jackett", "Add a Jackett tracker"),
-                        onSelect: () => pick({ type: "newznab", protocol: "torrent" }),
-                      },
-                      {
-                        key: "nzbhydra",
-                        label: L("Ajouter NZBHydra2", "Add NZBHydra2"),
-                        onSelect: () => pick({ type: "newznab", protocol: "usenet" }),
-                      },
-                    ]}
-                  >
-                    {L("Ajouter un indexeur", "Add an indexer")}
-                  </ActionMenu>
                 </div>
                 <IndexerGroups
                   key={protocol ?? "all"}
@@ -383,15 +360,11 @@ export function RemixSources({
               </>
             ) : null}
             {category === "debrid" ? (
-              <SourcePanel title="Debrid">
-                <DebridSources addKind={debridAdd} importVersion={providerVersion} />
-              </SourcePanel>
+              <DebridSources addKind={debridAdd} importVersion={providerVersion} />
             ) : null}
             {category === "usenet" ? (
               <>
-                <SourcePanel title="Usenet">
-                  <UsenetProviders addNonce={usenetAdd} importVersion={providerVersion} />
-                </SourcePanel>
+                <UsenetProviders addNonce={usenetAdd} importVersion={providerVersion} />
                 <CollapsibleBlock
                   title={L("État des publications", "Release health")}
                   open={params.get("section") === "release-health"}
@@ -400,11 +373,7 @@ export function RemixSources({
                 </CollapsibleBlock>
               </>
             ) : null}
-            {category === "iptv" ? (
-              <SourcePanel title="IPTV">
-                <IPTVProviders sourceParam="iptvSource" />
-              </SourcePanel>
-            ) : null}
+            {category === "iptv" ? <IPTVProviders sourceParam="iptvSource" /> : null}
             {category === "torrent" ? torrent : null}
             {category === "amule" ? amule : null}
             {category === "slskd" ? slskd : null}
@@ -415,22 +384,14 @@ export function RemixSources({
             {category === "musique" ? <>{music}</> : null}
             {category === "books" ? (
               <>
-                <SourcePanel title={L("Catalogues", "Catalogues")}>
-                  <AudiobookSourceGuide />
-                </SourcePanel>
-                <SourcePanel title={L("Acquisition", "Acquisition")}>
-                  <BookAcquisition />
-                </SourcePanel>
-                <SourcePanel title={L("Conversion EPUB", "EPUB conversion")}>
-                  <AudiobookTTS settingsOnly />
-                </SourcePanel>
+                <AudiobookSourceGuide />
+                <BookAcquisition />
+                <AudiobookTTS settingsOnly />
               </>
             ) : null}
             {category === "local" ? (
               <>
-                <SourcePanel title={L("Dossiers", "Folders")}>
-                  <LocalMedia />
-                </SourcePanel>
+                <LocalMedia />
                 <CollapsibleBlock
                   id="local-media-health"
                   lazy
