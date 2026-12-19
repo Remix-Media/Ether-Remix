@@ -1269,7 +1269,13 @@ function StatusLine({ feature }: { feature: Feature }) {
       </Badge>,
     );
   if (feature.id === "sfr" && s.import && typeof s.import === "object") {
-    const run = s.import as { state?: string; releases?: number; titles?: number; error?: string };
+    const run = s.import as {
+      state?: string;
+      releases?: number;
+      titles?: number;
+      error?: string;
+      api?: boolean;
+    };
     if (run.state === "running")
       items.push(
         <span key="sfr">
@@ -1282,10 +1288,15 @@ function StatusLine({ feature }: { feature: Feature }) {
     if (run.state === "ok")
       items.push(
         <span key="sfr">
-          {L(
-            `${num(run.releases)} releases importées pour ${num(run.titles)} titres`,
-            `${num(run.releases)} releases imported for ${num(run.titles)} titles`,
-          )}
+          {run.api
+            ? L(
+                `${num(run.titles)} titres suivis, ${num(run.releases)} releases annoncées`,
+                `${num(run.titles)} titles tracked, ${num(run.releases)} releases announced`,
+              )
+            : L(
+                `${num(run.releases)} releases importées pour ${num(run.titles)} titres`,
+                `${num(run.releases)} releases imported for ${num(run.titles)} titles`,
+              )}
         </span>,
       );
     if (run.state === "error")

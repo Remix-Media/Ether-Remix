@@ -24,7 +24,7 @@ const sfrAlkoSQL = `SELECT f.playback_id::text,f.filename,COALESCE(f.filesize,0)
 // SearchSFRAlko reads only verified files. It never reads torrent_items or
 // asks a debrid service to discover cache availability.
 func SearchSFRAlko(ctx context.Context, cfg SFRSettings, req core.SearchRequest) ([]core.Release, error) {
-	if !cfg.Enabled || req.IDs.TMDB <= 0 {
+	if !cfg.Enabled || cfg.API || req.IDs.TMDB <= 0 { // l'API des torrents ne sert pas les Alkodiques
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)

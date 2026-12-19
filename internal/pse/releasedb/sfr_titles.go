@@ -1,0 +1,162 @@
+package releasedb
+
+import (
+	"context"
+	"strings"
+
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/store"
+)
+
+// Résumés par titre fournis par une source qui ne copie pas ses releases
+// (StreamFusion par son API). Une ligne par titre et par source : de quoi
+// décider de la visibilité d'un titre (filtre français, catalogue lisible)
+// sans état par release. La lecture, elle, interroge la source en direct.
+
+func init() {
+	store.Register("pse_releases", 15, `
+CREATE TABLE pse_source_titles(
+  title_key INTEGER NOT NULL,
+  source_id TEXT NOT NULL,
+  releases INTEGER NOT NULL DEFAULT 0,
+  fr INTEGER NOT NULL DEFAULT 0,
+  multi INTEGER NOT NULL DEFAULT 0,
+  vostfr INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(title_key, source_id)
+) WITHOUT ROWID;
+`)
+}
+
+// SourceTitle résume ce qu'une source annonce pour un titre.
+type SourceTitle struct {
+	Key                         core.RatingKey
+	Releases, FR, Multi, VOSTFR int
+}
+
+// ReplaceSourceTitles aligne les résumés d'une source sur rows : ajoute,
+// met à jour et retire seulement ce qui diffère, sans toucher aux autres
+// sources. Renvoie le nombre de lignes écrites ou retirées.
+func (s *Store) ReplaceSourceTitles(ctx context.Context, source string, rows []SourceTitle) (int, error) {
+	old := map[core.RatingKey]SourceTitle{}
+	cur, err := s.db.QueryContext(ctx, `SELECT title_key,releases,fr,multi,vostfr FROM pse_source_titles WHERE source_id=?`, source)
+	if err != nil {
+		return 0, err
+	}
+	for cur.Next() {
+		var t SourceTitle
+		var k int64
+		if err := cur.Scan(&k, &t.Releases, &t.FR, &t.Multi, &t.VOSTFR); err != nil {
+			cur.Close()
+			return 0, err
+		}
+		t.Key = core.RatingKey(k)
+		old[t.Key] = t
+	}
+	cur.Close()
+	if err := cur.Err(); err != nil {
+		return 0, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	n := 0
+	for _, t := range rows {
+		if o, ok := old[t.Key]; ok {
+			delete(old, t.Key)
+			if o == t {
+				continue
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO pse_source_titles(title_key,source_id,releases,fr,multi,vostfr) VALUES(?,?,?,?,?,?)
+ON CONFLICT(title_key,source_id) DO UPDATE SET releases=excluded.releases,fr=excluded.fr,multi=excluded.multi,vostfr=excluded.vostfr`,
+			int64(t.Key), source, t.Releases, t.FR, t.Multi, t.VOSTFR); err != nil {
+			return 0, err
+		}
+		n++
+	}
+	for k := range old {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM pse_source_titles WHERE title_key=? AND source_id=?`, int64(k), source); err != nil {
+			return 0, err
+		}
+		n++
+	}
+	return n, tx.Commit()
+}
+
+// ClearSourceTitles retire tous les résumés d'une source.
+func (s *Store) ClearSourceTitles(ctx context.Context, source string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM pse_source_titles WHERE source_id=?`, source)
+	return err
+}
+
+// CountSourceTitles compte les titres résumés pour une source.
+func (s *Store) CountSourceTitles(ctx context.Context, source string) (n int, releases int, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(releases),0) FROM pse_source_titles WHERE source_id=?`, source).Scan(&n, &releases)
+	return
+}
+
+// sourceTitleColumns traduit des étiquettes de langue en colonnes du
+// résumé. ok est faux dès qu'une étiquette ne s'exprime pas (VFQ, VFF,
+// anglais…) : le résumé ne peut alors pas répondre et ne compte pas.
+func sourceTitleColumns(langs []string) (cols []string, ok bool) {
+	seen := map[string]bool{}
+	for _, l := range langs {
+		var c string
+		switch strings.ToLower(strings.TrimSpace(l)) {
+		case "french", "fr", "vf":
+			c = "fr"
+		case "multi":
+			c = "multi"
+		case "vostfr", "subfrench":
+			c = "vostfr"
+		default:
+			return nil, false
+		}
+		if !seen[c] {
+			seen[c] = true
+			cols = append(cols, c)
+		}
+	}
+	return cols, len(cols) > 0
+}
+
+// SourceTitlesLangSQL renvoie la condition « une source résumée annonce une
+// release dans une de ces langues pour ce titre ». Vide si une langue ne
+// s'exprime pas dans le résumé.
+func SourceTitlesLangSQL(keyCol string, langs []string) string {
+	cols, ok := sourceTitleColumns(langs)
+	if !ok {
+		return ""
+	}
+	var or []string
+	for _, c := range cols {
+		or = append(or, "st."+c+">0")
+	}
+	return "EXISTS (SELECT 1 FROM pse_source_titles st WHERE st.title_key=" + keyCol + " AND (" + strings.Join(or, " OR ") + "))"
+}
+
+// sourceTitlesPlayableSQL : un titre est lisible quand une source résumée
+// annonce au moins min releases respectant la langue du filtre. Les
+// critères que le résumé ne connaît pas (résolution, codec, cache) le
+// rendent muet.
+func sourceTitlesPlayableSQL(keyCol string, f Filter, min int) (string, []any) {
+	if f.MinHeight > 0 || f.MaxHeight > 0 || len(f.VideoCodecs) > 0 || f.CachedOnly {
+		return "", nil
+	}
+	if len(f.Languages) == 0 {
+		return keyCol + " IN (SELECT st.title_key FROM pse_source_titles st WHERE st.releases>=?)", []any{min}
+	}
+	cols, ok := sourceTitleColumns(f.Languages)
+	if !ok {
+		return "", nil
+	}
+	// Un même hash peut compter dans plusieurs langues : on prend le plus
+	// grand compte, jamais la somme.
+	best := cols[0]
+	if len(cols) > 1 {
+		best = "MAX(" + strings.Join(cols, ",") + ")"
+	}
+	return keyCol + " IN (SELECT st.title_key FROM pse_source_titles st WHERE " + best + ">=?)", []any{min}
+}

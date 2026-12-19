@@ -280,8 +280,8 @@ export const discoveryOptions: {
     id: "sfr",
     label: ["StreamFusion Reborn", "StreamFusion Reborn"],
     help: [
-      "Import des références d’une base StreamFusion existante ; configurer le chemin et les sources de lecture.",
-      "Import references from an existing StreamFusion database; configure its path and playback sources.",
+      "Lecture en direct de l’API des torrents d’un StreamFusion existant ; configurer son adresse et sa clé.",
+      "Live reading of an existing StreamFusion torrents API; configure its address and key.",
     ],
     href: "/remix/sources?source=stremio#pse-sfr",
   },

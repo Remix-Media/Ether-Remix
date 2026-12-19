@@ -162,6 +162,9 @@ func (s Settings) SQL(keyCol, typeCol string, kind core.MediaType, nowTS int64, 
 			args = append(args, "%,"+l+",%")
 		}
 		ors = append(ors, "EXISTS (SELECT 1 FROM pse_releases fr WHERE fr.title_key="+keyCol+" AND ("+strings.Join(likes, " OR ")+"))")
+		if sum := releasedb.SourceTitlesLangSQL(keyCol, s.Releases); sum != "" {
+			ors = append(ors, sum)
+		}
 	}
 	// Exceptions de langue (concerts, sélection en VOSTFR…), seulement dans
 	// leur bibliothèque ou leur collection.
