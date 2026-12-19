@@ -32,6 +32,7 @@ const GROUPS = [
     ids: [
       "stremio",
       "alko",
+      "sfr",
       "debrid",
       "usenet",
       "indexeurs",
@@ -58,6 +59,7 @@ export function RemixSources({
   xdcc,
   ftp,
   alko,
+  sfr,
 }: {
   simple?: boolean;
   music: ReactNode;
@@ -68,6 +70,7 @@ export function RemixSources({
   xdcc?: ReactNode;
   ftp?: ReactNode;
   alko?: ReactNode;
+  sfr?: ReactNode;
 }) {
   const app = useAppOptional();
   const [providerImport, setProviderImport] = useState(false);
@@ -392,6 +395,7 @@ export function RemixSources({
         {category === "xdcc" ? xdcc : null}
         {category === "ftp" ? ftp : null}
         {category === "alko" ? alko : null}
+        {category === "sfr" ? sfr : null}
         {category === "musique" ? <>{music}</> : null}
         {category === "books" ? (
           <>

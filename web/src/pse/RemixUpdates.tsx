@@ -74,8 +74,8 @@ export const REMIX_UPDATES = [
     ],
     items: [
       [
-        "Dans Sources > Stremio > StreamFusion Reborn, renseignez l’adresse de l’API des torrents (StreamFusion 1.15.6 ou plus) et sa clé de lecture. Remix interroge StreamFusion au moment de lire, sans plafond de 200 résultats, et ne copie plus son catalogue. Les trackers privés et les torrents de provenance inconnue restent des options désactivées par défaut. L’ancienne lecture PostgreSQL est obsolète.",
-        "In Sources > Stremio > StreamFusion Reborn, enter the torrents API address (StreamFusion 1.15.6 or later) and its read key. Remix queries StreamFusion when you play, with no 200-result cap, and no longer copies its catalogue. Private trackers and torrents of unknown origin stay off by default. The old PostgreSQL reading is obsolete.",
+        "Dans Sources > StreamFusion Reborn, renseignez l’adresse de l’API des torrents (StreamFusion 1.15.6 ou plus) et sa clé de lecture. Remix interroge StreamFusion au moment de lire, sans plafond de 200 résultats, et ne copie plus son catalogue. Les trackers privés et les torrents de provenance inconnue restent des options désactivées par défaut. L’ancienne lecture PostgreSQL est obsolète.",
+        "In Sources > StreamFusion Reborn, enter the torrents API address (StreamFusion 1.15.6 or later) and its read key. Remix queries StreamFusion when you play, with no 200-result cap, and no longer copies its catalogue. Private trackers and torrents of unknown origin stay off by default. The old PostgreSQL reading is obsolete.",
       ],
     ],
   },

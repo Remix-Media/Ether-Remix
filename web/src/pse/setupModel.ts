@@ -283,7 +283,7 @@ export const discoveryOptions: {
       "Lecture en direct de l’API des torrents d’un StreamFusion existant ; configurer son adresse et sa clé.",
       "Live reading of an existing StreamFusion torrents API; configure its address and key.",
     ],
-    href: "/remix/sources?source=stremio#pse-sfr",
+    href: "/remix/sources?source=sfr",
   },
   {
     id: "music-playlists",

@@ -293,6 +293,7 @@ it("la page Sources du mode simple masque les catégories réservées aux expert
   ).toEqual([
     "Stremio",
     "Alkodiques (API StreamFusion)",
+    "StreamFusion Reborn",
     "Debrid",
     "Fournisseurs Usenet",
     "Streaming musical",

@@ -1,13 +1,13 @@
 # StreamFusion Reborn auto-hébergé
 
-Option de **Sources → Stremio**. Elle relie Remix à votre propre [StreamFusion Reborn](https://projetssd.github.io/ssdv2_docs/stream-fusion-reborn/installation/docker-compose-simple/#docker-compose-complet) : détection VF des listes et source de recherche directe par film, saison et épisode dans le gestionnaire d’indexeurs de Remix. Les autres sources restent disponibles et les candidats passent par les vérifications habituelles de lecture. Aide : [Discord](https://discord.gg/B6GuEWxH4t).
+Option de **Sources → StreamFusion Reborn**. Elle relie Remix à votre propre [StreamFusion Reborn](https://projetssd.github.io/ssdv2_docs/stream-fusion-reborn/installation/docker-compose-simple/#docker-compose-complet) : détection VF des listes et source de recherche directe par film, saison et épisode dans le gestionnaire d’indexeurs de Remix. Les autres sources restent disponibles et les candidats passent par les vérifications habituelles de lecture. Aide : [Discord](https://discord.gg/B6GuEWxH4t).
 
 ## Recommandé : l'API des torrents (StreamFusion 1.15.6 ou plus récent)
 
 Remix interroge StreamFusion par son API au moment de lire, sans copier son catalogue et sans accès à sa base PostgreSQL.
 
 1. Dans l'administration de StreamFusion (**Clés API → Lecture des torrents**), activez l'API, choisissez les langues, enregistrez et copiez la clé dédiée. Cochez les accès aux trackers privés ou aux torrents de provenance inconnue seulement si vous les voulez.
-2. Dans Remix (**Sources → Stremio → StreamFusion Reborn**), activez la source, renseignez l'adresse de l'API avec son préfixe, par exemple `http://stream-fusion:8080/api/torrents/v1` (nom du service à adapter, réseau Docker privé partagé, HTTPS pour un accès distant), puis la clé. La clé n'est jamais réaffichée ni écrite dans les journaux.
+2. Dans Remix (**Sources → StreamFusion Reborn**), activez la source, renseignez l'adresse de l'API avec son préfixe, par exemple `http://stream-fusion:8080/api/torrents/v1` (nom du service à adapter, réseau Docker privé partagé, HTTPS pour un accès distant), puis la clé. La clé n'est jamais réaffichée ni écrite dans les journaux.
 3. Options : « Inclure les trackers privés » et « Inclure les torrents de provenance inconnue » (désactivées par défaut ; chacune exige l'autorisation côté StreamFusion, sinon Remix se limite aux torrents publics).
 
 Fonctionnement :

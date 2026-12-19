@@ -432,9 +432,9 @@ function PseSettings() {
               xdcc={current.features.filter((f) => f.id === "xdcc").map((f) => renderFeature(f))}
               ftp={current.features.filter((f) => f.id === "ftp").map((f) => renderFeature(f))}
               alko={current.features.filter((f) => f.id === "alko").map((f) => renderFeature(f))}
+              sfr={current.features.filter((f) => f.id === "sfr").map((f) => renderFeature(f))}
               stremio={
                 <>
-                  {current.features.filter((f) => f.id === "sfr").map((f) => renderFeature(f))}
                   <CollapsibleBlock title="SeerrCatalog" id="seerrcatalog-integration">
                     <div className="space-y-4 p-4">
                       <a
@@ -829,19 +829,21 @@ function FeatureSection({
     );
   if (feature.id === "sfr")
     return (
-      <CollapsibleBlock id="pse-sfr" title={T(feature.title)} description={T(feature.description)}>
-        <StatusLine feature={feature} />
-        {basic.map(row)}
-        <SfrHelp />
-        {advanced.length ? (
-          <details className="border-t border-border">
-            <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium text-fg-muted hover:text-fg">
-              {L("Options avancées", "Advanced options")} ({advanced.length})
-            </summary>
-            {advanced.map(row)}
-          </details>
-        ) : null}
-      </CollapsibleBlock>
+      <div id="pse-sfr">
+        <SettingsSection title={T(feature.title)} description={T(feature.description)}>
+          <StatusLine feature={feature} />
+          {basic.map(row)}
+          <SfrHelp />
+          {advanced.length ? (
+            <details className="border-t border-border">
+              <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium text-fg-muted hover:text-fg">
+                {L("Options avancées", "Advanced options")} ({advanced.length})
+              </summary>
+              {advanced.map(row)}
+            </details>
+          ) : null}
+        </SettingsSection>
+      </div>
     );
   return (
     <div id={`pse-${feature.id}`}>
