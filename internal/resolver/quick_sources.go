@@ -158,8 +158,12 @@ func quickReleaseAllowed(source string, r core.Release) bool {
 		return strings.HasPrefix(r.ID, "sfr-alko:") && core.IsVerifiedFile(r) && r.InfoHash == "" && r.MagnetURL == ""
 	case "usenet":
 		return r.Protocol == core.ProtocolUsenet
-	case "torrent", "debrid":
+	case "debrid":
 		return r.Protocol == core.ProtocolTorrent
+	case "torrent":
+		// Magnet sans tracker, torrents privés non signalés : StreamFusion ne sert
+		// que par debrid, jamais par le client BitTorrent natif.
+		return r.Protocol == core.ProtocolTorrent && r.IndexerID != core.SFRSearchIndexerID // PSE-HOOK: StreamFusion jamais par le client torrent natif — voir docs/pse/FORK.fr.md
 	case "seedstrem":
 		return r.Protocol == core.ProtocolHTTP && r.StreamURL != "" && r.StreamDebrid == ""
 	case "addons":

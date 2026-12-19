@@ -9,7 +9,7 @@ Dans **Remix → Lecture → Priorités**, activez **Configuration rapide**, dé
 | StreamFusion Reborn — Alkodiques uniquement | Source [Alkodiques (API StreamFusion)](ALKODIQUES.fr.md) ou, à défaut, base PostgreSQL dans Sources → StreamFusion Reborn, et compte AllDebrid actif. Uniquement les fichiers `sfr-alko:` vérifiés, jamais les torrents ordinaires, magnets ou recherches de cache. |
 | Usenet | Fournisseurs NNTP et indexeurs Usenet activés. |
 | BitTorrent — client distant Ether-Remix | Client torrent natif et indexeurs BitTorrent. Le dossier partagé, les correspondances de chemins, quotas et limites de téléchargement restent nécessaires. |
-| Torrents via débrideur | Débrideur et indexeurs BitTorrent activés. |
+| Torrents via débrideur | Débrideur et indexeurs BitTorrent activés ; la recherche StreamFusion Reborn par son API y est aussi interrogée (jamais par le client BitTorrent natif : ses magnets n’ont pas de tracker). |
 | Addons Stremio | Addons activés hors instance Seedstrem réservée. |
 | BitTorrent — Seedstrem | Choisir explicitement l’instance déjà installée parmi les addons Stremio. Les liens de lecture restent HTTP et utilisent le client distant de Seedstrem. |
 

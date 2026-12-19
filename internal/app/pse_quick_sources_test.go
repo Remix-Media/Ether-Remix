@@ -21,6 +21,13 @@ func TestQuickSourceInventory(t *testing.T) {
 				got = append(got, ix.ID)
 			}
 		}
+		if source == "torrent" || source == "debrid" {
+			want = sfrSearchID + "," + want // StreamFusion est aussi cherché par ces étages
+			if len(got) != 2 || got[0]+","+got[1] != want {
+				t.Fatalf("%s: %v", source, got)
+			}
+			continue
+		}
 		if len(got) != 1 || got[0] != want {
 			t.Fatalf("%s: %v", source, got)
 		}
