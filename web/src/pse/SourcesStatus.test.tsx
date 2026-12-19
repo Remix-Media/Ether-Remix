@@ -92,3 +92,15 @@ it("shows no SeerrCatalog badge without a status", async () => {
   const title = await screen.findByRole("heading", { name: /SeerrCatalog/ });
   expect(within(title).queryByText(/^(On|Off)$/)).toBeNull();
 });
+
+it("re-reads the configuration when the category changes", async () => {
+  mount({ debrid: { providers: [] } }, []);
+  const xdcc = await tab(/XDCC/);
+  const debrid = await tab(/Debrid/);
+  expect(within(debrid).queryByText("active")).toBeNull();
+  vi.spyOn(api, "getConfig").mockResolvedValue({
+    debrid: { providers: [{ id: "d", enabled: true }] },
+  } as unknown as EtherConfig);
+  xdcc.click();
+  expect(await within(await tab(/Debrid/)).findByText("active")).toBeTruthy();
+});

@@ -11,7 +11,7 @@ import { CollapsibleSections, CollapsibleBlock } from "../components/Collapsible
 import { AddSourceGallery, type GalleryChoice } from "../pages/sources/cards";
 import type { DebridKind } from "../lib/types";
 import { Button } from "@braedonsaunders/appkit-ui";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useSearchParams } from "react-router-dom";
@@ -98,10 +98,18 @@ export function RemixSources({
   const [providerImport, setProviderImport] = useState(false);
   const [providerVersion, setProviderVersion] = useState(0);
   const [version, setVersion] = useState(0);
-  const config = useAsync(() => api.getConfig(), [providerVersion, version]).data;
   const [params, setParams] = useSearchParams();
   const raw = params.get("source");
   const category = CATEGORIES.find(([id]) => id === raw)?.[0] ?? "stremio";
+  // Les ajouts et retraits se font dans des composants d'Ether qui ne préviennent
+  // pas la page : les points d'état relisent la configuration à chaque changement
+  // d'onglet et toutes les 20 secondes.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((t) => t + 1), 20_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const config = useAsync(() => api.getConfig(), [providerVersion, version, category, tick]).data;
   const protocol = params.get("protocol");
   const [add, setAdd] = useState<{
     nonce: number;
