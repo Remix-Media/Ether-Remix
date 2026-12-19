@@ -24,7 +24,7 @@ En rouvrant la configuration, la carte reste proposée et les valeurs enregistr�
 Réglage manuel, hors assistant :
 
 1. Dans l'administration de StreamFusion, ouvrez `/admin/api-keys#alko` : elle affiche l'**adresse interne** conseillée (`http://stream-fusion:8080`) et la **clé de lecture**, consultable à tout moment. La clé change si `SECRET_API_KEY` change : il faut alors la recopier.
-2. Remix et StreamFusion doivent partager un réseau Docker (voir [STREAMFUSION.fr.md](STREAMFUSION.fr.md), étape 2). L'adresse peut être privée : Remix ne la fait pas passer par le filtre des adresses publiques.
+2. Remix et StreamFusion doivent partager un réseau Docker (voir [STREAMFUSION.fr.md](STREAMFUSION.fr.md#adapter-le-compose), étape 2). L'adresse peut être privée : Remix ne la fait pas passer par le filtre des adresses publiques.
 3. Dans **Ether-Remix → Sources → Alkodiques (API StreamFusion)**, renseignez l'adresse et la clé, enregistrez, puis **Tester la connexion**. Activez la source.
 
 | Réglage | Défaut | Rôle |

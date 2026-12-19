@@ -1,6 +1,6 @@
 # StreamFusion Reborn auto-hébergé
 
-Option de **Sources → Stremio**. Elle met à jour le catalogue et la détection VF de Remix depuis votre propre base [StreamFusion Reborn](https://projetssd.github.io/ssdv2_docs/stream-fusion-reborn/installation/docker-compose-simple/#docker-compose-complet), en lecture seule. Elle ajoute aussi une source de recherche directe par film, saison et épisode dans le gestionnaire d’indexeurs de Remix. Les autres sources restent disponibles et les candidats passent par les vérifications habituelles de lecture. Aide : [Discord](https://discord.gg/B6GuEWxH4t).
+Option de **Sources → Stremio**. Elle relie Remix à votre propre [StreamFusion Reborn](https://projetssd.github.io/ssdv2_docs/stream-fusion-reborn/installation/docker-compose-simple/#docker-compose-complet) : détection VF des listes et source de recherche directe par film, saison et épisode dans le gestionnaire d’indexeurs de Remix. Les autres sources restent disponibles et les candidats passent par les vérifications habituelles de lecture. Aide : [Discord](https://discord.gg/B6GuEWxH4t).
 
 ## Recommandé : l'API des torrents (StreamFusion 1.15.6 ou plus récent)
 
