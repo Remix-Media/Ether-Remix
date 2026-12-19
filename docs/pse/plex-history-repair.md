@@ -2,7 +2,7 @@
 
 Cet outil s’adresse au propriétaire de Remix après un ancien import partagé entre plusieurs comptes ([#327](https://github.com/Remix-Media/Ether-Remix/issues/327)). La mise à jour ajoute une table de sauvegarde et des index. Elle ne modifie aucun visionnage existant.
 
-1. Conservez une sauvegarde indépendante de la base. Gardez le serveur Plex source accessible et le compte propriétaire associé. Dans la fiche de synchronisation du spectateur concerné, désactivez les deux sens et enregistrez. **Ne supprimez pas l’association.** Laissez le service global actif.
+1. Conservez une sauvegarde indépendante de la base. Gardez le serveur Plex source accessible et le compte propriétaire associé. Dans la fiche de synchronisation du spectateur concerné, désactivez les deux sens et enregistrez. **Ne supprimez pas l’association.** Laissez le service global actif. Mettez en pause les associations de ce spectateur sur tous les serveurs Plex. Évitez les lectures et changements de statut pendant cette pause. À la réactivation, les envois reprennent à l’heure courante et les imports remontent seulement cinq minutes en arrière. Vérifiez séparément toute modification intervenue pendant la pause.
 2. Rouvrez cette fiche et choisissez "Réparer l’historique Plex", puis "Prévisualiser". Vérifiez le nom du spectateur, chaque film ou épisode et sa date avec la personne. Rien n’est coché. Une lecture peut manquer dans Plex après une purge, un changement de bibliothèque ou un marquage manuel.
 3. Cochez uniquement les erreurs certaines, au maximum 100 à la fois. Saisissez l’identifiant du spectateur et choisissez "Sauvegarder et retirer". Remix relit Plex et vérifie chaque ligne sélectionnée. Si une vérification ou une sauvegarde échoue, tout le lot est annulé.
 4. Vérifiez le statut des titres et la rubrique "Reprendre" après actualisation. Pour annuler, utilisez "Sauvegardes", sélectionnez les titres à restaurer et confirmez à nouveau. Réactivez ensuite les directions souhaitées et répétez séparément pour chaque spectateur.
@@ -15,7 +15,7 @@ Le retrait corrige la lecture locale, ses compteurs et le statut vu. Il n’envo
 
 ## English
 
-Only the Remix owner can repair a viewer’s imports. Keep an independent database backup, the source Plex server online, global sync enabled and the owner mapped. Set the affected viewer’s sync direction to Off, save and reopen the panel. **Keep the mapping.**
+Only the Remix owner can repair a viewer’s imports. Keep an independent database backup, the source Plex server online, global sync enabled and the owner mapped. Set the affected viewer’s sync direction to Off, save and reopen the panel. **Keep the mapping.** Pause this viewer’s mappings on every Plex server. Avoid playback or status changes while paused. On resumption, outgoing sync starts at the current time and incoming sync only looks back five minutes. Review any changes made during the pause separately.
 
 Open "Repair Plex history" and choose "Preview". Only a single dated import still marked watched, matching an owner play in Remix at the exact same time and absent from the viewer’s Plex history by item ID, qualifies. Multiple plays, active resume points and items tracked on several servers are excluded. Inaccessible history, inconsistent pagination or more than 100,000 events block comparison. An empty preview cannot guarantee a clean history.
 

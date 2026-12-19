@@ -71,16 +71,34 @@ const repairBackups = `SELECT b.rating_key,b.history_id,w.version,b.pms_key,b.vi
  AND NOT EXISTS(SELECT 1 FROM state_history x WHERE x.user_id=b.user_id AND x.rating_key=b.rating_key)
  ORDER BY b.saved_at DESC,b.history_id`
 
-func repairRows(ctx context.Context, db repairDB, server, account, user int64, restore bool, seen map[int64]bool) ([]RepairItem, error) {
-	var uid int64
-	var direction, owner int
-	var lease int64
-	err := db.QueryRowContext(ctx, "SELECT user_id,direction,owner,lease FROM plexwatch_pms_viewer WHERE server_id=? AND account_id=?", server, account).Scan(&uid, &direction, &owner, &lease)
-	if err != nil || uid != user || user <= 0 || owner != 0 {
-		return nil, ErrRepairChanged
+// A restored watched flag is shared by all mappings of this viewer. No
+// other server may be polling it while the repair changes updated_at.
+func (s *Servers) repairMapping(ctx context.Context, db repairDB, server, account, user int64) (int64, error) {
+	var uid, lease int64
+	var owner int
+	err := db.QueryRowContext(ctx, "SELECT user_id,owner,lease FROM plexwatch_pms_viewer WHERE server_id=? AND account_id=?", server, account).Scan(&uid, &owner, &lease)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrRepairChanged
 	}
-	if direction != 0 || lease != 0 {
-		return nil, ErrRepairBusy
+	if err != nil {
+		return 0, err
+	}
+	if uid != user || user <= 0 || owner != 0 {
+		return 0, ErrRepairChanged
+	}
+	var active int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM plexwatch_pms_viewer WHERE user_id=? AND (direction<>0 OR lease>?)", user, s.now().UnixNano()).Scan(&active); err != nil {
+		return 0, err
+	}
+	if active != 0 {
+		return 0, ErrRepairBusy
+	}
+	return lease, nil
+}
+
+func (s *Servers) repairRows(ctx context.Context, db repairDB, server, account, user int64, restore bool, seen map[int64]bool) ([]RepairItem, error) {
+	if _, err := s.repairMapping(ctx, db, server, account, user); err != nil {
+		return nil, err
 	}
 	query, args := repairCandidates, []any{server, user}
 	if restore {
@@ -138,12 +156,25 @@ func (p *pmsPair) repairHistoryPage(ctx context.Context, start int) ([]pmsMetada
 
 // Read every page again on confirmation, outside the write transaction.
 func (s *Servers) repairSeen(ctx context.Context, server, account, user int64) (map[int64]bool, error) {
-	p, err := s.loadPair(ctx, server, account, 0)
-	if err != nil || p.userID != user || p.owner || p.direction != 0 {
-		return nil, ErrRepairBusy
+	lease, err := s.repairMapping(ctx, s.db, server, account, user)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.loadPair(ctx, server, account, lease)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrRepairChanged
+	}
+	if err != nil {
+		return nil, err
+	}
+	if p.userID != user || p.owner || p.direction != 0 {
+		return nil, ErrRepairChanged
 	}
 	machine, _, err := p.client.identity(ctx, p.serverToken)
-	if err != nil || machine != p.machineID {
+	if err != nil {
+		return nil, err
+	}
+	if machine != p.machineID {
 		return nil, ErrRepairChanged
 	}
 	accounts, err := p.client.accounts(ctx, p.serverToken)
@@ -205,7 +236,7 @@ func (s *Servers) RepairHistory(ctx context.Context, server, account int64, r Re
 		}
 	}
 	if !apply {
-		items, err := repairRows(ctx, s.db, server, account, r.User, restore, seen)
+		items, err := s.repairRows(ctx, s.db, server, account, r.User, restore, seen)
 		if err != nil {
 			return nil, err
 		}
@@ -215,11 +246,12 @@ func (s *Servers) RepairHistory(ctx context.Context, server, account int64, r Re
 		return items, nil
 	}
 	err = s.state.RepairImportedHistory(ctx, r.User, restore, func(tx *sql.Tx) ([]core.RatingKey, error) {
-		// Lock the mapping against resumption or reassignment.
-		if err := repairOne(ctx, tx, "UPDATE plexwatch_pms_viewer SET lease=0 WHERE server_id=? AND account_id=? AND user_id=? AND lease=0 AND direction=0", server, account, r.User); err != nil {
+		// Lock all paused mappings. The worker also considers a lease expired
+		// when its timestamp is no later than the current clock.
+		if _, err := tx.ExecContext(ctx, "UPDATE plexwatch_pms_viewer SET lease=0 WHERE user_id=? AND lease<=? AND direction=0", r.User, s.now().UnixNano()); err != nil {
 			return nil, err
 		}
-		items, err := repairRows(ctx, tx, server, account, r.User, restore, seen)
+		items, err := s.repairRows(ctx, tx, server, account, r.User, restore, seen)
 		if err != nil {
 			return nil, err
 		}

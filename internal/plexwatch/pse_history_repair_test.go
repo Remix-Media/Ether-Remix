@@ -160,3 +160,41 @@ func TestRepairReadsAllPagesAndFailsClosed(t *testing.T) {
 		t.Fatal("accepted unavailable history")
 	}
 }
+
+func TestRepairExpiredLeaseAndOtherServer(t *testing.T) {
+	h, _, id := repairFixture(t)
+	run := func(action string, ids ...string) ([]RepairItem, error) {
+		return h.svc.RepairHistory(h.ctx, id, 2, RepairRequest{User: 8, Action: action, Confirm: "8", Selected: ids})
+	}
+	if _, err := h.svc.db.Exec("UPDATE plexwatch_pms_viewer SET lease=? WHERE user_id=8", h.clock.Now().Add(time.Minute).UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("preview"); err != ErrRepairBusy {
+		t.Fatal(err)
+	}
+	h.clock.Add(2 * time.Minute)
+	items, err := run("preview")
+	if err != nil || len(items) != 3 {
+		t.Fatal(items, err)
+	}
+	if _, err = run("apply", items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	backups, err := run("backups")
+	if err != nil || len(backups) != 1 {
+		t.Fatal(backups, err)
+	}
+	_, other := h.server("other", 200, 0)
+	if _, err = h.svc.db.Exec("INSERT INTO plexwatch_pms_viewer(server_id,account_id,user_id,direction) VALUES(?,2,8,1)", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = run("restore", backups[0].ID); err != ErrRepairBusy {
+		t.Fatal(err)
+	}
+	if _, err = h.svc.db.Exec("UPDATE plexwatch_pms_viewer SET direction=0 WHERE server_id=?", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = run("restore", backups[0].ID); err != nil {
+		t.Fatal(err)
+	}
+}

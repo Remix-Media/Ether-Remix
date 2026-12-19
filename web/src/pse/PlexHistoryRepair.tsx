@@ -54,8 +54,8 @@ export function PlexHistoryRepair({ server, account, user, name, paused }: Props
           ? l("Accès réservé au propriétaire.", "Owner access required.")
           : code === "sync_active"
             ? l(
-                "Attendez la fin de la synchronisation et vérifiez l’association.",
-                "Wait for sync to finish and check the mapping.",
+                "Désactivez la synchronisation de ce spectateur sur tous les serveurs Plex et attendez la fin du cycle.",
+                "Pause this viewer on all Plex servers and wait for sync to finish.",
               )
             : l(
                 "Vérifiez le serveur Plex, l’association et les sauvegardes, puis relancez l’aperçu. Une lecture a pu changer.",
@@ -75,8 +75,8 @@ export function PlexHistoryRepair({ server, account, user, name, paused }: Props
         {!paused ? (
           <p>
             {l(
-              "Désactivez les deux sens de synchronisation, enregistrez puis rouvrez cette fiche. Conservez l’association.",
-              "Set sync direction to Off, save and reopen this panel. Keep the mapping.",
+              "Désactivez les deux sens de synchronisation, enregistrez puis rouvrez cette fiche. Conservez l’association. Évitez toute lecture pendant la pause, elle pourrait ne pas être synchronisée.",
+              "Set sync direction to Off, save and reopen this panel. Keep the mapping. Avoid playback during the pause as it may not sync.",
             )}
           </p>
         ) : (
