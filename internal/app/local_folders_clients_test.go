@@ -307,7 +307,12 @@ func writeTimedFixtureFile(t *testing.T, root, rel string, data []byte, mtime ti
 	if err := os.Chtimes(full, mtime, mtime); err != nil {
 		t.Fatal(err)
 	}
-	return full
+	// Scan probes use the resolved filesystem path (including macOS /var aliases).
+	resolved, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
 }
 
 func makeTinyMP4Bytes(t *testing.T, ffmpegPath string) []byte {
@@ -716,6 +721,14 @@ func TestLocalFoldersClientsEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := runner.ScanRoot(ctx, strconv.FormatInt(arrLocalRoot.ID, 10)); err != nil {
+		t.Fatal(err)
+	}
+	// Arr files acquire their stored stream details through playback preparation.
+	arrFiles, err := svc.ListFilesInDir(ctx, arrLocalRoot.ID, "Inception (2010)")
+	if err != nil || len(arrFiles) != 1 {
+		t.Fatalf("Arr fixture files: %v, %v", arrFiles, err)
+	}
+	if err := runner.EnsureProbed(ctx, arrFiles[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	ingestProbeAllowed.Store(false)

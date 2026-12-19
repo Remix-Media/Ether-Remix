@@ -108,7 +108,9 @@ type Cache struct {
 	policy             Policy
 	metrics            Metrics
 
-	saveMu sync.Mutex // serialises pins.json writes
+	saveMu     sync.Mutex // serialises pins.json writes
+	pinLogMu   sync.Mutex
+	lastPinLog time.Time
 
 	// pinNote asks the writer to publish the current pin set. The play path
 	// updates memory and returns; the file catches up, and Close publishes
@@ -117,6 +119,7 @@ type Cache struct {
 	pinStop chan struct{}
 	pinDone chan struct{}
 	pinOnce sync.Once
+	pinErr  error // final flush result, published by pinOnce
 
 	// Background eviction worker: signaled non-blockingly by Put when usage
 	// reaches the high watermark (or exceeds the hard cap / floor).
@@ -569,9 +572,10 @@ func (c *Cache) PutParts(releaseID string, segment int, head, data []byte) error
 	return nil
 }
 
-// Pin protects every segment of a release from eviction while it has at
-// least one pin reason. Pins are persisted to pins.json. If persisting fails
-// the pin still applies in memory and the error is returned.
+// Pin protects every segment of a release while at least one pin applies.
+// For a local cache, success means the pin is active in memory. The manifest
+// is saved asynchronously, and Close reports the result of the final save.
+// Shared SQLite playback pins are active locally before their database write.
 func (c *Cache) Pin(releaseID string, reason string) error {
 	if c.passThrough {
 		return nil
@@ -606,7 +610,11 @@ func (c *Cache) Pin(releaseID string, reason string) error {
 
 // Unpin removes one pin reason. When the last reason goes the release becomes
 // evictable again and the cache is evicted down to budget immediately.
-func (c *Cache) Unpin(releaseID string, reason string) error {
+func (c *Cache) Unpin(releaseID, reason string) error {
+	return c.unpin(releaseID, reason, true)
+}
+
+func (c *Cache) unpin(releaseID, reason string, evict bool) error {
 	if c.shared != nil {
 		return c.shared.pin(releaseID, reason, false)
 	}
@@ -628,7 +636,9 @@ func (c *Cache) Unpin(releaseID string, reason string) error {
 	}
 	c.mu.Unlock()
 	c.notePins()
-	c.evict()
+	if evict {
+		c.evict()
+	}
 	return nil
 }
 
@@ -691,23 +701,87 @@ func (c *Cache) ReleaseBytes(releaseID string) int64 {
 	return 0
 }
 
-// ReleaseCacheStates reads only the requested release records from the index.
+// ReleaseCacheStates looks up only the releases in the current decision. Before
+// the local startup scan finishes, its records may contain only some segments.
 func (c *Cache) ReleaseCacheStates(ctx context.Context, ids []string) map[string]core.ReleaseCacheState {
 	if len(ids) == 0 {
 		return nil
 	}
 	if c.shared != nil {
-		return c.shared.releaseCacheStates(ctx, ids)
+		readCtx, cancel := context.WithTimeout(ctx, 15*time.Millisecond)
+		defer cancel()
+		return c.shared.releaseCacheStates(readCtx, ids)
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	out := make(map[string]core.ReleaseCacheState, len(ids))
-	for _, id := range ids {
-		if r := c.rels[id]; r != nil && r.bytes > 0 {
-			out[id] = core.ReleaseCacheState{Bytes: r.bytes, Size: r.experience.Size, LastPlayed: r.experience.LastPlayed}
+	c.mu.Lock()
+	indexed := c.indexed.Load()
+	if indexed {
+		for _, id := range ids {
+			if r := c.rels[id]; r != nil && r.bytes > 0 {
+				out[id] = core.ReleaseCacheState{Bytes: r.bytes, Size: r.experience.Size, LastPlayed: r.experience.LastPlayed}
+			}
 		}
 	}
+	c.mu.Unlock()
+	if indexed {
+		return out
+	}
+
+	readCtx, cancel := context.WithTimeout(ctx, 75*time.Millisecond)
+	defer cancel()
+	for _, id := range ids {
+		if readCtx.Err() != nil {
+			return nil // Tier 1 requires a complete comparison of the candidates.
+		}
+		if state := c.peekReleaseDisk(readCtx, id); state.Bytes > 0 {
+			out[id] = state
+		}
+	}
+	if readCtx.Err() != nil {
+		return nil
+	}
 	return out
+}
+
+func (c *Cache) peekReleaseDisk(ctx context.Context, id string) core.ReleaseCacheState {
+	if id == "" || c.dataDir == "" {
+		return core.ReleaseCacheState{}
+	}
+	dir := filepath.Join(c.dataDir, releaseDirRel(id))
+	if stored, err := readReleaseMeta(dir); err != nil || stored != id {
+		return core.ReleaseCacheState{}
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return core.ReleaseCacheState{}
+	}
+	defer f.Close()
+	var bytes int64
+	for ctx.Err() == nil {
+		entries, err := f.ReadDir(32)
+		for _, de := range entries {
+			if ctx.Err() != nil {
+				return core.ReleaseCacheState{}
+			}
+			if _, ok := parseSegName(de.Name()); !ok || !de.Type().IsRegular() {
+				continue
+			}
+			if info, err := de.Info(); err == nil && info.Size() >= headerSize {
+				bytes += info.Size() - headerSize
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return core.ReleaseCacheState{}
+		}
+	}
+	var history experience
+	if b, err := os.ReadFile(filepath.Join(dir, "experience.json")); err == nil {
+		_ = json.Unmarshal(b, &history)
+	}
+	return core.ReleaseCacheState{Bytes: bytes, Size: history.Size, LastPlayed: history.LastPlayed}
 }
 
 // SetBudget changes the budget (<=0 = unlimited) and evicts immediately if
@@ -723,9 +797,9 @@ func (c *Cache) SetBudget(budget int64) {
 }
 
 // Protect registers a callback returning release IDs that must not be
-// evicted right now. It is only called when an eviction is needed and its
-// result is cached for a few seconds. A nil fn clears it. fn must not call
-// Protect.
+// evicted right now. Background eviction caches its result for a few
+// seconds. Explicit clears refresh it. A nil fn clears it. fn must not
+// call Protect.
 func (c *Cache) Protect(fn func() map[string]bool) {
 	c.protMu.Lock()
 	c.protFn = fn
@@ -770,6 +844,8 @@ func (c *Cache) Remove(releaseID string) error {
 			c.mu.Unlock()
 			st.RUnlock()
 		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
 
 	c.mu.Lock()
@@ -878,7 +954,7 @@ func (c *Cache) Releases() []ReleaseUsage {
 }
 
 // Close marks the cache closed, stops background workers and publishes the
-// in-memory pin set. It is idempotent.
+// local pin set. Repeated calls return the same final pin save result.
 func (c *Cache) Close() error {
 	c.mu.Lock()
 	c.closed = true
@@ -889,6 +965,11 @@ func (c *Cache) Close() error {
 			c.startEvictWorker()
 			<-c.evictDone
 		})
+	}
+	if c.shared != nil && c.shared.writes != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		return c.shared.writes.Close(ctx)
 	}
 	if c.shared == nil {
 		c.evictMu.Lock()
@@ -901,10 +982,10 @@ func (c *Cache) Close() error {
 	c.pinOnce.Do(func() {
 		close(c.pinStop)
 		<-c.pinDone
-		_ = c.writePinsFile()
+		c.pinErr = c.writePinsFile()
 	})
 	c.flushExperience()
-	return nil
+	return c.pinErr
 }
 
 // ---------------------------------------------------------------------------
@@ -1296,8 +1377,9 @@ func (c *Cache) dropOverHardBudget() {
 	target := c.budget
 	var evictedBytes int64
 	evictedEntries := 0
+	rank := c.policy.ranking(c.now())
 	for c.used > target {
-		e := c.victimLocked(prot)
+		e, _ := c.victimLocked(prot, rank)
 		if e == nil {
 			break
 		}
@@ -1429,8 +1511,9 @@ func (c *Cache) evictLocalTarget(watermarked bool, need int64, cutoff time.Time)
 	var victims []*entry
 	var evictedBytes int64
 	if trigger {
+		rank := c.policy.ranking(c.now())
 		for c.used > target && !(watermarked && limit >= 0 && c.used <= limit && c.segCount <= 1) {
-			e := c.victimLocked(prot)
+			e, score := c.victimLocked(prot, rank)
 			if e == nil {
 				break
 			}
@@ -1440,7 +1523,7 @@ func (c *Cache) evictLocalTarget(watermarked bool, need int64, cutoff time.Time)
 				c.parked.pushFront(e)
 				continue
 			}
-			if !cutoff.IsZero() && c.victimAgeLocked(e) > cutoff.UnixNano() {
+			if !cutoff.IsZero() && score > cutoff.UnixNano() {
 				break
 			}
 			c.metrics.EvictedBytes += e.size
@@ -1535,16 +1618,23 @@ func (c *Cache) deleteFiles(victims []*entry, fromPending bool) error {
 func (c *Cache) protected() (map[string]bool, bool) {
 	c.protMu.Lock()
 	defer c.protMu.Unlock()
-	return c.protectedLocked()
+	return c.protectedLocked(false)
 }
 
-func (c *Cache) protectedLocked() (map[string]bool, bool) {
+func (c *Cache) refreshProtection() map[string]bool {
+	c.protMu.Lock()
+	defer c.protMu.Unlock()
+	set, _ := c.protectedLocked(true)
+	return set
+}
+
+func (c *Cache) protectedLocked(refresh bool) (map[string]bool, bool) {
 	if c.protFn == nil {
 		return nil, false
 	}
 	gen := c.protGen.Load()
 	now := c.now()
-	if c.protValid && now.Sub(c.protAt) < c.protectTTL && !now.Before(c.protAt) {
+	if !refresh && c.protValid && now.Sub(c.protAt) < c.protectTTL && !now.Before(c.protAt) {
 		return c.protSet, false
 	}
 	raw := c.protFn()
@@ -1586,7 +1676,7 @@ func (c *Cache) tryProtected() (set map[string]bool, gen uint64, ok bool) {
 		return nil, 0, false
 	}
 	defer c.protMu.Unlock()
-	set, _ = c.protectedLocked()
+	set, _ = c.protectedLocked(false)
 	return set, c.protGen.Load(), true
 }
 
@@ -1614,7 +1704,7 @@ func (c *Cache) pinsSnapshotLocked() map[string][]string {
 
 func (c *Cache) notePins() {
 	if c.pinNote == nil {
-		_ = c.writePinsFile()
+		c.savePinsWithWarning()
 		return
 	}
 	select {
@@ -1630,8 +1720,25 @@ func (c *Cache) writePinsLoop() {
 		case <-c.pinStop:
 			return
 		case <-c.pinNote:
-			_ = c.writePinsFile()
+			c.savePinsWithWarning()
 		}
+	}
+}
+
+func (c *Cache) savePinsWithWarning() {
+	err := c.writePinsFile()
+	if err == nil {
+		return
+	}
+	now := c.now()
+	c.pinLogMu.Lock()
+	log := c.lastPinLog.IsZero() || now.Before(c.lastPinLog) || now.Sub(c.lastPinLog) >= time.Minute
+	if log {
+		c.lastPinLog = now
+	}
+	c.pinLogMu.Unlock()
+	if log {
+		c.logger.Warn("save segment cache pins", "err", err)
 	}
 }
 
@@ -1933,13 +2040,47 @@ func (c *Cache) SetBlockCheck(check func(string) bool) {
 // ClearUnpinned refuses protected data on both backends and waits for local
 // writers before removing bytes. Shared pins are also checked transactionally.
 func (c *Cache) ClearUnpinned(id string) error {
+	return c.clearUnpinned(id, nil, false)
+}
+
+// ClearBlockedRelease drops owner and resume retention for an explicitly
+// blocked release. Live readers and other protections still hold it.
+func (c *Cache) ClearBlockedRelease(id string) error {
+	return c.clearUnpinned(id, []string{"owner", "playback:inprogress"}, true)
+}
+
+// ClearWithPinOverrides discards only the requested retention pins while
+// holding the same guard used to check playback pins and retire bytes.
+func (c *Cache) ClearWithPinOverrides(id string, reasons ...string) error {
+	return c.clearUnpinned(id, reasons, false)
+}
+
+func (c *Cache) clearUnpinned(id string, discard []string, blocked bool) error {
+	if err := validKey(id, 0); err != nil {
+		return err
+	}
 	c.ownerMu.Lock()
 	defer c.ownerMu.Unlock()
-	if len(c.Pins()[id]) > 0 {
+	if len(discard) > 0 && c.refreshProtection()[id] {
+		return errors.New("release still in use")
+	}
+	for _, reason := range discard {
+		if err := c.unpin(id, reason, false); err != nil {
+			return err
+		}
+	}
+	pinned, err := c.releasePinned(id)
+	if err != nil {
+		return err
+	}
+	if pinned {
 		return errors.New("release still pinned")
 	}
-	if protected, _ := c.protected(); protected[id] {
+	if len(discard) == 0 && c.refreshProtection()[id] {
 		return errors.New("release still in use")
+	}
+	if c.shared != nil && blocked {
+		return c.shared.removeBlocked(id)
 	}
 	if err := c.Remove(id); err != nil {
 		return err
@@ -1948,4 +2089,26 @@ func (c *Cache) ClearUnpinned(id string) error {
 		return errors.New("cached bytes remain")
 	}
 	return nil
+}
+
+func (c *Cache) releasePinned(id string) (bool, error) {
+	if c.shared != nil {
+		if c.shared.writes != nil {
+			c.shared.pinMu.Lock()
+			active := len(c.shared.active[id]) != 0
+			c.shared.pinMu.Unlock()
+			if active {
+				return true, nil
+			}
+		}
+		ctx, cancel := c.shared.context()
+		defer cancel()
+		var pinned bool
+		err := c.shared.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM segcache_pins
+			WHERE release_id=? AND (expires=0 OR expires>`+c.shared.nowSQL()+`))`, id).Scan(&pinned)
+		return pinned, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.pins[id]) > 0, nil
 }

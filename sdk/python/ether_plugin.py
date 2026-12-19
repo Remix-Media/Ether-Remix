@@ -93,6 +93,51 @@ class ContentIntegrationMeta(_ContentIntegrationRequired, total=False):
     local: bool
 
 
+class _SetupStepRequired(TypedDict):
+    key: str
+
+
+class SetupPairing(TypedDict):
+    """Two distinct plugin routes under /ether/v1/setup/<step>/."""
+
+    start: str
+    poll: str
+
+
+class SetupStep(_SetupStepRequired, total=False):
+    label: str
+    hint: str
+    fields: List[str]
+    test: str
+    required: bool
+    title: str
+    body: str
+    fieldHelp: Dict[str, str]
+    testLabel: str
+    continueLabel: str
+    skipLabel: str
+    action: str
+    actionLabel: str
+    waitFor: bool
+    optional: bool
+    grant: Literal["folders"]
+    appToken: str
+    pairing: SetupPairing
+    link: str
+    linkLabel: str
+
+
+class _SetupMetaRequired(TypedDict):
+    steps: List[SetupStep]
+
+
+class SetupMeta(_SetupMetaRequired, total=False):
+    """Guided setup copy as Markdown or $t: strings."""
+
+    intro: str  # Shown before the steps.
+    closing: str  # Shown after all steps pass or are skipped.
+
+
 # Wire types for hosted folder results. Python sidecars cannot invoke these
 # host operations, but can consume their results in plugin data or fixtures.
 class _FolderEntryRequired(TypedDict):
@@ -119,6 +164,42 @@ class FolderPage(TypedDict):
 
 class FolderHashOptions(TypedDict, total=False):
     algorithms: List[Literal["crc32", "md5", "sha1", "oshash", "phash"]]
+
+
+SIGN_IN_ROUTES = {
+    "/ether/sign-in/verify": "sign_in_verify",
+    "/ether/sign-in/lookup": "sign_in_lookup",
+    "/ether/sign-in/find": "sign_in_find",
+}
+
+
+class SignInVerifyRequest(TypedDict):
+    username: str
+    password: str
+
+
+class SignInFindRequest(TypedDict):
+    username: str
+
+
+class SignInLookupRequest(TypedDict):
+    externalId: str
+
+
+class SignInGroup(TypedDict):
+    id: str
+    name: str
+
+
+class _SignInIdentityRequired(TypedDict):
+    active: bool
+
+
+class SignInIdentity(_SignInIdentityRequired, total=False):
+    externalId: str
+    displayName: str
+    email: str
+    groups: List[SignInGroup]
 
 
 class _FolderHashMetadata(TypedDict):
@@ -1915,6 +1996,13 @@ class PluginInstance:
                 return _ok_response(fn(ctx))
             return _ok_response({"status": "ok"})
 
+        if method == "POST" and path in SIGN_IN_ROUTES:
+            route = SIGN_IN_ROUTES[path]
+            fn = self.routes.get(route)
+            if not fn:
+                return _error_response(404, "not_found", "Sign-in handler is not registered.")
+            return _ok_response(fn(_parse_json_body(req.get("body")), ctx))
+
         if method == "POST" and path == "/ether/subtitles/download":
             if not ctx.pick_token or not ctx.pick_token.strip():
                 return _error_response(403, "pick_required", "Subtitle downloads require an X-Ether-Pick token.")
@@ -2005,6 +2093,13 @@ class PluginInstance:
             if isinstance(res, dict) and res.get("streams") is None:
                 res = {**res, "streams": []}
             return _ok_response(res)
+
+        if method == "GET" and path.startswith("/ether/nzb/"):
+            fn = self.routes.get("source_nzb") or self.routes.get("sourceNZB")
+            if not fn:
+                return _error_response(404, "not_found", "The plugin does not supply NZB files by ID.")
+            xml = fn({"id": urllib.parse.unquote(path[len("/ether/nzb/") :])}, ctx)
+            return _ok_response(xml, {"Content-Type": "application/x-nzb"})
 
         if method == "GET" and path.startswith("/ether/files/"):
             fn = self.routes.get("release_files") or self.routes.get("releaseFiles")
@@ -2339,6 +2434,9 @@ class PluginInstance:
     def on_setup_test(self, tester: Any) -> None:
         self._setup_tester = tester
 
+    def on_setup_pairing(self, provider: SetupPairingProvider) -> None:
+        self._setup_pairing_provider = provider
+
     def on_screen_source(self, screen: str, route: str, handler: Callable[..., Any]) -> None:
         """Answer a document's ``plugin`` source; ``screen`` may be ``"*"``.
 
@@ -2371,6 +2469,7 @@ class PluginInstance:
     onLive = on_live
     onFrontend = on_frontend
     onSetupTest = on_setup_test
+    onSetupPairing = on_setup_pairing
     onScreenSource = on_screen_source
     onScreenAction = on_screen_action
 
@@ -2470,6 +2569,21 @@ class PluginInstance:
                 return _error_response(404, "not_found", "Setup test handler is not registered.")
             body.setdefault("step", parts[1])
             return _ok_response(tester.test_setup(ctx, body))
+
+        if method == "POST" and len(parts) == 3 and parts[0] == "setup":
+            setup = (self.manifest.get("ether") or {}).get("contributes", {}).get("setup", {})
+            for step in setup.get("steps", []):
+                pairing = step.get("pairing") or {}
+                if step.get("key") != parts[1] or path not in (pairing.get("start"), pairing.get("poll")):
+                    continue
+                provider = getattr(self, "_setup_pairing_provider", None)
+                if provider is None:
+                    return _error_response(404, "not_found", "Setup pairing handler is not registered.")
+                if path == pairing.get("start"):
+                    return _ok_response(provider.start_pairing(ctx, {"step": parts[1]}))
+                if not isinstance(body.get("handle"), str):
+                    return _error_response(400, "invalid_handle", "A pairing handle is required.")
+                return _ok_response(provider.poll_pairing(ctx, {"step": parts[1], "handle": body["handle"]}))
 
         if len(parts) < 3 or parts[0] != "kinds":
             return None
@@ -4756,6 +4870,8 @@ class FrontendAdapterMeta(TypedDict, total=False):
     libraries: List[str]
     searchPaths: List[str]
     pairingPaths: List[str]
+    pairingCodeLength: int
+    publicPaths: List[str]
     uploadPaths: List[FrontendUploadPath]
     # Path to an SVG or PNG inside the package, shown as the adapter's mark
     # on the Apps page. Without one the plugin's icon stands in.
@@ -4776,6 +4892,44 @@ class SetupTester:
     """Answer /ether/v1/setup/{step}/test with {ok, detail, fields?}."""
 
     def test_setup(self, ctx: PluginContext, req: Dict[str, Any]) -> Dict[str, Any]:
+        raise NotImplementedError
+
+
+class SetupPairingStartRequest(TypedDict):
+    step: str
+
+
+class SetupPairingPollRequest(SetupPairingStartRequest):
+    handle: str
+
+
+class _SetupPairingChallengeRequired(TypedDict):
+    code: str
+    verificationUrl: str
+    expiresAt: str
+    handle: str
+
+
+class SetupPairingChallenge(_SetupPairingChallengeRequired, total=False):
+    intervalSeconds: int
+
+
+class _SetupPairingResultRequired(TypedDict):
+    status: Literal["pending", "paired", "expired", "failed"]
+
+
+class SetupPairingResult(_SetupPairingResultRequired, total=False):
+    detail: str
+    retryAfterSeconds: int
+
+
+class SetupPairingProvider:
+    """Answer the pairing routes declared in guided setup steps."""
+
+    def start_pairing(self, ctx: PluginContext, req: SetupPairingStartRequest) -> SetupPairingChallenge:
+        raise NotImplementedError
+
+    def poll_pairing(self, ctx: PluginContext, req: SetupPairingPollRequest) -> SetupPairingResult:
         raise NotImplementedError
 
 

@@ -36,6 +36,7 @@ type fakePMS struct {
 	requests        []string
 	limitFor        int // answer this many history requests with 429
 	libraryLimitFor int
+	inclusiveAt     bool
 	// metadataReads counts /library/metadata requests.
 	metadataReads int
 	// PSE-HOOK: point d'observation des requêtes pour les tests — voir docs/pse/FORK.fr.md
@@ -215,7 +216,11 @@ func (f *fakePMS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !q.Has("accountID") {
 				match = account == 1 || int64(h.md.AccountID) == account
 			}
-			if int64(h.md.ViewedAt) > after && match {
+			afterCursor := int64(h.md.ViewedAt) > after
+			if f.inclusiveAt {
+				afterCursor = int64(h.md.ViewedAt) >= after
+			}
+			if match && afterCursor {
 				rows = append(rows, h)
 			}
 		}
@@ -1067,5 +1072,85 @@ func TestSendOnlyResumeFollowsReplacedPMSItem(t *testing.T) {
 	pms.mu.Unlock()
 	if int64(got) != (20 * time.Minute).Milliseconds() {
 		t.Fatalf("replacement has resume %d ms, want 1200000 ms", got)
+	}
+}
+
+func TestPMSBackfillInclusiveViewedAtDoesNotStall(t *testing.T) {
+	h := newPMSHarness(t)
+	pms, srv := h.server("inclusive", 100, 0)
+	pms.mu.Lock()
+	pms.inclusiveAt = true
+	pms.mu.Unlock()
+
+	// Reproduce a bulk-watched show (>100 rows at one second, followed by rows at
+	// the next second) on a PMS that treats viewedAt>= inclusively.
+	base := h.clock.Now().Add(-30 * 24 * time.Hour).Truncate(time.Second)
+	for i := 0; i < 135; i++ {
+		pms.view(1, 102, base)
+	}
+	for i := 0; i < 78; i++ {
+		pms.view(1, 102, base.Add(time.Second))
+	}
+	pms.view(1, 101, base.Add(2*time.Second))
+
+	if _, err := h.svc.MapAccount(h.ctx, srv.ID, 1, PMSMappingInput{UserID: pmsViewer, Direction: pmsReceive, Interval: 60}); err != nil {
+		t.Fatal(err)
+	}
+	// Seed the exact stuck cursor state: in_cursor = base+1s, in_skip = 13.
+	if _, err := h.svc.db.ExecContext(h.ctx, `UPDATE plexwatch_pms_viewer SET in_cursor=?, in_skip=13, in_backfill=1, in_backfill_read=148, in_backfill_total=214, next_run=0 WHERE server_id=? AND account_id=1`,
+		base.Add(time.Second).Unix(), srv.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	h.svc.RunOnce(h.ctx)
+	got, err := h.svc.Server(h.ctx, srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bf := got.Viewers[0].InBackfill; bf.Running || bf.DoneAt == 0 {
+		t.Fatalf("backfill stalled on inclusive viewedAt>=: %+v", bf)
+	}
+	if !h.localWatched(movieA) {
+		t.Fatal("movieA after bulk-watched second was not imported")
+	}
+}
+
+func TestPMSBackfillInclusiveViewedAtKeepsSavedBoundary(t *testing.T) {
+	h := newPMSHarness(t)
+	pms, srv := h.server("inclusive-boundary", 100, pmsReceive)
+	base := h.clock.Now().Add(-30 * 24 * time.Hour).Truncate(time.Second)
+	cursor := base.Add(time.Second)
+	pms.mu.Lock()
+	pms.inclusiveAt = true
+	for range 135 {
+		pms.viewLocked(1, 102, base)
+	}
+	for range 13 {
+		pms.viewLocked(1, 102, cursor)
+	}
+	boundary := "key:/status/sessions/history/" + strconv.FormatInt(pms.nextHist, 10)
+	for range 120 {
+		pms.viewLocked(1, 101, cursor)
+	}
+	pms.viewLocked(1, 111, cursor.Add(time.Second))
+	// An independent library import must not mask replay of the acknowledged history.
+	delete(pms.viewed, [2]int64{1, 102})
+	pms.mu.Unlock()
+
+	if _, err := h.svc.db.ExecContext(h.ctx, `UPDATE plexwatch_pms_viewer
+		SET in_cursor=?, in_skip=13, in_boundary=?, in_backfill=1, in_backfill_read=148, next_run=0
+		WHERE server_id=? AND account_id=1`, cursor.Unix(), boundary, srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.RunOnce(h.ctx)
+	got, err := h.svc.Server(h.ctx, srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bf := got.Viewers[0].InBackfill; bf.Running || bf.DoneAt == 0 || bf.Processed != 269+2 /* two library entries after the history walk */ {
+		t.Fatalf("backfill did not complete across the saved boundary: %+v", bf)
+	}
+	if h.localWatched(movieB) || !h.localWatched(movieA) || !h.localWatched(episodeE) {
+		t.Fatal("backfill replayed acknowledged views or skipped new views across the boundary")
 	}
 }

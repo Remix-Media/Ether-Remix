@@ -64,6 +64,7 @@ type CodecProfile struct {
 	ApplyConditions []ProfileCondition `json:"ApplyConditions"`
 }
 type DeviceProfile struct {
+	Name                                      string               `json:"Name,omitempty"`
 	DirectPlayProfiles                        []DirectPlayProfile  `json:"DirectPlayProfiles"`
 	TranscodingProfiles                       []TranscodingProfile `json:"TranscodingProfiles"`
 	SubtitleProfiles                          []SubtitleProfile    `json:"SubtitleProfiles"`
@@ -137,6 +138,26 @@ func conditions(input []ProfileCondition) []core.ClientProfileCondition {
 	return out
 }
 
+// WithSubtitleDeclarations fills in wire declarations when a capability
+// provider did not attach a profile.
+func (p DeviceProfile) WithSubtitleDeclarations(client core.ClientCaps) core.ClientCaps {
+	if client.Profiles == nil && p.SubtitleProfiles != nil {
+		client.Profiles = &core.ClientCapabilityProfiles{Subtitles: p.subtitleDeclarations()}
+	}
+	return client
+}
+
+func (p DeviceProfile) subtitleDeclarations() []core.ClientSubtitleProfile {
+	if p.SubtitleProfiles == nil {
+		return nil
+	}
+	out := make([]core.ClientSubtitleProfile, 0, len(p.SubtitleProfiles))
+	for _, v := range p.SubtitleProfiles {
+		out = append(out, core.ClientSubtitleProfile{Format: strings.ToLower(v.Format), Method: strings.ToLower(v.Method), DIDLMode: v.DidlMode, Language: v.Language, Container: v.Container})
+	}
+	return out
+}
+
 func preserveProfiles(p DeviceProfile) *core.ClientCapabilityProfiles {
 	if p.DirectPlayProfiles == nil && p.TranscodingProfiles == nil && p.SubtitleProfiles == nil && p.ContainerProfiles == nil && p.CodecProfiles == nil && p.MaxStaticBitrate == 0 && p.MusicStreamingTranscodingBitrate == 0 && p.MaxStaticMusicBitrate == 0 {
 		return nil
@@ -162,12 +183,7 @@ func preserveProfiles(p DeviceProfile) *core.ClientCapabilityProfiles {
 	for _, v := range p.TranscodingProfiles {
 		out.Transcoding = append(out.Transcoding, core.ClientTranscodeProfile{MediaType: strings.ToLower(v.Type), Delivery: strings.ToLower(v.Protocol), Context: strings.ToLower(v.Context), Containers: add(nil, v.Container), VideoCodecs: add(nil, v.VideoCodec), AudioCodecs: addAudio(nil, v.AudioCodec), EstimateContentLength: v.EstimateContentLength, MPEGTSM2TS: v.EnableMpegtsM2TsMode, CopyTimestamps: v.CopyTimestamps, SubtitlesInManifest: v.EnableSubtitlesInManifest, SeekInfo: v.TranscodeSeekInfo, MaxAudioChannels: v.MaxAudioChannels, MinSegments: v.MinSegments, SegmentLength: v.SegmentLength, BreakOnNonKeyFrames: v.BreakOnNonKeyFrames, AudioVBR: v.EnableAudioVbrEncoding, Conditions: conditions(v.Conditions)})
 	}
-	if p.SubtitleProfiles != nil {
-		out.Subtitles = make([]core.ClientSubtitleProfile, 0, len(p.SubtitleProfiles))
-	}
-	for _, v := range p.SubtitleProfiles {
-		out.Subtitles = append(out.Subtitles, core.ClientSubtitleProfile{Format: strings.ToLower(v.Format), Method: strings.ToLower(v.Method), DIDLMode: v.DidlMode, Language: v.Language, Container: v.Container})
-	}
+	out.Subtitles = p.subtitleDeclarations()
 	if p.ContainerProfiles != nil {
 		out.Containers = make([]core.ClientContainerProfile, 0, len(p.ContainerProfiles))
 	}
@@ -187,6 +203,7 @@ func preserveProfiles(p DeviceProfile) *core.ClientCapabilityProfiles {
 func (b Builder) Build(ctx context.Context, device DeviceInfo, profile DeviceProfile, protocolInfo []string, userAgent string) (core.ClientCaps, error) {
 	c := core.ClientCaps{Protocol: device.Protocol, Product: device.Product, Platform: device.Platform, Version: device.Version, Device: device.Device, DeviceName: device.DeviceName, ClientID: device.ClientID, MaxHeight: device.MaxHeight, MaxBitrateKbps: device.MaxBitrateKbps, HDR10: device.HDR10, DolbyVision: device.DolbyVision}
 	c.Profiles = preserveProfiles(profile)
+	c.HLSSelectTextAsEmbedded = jellyfinAndroidEmbeddedHLSText(device, profile)
 	normalizeRokuStereoHLS(c.Protocol, c.Product, c.Profiles)
 	c.Remote, c.Download = device.Remote, device.Download
 	c.SubtitleCodecs = append([]string(nil), device.SubtitleCodecs...)
@@ -267,4 +284,20 @@ func (b Builder) Build(ctx context.Context, device DeviceInfo, profile DevicePro
 		}
 	}
 	return c, nil
+}
+
+// Jellyfin for Android's native track selector uses player group positions
+// for Embed tracks and has no Hls delivery case. Match its native profile,
+// leaving its WebView and external player on their own delivery paths.
+func jellyfinAndroidEmbeddedHLSText(device DeviceInfo, profile DeviceProfile) bool {
+	const nativePlayer = "Jellyfin for Android"
+	if device.Protocol != "jellyfin" || !strings.EqualFold(device.Product, nativePlayer) || !strings.EqualFold(profile.Name, nativePlayer) {
+		return false
+	}
+	for _, subtitle := range profile.SubtitleProfiles {
+		if strings.EqualFold(subtitle.Method, "hls") {
+			return false
+		}
+	}
+	return true
 }

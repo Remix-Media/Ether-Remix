@@ -230,11 +230,15 @@ func (s *Service) Cached(ctx context.Context, k core.RatingKey) (Cached, bool) {
 	if err := s.db.QueryRowContext(ctx, `SELECT guid,payload,fetched_at FROM plexmeta_titles WHERE rating_key=?`, int64(k)).Scan(&guid, &raw, &at); err != nil {
 		return Cached{}, false
 	}
-	var o Overlay
-	if raw != "" {
-		_ = json.Unmarshal([]byte(raw), &o)
+	return s.decodeCached(raw, guid, at)
+}
+
+func (s *Service) decodeCached(raw, guid string, at int64) (Cached, bool) {
+	var o *Overlay
+	if err := json.Unmarshal([]byte(raw), &o); err != nil || o == nil {
+		return Cached{}, false
 	}
-	return s.localized(Cached{Overlay: o, GUID: guid, FetchedAt: time.Unix(at, 0)}), true
+	return s.localized(Cached{Overlay: *o, GUID: guid, FetchedAt: time.Unix(at, 0)}), true
 }
 
 // CachedMany batch-loads overlays by rating key only.
@@ -287,11 +291,9 @@ func (s *Service) CachedMany(ctx context.Context, keys []core.RatingKey) map[cor
 			if err := rows.Scan(&rk, &guid, &raw, &at); err != nil {
 				continue
 			}
-			var o Overlay
-			if raw != "" {
-				_ = json.Unmarshal([]byte(raw), &o)
+			if cached, ok := s.decodeCached(raw, guid, at); ok {
+				out[core.RatingKey(rk)] = cached
 			}
-			out[core.RatingKey(rk)] = s.localized(Cached{Overlay: o, GUID: guid, FetchedAt: time.Unix(at, 0)})
 		}
 		_ = rows.Close()
 	}

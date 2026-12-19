@@ -2,7 +2,6 @@ package resolver
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -119,6 +118,7 @@ func (s *Service) rescueCandidates(ctx context.Context, req core.ResolveRequest,
 		return nil, seen, false, nil
 	}
 	s.rememberReleases(req.Title, extra)
+	s.observeReleaseSearch(ctx, req.Title, extra)
 	candidates, rejected, err := s.rankCandidates(ctx, req, search, profile, extra, trace, pinID)
 	return candidates, append(seen, extra...), rejected, err
 }
@@ -138,35 +138,33 @@ func (s *Service) fetchOptimisticUsenet(ctx context.Context, key core.RatingKey,
 	if !reserveSpeculativeCheck(ctx) {
 		return cand, nil, errHealthBudget
 	}
-	at := time.Now()
 	budget := candidateBudget
 	if deferHealth {
 		budget = checkBudgetFor(ctx, cand.rel, true)
 	}
 	fetchCtx, cancel := context.WithTimeout(ctx, budget)
-	nzb, err := s.fetchPlaybackCandidate(fetchCtx, cand.rel)
+	attempt := s.grabCandidate(fetchCtx, cand.rel)
 	cancel()
+	nzb, err := attempt.nzb, attempt.err
 	ct := &trace.Candidates[cand.trace]
 	ct.Attempted = true
-	ct.FetchDuration = time.Since(at)
+	ct.FetchDuration = attempt.fetchDuration
 	if err != nil {
 		if ctx.Err() != nil {
+			ct.err = ctx.Err()
 			return cand, nil, ctx.Err()
 		}
-		ct.Rejected = true
+		ct.Rejected = rejectsCandidate(err)
 		ct.Reason = "nzb fetch: " + err.Error()
 		ct.err = err
 		if permanentGrabFailure(err) {
-			s.recordFailedValidation(ctx, cand.rel, validation{err: err})
+			s.recordFailedValidation(ctx, cand.rel, attempt)
 		}
 		return cand, nil, err
 	}
 	winner := cand
-	if len(nzb) > 0 {
-		winner.rel.SourceHash = fmt.Sprintf("%x", sha256.Sum256(nzb))
-	}
 	var extraKeys []string
-	winner.rel, extraKeys = s.learnReleaseContent(ctx, key, winner.rel, nzb)
+	winner.rel, extraKeys = s.learnGrabbedContent(ctx, key, winner.rel, nzb)
 	var rejectErr error
 	switch {
 	case key != 0 && s.rejectedFor(key, winner.rel):

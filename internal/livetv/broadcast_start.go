@@ -173,7 +173,9 @@ func (s *Service) preferSteadyAtTune(c Channel, key broadcastKey) bool {
 	if s.broadcasts.running(key) != nil {
 		return true
 	}
-	for _, src := range s.orderedSourceCandidates(c) {
+	if candidates := s.orderedSourceCandidates(c); len(candidates) > 0 {
+		// Only the leading candidate decides the initial delivery mode.
+		src := candidates[0]
 		if history, ok := s.sourceHistory(c.ID, src); ok {
 			if facts := history.TuneFacts; facts != nil && s.o.Now().Sub(facts.At) < tuneFactsLifetime {
 				code, _ := steadyRefusal(&facts.Info)
@@ -434,7 +436,11 @@ func (s *Service) startBroadcastWithRelaySeed(ctx context.Context, ss *session, 
 func (s *Service) startBroadcastAttempt(ctx context.Context, ss *session, failed *broadcast, relaySeed **steadyLink) (*broadcast, error) {
 	ss.mu.Lock()
 	c, user, caps, refused := ss.info.Channel, ss.user, ss.caps, ss.steadyRefused
+	initialTune, copyFirst := !ss.ready, ss.copyFirst
 	ss.mu.Unlock()
+	if copyFirst {
+		return nil, fmt.Errorf("%w: copy-first playback", errSteadyRefused)
+	}
 	if !s.o.OperatorPolicy.Allows(operatorpolicy.VideoEncode) {
 		if c.Kind == "iptv" {
 			return nil, fmt.Errorf("%w: %w", errSteadyRefused, core.ErrVideoTranscodingDisabled)
@@ -557,11 +563,14 @@ func (s *Service) startBroadcastAttempt(ctx context.Context, ss *session, failed
 			s.broadcasts.discardCold(lease.broadcast)
 		}
 	}()
-	if err := s.awaitBroadcastStart(startCtx, ss, lease, c, caps); err != nil {
-		if lease.joined && !errors.Is(err, context.Canceled) {
-			return lease.broadcast, err
+	deferOpening := c.Kind == "virtual" && initialTune && caps.DeferLivePlaylist && !core.LiveHandover(ctx) && !lease.joined && !browserRelayStartup(caps)
+	if !deferOpening {
+		if err := s.awaitBroadcastStart(startCtx, ss, lease, c, caps); err != nil {
+			if lease.joined && !errors.Is(err, context.Canceled) {
+				return lease.broadcast, err
+			}
+			return nil, err
 		}
-		return nil, err
 	}
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
@@ -575,19 +584,41 @@ func (s *Service) startBroadcastAttempt(ctx context.Context, ss *session, failed
 		return nil, err
 	}
 	ss.broadcast = lease
+	ss.broadcastOpeningUntil = time.Time{}
+	if deferOpening {
+		ss.broadcastOpeningUntil = time.Now().Add(max(12*time.Second, 4*broadcastSegment(lease)))
+	}
 	ss.info.MediaInfo = &info
 	attached = true
 	return nil, nil
 }
 
-func (s *Service) awaitBroadcastStart(ctx context.Context, ss *session, lease *broadcastLease, c Channel, caps core.ClientCaps) error {
+func (s *Service) awaitBroadcastStart(ctx context.Context, ss *session, lease *broadcastLease, c Channel, caps core.ClientCaps) (resultErr error) {
+	defer func() {
+		if resultErr == nil || errors.Is(resultErr, context.Canceled) {
+			return
+		}
+		lease.mu.Lock()
+		rendition := lease.attached
+		lease.mu.Unlock()
+		if rendition == nil {
+			return
+		}
+		if encoder, ok := rendition.encoder.(interface{ OpeningDiagnostic() string }); ok {
+			if detail := encoder.OpeningDiagnostic(); detail != "" {
+				failure := Diagnose("broadcast_start", resultErr)
+				attrs := append(failure.LogAttrs(), "message", failure.Error(), "encoder", detail)
+				s.sessionLog(ss).Info("live broadcast opening failed", attrs...)
+			}
+		}
+	}()
 	if provider, ok := lease.broadcast.planner.(*providerBroadcastPlanner); ok && !s.coldFallbackAllowed(c) {
 		if err := provider.awaitFirstPicture(ctx); err != nil {
 			return err
 		}
 	}
 	minSegments := 1
-	if c.Kind == "iptv" && browserRelayStartup(caps) {
+	if browserRelayStartup(caps) {
 		minSegments = browserOpeningSegments
 	}
 	cushionCtx := ctx
@@ -598,7 +629,7 @@ func (s *Service) awaitBroadcastStart(ctx context.Context, ss *session, lease *b
 		cushionCtx, cancel = context.WithTimeout(ctx, broadcastSegment(lease)+time.Second)
 		defer cancel()
 	}
-	if err := awaitBroadcastCushion(cushionCtx, lease, c.Kind == "iptv", minSegments); err != nil {
+	if err := awaitBroadcastCushion(cushionCtx, lease, c.Kind == "iptv" || core.LiveApp(ctx) != "", minSegments); err != nil {
 		return err
 	}
 	index, err := lease.renditionOutput(false)
@@ -707,6 +738,8 @@ func (s *Service) launchBroadcast(ctx context.Context, ss *session, l broadcastL
 				if admitted.link != nil {
 					provider.primed = admitted.link
 					provider.ladder.next = admitted.link.src.ID
+					provider.handoffSource = admitted.link.src.ID
+					provider.handoffPosition = admitted.link.handoffPosition
 				}
 			}
 			planner = provider

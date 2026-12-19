@@ -41,6 +41,7 @@ const (
 	CapPosterBadges    Capability = "poster_badges"
 	CapLiveEvents      Capability = "live_events"
 	CapMetadata        Capability = "metadata"
+	CapSignIn          Capability = "sign_in"
 	// CapDebridCacheHints answers POST /ether/debrid/hints.
 	CapDebridCacheHints Capability = "debrid_cache_hints"
 	// CapDebridCacheHintsSearch answers POST /ether/debrid/hints when a
@@ -206,17 +207,18 @@ type SettingsGroup struct {
 
 // SettingField describes one leaf or group setting field.
 type SettingField struct {
-	Key         string         `json:"key"`
-	Kind        string         `json:"kind"`
-	Label       string         `json:"label,omitempty"`
-	Hint        string         `json:"hint,omitempty"`
-	Required    bool           `json:"required,omitempty"`
-	Default     any            `json:"default,omitempty"`
-	Options     []FieldOption  `json:"options,omitempty"`
-	Fields      []SettingField `json:"fields,omitempty"`
-	Min         *float64       `json:"min,omitempty"`
-	Max         *float64       `json:"max,omitempty"`
-	Placeholder string         `json:"placeholder,omitempty"`
+	Key         string             `json:"key"`
+	Kind        string             `json:"kind"`
+	Label       string             `json:"label,omitempty"`
+	Hint        string             `json:"hint,omitempty"`
+	Required    bool               `json:"required,omitempty"`
+	Default     any                `json:"default,omitempty"`
+	Options     []FieldOption      `json:"options,omitempty"`
+	Fields      []SettingField     `json:"fields,omitempty"`
+	Min         *float64           `json:"min,omitempty"`
+	Max         *float64           `json:"max,omitempty"`
+	Placeholder string             `json:"placeholder,omitempty"`
+	VisibleWhen *SettingVisibility `json:"visibleWhen,omitempty"`
 	// Lines is a textarea's visible height; Code makes it monospaced.
 	Lines int  `json:"lines,omitempty"`
 	Code  bool `json:"code,omitempty"`
@@ -224,6 +226,15 @@ type SettingField struct {
 	// a list of objects keyed by column.
 	Columns  []SettingField `json:"columns,omitempty"`
 	AddLabel string         `json:"addLabel,omitempty"`
+}
+
+// SettingVisibility shows a field when another setting matches Equals or an
+// entry in In. Set exactly one comparator. Use json.RawMessage("null") to
+// compare against an explicit JSON null.
+type SettingVisibility struct {
+	Key    string `json:"key"`
+	Equals any    `json:"equals,omitempty"`
+	In     *[]any `json:"in,omitempty"`
 }
 
 // FieldOption is one selectable option for a select or multiSelect field.
@@ -671,9 +682,13 @@ type FrontendAdapterMeta struct {
 	// SearchPaths optionally lists adapter subpaths (such as "/search",
 	// "/rest/search3", or "/graphql") allowed to call ai.complete when
 	// permissions.ai is "complete+search".
-	SearchPaths  []string             `json:"searchPaths,omitempty"`
-	PairingPaths []string             `json:"pairingPaths,omitempty"`
-	UploadPaths  []FrontendUploadPath `json:"uploadPaths,omitempty"`
+	SearchPaths []string `json:"searchPaths,omitempty"`
+	// PublicPaths lists exact subpaths that accept GET without Authorization.
+	PublicPaths  []string `json:"publicPaths,omitempty"`
+	PairingPaths []string `json:"pairingPaths,omitempty"`
+	// PairingCodeLength sets the one-time code length (6 to 10, default 10).
+	PairingCodeLength int                  `json:"pairingCodeLength,omitempty"`
+	UploadPaths       []FrontendUploadPath `json:"uploadPaths,omitempty"`
 	// Icon is the adapter's own mark on the Apps page: a path to an SVG or
 	// PNG inside the package. Without one the plugin's icon stands in.
 	Icon string `json:"icon,omitempty"`
@@ -705,7 +720,9 @@ type FrontendUploadBlob struct {
 
 // SetupMeta declares guided setup for any plugin kind.
 type SetupMeta struct {
-	Steps []SetupStep `json:"steps"`
+	Intro   string      `json:"intro,omitempty"`   // Markdown shown before the steps; supports $t: strings.
+	Closing string      `json:"closing,omitempty"` // Markdown shown after all steps pass or are skipped; supports $t: strings.
+	Steps   []SetupStep `json:"steps"`
 }
 
 // SetupStep is one setup wizard step; an empty Test means saving is the step.
@@ -728,8 +745,15 @@ type SetupStep struct {
 	Optional      bool              `json:"optional,omitempty"`
 	Grant         string            `json:"grant,omitempty"`
 	AppToken      string            `json:"appToken,omitempty"`
+	Pairing       *SetupPairing     `json:"pairing,omitempty"`
 	Link          string            `json:"link,omitempty"`
 	LinkLabel     string            `json:"linkLabel,omitempty"`
+}
+
+// SetupPairing declares two distinct plugin routes under /ether/v1/setup/<step>/.
+type SetupPairing struct {
+	Start string `json:"start"`
+	Poll  string `json:"poll"`
 }
 
 // SourceMeta describes a stream source contribution.
@@ -1052,15 +1076,24 @@ type StreamEtherExt struct {
 	Languages   []string `json:"languages,omitempty"`
 	Lazy        bool     `json:"lazy,omitempty"`
 	File        string   `json:"file,omitempty"`
+	// Category search can supply one NZB by route ID, inline XML or permanent vault reference.
+	NZB    string `json:"nzb,omitempty"`
+	NZBXML string `json:"nzbXml,omitempty"`
+	NZBRef string `json:"nzbRef,omitempty"`
+	// Password is the optional archive password for the supplied NZB.
+	Password string `json:"password,omitempty"`
 }
 
 // StreamItem is one playable candidate returned by a Stream route handler.
 type StreamItem struct {
-	Name        string          `json:"name,omitempty"`
-	Title       string          `json:"title,omitempty"`
-	Description string          `json:"description,omitempty"`
-	URL         string          `json:"url,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	URL         string `json:"url,omitempty"`
+	// For Live TV, RFC 3339 expiry of the URL. Ether can reopen the stream before then.
+	ExpiresAt   string          `json:"expiresAt,omitempty"`
 	InfoHash    string          `json:"infoHash,omitempty"`
+	NZBURL      string          `json:"nzbUrl,omitempty"`
 	FileIdx     *int            `json:"fileIdx,omitempty"`
 	YtID        string          `json:"ytId,omitempty"`
 	ExternalURL string          `json:"externalUrl,omitempty"`
@@ -1128,8 +1161,15 @@ type SourceSearchRequest struct {
 // Ether.ReleaseName) that ReleaseFiles lists and OpenStream opens, as a
 // file inside an owner-granted folder (Ether.File, needs folders: read)
 // that Ether lists and opens itself, or as torrents (InfoHash) Ether opens
-// through debrid.
+// through debrid. Usenet releases use NZBURL or a supplied NZB in Ether
+// and are opened by Ether through the owner's Usenet provider.
 type SourceSearchResponse = StreamResponse
+
+// SourceNZBRequest names an NZB a category search supplied by route ID
+// (GET /ether/nzb/{id}). Answer with the XML document as text.
+type SourceNZBRequest struct {
+	ID string `json:"id"`
+}
 
 // ReleaseFilesRequest is passed to a ReleaseFiles route handler
 // (GET /ether/files/{id}) for a lazy release a search answered.

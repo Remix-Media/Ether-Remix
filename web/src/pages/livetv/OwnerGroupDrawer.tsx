@@ -4,6 +4,7 @@ import {
   Checkbox,
   Input,
   SearchSelect,
+  Select,
   cn,
   confirmDialog,
 } from "@braedonsaunders/appkit-ui";
@@ -60,7 +61,7 @@ export function MatchRuleRows({
   ruleErrors: Record<number, string>;
   onUpdate: (idx: number, patch: Partial<OwnerGroupRule>) => void;
   onRemove: (idx: number) => void;
-  onAdd: () => void;
+  onAdd?: () => void;
   regexPlaceholder?: string;
 }) {
   const fieldOptions: { value: OwnerGroupRuleField; label: string }[] = [
@@ -152,9 +153,11 @@ export function MatchRuleRows({
         </div>
       ) : null}
 
-      <Button type="button" variant="outline" size="sm" onClick={onAdd}>
-        <Plus size={14} /> {t("Add rule")}
-      </Button>
+      {onAdd ? (
+        <Button type="button" variant="outline" size="sm" onClick={onAdd}>
+          <Plus size={14} /> {t("Add rule")}
+        </Button>
+      ) : null}
     </>
   );
 }
@@ -691,11 +694,12 @@ export function ManageOwnerGroupsDrawer({
             {t("{count} selected", { count: formatNumber(ids.length) })}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <Select
+              sheetTitle={t("Showing for")}
+              className="w-auto max-w-full"
               value={app}
               aria-label={t("Showing for")}
               onChange={(e) => setApp(e.currentTarget.value)}
-              className="h-8 rounded-lg border border-border bg-surface px-2 text-sm text-fg"
             >
               <option value="">{t("All apps")}</option>
               {LIVE_APPS.map((value) => (
@@ -703,7 +707,7 @@ export function ManageOwnerGroupsDrawer({
                   {liveAppChipLabel(value)}
                 </option>
               ))}
-            </select>
+            </Select>
             <Button
               size="sm"
               variant="outline"

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/catalog"
 	"github.com/braedonsaunders/ether/internal/config"
@@ -32,6 +33,7 @@ type sourceResult struct {
 	all         bool             // the whole catalogue
 	warnings    []string
 	incomplete  bool
+	partialList string
 	// assured lists, per title, the rules TMDB guaranteed when the rules
 	// were pushed into this source's discover query.
 	assured map[core.RatingKey][]*rule
@@ -104,7 +106,7 @@ func (s *Service) region(src string) string {
 // "all", the spec's rules are added to the query where TMDB can express
 // them, so the source returns the titles that match (not just the most
 // popular ones) and exact rules are guaranteed for what comes back.
-func (s *Service) discoverInto(ctx context.Context, sp *core.CollectionSpec, kind string, q url.Values, rules []*rule, want int, res *sourceResult, what string) {
+func (s *Service) discoverInto(ctx context.Context, sp *core.CollectionSpec, kind string, q url.Values, rules []*rule, want int, res *sourceResult, what string, now time.Time) {
 	var covered []*rule
 	if sp.Match == MatchAll {
 		for _, r := range rules {
@@ -112,7 +114,7 @@ func (s *Service) discoverInto(ctx context.Context, sp *core.CollectionSpec, kin
 				continue
 			}
 			extra := url.Values{}
-			if ok, exact := s.translateDiscover(ctx, r, kind, extra); ok && mergeParams(q, extra) && exact {
+			if ok, exact := s.translateDiscover(ctx, r, kind, extra, now); ok && mergeParams(q, extra) && exact {
 				covered = append(covered, r)
 			}
 		}
@@ -205,12 +207,12 @@ func stricter(k, a, b string) string {
 
 // gather runs one source through its registered kind. Unknown kinds are
 // skipped silently here; Validate rejects them before a spec is saved.
-func (s *Service) gather(ctx context.Context, sp *core.CollectionSpec, src core.CollectionSource, rules []*rule) sourceResult {
+func (s *Service) gather(ctx context.Context, sp *core.CollectionSpec, src core.CollectionSource, rules []*rule, now time.Time) sourceResult {
 	kinds := kindsFor(sp.MediaType)
 	if src.MediaType == MediaMovie || src.MediaType == MediaShow {
 		kinds = kindsFor(src.MediaType)
 	}
-	g := &Gather{Ctx: ctx, Svc: s, Spec: sp, Src: src, Rules: rules, Want: wantFor(sp), Kinds: kinds}
+	g := &Gather{Ctx: ctx, Svc: s, Spec: sp, Src: src, Rules: rules, Want: wantFor(sp), Kinds: kinds, now: now}
 	if k, ok := s.kindRegistry().Lookup(src.Kind); ok {
 		k.Gather(g)
 	} else if strings.HasPrefix(src.Kind, "plugin:") {
@@ -552,6 +554,15 @@ func (s *Service) lookupExternal(ctx context.Context, source, id, wantType strin
 // lookup; deferred reports that one was needed but the budget was spent.
 func (s *Service) resolveRef(ctx context.Context, source string, r extRef, allowPage func() bool, allowRemote func() bool, report func(error)) (core.RatingKey, bool) {
 	if r.MetadataProvider != "" && r.ProviderID != "" {
+		typ := core.MediaType(r.Type)
+		ids := core.IDs{TMDB: r.TMDB, IMDB: r.IMDB, TVDB: r.TVDB}
+		if cat, ok := s.cat.(interface {
+			CachedMetadataMatch(context.Context, core.MediaType, core.IDs) core.RatingKey
+		}); ok {
+			if key := cat.CachedMetadataMatch(ctx, typ, ids); key != 0 {
+				return key, false
+			}
+		}
 		if cat, ok := s.cat.(interface {
 			MaterializeMetadata(context.Context, string, core.MetadataRequest) (*core.Title, error)
 		}); ok {
@@ -559,12 +570,12 @@ func (s *Service) resolveRef(ctx context.Context, source string, r extRef, allow
 			if refCat, ok := s.cat.(interface {
 				HasMetadataRef(context.Context, string, core.MediaType, string) bool
 			}); ok {
-				hasCached = refCat.HasMetadataRef(ctx, r.MetadataProvider, core.MediaType(r.Type), r.ProviderID)
+				hasCached = refCat.HasMetadataRef(ctx, r.MetadataProvider, typ, r.ProviderID)
 			}
 			if !hasCached && allowRemote != nil && !allowRemote() {
 				return 0, true
 			}
-			title, err := cat.MaterializeMetadata(ctx, r.MetadataProvider, core.MetadataRequest{ID: r.ProviderID, Type: core.MediaType(r.Type), IDs: core.IDs{TMDB: r.TMDB, IMDB: r.IMDB, TVDB: r.TVDB}})
+			title, err := cat.MaterializeMetadata(ctx, r.MetadataProvider, core.MetadataRequest{ID: r.ProviderID, Type: typ, IDs: ids})
 			if err == nil && title != nil {
 				return title.Key, false
 			}

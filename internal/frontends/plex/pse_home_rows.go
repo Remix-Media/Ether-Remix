@@ -114,3 +114,12 @@ func (s *Server) pseBuildHomeRows(ctx context.Context, pr *Request, hc frontend.
 	}()
 	e.hubs, e.err = s.recommendHome(work, pr, hc, count)
 }
+
+func hasRecommendedRows(hubs []frontend.Hub) bool {
+	for _, h := range hubs {
+		if h.ID != "home.continue" {
+			return true
+		}
+	}
+	return false
+}

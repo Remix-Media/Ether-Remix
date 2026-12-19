@@ -233,7 +233,7 @@ func (s *Service) RecordViewerChoice(ctx context.Context, userID int64, title *c
 		ChosenAt: now,
 	}
 	choices := []ViewerChoice{titleChoice}
-	if title.Key.Kind() == core.KindEpisode || (title.Key.IsPluginKey() && title.Type == core.TypeEpisode) {
+	if !core.ViewerChoiceTitleOnly(ctx) && (title.Key.Kind() == core.KindEpisode || (title.Key.IsPluginKey() && title.Type == core.TypeEpisode)) {
 		if showKey := showKeyForTitle(title); showKey.Valid() && showKey != title.Key && (profile.Height > 0 || profile.DynamicRange != "" || profile.SourceClass != "" || storedSelector != "") {
 			choices = append(choices, ViewerChoice{
 				UserID:   userID,
@@ -630,7 +630,7 @@ func (s *Service) VersionSourceUnavailable(titleKey core.RatingKey, rel core.Rel
 	if s.isBadRelease(rel) || s.recentlyFailedRelease(rel) {
 		return true
 	}
-	if rel.Protocol == core.ProtocolTorrent && !rel.OpensOnDemand() && (rel.Private || s.cachedOnly()) {
+	if rel.Protocol == core.ProtocolTorrent && !rel.OpensOnDemand() && (s.cachedOnly() || rel.Private && !rel.HasTorrentDownloadSource()) {
 		s.cfgMu.RLock()
 		hasLocal := s.localCacheHas
 		s.cfgMu.RUnlock()

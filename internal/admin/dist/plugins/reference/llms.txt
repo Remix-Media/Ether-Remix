@@ -185,6 +185,17 @@ share one allowance from the first request. For other setting names, put
 `shareConnectionsSetting` on the address field with the connection setting's
 key. See [playable sources](../docs/plugin-kinds.md).
 
+## Conditional settings
+
+Add `"visibleWhen": {"key": "useProxy", "equals": true}` to a field to show it
+when the `useProxy` setting is on. Use `"in": ["http", "https"]` in place of
+`"equals"` to match any listed value. Match the JSON value and its type.
+Top-level sections can refer to each other's fields. Within a nested group or
+repeated row, use a sibling key. A field cannot refer to itself.
+The settings drawer and guided setup update as the owner edits the form.
+Hidden fields keep their values and follow the same validation rules, so leave
+them optional if your plugin only requires them in some modes.
+
 ## Capability → routes → host services
 
 | Capability | Plugin surface | Host services commonly needed |
@@ -496,7 +507,7 @@ than billed as guest wall time):
 | Route group | Effective deadline | Effective unit budget |
 |---|---|---|
 | `/stream/*`, `/ether/open*` | 3 s (60 s for Stremio add-on `/stream/*`) | 30,000 units (600,000 for Stremio `/stream/*`) |
-| `/ether/search`, `/ether/files/*` (source category search) | 10 s | 100,000 units |
+| `/ether/search`, `/ether/files/*`, `/ether/nzb/*` (source category search and release lookup) | 10 s | 100,000 units |
 | `/subtitles/*`, `/ether/subtitles/*` | 5 s (10 s for Stremio add-ons) | 50,000 units (100,000 for Stremio) |
 | `/ether/v1/kinds/*/resolve` | 12 s | 120,000 units |
 | `/ether/v1/kinds/*/live/resolve`, `/ether/v1/kinds/*/match` | 5 s | 50,000 units |
@@ -604,6 +615,13 @@ To serve Music or Books searches too, declare
 the host the opened URL lives on in `permissions.network`. See
 "Source plugins that answer category searches" in docs/plugin-kinds.md.
 
+For Usenet releases, a category search can supply `ether.nzbXml` (inline XML),
+`ether.nzb` (an ID served by `sourceNZB` / `SourceNZB` / `source_nzb`), or
+`ether.nzbRef` (a permanent reference from `nzb_request`). Give the result an
+`ether.releaseName` and, if needed, an `ether.password` for its archive. Ether
+stores the NZB and uses the owner's Usenet provider for checks and playback.
+See [the NZB example](../docs/plugin-kinds.md#supply-an-nzb-from-a-category-search).
+
 If the file is already on disk in a folder the owner granted you, skip the
 lazy round trip: with `folders:read`, answer the same searches with
 `ether: {file: "<path inside a granted folder>", releaseName, size?,
@@ -677,9 +695,10 @@ together. Required setup gates library sync until passed or owner-skipped. Use
 field-keyed validation errors, never secrets in test responses. The generated
 integration template also demonstrates `$ref` settings with translated labels.
 
-Use `title` and one short `body` paragraph (with optional inline links), rather
-than a wizard introduction or closing message. `fieldHelp` adds help for named
-fields. `testLabel`, `continueLabel`, `skipLabel`, `actionLabel`, and `linkLabel`
+Use `contributes.setup.intro` above the steps and `contributes.setup.closing`
+after every step passes or is skipped. Both support Markdown paragraphs and links
+and accept up to 300 characters for inline copy. Use `title` and one short
+`body` paragraph for each step. `fieldHelp` adds help for named fields. `testLabel`, `continueLabel`, `skipLabel`, `actionLabel`, and `linkLabel`
 can replace the console defaults. Use `$t:key` for translated copy. Older
 `label` and `hint` still work. Set `optional: true` for a step that must not gate
 the plugin.
@@ -691,6 +710,15 @@ the plugin.
 - `appToken: "<adapter key>"` creates credentials for the chosen viewer using the
   plugin's declared frontend adapter. Ether shows the credentials and address in
   the step; it never writes the credentials into plugin settings.
+- `pairing: {start, poll}` shows a device code, a QR code and live status. Declare
+  two POST routes below `/ether/v1/setup/<step>/`. Start returns `code`,
+  `verificationUrl`, `expiresAt` and a private `handle`. Poll receives the handle
+  and returns `pending`, `paired`, `expired`, or `failed` in `status`. Return
+  `paired` after saving the connection. Ether saves the step's settings before
+  start, keeps the handle sealed, and completes the step when pairing succeeds.
+  Keep polls safe to repeat and let unused handles expire. Use a separate step
+  for an action, folder grant, app credentials, link, or test.
+  See the [SDK example](typescript/README.md#device-pairing-in-guided-setup).
 - `waitFor: true` needs a `test`. While the step is open and its inputs are saved,
   Ether calls the test every few seconds and offers **Check again**. Keep tests
   cheap and safe to repeat. A test's `detail` is shown on success and failure.
@@ -910,8 +938,12 @@ In the SDKs, call `streamUrl(ctx, itemRef, partIndexOrOpts?)` (TypeScript),
 `ctx.StreamURLWithOptions(itemRef, StreamURLOptions{PartIndex, Source, Fallback, Absolute, Wait})` or
 `ctx.StreamPartURL(itemRef, partIndex)` (Go), or
 `ctx.stream_url(item_ref, part_index=..., source=..., fallback=True, absolute=...)` (Python); an unpinned
-item ticket also accepts `/ether/v1/kind-media/{ticket}?part=N`. Default stream
-URLs remain root-relative; `{ absolute: true }` prepends the request's
+item ticket also accepts `/<mount>/.ether-media/{ticket}?part=N`. Use the URL
+returned by the host. Adapter stream URLs use the reserved `/.ether-media/`
+path under the adapter's mount and work through a proxy that forwards the full
+mount. The ticket is its own credential. The original
+`/ether/v1/kind-media/{ticket}` endpoint remains available. Default stream
+URLs are root-relative. `{ absolute: true }` prepends the request's
 `X-Ether-Origin` (falling back to the adapter's first published address in
 `frontends["plugin:<id>:<adapter>"].publishedAddresses`, preserving any path
 prefix, when the request has none). Multi-file
@@ -1113,3 +1145,9 @@ unimplemented optional catalogue changes feed.
 In TypeScript, throw `new PluginHttpError(429, "rate_limited", message, 300)`.
 In Python, raise `PluginHttpError(429, "rate_limited", message, retry_after_seconds=300)`.
 In Go, return `&etherplugin.RouteError{Status: 429, Code: "rate_limited", Message: message, RetryAfterSeconds: 300}`.
+
+For a password-based sign-in integration, declare the remote `sign_in`
+capability and implement both verification and lookup. Return immutable account
+IDs and effective groups. Keep request credentials out of settings, storage,
+logs, errors and response bodies. See the sign-in provider protocol in
+[Plugin kinds](../docs/plugin-kinds.md#sign-in-providers).

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,9 +19,9 @@ import (
 	"github.com/braedonsaunders/ether/internal/safefetch"
 )
 
-// host implements Host for one plugin. Grants are re-read on every call,
-// so a revoke takes effect mid-call. Writes are journalled with their
-// inverse; in shadow mode they are recorded without applying.
+// host implements Host for one plugin. Every call checks authorization
+// against the current revision. Writes are journalled with their inverse;
+// in shadow mode they are recorded without applying.
 type host struct {
 	m      *Manager
 	plugin string
@@ -316,6 +317,51 @@ func (m *Manager) AllowNetworkHost(ctx context.Context, pluginID, hostName strin
 	}
 	h.noteDenied("network")
 	return false
+}
+
+// ArtworkNetworkPolicy authorizes artwork fetches and their redirects for a
+// plugin. Granted hosts use the plugin's trusted local/operator transport;
+// public artwork origins and public CDN redirects (for example Cover Art
+// Archive -> archive.org -> *.archive.org or Deezer API -> dzcdn.net) use the
+// public-only transport so private/local hosts always require an explicit grant.
+func (m *Manager) ArtworkNetworkPolicy(ctx context.Context, pluginID, artworkURL string) (string, func(context.Context, *url.URL) (context.Context, error), error) {
+	h := &host{m: m, plugin: pluginID}
+	r, g, err := h.record(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	if r.Shadow || g.revoked("network") {
+		return "", nil, ErrPermissionDenied
+	}
+	var network []string
+	var operator bool
+	var trusted []string
+	if r.Manifest.Ether != nil {
+		network = r.Manifest.Ether.Permissions.Network
+		operator = DeclaresOperatorHosts(r.Manifest)
+		trusted = trustedFetchHosts(r.Manifest, g)
+	}
+	scope, err := json.Marshal([][]string{{pluginID}, network, g.LocalHosts, g.OperatorHosts})
+	if err != nil {
+		return "", nil, err
+	}
+	return string(scope), func(ctx context.Context, u *url.URL) (context.Context, error) {
+		if u == nil || u.User != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || m.CheckIndexerNetwork(u.Hostname()) != nil {
+			return ctx, ErrPermissionDenied
+		}
+		ctx = safefetch.WithoutMediaURLPolicy(ctx)
+		ctx = safefetch.WithTrustedOriginFor(ctx, "", u.String())
+		if networkAllowedURL(network, u) || g.allowsLocalURL(u) || (operator && g.allowsOperatorURL(u)) {
+			return safefetch.WithTrustedHosts(ctx, trusted), nil
+		}
+		// Ungranted local/LAN/IP hosts are refused immediately; public artwork
+		// origins and public CDN redirects use the public-only transport, which
+		// still blocks private and non-public IPs at DNS and dial time.
+		if IsLocalNetworkHost(u.Hostname()) {
+			return ctx, ErrPermissionDenied
+		}
+		return safefetch.WithTrustedHosts(ctx, nil), nil
+	}, nil
 }
 
 type liveStreamNetworkError struct {
@@ -740,7 +786,7 @@ func (h *host) ViewerGranted(ctx context.Context) (json.RawMessage, error) {
 	if h.m.deps.Backends.ViewerNames == nil {
 		return nil, ErrUnavailable
 	}
-	return h.m.deps.Backends.ViewerNames(ctx, g.Viewers)
+	return h.m.deps.Backends.ViewerNames(ctx, slices.Clone(g.Viewers))
 }
 
 func (h *host) ViewerHistory(ctx context.Context, viewerID int64, limit, offset int) (json.RawMessage, error) {

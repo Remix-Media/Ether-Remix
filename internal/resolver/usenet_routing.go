@@ -16,6 +16,7 @@ type usenetRouting struct {
 	only, fallback, cooloff, preferLocal bool
 	failedPreference, pinStatus          string
 	first                                Trace
+	completedAnimePool                   *[]core.Release
 }
 
 func usenetFirstConfigured(cfg config.Resolver) bool {
@@ -67,7 +68,7 @@ func (r *usenetRouting) retry(ctx context.Context, err error) bool {
 
 func (s *Service) resolve(ctx context.Context, req core.ResolveRequest, profile core.QualityProfile, q config.Quality, dec profileDecision) (*core.Resolution, error) {
 	cfg := s.resolverCfg()
-	if !usenetFirstConfigured(cfg) || (!cfg.SourceAlwaysFirst && !core.IsAutoVersionSelector(req.Prefer)) {
+	if !usenetFirstConfigured(cfg) || (!cfg.SourceAlwaysFirst && !core.IsAutoVersionSelector(req.Prefer) && req.Prefer != core.MoreVersionsSelector) {
 		return s.resolvePass(ctx, req, profile, q, dec, nil)
 	}
 	// A complete Usenet pass can reuse the usual discovery, early validation
@@ -78,13 +79,9 @@ func (s *Service) resolve(ctx context.Context, req core.ResolveRequest, profile 
 	if res != nil || !route.retry(ctx, err) {
 		return res, err
 	}
-	return s.resolvePass(ctx, req, profile, q, dec, &usenetRouting{
-		fallback:         true,
-		preferLocal:      route.preferLocal,
-		failedPreference: route.failedPreference,
-		pinStatus:        route.pinStatus,
-		first:            route.first,
-	})
+	fallback := *route
+	fallback.fallback = true
+	return s.resolvePass(ctx, req, profile, q, dec, &fallback)
 }
 
 func routedReleases(ctx context.Context, releases []core.Release) []core.Release {

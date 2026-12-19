@@ -175,8 +175,10 @@ func mount(ctx context.Context, host frontend.Host, machineID string, protocol f
 	if err := r.Handle("GET", "/LiveTv/Programs/{id}", http.HandlerFunc(inst.programme)); err != nil {
 		return nil, err
 	}
-	if err := r.Handle("GET", "/LiveTv/Recordings", http.HandlerFunc(inst.recordings)); err != nil {
-		return nil, err
+	for _, path := range []string{"/LiveTv/Recordings", "/LiveTv/Recordings/Series", "/LiveTv/Recordings/Groups"} {
+		if err := r.Handle("GET", path, http.HandlerFunc(inst.recordings)); err != nil {
+			return nil, err
+		}
 	}
 	for _, method := range []string{"GET", "HEAD"} {
 		for _, path := range []string{
@@ -275,7 +277,7 @@ func (i *instance) Handler() http.Handler {
 				inner.ServeHTTP(w, r)
 				return
 			}
-			ctx := frontend.WithSynchronousArtworkMetadata(r.Context(), 100*time.Millisecond)
+			ctx := frontend.WithSynchronousArtworkBlurHash(r.Context(), 100*time.Millisecond)
 			inner.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -294,7 +296,7 @@ func (i *instance) Handler() http.Handler {
 		h := w.Header()
 		h.Set("Access-Control-Allow-Origin", "*")
 		h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS")
-		h.Set("Access-Control-Allow-Headers", "Accept, Accept-Language, Authorization, Cache-Control, Content-Disposition, Content-Encoding, Content-Language, Content-Length, Content-MD5, Content-Range, Content-Type, Date, Host, If-Match, If-Modified-Since, If-None-Match, If-Unmodified-Since, Origin, OriginToken, Pragma, Range, Slug, Transfer-Encoding, Want-Digest, X-MediaBrowser-Token, X-Emby-Token, X-Emby-Client, X-Emby-Client-Version, X-Emby-Device-Id, X-Emby-Device-Name, X-Emby-Authorization, X-MediaBrowser-Client, X-MediaBrowser-Device-Id")
+		h.Set("Access-Control-Allow-Headers", "Accept, Accept-Language, Authorization, Cache-Control, Content-Disposition, Content-Encoding, Content-Language, Content-Length, Content-MD5, Content-Range, Content-Type, Date, Host, If-Match, If-Modified-Since, If-None-Match, If-Unmodified-Since, Origin, OriginToken, Pragma, Range, Slug, Transfer-Encoding, Want-Digest, X-MediaBrowser-Token, X-Emby-Token, X-Emby-Client, X-Emby-Client-Version, X-Emby-Device-Id, X-Emby-Device-Name, X-Emby-Authorization, X-MediaBrowser-Client, X-MediaBrowser-Device-Id, X-Emby-Device-Screen-Resolution, X-Emby-Device-Pixel-Ratio, X-MediaBrowser-Device-Screen-Resolution, X-MediaBrowser-Device-Pixel-Ratio")
 		h.Set("Access-Control-Allow-Private-Network", "true")
 		if r.Method == "OPTIONS" {
 			w.WriteHeader(http.StatusNoContent)

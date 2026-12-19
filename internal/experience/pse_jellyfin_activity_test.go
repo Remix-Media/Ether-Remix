@@ -30,9 +30,9 @@ func jellyfinThemeActivityFixture(t *testing.T) (*Service, *core.User) {
 	outOfTheme := core.Title{Key: core.MovieKey(3), Type: core.TypeMovie, ContentRating: "G"}
 	adult := core.Title{Key: core.MovieKey(4), Type: core.TypeMovie, Adult: true}
 	show := core.Title{Key: core.ShowKey(5), Type: core.TypeShow, ContentRating: "TV-G"}
-	episode := core.Title{Key: core.EpisodeKey(5, 1, 1), Type: core.TypeEpisode, ShowKey: show.Key, ContentRating: "TV-G"}
+	episode := core.Title{Key: core.EpisodeKey(5, 1, 1), Type: core.TypeEpisode, Season: 1, Episode: 1, ShowKey: show.Key, ContentRating: "TV-G"}
 	hiddenShow := core.Title{Key: core.ShowKey(6), Type: core.TypeShow, ContentRating: "TV-MA"}
-	hiddenEpisode := core.Title{Key: core.EpisodeKey(6, 1, 1), Type: core.TypeEpisode, ShowKey: hiddenShow.Key, ContentRating: "TV-G"}
+	hiddenEpisode := core.Title{Key: core.EpisodeKey(6, 1, 1), Type: core.TypeEpisode, Season: 1, Episode: 1, ShowKey: hiddenShow.Key, ContentRating: "TV-G"}
 	frontend.SetPSEThemes(activityThemes{
 		themes: []frontend.PSETheme{
 			{Section: 5101, Title: "Animation", Type: core.TypeMovie, Rows: []frontend.PSEThemeRow{{ID: "films", Title: "Films"}}},

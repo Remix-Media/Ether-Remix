@@ -185,7 +185,8 @@ func (s *Service) reuseVerifiedPlay(ctx context.Context, req core.ResolveRequest
 		return nil
 	}
 	favorRequestedSource(ranked, req.Client)
-	prioritizeOwnerTracks(ranked)
+	prioritizeOwnerTracksAt(ranked, declaredHeight(req.Client))
+	rankAutoVideoCopy(ranked)
 	i := slices.IndexFunc(ranked, func(c candidate) bool { return pick.matches(c.rel) })
 	if i < 0 || !s.canReuseAutoWinner(req.Title.Key, ranked, i, &local) {
 		return nil

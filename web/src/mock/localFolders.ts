@@ -192,6 +192,8 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
       rootId: 101,
       libraryId: 12,
       relPath: "TV/The Office/Season 01/The.Office.S01E01.mkv",
+      season: 1,
+      episodes: [1],
       size: 1_850_000_000,
       matchKind: "episode",
       source: "parse+search",
@@ -201,6 +203,17 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
         { tmdb: 2996, title: "The Office", year: 2001, kind: "episode", score: 0.65 },
         { tmdb: 8592, title: "Parks and Recreation", year: 2009, kind: "episode", score: 0.31 },
       ],
+    },
+    {
+      fileId: 504,
+      rootId: 101,
+      libraryId: 12,
+      relPath: "TV/The Office/Season 01/The.Office.Pilot.mkv",
+      size: 1_850_000_000,
+      matchKind: "episode",
+      source: "parse+search",
+      confidence: 0.69,
+      candidates: [{ tmdb: 2316, title: "The Office", year: 2005, kind: "episode", score: 0.69 }],
     },
   ];
 
@@ -285,6 +298,7 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
     const key = String((isShow ? 2 : 1) * 1_000_000_000_000_000 + Math.trunc(c.tmdb));
     if (candidateTitles.has(key)) return;
     candidateTitles.set(key, {
+      isReleased: true,
       key,
       type: isShow ? "show" : "movie",
       tmdbId: c.tmdb,
@@ -432,8 +446,24 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
         if (seg[3] === "rescan") {
           const ts = new Date().toISOString();
           root.lastScanStarted = ts;
-          if (root.online) root.lastScanFinished = ts;
           root.updatedAt = ts;
+          if (root.online) {
+            root.progress = { phase: "walking", done: 0, total: 0 };
+            window.setTimeout(() => {
+              if (root.lastScanStarted === ts) {
+                root.progress = { phase: "matching", done: 32, total: 84 };
+              }
+            }, 1500);
+            window.setTimeout(() => {
+              if (root.lastScanStarted === ts) {
+                root.lastScanFinished = new Date().toISOString();
+                root.progress = { phase: "probing", done: 382, total: 740 };
+              }
+            }, 3000);
+            window.setTimeout(() => {
+              if (root.lastScanStarted === ts) root.progress = null;
+            }, 30_000);
+          }
           return json({ scanning: true });
         }
       }
@@ -485,6 +515,17 @@ export function createLocalFoldersMock(deps: LocalFoldersMockDeps) {
         const kind = String(body.kind ?? "");
         if (!["movie", "episode", "extra", "personal", "ignored"].includes(kind)) {
           return errJson(400, "Invalid match kind");
+        }
+        if (
+          kind === "episode" &&
+          (typeof body.season !== "number" ||
+            !Number.isInteger(body.season) ||
+            body.season < 0 ||
+            !Array.isArray(body.episodes) ||
+            !body.episodes.length ||
+            body.episodes.some((episode) => !Number.isInteger(episode) || episode <= 0))
+        ) {
+          return json({ code: "invalid_episode_mapping" }, 400);
         }
         if (["movie", "episode", "extra"].includes(kind)) {
           const cand = body.candidate as LocalCandidate | undefined;

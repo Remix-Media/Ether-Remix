@@ -24,6 +24,9 @@ type versionOffer struct {
 	offer    VersionOffer
 }
 
+// ErrVersionLanguageMissing reports that a language slot has no matching release.
+var ErrVersionLanguageMissing = fmt.Errorf("no release matches the version's audio language: %w", ErrNotAvailable)
+
 // WithVersionOffer carries the concrete release shown for a logical slot.
 // The resolver still checks current policy and availability before opening it.
 func WithVersionOffer(ctx context.Context, selector string, release Release) context.Context {
@@ -94,6 +97,9 @@ func PlaybackVersionOfferDetails(ctx context.Context, selector string) VersionOf
 // VersionCopySelector is only valid with a scoped offer for a listed release.
 const VersionCopySelector = VersionSelectorPrefix + "eyJrIjoiY29weSJ9"
 
+// MoreVersionsSelector asks playback to discover a streaming copy on demand.
+const MoreVersionsSelector = VersionSelectorPrefix + "eyJrIjoic3RyZWFtIn0"
+
 // RetryVersionCopy opens another copy of a listed version after its particular
 // release fails. Pending acquisition still owns the original attempt.
 func RetryVersionCopy(ctx context.Context, variant ReleaseVariant, audio string, failure error, open func(context.Context, string) (*PlaySession, error)) (*PlaySession, error) {
@@ -138,10 +144,13 @@ func RetryVersionCopy(ctx context.Context, variant ReleaseVariant, audio string,
 	return nil, failure
 }
 
-// PickedVersionError carries the displayed name through shared playback errors.
+// PickedVersionError carries the displayed name and the source failure.
 type PickedVersionError struct {
 	Label    string
 	Uncached bool
+	// Cause is used in playback diagnostics. The viewer can still pick
+	// another version using the existing version-unavailable response.
+	Cause error
 }
 
 func (e *PickedVersionError) Error() string {
@@ -157,7 +166,7 @@ func (e *PickedVersionError) Error() string {
 
 func (e *PickedVersionError) Unwrap() error { return ErrVersionUnavailable }
 
-func (o VersionOffer) Unavailable() error {
+func (o VersionOffer) Unavailable() *PickedVersionError {
 	label := o.Label
 	if label == "" && o.Release.Info.Height > 0 {
 		label = ResolutionLabel(0, o.Release.Info.Height)

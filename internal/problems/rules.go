@@ -32,13 +32,16 @@ type Occurrence struct {
 	// attemptID identifies a single Play even when several requests fail.
 	attemptID string
 	prior     *Occurrence
+	logLines  []LogLine
 	// Correlate are values (session id, indexer name, title key) whose log
 	// lines belong to this occurrence.
 	Correlate []string
 	// Scopes turn on extra detail logging for a repeated problem.
 	Scopes []string
 	// Count is how many signals this occurrence stands for (thresholds).
-	Count int
+	Count     int
+	threshold int
+	window    time.Duration
 	// Tally adds to the problem's running count of repeats (server errors
 	// read from the log, counted per scan).
 	Tally int
@@ -156,14 +159,14 @@ type rule struct {
 // rules maps event types to the problems they signal.
 var rules = map[string]rule{
 	events.EventPlaybackSessionFailed: {build: func(ev events.Envelope, p payload) (Occurrence, bool) {
-		if policyReasons[p.str("reasonCode")] {
+		if p.str("reasonCode") == "source_cooldown" || policyReasons[p.str("reasonCode")] {
 			return Occurrence{}, false
 		}
 		dev := p.device()
 		o := Occurrence{
 			Type: TypePlaybackFailed, Device: dev, Viewer: p.viewer(), Title: p.title(), Play: true,
 			Detail:    p.detail("reasonCode", "reason", "stage", "error", "indexer", "releaseId", "playId", "sessionId", "client.product", "client.platform", "stream.delivery"),
-			Facts:     map[string]string{"reason": p.firstOf("reason", "error")},
+			Facts:     map[string]string{"reason": p.firstOf("reason", "error"), "otherCopiesTried": cmp.Or(p.str("otherCopiesTried"), "false")},
 			Correlate: []string{p.str("sessionId"), p.str("playId"), p.str("titleKey"), p.str("indexer")},
 		}
 		attempt := cmp.Or(p.firstOf("playId", "sessionId"), ev.ID)
@@ -203,6 +206,9 @@ var rules = map[string]rule{
 		return o, true
 	}},
 	events.EventPlaybackTranscodeFallback: {build: func(ev events.Envelope, p payload) (Occurrence, bool) {
+		if p.str("toHWAccel") != "" {
+			return Occurrence{}, false
+		}
 		hw := cmp.Or(p.str("fromHWAccel"), "hardware")
 		o := Occurrence{Type: TypeTranscodeFallback, Subject: Subject{Kind: "encoder", ID: hw, Name: hwName(hw)}, Device: p.device(), Viewer: p.viewer(), Title: p.title(),
 			Detail: p.detail("fromHWAccel", "toEncoder", "reason", "activeTranscodes"), Facts: map[string]string{"reason": p.str("reason")},
@@ -243,10 +249,36 @@ var rules = map[string]rule{
 		o.Text = fmt.Sprintf("%s stopped responding", s.Name)
 		return o, true
 	}},
+	events.EventIndexerRateLimited: {build: func(ev events.Envelope, p payload) (Occurrence, bool) {
+		s := indexerSubject(p)
+		until := ev.OccurredAt.Add(time.Duration(p.num("retryAfterMs")) * time.Millisecond)
+		return rateLimitOccurrence(TypeIndexerRateLimited, s, until), true
+	}},
 	events.EventProviderQuotaExhausted: {build: func(ev events.Envelope, p payload) (Occurrence, bool) {
 		s := providerSubject(p)
+		if p.str("metric") == "rate_limit" {
+			until, err := time.Parse(time.RFC3339, p.str("resetsAt"))
+			if err != nil {
+				return Occurrence{}, false
+			}
+			return rateLimitOccurrence(TypeProviderThrottled, s, until), true
+		}
 		o := Occurrence{Type: TypeProviderQuota, Subject: s, Detail: p.detail("kind", "metric", "used", "limit"), Facts: map[string]string{"kind": p.str("kind"), "metric": p.str("metric")}, Correlate: []string{s.Name}}
 		o.Text = fmt.Sprintf("%s ran out of its allowance", s.Name)
+		return o, true
+	}},
+	events.EventProviderPlaybackTimeout: {build: func(ev events.Envelope, p payload) (Occurrence, bool) {
+		playID := ev.Correlation.PlayID
+		if playID == "" {
+			return Occurrence{}, false
+		}
+		s := providerSubject(p)
+		o := Occurrence{Type: TypeProviderPlaybackTimeout, Subject: s, Play: true,
+			Detail: map[string]string{"playId": playID}, Correlate: []string{s.ID, s.Name, playID}}
+		if ev.Correlation.TitleID != "" {
+			o.Title = &TitleRef{Key: ev.Correlation.TitleID, Title: cmp.Or(p.str("titleName"), ev.Correlation.TitleID)}
+		}
+		o.Text = fmt.Sprintf("%s took too long to respond during playback", s.Name)
 		return o, true
 	}},
 	events.EventProviderConnectionsSaturated: {build: func(ev events.Envelope, p payload) (Occurrence, bool) {
@@ -493,6 +525,14 @@ func deviceSubject(dev *Ref) Subject {
 func indexerSubject(p payload) Subject {
 	name := cmp.Or(p.str("indexerName"), p.str("indexerId"), "An indexer")
 	return Subject{Kind: "indexer", ID: cmp.Or(p.str("indexerId"), name), Name: name}
+}
+
+func rateLimitOccurrence(kind string, subject Subject, until time.Time) Occurrence {
+	at := until.Local().Format("15:04")
+	return Occurrence{
+		Type: kind, Subject: subject, Text: subject.Name + " asked Ether to slow down until " + at,
+		Facts: map[string]string{"retryTime": at},
+	}
 }
 
 func providerSubject(p payload) Subject {

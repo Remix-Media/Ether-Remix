@@ -846,6 +846,21 @@
   },
   {
     "kind": "eventKind",
+    "id": "viewer.reported",
+    "owner": "builtin",
+    "label": {
+      "source": "Viewer reported a problem"
+    },
+    "hint": {
+      "source": "A viewer reports a bad copy of something they played."
+    },
+    "order": 164,
+    "meta": {
+      "automatic": true
+    }
+  },
+  {
+    "kind": "eventKind",
     "id": "problem.opened",
     "owner": "builtin",
     "label": {

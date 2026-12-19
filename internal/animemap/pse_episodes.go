@@ -294,7 +294,12 @@ func (s *Service) PSEStatus() map[string]any {
 	if s.idx != nil {
 		count = len(s.idx.pseEpisodes)
 	}
-	return map[string]any{"enabled": s.pseEnabled(), "entries": count, "loadedAt": s.loadedAt, "failedAt": s.failedAt, "loading": s.loading != nil, "ttlHours": s.opts.TTL / time.Hour}
+	feed := s.feeds[primaryFeed]
+	var failed time.Time
+	if feed.lastAttempt.After(feed.lastSuccess) {
+		failed = feed.lastAttempt
+	}
+	return map[string]any{"enabled": s.pseEnabled(), "entries": count, "loadedAt": feed.lastSuccess, "failedAt": failed, "loading": s.loading != nil, "ttlHours": s.opts.TTL / time.Hour}
 }
 
 func (s *Service) PSEFirstEpisodeMapping() bool { return s.pseEnabled() }

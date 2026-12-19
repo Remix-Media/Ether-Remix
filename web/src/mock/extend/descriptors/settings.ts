@@ -678,6 +678,15 @@ export const descriptors: Descriptor<SettingsSchemaMeta>[] = [
             },
             fields: [
               {
+                key: "oneVersionPerResolution",
+                label: { source: "One version per resolution" },
+                help: {
+                  source:
+                    "Show Auto and one copy at each available resolution. This takes the place of extra copies in the version menu.",
+                },
+                kind: "bool",
+              },
+              {
                 key: "sameQualityAlternatives",
                 label: {
                   source: "Same-quality versions to offer",
@@ -687,7 +696,7 @@ export const descriptors: Descriptor<SettingsSchemaMeta>[] = [
                 },
                 kind: "number",
                 min: 0,
-                max: 3,
+                max: 5,
                 step: 1,
               },
               {
@@ -912,7 +921,7 @@ export const descriptors: Descriptor<SettingsSchemaMeta>[] = [
                 },
                 help: {
                   source:
-                    "Automatic uses this computer's graphics chip when an app can't play the file as-is. Choose Off only if converted video looks wrong.",
+                    "Automatic picks a graphics chip for video conversion. Choose a chip to try it first. If it is busy or stops working, Ether tries another chip before using software.",
                 },
                 kind: "select",
                 options: [

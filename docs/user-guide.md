@@ -251,6 +251,10 @@ provider API key.
 2. Under **Sources › Debrid**, add your debrid account with its API key and use
    **Test** to check it. Lower priority numbers are tried first.
 
+For **Torrin**, copy the key from [Torrin settings](https://torrin.app/app/settings).
+It starts with `tr_`. Choose **Torrin** in the add drawer and paste it into
+**API key**.
+
 The list of services comes from the server, so it always matches the build
 you run. **Debridge** (a debrid aggregator that serves your own underlying
 debrid accounts from one endpoint) also asks for a **Service address**: the
@@ -519,7 +523,11 @@ request a refresh. To play files from either mode, enter the path to the
 shared folder as seen by the Arr and by Ether. For example, map `/movies` to
 `/mnt/media/movies`. Ether follows library symlinks, including links made by
 Decypharr or RDTClient that point into a debrid mount such as zurg with rclone.
-If their mount path and Ether's mount path differ, fill in both mount fields.
+In the connection settings, fill in both mount fields to allow links into the
+debrid mount. If the mount has the same path on both sides, enter it in both
+fields. For example, if a Decypharr link points under `T:\__all__` and Ether
+can read that same mount at `T:\`, enter `T:\` in both fields. After saving,
+rescan the Local folders library.
 Ether checks each file as it looks for playback sources. For `.strm`
 files from other tools it opens the HTTP or HTTPS link with byte ranges.
 Links Ether created point directly back to the grabbed release. The subtab shows how many recently checked files it could open and
@@ -745,7 +753,7 @@ high-compatibility 1080p release or an extended cut. Right after the automatic
 choice, other releases of the same cut, resolution and HDR type are listed,
 named by quality, audio, size and release group, so you can switch if one
 fails. **Releases › Profiles › Version menu › Same-quality versions to offer** sets
-how many (0 to 3; 1 by default, 0 turns the extra versions off). Choose one with Plex's **Play Version**; otherwise Ether picks the
+how many (0 to 5; 1 by default, 0 turns the extra versions off). Choose one with Plex's **Play Version**; otherwise Ether picks the
 best version for the device. Turn on **Offer alternatives at every resolution**
 to distribute that count across the available resolutions instead. With one
 alternative, the menu can list a 4K, a 1080p and a 720p release, then one more
@@ -759,6 +767,13 @@ come first when they do not all fit: on a 4K profile that is Auto plus the 4K
 and 1080p choices. Auto is unchanged and still follows your profile. **Offer
 higher versions** remains a separate opt-in for choices above the profile's
 resolution ceiling. These modes are off by default.
+
+For **Auto → 4K UHD → 1080p → 720p → SD**, open **Releases › Profiles ›
+Version menu**, turn on **One version per resolution**, and save. Ether shows
+one copy at each resolution with an eligible release, in that order. Choose a
+profile and device that allow 4K to see all five when those copies are available.
+The setting is off by default. It takes precedence over extra copies while on.
+You can also set `ETHER_ONE_VERSION_PER_RESOLUTION=true` on the server.
 
 For finer control, `resolver.sourceVersions` in `config.json` sets each source
 at each resolution to `"offer"`, `"required"` or `"off"` (an omitted cell is
@@ -879,6 +894,16 @@ file under these names:
   CRC is checked. The rest of the response and the cache wait for the check;
   if the checked article differs from what was sent, the response ends.
   `ETHER_USENET_SERVE_ARTICLE_PREFIX` sets and locks it.
+
+- **Start playback before the Usenet check finishes** is off by default.
+  When enabled, a video transcode can start once Ether confirms the opening
+  and checks the first part of its usual sample. Ether checks the rest in
+  the background and tries another release if it finds missing data. This
+  also applies to picked version slots that allow another matching release.
+  Direct play, remuxing, exact file picks, owner pins, downloads, and Live TV
+  wait for the full verdict. A recent full pass can shorten the first stage
+  when its six-hour trust expires. To set and lock this option through the
+  environment, use `ETHER_USENET_STAGED_HEALTH=true` or `false`.
 
 Preview thumbnails appear while a title plays and fill in as playback
 progresses.

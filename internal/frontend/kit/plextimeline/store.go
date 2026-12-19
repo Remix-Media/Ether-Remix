@@ -27,6 +27,9 @@ func SetResumeAfter(seconds int) {
 
 // Writer binds a frontend-owned session cache to shared persistence.
 type Writer struct {
+	SpokenAudio        bool
+	SuppressCompletion bool
+	TrackEnd           time.Duration
 	frontend.State
 	Store *Store
 	Now   func() time.Time
@@ -53,7 +56,8 @@ type playID struct {
 type timelinePlay struct {
 	key                          frontend.RatingKey
 	queue                        string
-	position                     time.Duration
+	crossingPosition             time.Duration
+	duration                     time.Duration
 	progressed, complete, closed bool
 	at                           time.Time
 }
@@ -132,26 +136,24 @@ func (s Writer) StoreTimeline(ctx context.Context, user int64, key frontend.Rati
 		return frontend.TimelinePersistenceResult{}, err
 	}
 	out := frontend.TimelinePersistenceResult{PlaybackState: "ignore", ViewOffset: cur.ViewOffset, ViewCount: cur.ViewCount}
+	if s.TrackEnd > 0 && status == "stopped" && cur.ViewOffset >= s.TrackEnd && offset < cur.ViewOffset {
+		// A late stop from the previous track cannot rewind the book after
+		// the following track has already reported its position.
+		return out, nil
+	}
 	if offline != nil {
 		if *offline < 0 {
 			return out, nil
 		}
 		mode := "offline-clear"
-		out.PlaybackState = "complete"
 		if *offline > 0 {
-			mode = "complete"
-			out.PlaybackState = "complete"
-			out.Completed = true
-			out.ViewCount++
+			mode = "offline-complete"
 		} else if cur.ViewCount == 0 {
+			out.PlaybackState = "complete"
 			return out, nil
 		}
-		err = s.apply(ctx, user, key, offset, duration, mode, status)
-		out.Changed = err == nil
-		out.ViewOffset = 0
-		if *offline == 0 {
-			out.ViewCount = 0
-		}
+		out.PlaybackState = "complete"
+		_, err := s.apply(ctx, user, key, offset, duration, mode, "", &out)
 		return out, err
 	}
 	s.Store.mu.Lock()
@@ -163,14 +165,23 @@ func (s Writer) StoreTimeline(ctx context.Context, user int64, key frontend.Rati
 	if play.key != key || play.queue != queue {
 		play = timelinePlay{key: key, queue: queue}
 	}
-	previous := play.position
+	previous := play.crossingPosition
 	now := s.Now()
 	play.at = now
+	if duration > 0 {
+		play.duration = duration
+	}
 	mode := ""
 	eligible := core.ResumeEligible(offset, duration, time.Duration(resumeAfterSeconds.Load())*time.Second, true)
-	if duration > 0 {
+	if s.SpokenAudio {
+		eligible = offset > 0
+	}
+	if duration > 0 || s.SpokenAudio {
 		threshold := time.Duration(duration.Milliseconds()*9/10) * time.Millisecond
-		nearEnd := offset >= threshold
+		if s.SpokenAudio {
+			threshold = duration - min(time.Second, duration/100)
+		}
+		nearEnd := duration > 0 && offset >= threshold && !s.SuppressCompletion
 		if !nearEnd {
 			play.complete = false
 			play.closed = false
@@ -179,13 +190,13 @@ func (s Writer) StoreTimeline(ctx context.Context, user int64, key frontend.Rati
 			}
 		}
 		crossing := nearEnd && previous > 0 && previous < threshold && !play.complete && !play.closed
+		if s.SpokenAudio && nearEnd && previous == 0 && cur.ViewOffset > 0 && cur.ViewOffset < threshold {
+			crossing = !play.complete && !play.closed
+		}
 		if crossing {
 			play.complete = true
 			play.progressed = true
 			mode = "complete"
-			out.Completed = true
-			out.ViewCount++
-			out.ViewOffset = 0
 		}
 		switch {
 		case play.complete && !play.closed:
@@ -197,13 +208,16 @@ func (s Writer) StoreTimeline(ctx context.Context, user int64, key frontend.Rati
 		}
 		if mode == "" && !nearEnd && eligible && offset != cur.ViewOffset {
 			mode = "resume"
-			out.ViewOffset = offset
 		} else if mode == "" && !nearEnd && !eligible && play.progressed && status != "stopped" && cur.ViewOffset != 0 {
 			mode = "clear"
-			out.ViewOffset = 0
+		} else if mode == "" && !nearEnd && offset > 0 && status != "stopped" &&
+			cur.ViewCount > 0 && cur.ViewOffset == 0 && (previous == 0 || previous >= threshold) {
+			// A short viewing can cross the completion threshold before it
+			// ever has an eligible resume point.
+			mode = "begin"
 		}
+		play.crossingPosition = offset
 	}
-	play.position = offset
 	if status == "stopped" {
 		if play.complete {
 			play.closed = true
@@ -223,14 +237,19 @@ func (s Writer) StoreTimeline(ctx context.Context, user int64, key frontend.Rati
 		delete(s.Store.plays, oldest)
 	}
 	s.Store.mu.Unlock()
+	if mode == "" {
+		if observer, ok := s.State.(frontend.PlaybackObserver); ok {
+			observer.ObservePlayback(ctx, user, key, offset, play.duration, status)
+		}
+	}
 	if mode != "" {
-		err = s.apply(ctx, user, key, offset, duration, mode, status)
-		out.Changed = err == nil
-		if err != nil && mode == "complete" {
-			// Keep the last below-threshold position so the next heartbeat
-			// crosses again and retries the completion.
+		var rejected bool
+		rejected, err = s.apply(ctx, user, key, offset, duration, mode, status, &out)
+		if rejected || (err != nil && mode == "complete") {
+			// A rejected report must not arm a later completion. On write
+			// failure retain the preceding sample so a completion can retry.
 			s.Store.mu.Lock()
-			if p, ok := s.Store.plays[id]; ok && p.at.Equal(now) {
+			if current, ok := s.Store.plays[id]; ok && current.at.Equal(now) {
 				if hadPrior {
 					s.Store.plays[id] = prior
 				} else {
@@ -238,16 +257,35 @@ func (s Writer) StoreTimeline(ctx context.Context, user int64, key frontend.Rati
 				}
 			}
 			s.Store.mu.Unlock()
-			return frontend.TimelinePersistenceResult{PlaybackState: "ignore", ViewOffset: cur.ViewOffset, ViewCount: cur.ViewCount}, err
+			if err != nil {
+				return frontend.TimelinePersistenceResult{PlaybackState: "ignore", ViewOffset: cur.ViewOffset, ViewCount: cur.ViewCount}, err
+			}
 		}
 	}
 	return out, err
 }
 
-func (s Writer) apply(ctx context.Context, user int64, key frontend.RatingKey, offset, duration time.Duration, kind, status string) error {
+func (s Writer) apply(ctx context.Context, user int64, key frontend.RatingKey, offset, duration time.Duration, kind, status string, out *frontend.TimelinePersistenceResult) (bool, error) {
 	writer, ok := s.State.(frontend.WatchMutationWriter)
 	if !ok {
-		return frontend.ErrNotAvailable
+		return false, frontend.ErrNotAvailable
 	}
-	return writer.ApplyWatchMutation(ctx, user, key, frontend.WatchMutation{Kind: kind, Offset: offset, Duration: duration, ReportedState: status})
+	var rejected bool
+	if err := writer.ApplyWatchMutation(ctx, user, key, frontend.WatchMutation{
+		Kind: kind, Offset: offset, Duration: duration, ReportedState: status, Rejected: &rejected,
+	}); err != nil {
+		return false, err
+	}
+	effective, err := s.Get(ctx, user, key)
+	if err != nil {
+		return rejected, err
+	}
+	if rejected {
+		out.PlaybackState = "ignore"
+	} else {
+		out.Completed = (kind == "complete" || kind == "offline-complete") && effective.ViewCount > out.ViewCount
+		out.Changed = effective.ViewCount != out.ViewCount || effective.ViewOffset != out.ViewOffset
+	}
+	out.ViewOffset, out.ViewCount = effective.ViewOffset, effective.ViewCount
+	return rejected, nil
 }

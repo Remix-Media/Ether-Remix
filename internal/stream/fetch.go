@@ -51,14 +51,15 @@ type flightKey struct {
 
 // flight is one in-progress segment fetch that same-priority requests join.
 type flight struct {
-	decoded chan struct{} // validated bytes ready; independent of cache persistence
-	stored  chan struct{} // completed any cache persistence, for durable prefetch waiters
-	cacheID string        // cache namespace owned by this flight
-	done    chan struct{}
-	seg     *segData
-	err     error
-	waiters int
-	cancel  context.CancelCauseFunc
+	decoded   chan struct{}    // validated bytes ready; independent of cache persistence
+	stored    chan struct{}    // completed any cache persistence, for durable prefetch waiters
+	cacheID   string           // cache namespace owned by this flight
+	allowance *repairAllowance // download budget owned by this flight
+	done      chan struct{}
+	seg       *segData
+	err       error
+	waiters   int
+	cancel    context.CancelCauseFunc
 
 	// noHot is fetchOpts.noHot; raised: its read-ahead was granted a slot
 	// past the source's connection share (grantRaised); decodedClosed and
@@ -97,10 +98,12 @@ func (fl *flight) notifyStateLocked() {
 
 // fetchOpts says where a fetched segment may be stored.
 type fetchOpts struct {
+	allowance      *repairAllowance // charged only for transfers this work starts
 	repairProgress func(*postedFile, int, core.RepairEvent) core.RepairWindow
 	burstUntil     time.Time
 	parallel       int                   // independent bulk-reader window concurrency
 	repairValid    func() bool           // readahead cursor still needs this work
+	onMissing      func() bool           // speculative caller found a gap, before repair
 	cacheID        string                // release ID for the disk cache; "" = don't use it
 	meter          *deliveryMeter        // the source this fetch delivers for; nil = none
 	afterJump      bool                  // let a forward jump bypass the stream wait on a raised flight
@@ -149,6 +152,9 @@ func (e *Engine) segmentRaw(ctx context.Context, rel *release, pf *postedFile, i
 }
 
 func (e *Engine) segmentOnce(ctx context.Context, rel *release, pf *postedFile, i int, prio core.Priority, fo fetchOpts) (_ *segData, abandoned bool, _ error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	id := pf.msgID(i)
 
 	key := segKey{rel.digest, pf.cacheSlot(i)}
@@ -171,6 +177,14 @@ func (e *Engine) segmentOnce(ctx context.Context, rel *release, pf *postedFile, 
 	}
 	e.mu.Lock()
 	if e.closed {
+		e.mu.Unlock()
+		return nil, false, ErrClosed
+	}
+	if err := ctx.Err(); err != nil {
+		e.mu.Unlock()
+		return nil, false, err
+	}
+	if rel.refs <= 0 {
 		e.mu.Unlock()
 		return nil, false, ErrClosed
 	}
@@ -243,8 +257,13 @@ func (e *Engine) segmentOnce(ctx context.Context, rel *release, pf *postedFile, 
 		if prio == core.PriorityPrefetch && core.InterruptiblePrefetch(ctx) {
 			parent = core.WithInterruptiblePrefetch(parent)
 		}
-		if admit := core.UsenetRead(ctx); admit != nil && prio == core.PriorityLive {
-			parent = core.WithUsenetRead(parent, admit)
+		if prio == core.PriorityLive {
+			if admit := core.UsenetRead(ctx); admit != nil {
+				parent = core.WithUsenetRead(parent, admit)
+			}
+			if read := core.PlaybackReadFrom(ctx); read.PlayID != "" {
+				parent = core.WithPlaybackRead(parent, read)
+			}
 		}
 		fctx, cancel := context.WithCancelCause(parent)
 		liveCtx, liveCancel := context.WithCancel(fctx)
@@ -253,6 +272,7 @@ func (e *Engine) segmentOnce(ctx context.Context, rel *release, pf *postedFile, 
 			stored:     make(chan struct{}),
 			done:       make(chan struct{}),
 			cacheID:    fo.cacheID,
+			allowance:  fo.allowance,
 			noHot:      fo.noHot,
 			prefix:     fo.prefix,
 			waiters:    1,
@@ -268,6 +288,7 @@ func (e *Engine) segmentOnce(ctx context.Context, rel *release, pf *postedFile, 
 			}
 		}
 		e.flights[fkey] = fl
+		rel.refs++ // the flight can publish after its caller leaves
 		e.wg.Add(1)
 		go e.run(fctx, fl, fkey, rel, pf, i, id, prio, fo)
 	}
@@ -330,7 +351,8 @@ func (e *Engine) segmentOnce(ctx context.Context, rel *release, pf *postedFile, 
 			if fl.err != nil && errors.Is(fl.err, context.Canceled) && ctx.Err() == nil && e.ctx.Err() == nil {
 				return nil, true, fl.err
 			}
-			if joined && errors.Is(fl.err, core.ErrStreamLimit) {
+			if joined && (errors.Is(fl.err, core.ErrStreamLimit) ||
+				(fl.allowance != fo.allowance && errors.Is(fl.err, errRepairAllowance))) {
 				// Admission belongs to the request that owned the miss.
 				// Let a different viewer retry with its own admission callback.
 				return nil, true, fl.err
@@ -460,7 +482,7 @@ func (e *Engine) hedgeSpeculative(ctx context.Context, rel *release, pf *postedF
 	// The decoded channel publishes an immutable result; persistence never
 	// modifies it. noHot applies to the speculative owner, not a live consumer.
 	if !fo.noHot {
-		e.hot.put(key, lower.seg)
+		e.putHot(rel, key, lower.seg)
 	}
 	e.learnHot(rel, pf, i, lower.seg)
 	e.coalesced.Add(1)
@@ -642,6 +664,7 @@ func (e *Engine) learnSegment(rel *release, pf *postedFile, i int, seg *segData)
 
 func (e *Engine) run(ctx context.Context, fl *flight, key flightKey, rel *release, pf *postedFile, i int, id string, prio core.Priority, fo fetchOpts) {
 	defer e.wg.Done()
+	defer e.release(rel)
 	defer close(fl.stored)
 	defer func() {
 		r := recover()
@@ -712,7 +735,7 @@ func (e *Engine) run(ctx context.Context, fl *flight, key flightKey, rel *releas
 	registered := false
 	pkey := persistKey{key.segKey, fo.cacheID}
 	if err == nil && !fo.noHot {
-		e.hot.put(key.segKey, seg)
+		e.hot.put(key.segKey, seg, rel.aliases)
 		settled := e.settlePeersLocked(fl, key, seg)
 		// Only where lanes were settled does a reader rely on finding the
 		// article while it is written; otherwise only a later raised grant
@@ -840,7 +863,7 @@ func (e *Engine) loadFlight(ctx context.Context, fl *flight, pf *postedFile, i i
 				}
 			}
 		}
-		if errors.Is(err, core.ErrBudgetExhausted) {
+		if errors.Is(err, core.ErrBudgetExhausted) || errors.Is(err, errRepairAllowance) {
 			return nil, false, err
 		}
 		if errors.Is(err, core.ErrArticleMissing) {
@@ -881,6 +904,13 @@ func (e *Engine) bodyPart(ctx context.Context, pf *postedFile, i int, id string,
 		ctx = core.WithReadAheadRaised(ctx)
 	}
 	defer release()
+	if fo.allowance != nil {
+		reserved, err := fo.allowance.reserve(ctx, pf.repairArticleEstimate(i))
+		if err != nil {
+			return nil, core.ArticlePart{}, err
+		}
+		defer func() { fo.allowance.settle(reserved, len(data)) }()
+	}
 	started := fo.meter.begin()
 	ctx = core.WithProviderMissHint(ctx, &pf.misses)
 	ctx = core.WithArticlePartValidator(ctx, func(data []byte, part core.ArticlePart) error {
@@ -917,20 +947,30 @@ func (e *Engine) bodyPart(ctx context.Context, pf *postedFile, i int, id string,
 	return data, part, err
 }
 
+// alternateUnavailable leaves the slot undecided but allows repair of its
+// confirmed missing primary.
+type alternateUnavailable struct{ error }
+
+func (e alternateUnavailable) Unwrap() error { return e.error }
+
 // loadAlternate fetches slot i from its repost message-IDs, in NZB order,
 // after the primary article is missing on every provider. A repost is used
 // only when its yEnc header places it exactly on the slot (fitsSlot). It
-// returns (nil, nil) when no repost served, leaving the miss to the caller;
-// an error only when ctx ended or the budget ran out.
+// returns (nil, nil) when no repost served and all reposts could be ruled
+// out. A transient provider error leaves the slot's availability unknown.
 func (e *Engine) loadAlternate(ctx context.Context, pf *postedFile, i int, prio core.Priority, fo fetchOpts) (*segData, error) {
+	var undecided error
 	for _, alt := range pf.alternates(i) {
 		data, part, err := e.bodyPart(ctx, pf, i, alt, prio, fo)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			if errors.Is(err, core.ErrBudgetExhausted) {
+			if errors.Is(err, core.ErrBudgetExhausted) || errors.Is(err, errRepairAllowance) {
 				return nil, err
+			}
+			if !isMissing(err) && !errors.Is(err, core.ErrArticleCorrupt) && !errors.Is(err, ErrCorrupt) {
+				undecided = err
 			}
 			continue
 		}
@@ -945,6 +985,9 @@ func (e *Engine) loadAlternate(ctx context.Context, pf *postedFile, i int, prio 
 			e.log.Debug("served part from repost", "part", i+1)
 		}
 		return seg, nil
+	}
+	if undecided != nil {
+		return nil, alternateUnavailable{undecided}
 	}
 	return nil, nil
 }
@@ -1031,7 +1074,7 @@ func (e *Engine) normalize(pf *postedFile, i int, data []byte, part core.Article
 		} else if part.FileSize == 0 {
 			seg.untrustedMeta = true
 		} else {
-			seg.rangeExact = part.Part == i+1 && part.Total >= part.Part && part.FileSize >= part.End
+			seg.rangeExact = part.Part == i+1 && (part.Total == 0 || part.Total >= part.Part) && part.FileSize >= part.End
 		}
 	} else {
 		// No multipart range header: trust the index estimate.

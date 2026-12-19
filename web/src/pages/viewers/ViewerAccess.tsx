@@ -46,6 +46,7 @@ import {
   remixChecked,
   usePseRemixThemes,
 } from "../../pse/ViewerRemixLibraries"; // PSE-HOOK: bibliothèques Remix par spectateur — voir docs/pse/FORK.fr.md
+import { TagPicker } from "../../components/TagPicker";
 
 /** A searchable IANA timezone picker; a stored zone the browser lacks stays listed. */
 function TimeZoneSelect({
@@ -114,6 +115,7 @@ export function ViewerLibraries({
       ) : (
         <>
           <SettingsRow
+            setting="viewer-all-libraries"
             title={<label htmlFor={prefix}>{t("All libraries")}</label>}
             control={
               <Switch
@@ -280,6 +282,9 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
       const next = normalizePolicy(preset);
       if (current?.allowReleaseChoice !== undefined)
         next.allowReleaseChoice = current.allowReleaseChoice;
+      // Presets set ratings and times; the owner's tag lists stay as they are.
+      next.allowedTags = current?.allowedTags ?? [];
+      next.excludedTags = current?.excludedTags ?? [];
       const fields = [
         [t("Blocked genres"), current?.blockedGenres, next.blockedGenres],
         [t("Blocked keywords"), current?.blockedKeywords, next.blockedKeywords],
@@ -443,6 +448,7 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
               }
             >
               <SettingsRow
+                setting="viewer-access-preset"
                 title={t("Start from a preset")}
                 description={
                   presetChanges.length && (limits.dirty || rules.dirty)
@@ -478,6 +484,7 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
                 />
               ) : null}
               <SettingsRow
+                setting="viewer-blocked-genres"
                 title={t("Blocked genres")}
                 description={t("Comma-separated, e.g. Horror, Thriller.")}
                 control={
@@ -491,6 +498,7 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
                 }
               />
               <SettingsRow
+                setting="viewer-blocked-keywords"
                 title={t("Blocked keywords")}
                 description={t("Comma-separated TMDB keywords.")}
                 control={
@@ -499,6 +507,32 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
                       ariaLabel={t("Blocked keywords")}
                       value={p.blockedKeywords}
                       onChange={(v) => patchPolicy({ blockedKeywords: v })}
+                    />
+                  </div>
+                }
+              />
+              <SettingsRow
+                title={t("Allow only tags")}
+                control={
+                  <div className="w-64">
+                    <TagPicker
+                      ariaLabel={t("Allow only tags")}
+                      value={p.allowedTags ?? []}
+                      maxTags={32}
+                      onChange={(v) => patchPolicy({ allowedTags: v })}
+                    />
+                  </div>
+                }
+              />
+              <SettingsRow
+                title={t("Exclude tags")}
+                control={
+                  <div className="w-64">
+                    <TagPicker
+                      ariaLabel={t("Exclude tags")}
+                      value={p.excludedTags ?? []}
+                      maxTags={32}
+                      onChange={(v) => patchPolicy({ excludedTags: v })}
                     />
                   </div>
                 }
@@ -523,6 +557,7 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
 
           <SettingsSection title={t("Playback restrictions")}>
             <SettingsRow
+              setting="viewer-can-choose-release"
               title={t("Can choose a release")}
               description={t(
                 "Let this viewer pick a specific copy of a movie or episode in Plex. By default, the owner and viewers without viewing restrictions can choose.",
@@ -566,6 +601,7 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
               />
             ) : null}
             <SettingsRow
+              setting="viewer-local-network-only"
               title={t("Local network only")}
 
               control={
@@ -811,6 +847,7 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
               </>
             ) : null}
             <SettingsRow
+              setting="viewer-max-bitrate"
               title={t("Maximum bitrate")}
               description={t("In kbps. 0 uses the server default.")}
               control={
@@ -831,6 +868,7 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
               description={t("Let the current item finish, then pause playback until wake time.")}
             >
               <SettingsRow
+                setting="viewer-bedtime"
                 title={t("Bedtime")}
                 control={
                   <Switch
@@ -849,6 +887,7 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
               />
               {!p.bedtime && p.allowedHours.length > 0 ? (
                 <SettingsRow
+                  setting="viewer-allowed-times"
                   title={t("Allowed times")}
                   control={
                     <span>
@@ -862,6 +901,7 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
               {p.bedtime ? (
                 <>
                   <SettingsRow
+                    setting="viewer-bedtime-starts"
                     title={t("Bedtime starts")}
                     control={
                       <input
@@ -877,6 +917,7 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
                     }
                   />
                   <SettingsRow
+                    setting="viewer-wake-time"
                     title={t("Wake time")}
                     control={
                       <input
@@ -892,6 +933,7 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
                     }
                   />
                   <SettingsRow
+                    setting="viewer-days"
                     title={t("Days")}
                     description={t(
                       "Choose the days bedtime starts. With no days selected, it applies every day.",
@@ -916,6 +958,7 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
                 </>
               ) : null}
               <SettingsRow
+                setting="viewer-time-zone"
                 title={t("Time zone")}
                 description={t("Leave empty to use the server’s time zone.")}
                 control={

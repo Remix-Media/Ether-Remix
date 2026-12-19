@@ -10,50 +10,72 @@ import (
 	"github.com/braedonsaunders/ether/internal/frontend/kit/quality"
 )
 
+// listedSourceVersions reads the catalogue versions for one item without
+// opening a source or asking a provider to resolve one.
+func (i *instance) listedSourceVersions(r *http.Request, scope frontend.VersionScope, detail frontend.ItemDetail) ([]frontend.Version, error) {
+	versions := selectableVersions(detail.Versions)
+	if len(versions) == 0 && !detail.Title.Key.IsPluginKey() && i.host.Editions != nil {
+		listed, err := i.host.Editions.Editions(r.Context(), scope.Viewer, scope.Device, detail.Title.Key)
+		if err != nil {
+			return nil, err
+		}
+		versions = selectableVersions(listed)
+	}
+	return versions, nil
+}
+
+func selectableVersions(versions []frontend.Version) []frontend.Version {
+	out := make([]frontend.Version, 0, len(versions))
+	for _, version := range versions {
+		if version.ID != "" {
+			out = append(out, version)
+		}
+	}
+	return out
+}
+
 // Browse lists authorized version selectors only. Opening a leaf source
 // belongs to playback. A catalog item never plans or probes; watch and the
 // versions list do when the catalogue has no probed copy.
-func (i *instance) sourceVersions(r *http.Request, scope frontend.VersionScope, detail frontend.ItemDetail) ([]frontend.Version, []frontend.SourceOffer, error) {
+func (i *instance) sourceVersions(r *http.Request, scope frontend.VersionScope, detail frontend.ItemDetail, versions []frontend.Version) ([]frontend.Version, []frontend.SourceOffer, error) {
 	if i.host.SourceOffers == nil {
 		return nil, nil, frontend.ErrSourceGone
-	}
-	versions := make([]frontend.Version, 0, len(detail.Versions))
-	releases := make([]string, 0, len(detail.Versions))
-	for _, version := range detail.Versions {
-		if version.ID != "" {
-			versions = append(versions, version)
-			releases = append(releases, version.ID)
-		}
 	}
 	// A plugin library item has no catalogue editions and no detail source:
 	// the broker plans it only through a version handle from its own menu.
 	if len(versions) == 0 && detail.Title.Key.IsPluginKey() {
 		return i.pluginVersions(r, scope, detail)
 	}
-	// A detail page does not open a resolver. Probed copies already on disk
-	// are a catalogue read, and they are the only file a cold title has.
-	if len(versions) == 0 && i.host.Editions != nil {
-		listed, err := i.host.Editions.Editions(r.Context(), scope.Viewer, scope.Device, detail.Title.Key)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, version := range listed {
-			if version.ID != "" {
-				versions = append(versions, version)
-				releases = append(releases, version.ID)
-			}
-		}
-	}
 	if len(versions) > 128 {
 		return nil, nil, frontend.ErrSourceGone
 	}
+	// A background menu refresh can remove a selector between issuing its
+	// version handle and authorizing the source offers. Recheck the original
+	// candidates once so a stale selector does not discard the valid ones.
+	for attempt := 0; ; attempt++ {
+		listed, offers, err := i.issueListedSourceOffers(r, scope, detail.Title.Key, versions)
+		if errors.Is(err, frontend.ErrNotFound) && attempt == 0 {
+			continue
+		}
+		if err == nil && len(listed) == 0 {
+			return i.probedVersion(r, scope, detail)
+		}
+		return listed, offers, err
+	}
+}
+
+func (i *instance) issueListedSourceOffers(r *http.Request, scope frontend.VersionScope, key frontend.RatingKey, versions []frontend.Version) ([]frontend.Version, []frontend.SourceOffer, error) {
 	targets := make([]frontend.SourceOfferTarget, 0, len(versions))
 	if len(versions) > 0 {
+		releases := make([]string, 0, len(versions))
+		for _, version := range versions {
+			releases = append(releases, version.ID)
+		}
 		batch, ok := i.host.VersionHandles.(frontend.VersionHandleBatch)
 		if !ok {
 			return nil, nil, frontend.ErrSourceGone
 		}
-		handles, err := batch.IssueBatch(r.Context(), scope, detail.Title.Key, releases)
+		handles, err := batch.IssueBatch(r.Context(), scope, key, releases)
 		if errors.Is(err, frontend.ErrNotFound) {
 			// The batch refuses every version when one is not in the
 			// authorization listing, and that listing is built from this
@@ -65,7 +87,7 @@ func (i *instance) sourceVersions(r *http.Request, scope frontend.VersionScope, 
 			// ("Failed to load details" on every already-played title).
 			handles, err = map[string]string{}, nil
 			for _, release := range releases {
-				if handle, e := i.host.VersionHandles.Issue(r.Context(), scope, detail.Title.Key, release); e == nil && handle != "" {
+				if handle, e := i.host.VersionHandles.Issue(r.Context(), scope, key, release); e == nil && handle != "" {
 					handles[release] = handle
 				}
 			}
@@ -73,13 +95,13 @@ func (i *instance) sourceVersions(r *http.Request, scope frontend.VersionScope, 
 		if err != nil {
 			return nil, nil, err
 		}
-		kept := versions[:0]
+		kept := make([]frontend.Version, 0, len(versions))
 		for _, version := range versions {
 			if handles[version.ID] == "" {
 				continue
 			}
 			kept = append(kept, version)
-			target := frontend.SourceOfferTarget{Item: detail.Title.Key, VersionHandle: handles[version.ID]}
+			target := frontend.SourceOfferTarget{Item: key, VersionHandle: handles[version.ID]}
 			if version.ReleaseID != version.ID && !strings.HasPrefix(version.ReleaseID, frontend.VersionSelectorPrefix) {
 				target.ListedRelease = version.ReleaseID
 			}
@@ -88,7 +110,7 @@ func (i *instance) sourceVersions(r *http.Request, scope frontend.VersionScope, 
 		versions = kept
 	}
 	if len(targets) == 0 {
-		return i.probedVersion(r, scope, detail)
+		return nil, nil, nil
 	}
 	offers, err := i.host.SourceOffers.IssueBatch(r.Context(), scope, targets)
 	if err != nil {

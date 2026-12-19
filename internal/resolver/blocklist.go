@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -33,6 +34,7 @@ type BlockEntry struct {
 	Manual    bool           `json:"manual"`
 	CreatedAt time.Time      `json:"createdAt"`
 	UpdatedAt time.Time      `json:"updatedAt"`
+	Health    *HealthResult  `json:"health,omitempty"`
 }
 
 // BlockFilter narrows Blocklist. Zero values match everything.
@@ -110,6 +112,16 @@ type BlockRequest struct {
 // Block puts a release on the blocklist on the owner's behalf (manual).
 // Resolve never picks it again until it is unblocked.
 func (s *Service) Block(ctx context.Context, req BlockRequest, reason string) (BlockEntry, error) {
+	return s.block(ctx, req, reason, nil)
+}
+
+// BlockAndQueueCleanup saves the block and each cache node's pending cleanup
+// together so a server restart cannot lose the request after the block lands.
+func (s *Service) BlockAndQueueCleanup(ctx context.Context, req BlockRequest, reason string, nodes []string) (BlockEntry, error) {
+	return s.block(ctx, req, reason, nodes)
+}
+
+func (s *Service) block(ctx context.Context, req BlockRequest, reason string, nodes []string) (BlockEntry, error) {
 	if req.ReleaseID == "" {
 		return BlockEntry{}, fmt.Errorf("resolver: empty release id")
 	}
@@ -151,7 +163,9 @@ func (s *Service) Block(ctx context.Context, req BlockRequest, reason string) (B
 	s.bad[req.ReleaseID] = mark
 	s.markBadContentLocked(contentKeys, mark)
 	s.mu.Unlock()
-	s.forgetVerifiedWithContent(ctx, req.ReleaseID, contentKeys...)
+	if err := s.forgetVerifiedWithContent(ctx, req.ReleaseID, contentKeys...); err != nil {
+		return BlockEntry{}, err
+	}
 	e := s.blockEntryFor(req.ReleaseID, reason, true)
 	if e.ContentID == "" {
 		e.ContentID = preferredContentKey(contentKeys)
@@ -175,7 +189,13 @@ func (s *Service) Block(ctx context.Context, req BlockRequest, reason string) (B
 		s.emitReleaseBlocklisted(e, BlockOwner)
 		return e, nil
 	}
-	if err := s.persistBad(ctx, e); err != nil {
+	var err error
+	if len(nodes) > 0 {
+		err = s.persistBlockWithCleanup(ctx, e, nodes)
+	} else {
+		err = s.persistBad(ctx, e)
+	}
+	if err != nil {
 		return BlockEntry{}, err
 	}
 	saved, err := s.blockEntry(ctx, req.ReleaseID)
@@ -237,6 +257,7 @@ func (s *Service) unblock(ctx context.Context, releaseID string, contentKeys []s
 		contentKeys = appendUniqueKey(contentKeys, e.ContentID)
 	}
 	s.con.mu.Unlock()
+	var unblockedIDs []string
 	if s.db != nil {
 		// Explicit blocks for another title stay in force for that title.
 		where := ""
@@ -295,6 +316,7 @@ func (s *Service) unblock(ctx context.Context, releaseID string, contentKeys []s
 					}
 					s.mu.Unlock()
 					for _, oid := range otherIDs {
+						unblockedIDs = appendUniqueKey(unblockedIDs, oid)
 						s.notify("bad:" + oid)
 					}
 				}
@@ -306,7 +328,9 @@ func (s *Service) unblock(ctx context.Context, releaseID string, contentKeys []s
 		delete(s.badContent, k)
 	}
 	s.mu.Unlock()
-	s.forgetVerifiedWithContent(ctx, releaseID, contentKeys...)
+	if err := s.forgetVerifiedWithContent(ctx, releaseID, slices.Concat(contentKeys, unblockedIDs)...); err != nil {
+		return e, err
+	}
 	s.forgetFailedGrabs(ctx, append(append([]string(nil), contentKeys...), releaseID))
 	if urlKey, nzbHash, contentID := s.usenetKeysForReleaseID(releaseID, contentKeys); urlKey != "" || nzbHash != "" || contentID != "" {
 		s.usenetVerdicts.Delete(urlKey, nzbHash, contentID)
@@ -362,7 +386,7 @@ func (s *Service) Blocklist(ctx context.Context, f BlockFilter) ([]BlockEntry, i
 		f.Offset = 0
 	}
 	if s.db == nil {
-		return s.memBlocklist(f), s.memBlocklistTotal(f), nil
+		return s.annotateBlocklistHealth(ctx, s.memBlocklist(f)), s.memBlocklistTotal(f), nil
 	}
 	var where []string
 	var args []any
@@ -402,7 +426,15 @@ func (s *Service) Blocklist(ctx context.Context, f BlockFilter) ([]BlockEntry, i
 		}
 		out = append(out, e)
 	}
-	return out, total, rows.Err()
+	return s.annotateBlocklistHealth(ctx, out), total, rows.Err()
+}
+
+func (s *Service) annotateBlocklistHealth(ctx context.Context, entries []BlockEntry) []BlockEntry {
+	for i := range entries {
+		entry := &entries[i]
+		entry.Health = s.consoleHealth(ctx, core.Release{ID: entry.ReleaseID}, entry.Reason, true)
+	}
+	return entries
 }
 
 func (s *Service) memBlocklistAll(f BlockFilter) []BlockEntry {

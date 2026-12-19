@@ -14,6 +14,11 @@ const (
 	CollectionOrderSize         = core.CollectionOrderSize
 )
 
+var ConfiguredCollectionTabOrder = core.ConfiguredCollectionTabOrder
+
 var WithCollectionOrder = core.WithCollectionOrder
 
 var SortCollectionHeaders = core.SortCollectionHeaders
+
+// WithPublishedAvailability makes browse reads use published availability.
+var WithPublishedAvailability = core.WithPublishedAvailability

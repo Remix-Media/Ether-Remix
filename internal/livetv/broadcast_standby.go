@@ -28,6 +28,8 @@ type steadyStandby struct {
 	done     chan struct{}
 	cancel   context.CancelFunc // stops run, which may be parked on a full frames channel
 	once     sync.Once
+
+	releaseLookahead func()
 }
 
 // startSteadyStandby starts buffering the decoder's first frames.
@@ -73,14 +75,21 @@ func (sb *steadyStandby) close(s *Service) {
 		return
 	}
 	sb.once.Do(func() {
-		sb.cancel()
-		sb.decoder.Close()
-		<-sb.done
-		for frame := range sb.frames {
-			frame.ReleaseVideo()
-		}
+		sb.stop()
 		sb.link.close(s)
 	})
+}
+
+func (sb *steadyStandby) stop() {
+	sb.cancel()
+	sb.decoder.Close()
+	<-sb.done
+	for frame := range sb.frames {
+		frame.ReleaseVideo()
+	}
+	if sb.releaseLookahead != nil {
+		sb.releaseLookahead()
+	}
 }
 
 type standbyDecoder struct{ sb *steadyStandby }
@@ -99,14 +108,7 @@ func (d *standbyDecoder) Next(ctx context.Context) (transcode.RawFrame, error) {
 
 // Close stops the decoder; the adopted link now belongs to the planner.
 func (d *standbyDecoder) Close() error {
-	d.sb.once.Do(func() {
-		d.sb.cancel()
-		d.sb.decoder.Close()
-		<-d.sb.done
-		for frame := range d.sb.frames {
-			frame.ReleaseVideo()
-		}
-	})
+	d.sb.once.Do(d.sb.stop)
 	return nil
 }
 
@@ -115,6 +117,11 @@ func (d *standbyDecoder) StarvingErrors() (time.Duration, bool) {
 		return source.StarvingErrors()
 	}
 	return 0, false
+}
+
+func (d *standbyDecoder) RetrySlowLiveVideo() bool {
+	source, ok := d.sb.decoder.(slowLiveVideoRetrier)
+	return ok && source.RetrySlowLiveVideo()
 }
 
 func (d *standbyDecoder) Diagnostics() string {
@@ -139,10 +146,11 @@ func (p *providerBroadcastPlanner) watchStandby(ctx context.Context) {
 		case <-tick.C:
 		}
 		now := time.Now()
+		renewAt := p.s.o.Now()
 		p.mu.Lock()
 		a, sb := p.attempt, p.standby
 		p.mu.Unlock()
-		if sb != nil && sb.failed.Load() {
+		if sb != nil && (sb.failed.Load() || p.s.healthGrant(sb.link.ss).needsStreamRenewal(renewAt)) {
 			p.mu.Lock()
 			if p.standby == sb {
 				p.standby = nil
@@ -169,6 +177,22 @@ func (p *providerBroadcastPlanner) watchStandby(ctx context.Context) {
 				}
 			}
 			continue
+		}
+		if p.s.healthGrant(a.link.ss).needsStreamRenewal(renewAt) {
+			p.mu.Lock()
+			retry := p.retry
+			if p.attempt == a && p.stalledAttempt == nil && retry != nil {
+				p.attempt = nil
+				p.ladder.next, p.ladder.liveEdge = a.src.ID, false
+			} else {
+				retry = nil
+			}
+			p.mu.Unlock()
+			if retry != nil {
+				p.logger().Info("live input renewing plugin stream", "input", a.src.ID)
+				retry()
+				continue
+			}
 		}
 		h, healthy := p.s.inputHealth(a.link.ss)
 		sinceDecoded := a.decoder.sinceDecoded(now)
@@ -280,7 +304,9 @@ func (p *providerBroadcastPlanner) openStandby(ctx context.Context, primary Stre
 			link.close(p.s)
 			continue
 		}
-		sb := startSteadyStandby(ctx, src, link, decoder, max(1, p.format.FPSNum/p.format.FPSDen/2))
+		depth, releaseLookahead := transcode.ReserveRawLookahead(p.format, 1, max(1, p.format.FPSNum/p.format.FPSDen/2))
+		sb := startSteadyStandby(ctx, src, link, decoder, depth)
+		sb.releaseLookahead = releaseLookahead
 		p.mu.Lock()
 		if p.standby != nil || ctx.Err() != nil {
 			p.mu.Unlock()

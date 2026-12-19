@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/events"
+	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/clientnet"
 	"github.com/braedonsaunders/ether/internal/identity"
 )
@@ -68,10 +70,16 @@ func (h *Handler) localLogin(w http.ResponseWriter, r *http.Request, surface str
 	}
 	allowed, _, err := h.deps.IdentityLimiter.AllowPasswordWithRetry(identity.WithRateLimitApp(r.Context(), appName), body.Username, ip)
 	if err != nil || !allowed {
+		h.emitLoginFailed(body.Username, "password", "rate_limited", "Ether browser", "Web", ip.String())
 		writeError(w, 429, "rate_limit", "try again later")
 		return
 	}
-	viewerID, identityID, err := h.deps.LocalIdentity.Authenticate(r.Context(), body.Username, body.Password)
+	viewerID, identityID, err := h.deps.LocalIdentity.SignInPassword(r.Context(), body.Username, body.Password)
+	if errors.Is(err, frontend.ErrIdentityUnavailable) {
+		h.emitLoginFailed(body.Username, "password", "unavailable", "Ether browser", "Web", ip.String())
+		writeError(w, 503, "unavailable", "Sign-in is temporarily unavailable. Try again later.")
+		return
+	}
 	if err != nil {
 		h.emitLoginFailed(body.Username, "password", "invalid_credentials", "Ether browser", "Web", ip.String())
 		writeError(w, 401, "unauthorized", "invalid credentials")
@@ -226,7 +234,7 @@ func (h *Handler) handleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	localOn, plexOn := h.portalSignInMethods(h.deps.Config.Read().Plex.Claimed)
-	needsSetup := !plexOn || u.PlexID == 0
+	needsSetup := (!plexOn || u.PlexID == 0) && (h.deps.LocalIdentity == nil || !h.deps.LocalIdentity.IsProviderViewer(r.Context(), u.ID))
 	username := u.Username
 	if needsSetup && localOn {
 		ready, err := h.deps.LocalIdentity.HasPassword(r.Context(), u.ID)
@@ -246,6 +254,9 @@ func (h *Handler) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	body := map[string]any{
 		"id": u.ID, "username": username, "title": u.Title, "needsSignInSetup": needsSetup,
+	}
+	if u.IsOwner {
+		body["isOwner"] = true
 	}
 	if h.deps.HasSeasons != nil && h.deps.HasSeasons(r.Context()) {
 		body["hasSeasons"] = true
@@ -284,6 +295,8 @@ func (h *Handler) handleApproveQuickConnect(w http.ResponseWriter, r *http.Reque
 
 func writeQuickConnectApproveError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, frontend.ErrIdentityUnavailable):
+		writeError(w, 503, "unavailable", "Sign-in is temporarily unavailable. Try again later.")
 	case errors.Is(err, identity.ErrQuickConnectExpired):
 		writeError(w, 400, "expired", "code expired")
 	case errors.Is(err, identity.ErrQuickConnectUsed):
@@ -705,16 +718,17 @@ func (h *Handler) handleCreateLocalViewer(w http.ResponseWriter, r *http.Request
 		return
 	}
 	id, err := h.deps.LocalIdentity.CreateViewer(r.Context(), body.Username, body.Password)
-	if err != nil {
+	switch {
+	case errors.Is(err, identity.ErrPasswordTooShort), errors.Is(err, identity.ErrInvalidUsername), errors.Is(err, identity.ErrUsernameExists):
 		writePasswordError(w, err, "could not create viewer")
-		return
+	case err != nil:
+		writeError(w, 500, "unavailable", "could not create viewer")
+	default:
+		h.refreshAfterViewerCreation(r.Context(), id)
+		writeJSON(w, 201, map[string]int64{"id": id})
 	}
-	if err = h.deps.RefreshViewers(r.Context()); err != nil {
-		writeError(w, 500, "unavailable", "could not refresh viewers")
-		return
-	}
-	writeJSON(w, 201, map[string]int64{"id": id})
 }
+
 func (h *Handler) handleCreateInviteViewer(w http.ResponseWriter, r *http.Request) {
 	access, _ := RequestAccess(r.Context())
 	if !access.Owner || h.deps.Invites == nil || h.deps.RefreshViewers == nil {
@@ -728,16 +742,32 @@ func (h *Handler) handleCreateInviteViewer(w http.ResponseWriter, r *http.Reques
 		writeError(w, 400, "invalid", "invalid request")
 		return
 	}
-	id, secret, err := h.deps.Invites.CreateViewer(r.Context(), body.Display)
-	if err != nil {
+	id, secret, err := h.deps.Invites.CreateViewerForRequest(r.Context(), body.Display, r.Header.Get("Idempotency-Key"))
+	switch {
+	case errors.Is(err, identity.ErrInvalidInviteRequest):
 		writeError(w, 400, "invalid", "could not create viewer")
-		return
+	case errors.Is(err, identity.ErrInviteRequestConflict):
+		writeError(w, 409, "conflict", "could not create viewer")
+	case err != nil:
+		writeError(w, 500, "unavailable", "could not create viewer")
+	default:
+		h.refreshAfterViewerCreation(r.Context(), id)
+		writeJSON(w, 201, map[string]any{"id": id, "url": h.inviteURL(secret)})
 	}
-	if err = h.deps.RefreshViewers(r.Context()); err != nil {
-		writeError(w, 500, "unavailable", "could not refresh viewers")
-		return
+}
+
+func (h *Handler) refreshAfterViewerCreation(ctx context.Context, id int64) {
+	// Membership is already committed. Retry the refresh alone and preserve
+	// the creation response even if the cache remains unavailable.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	err := h.deps.RefreshViewers(ctx)
+	if err != nil && ctx.Err() == nil {
+		err = h.deps.RefreshViewers(ctx)
 	}
-	writeJSON(w, 201, map[string]any{"id": id, "url": h.inviteURL(secret)})
+	if err != nil {
+		h.log.WarnContext(ctx, "could not refresh viewers after creation", "viewer_id", id, "err", err)
+	}
 }
 
 // limitIdentityPoll is distinct from sign-in limits: normal two-second PIN

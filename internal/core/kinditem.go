@@ -117,6 +117,8 @@ type KindItem struct {
 	Unavailable *ItemUnavailable           `json:"unavailable,omitempty"`
 	Ref         ItemRef                    `json:"-" ` // assigned by Ether, never sent to the plugin
 	Key         RatingKey                  `json:"-" ` // allocated PluginKey(seq), populated on store reads
+	PartKey     RatingKey                  `json:"-"`  // set for a picked part projected from this source item
+	UpdatedAt   int64                      `json:"-"`  // store update time in Unix seconds
 	AddedAt     int64                      `json:"-"`  // store insertion unix seconds, populated on store reads
 	ID          string                     `json:"id"` // externalID
 	Level       string                     `json:"level"`
@@ -142,6 +144,22 @@ type KindItem struct {
 	// the kind), its children. Only on a level declared members: true.
 	Members []string `json:"members,omitempty"`
 	ETag    string   `json:"etag,omitempty"`
+
+	// LastViewedSortAt is the viewer-specific browse sort key in Unix nanoseconds.
+	LastViewedSortAt int64  `json:"-"`
+	TrackOrder       string `json:"-"`
+}
+
+// KindItemIdentity describes the member represented by an item row. A picked
+// part has its own key and retains the reference to its source item.
+type KindItemIdentity struct {
+	SourceRef ItemRef
+	MemberKey RatingKey
+	PartKey   RatingKey
+}
+
+func (item KindItem) Identity() KindItemIdentity {
+	return KindItemIdentity{SourceRef: item.Ref, MemberKey: item.Key, PartKey: item.PartKey}
 }
 
 // KindItemPart describes one declared or resolved file/part of a multi-file

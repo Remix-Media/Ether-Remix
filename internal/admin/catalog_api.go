@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -114,6 +115,7 @@ func (h *Handler) handleCatalogBrowse(w http.ResponseWriter, r *http.Request) {
 			}
 			q.Filter = sf
 		}
+		q.Filter.LibraryScopeID = core.LibraryID(libID)
 	}
 
 	if p.Has("q") {
@@ -227,7 +229,16 @@ func (h *Handler) handleCatalogBrowse(w http.ResponseWriter, r *http.Request) {
 	if q.CursorPage && hasMore && len(page.Items) > 0 {
 		nextCursor = encodeCatalogCursor(q, page.Items[len(page.Items)-1].Key)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": cardsFor(page.Items), "total": page.Total, "totalExact": !q.NoTotal, "hasMore": hasMore, "nextCursor": nextCursor})
+	cards := cardsFor(page.Items)
+	if h.deps.CatalogPoster != nil {
+		for i, title := range page.Items {
+			if !title.Key.IsPluginKey() && (title.Type == core.TypeMovie || title.Type == core.TypeShow) &&
+				title.PosterPath != "" && title.ManualArtwork&(core.ManualPoster|core.ManualStill) == 0 {
+				cards[i].Poster = "/ether/api/catalog/poster/" + cards[i].Key + "?w=342"
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": cards, "total": page.Total, "totalExact": !q.NoTotal, "hasMore": hasMore, "nextCursor": nextCursor})
 }
 
 // ImageProxy serves TMDB artwork by path at the TMDB size covering w.
@@ -530,6 +541,7 @@ type titleDetail struct {
 	Status                 string   `json:"status,omitempty"`
 	Studios                []string `json:"studios,omitempty"`
 	Countries              []string `json:"countries,omitempty"`
+	IsReleased             bool     `json:"isReleased"`
 	ReleaseDate            string   `json:"releaseDate,omitempty"`
 	HomeRelease            string   `json:"homeReleaseDate,omitempty"`
 	HomeReleaseAgeAdmitted bool     `json:"homeReleaseAgeAdmitted,omitempty"`
@@ -583,13 +595,13 @@ func (h *Handler) handleCatalogTitle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such title")
 		return
 	}
+	now := time.Now()
 	d := titleDetail{IMDBID: t.IDs.IMDB, TitleCard: CardFor(*t), Cast: people(t.Cast, 20), Directors: people(t.Directors, 5), Keywords: t.Keywords,
 		Tagline: t.Tagline, Language: t.Language, Status: t.Status, Studios: t.Studios, Countries: t.Countries,
-		ReleaseDate: airDate(t.Released), HomeRelease: airDate(t.HomeReleased), LastAirDate: airDate(t.LastAirDate),
+		IsReleased: t.IsReleased(now), ReleaseDate: airDate(t.Released), HomeRelease: airDate(t.HomeReleased), LastAirDate: airDate(t.LastAirDate),
 		Seasons: t.ChildCount, Episodes: t.LeafCount}
 	if !key.IsPluginKey() {
 		av := h.deps.Config.Get().Availability
-		now := time.Now()
 		d.HomeReleaseAgeAdmitted = av.ModeFor(string(t.Type)) == config.ModeDigital && catalog.HomeReleaseAgeAdmitted(t, now) && (!t.HomeReleaseChecked || t.HomeReleased.IsZero() || catalog.HomeReleaseAdmission(t.HomeReleased, av.HomeReleaseOffsetDays).After(now))
 	}
 	if t.OriginalTitle != t.Title {
@@ -615,6 +627,27 @@ func (h *Handler) handleCatalogTitle(w http.ResponseWriter, r *http.Request) {
 // errImageNotFound and errInvalidImage are matched by message-agnostic
 // interfaces so the proxy can live in another package.
 var errBadImagePath = errors.New("path must be a TMDB image path like /abc123.jpg")
+
+func (h *Handler) handleCatalogPoster(w http.ResponseWriter, r *http.Request) {
+	key, err := core.ParseRatingKey(r.PathValue("key"))
+	if err != nil || h.deps.CatalogPoster == nil {
+		writeError(w, http.StatusNotFound, "not_found", "image not found")
+		return
+	}
+	width, _ := strconv.Atoi(r.URL.Query().Get("w"))
+	if width <= 0 || width > 4000 {
+		width = 500
+	}
+	data, ct, err := h.deps.CatalogPoster(r.Context(), key, width)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "image not found")
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Security-Policy", imageCSP)
+	w.Header().Set("Cache-Control", "private, no-cache")
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+}
 
 // handleImage proxies TMDB artwork for the owner UI. It is public (images
 // are loaded by <img> tags, which cannot send the owner token) but only

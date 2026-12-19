@@ -288,6 +288,7 @@ func (a *App) onCatalogSyncEvent(ev catalog.SyncEvent) {
 	libID := "catalog"
 	libName := "Catalog"
 	sourceKind := "tmdb"
+	meta := events.WithMeta(events.EnvelopeMeta{CatalogueAttemptID: ev.AttemptID})
 	switch ev.Phase {
 	case "started":
 		trigger := ev.Trigger
@@ -299,7 +300,7 @@ func (a *App) onCatalogSyncEvent(ev catalog.SyncEvent) {
 			LibraryName: libName,
 			SourceKind:  sourceKind,
 			Trigger:     trigger,
-		}, events.WithSource("catalog"))
+		}, events.WithSource("catalog"), meta)
 	case "completed":
 		a.publishEvent(events.EventLibrarySyncCompleted, events.LibrarySyncCompletedPayload{
 			LibraryID:   libID,
@@ -309,14 +310,14 @@ func (a *App) onCatalogSyncEvent(ev catalog.SyncEvent) {
 			Updated:     ev.Updated,
 			Removed:     ev.Removed,
 			DurationMS:  ev.DurationMS,
-		}, events.WithSource("catalog"))
+		}, events.WithSource("catalog"), meta)
 	case "failed":
 		a.publishEvent(events.EventLibrarySyncFailed, events.LibrarySyncFailedPayload{
 			LibraryID:   libID,
 			LibraryName: libName,
 			SourceKind:  sourceKind,
 			Error:       ev.Error,
-		}, events.WithSource("catalog"))
+		}, events.WithSource("catalog"), meta)
 	}
 }
 
@@ -547,7 +548,7 @@ func (a *App) onFavoriteEpisodeAired(eps []notify.DetectedEpisode) {
 			Episode:       ep.Episode,
 			AirDate:       ep.AirDate,
 			FollowerCount: ep.FollowerCount,
-		}, events.WithSource("favorite-episodes"))
+		}, events.WithSource("favorite-episodes"), events.WithID(ep.EventID))
 	}
 }
 
@@ -1428,6 +1429,16 @@ func (a *App) observeReachabilityChange() {
 		return
 	}
 	st := a.registrar.Status()
+	if a.clustered() {
+		check := a.registrar.NodeStatus(a.activePlexLeader()).WANCheck()
+		if check.State == "reachable" || check.State == "unreachable" {
+			a.recordReachability("remote_access", check.State, check.Address, 0, 0, "")
+			if check.Reason == "plex_tv" || check.Reason == "outside_client" {
+				a.recordReachability("external", check.State, check.Address, 0, 0, "")
+			}
+		}
+		return
+	}
 	if st.Reachability != nil {
 		status := "unreachable"
 		if st.Reachability.Reachable {

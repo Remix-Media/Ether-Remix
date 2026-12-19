@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/braedonsaunders/ether/internal/httpclient"
-	"github.com/braedonsaunders/ether/internal/textclip"
 	"io"
 	"log/slog"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptrace"
+	"net/textproto"
 	"net/url"
 	"path"
 	"regexp"
@@ -23,15 +23,19 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
+	"github.com/braedonsaunders/ether/internal/httpclient"
+	"github.com/braedonsaunders/ether/internal/lane"
 	"github.com/braedonsaunders/ether/internal/nzb"
 	"github.com/braedonsaunders/ether/internal/releaseparse"
 	"github.com/braedonsaunders/ether/internal/retryafter"
 
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/textclip"
 )
 
 // Provider errors. Callers classify with errors.Is.
@@ -78,6 +82,9 @@ var (
 	// no new torrent for now, cached or not. The provider still answers and
 	// serves what it holds, so this is not an outage.
 	ErrDownloadLimit = fmt.Errorf("debrid: %w", core.ErrDownloadLimit)
+	// ErrStoredLimit is ErrDownloadLimit for an account that holds as many
+	// items as it may store (AllDebrid MAGNET_TOO_MANY).
+	ErrStoredLimit = fmt.Errorf("debrid: %w", core.ErrStoredLimit)
 	// ErrTooLarge is a torrent that exceeds the provider's or account plan's
 	// maximum torrent size (e.g. TorBox DOWNLOAD_TOO_LARGE, Real-Debrid 29,
 	// AllDebrid MAGNET_TOO_LARGE, Debrid-Link torrentTooBig). Another
@@ -113,6 +120,11 @@ func (e releaseNoUsableError) Unwrap() []error {
 // rateLimitError carries the provider's Retry-After hint.
 type rateLimitError struct{ retryAfter time.Duration }
 
+// RateLimitResponse carries a provider's Retry-After without retaining the response.
+func RateLimitResponse(header string) error {
+	return &rateLimitError{retryAfter: retryAfter(header)}
+}
+
 func (e *rateLimitError) Error() string { return ErrRateLimited.Error() }
 func (e *rateLimitError) Unwrap() error { return ErrRateLimited }
 
@@ -139,14 +151,14 @@ func (e *untrackedPending) Unwrap() error { return e.err }
 type queuedPending struct {
 	queuedID        string
 	hash            string
-	activeDownloads int
+	activeDownloads *int
 	err             error
 }
 
 func (e *queuedPending) Error() string { return e.err.Error() }
 func (e *queuedPending) Unwrap() error { return e.err }
 
-func queued(queuedID, hash string, activeDownloads int, err error) error {
+func queued(queuedID, hash string, activeDownloads *int, err error) error {
 	if queuedID == "" {
 		return err
 	}
@@ -203,8 +215,9 @@ type File struct {
 
 // AcquireRequest asks a provider to make a torrent available.
 type AcquireRequest struct {
-	InfoHash string
-	Magnet   string
+	InfoHash    string
+	Magnet      string
+	torrentData []byte
 	// TorrentID reuses a torrent already on the account ("" adds anew).
 	TorrentID string
 	// Choose picks the wanted file; providers that select files (Real-Debrid)
@@ -263,8 +276,11 @@ type Acquired struct {
 	// Files is the available file snapshot, when supplied by the provider.
 	Files []File
 	// Added reports whether this call added the torrent to the account.
-	Added  bool
-	direct *DirectLink // when acquisition already obtained the signed URL
+	Added bool
+	// maybeHeld marks an add whose answer may name an item that was already
+	// on the account: it is never removed as this call's own.
+	maybeHeld bool
+	direct    *DirectLink // when acquisition already obtained the signed URL
 }
 
 // Handle identifies a file for link generation.
@@ -418,7 +434,8 @@ var errAPIResponseTooLarge = errors.New("debrid: provider response exceeded its 
 
 // apiRequest is one provider API call.
 type apiRequest struct {
-	maxResponseBytes int64 // optional endpoint-specific response limit
+	maxResponseBytes int64              // optional endpoint-specific response limit
+	classify429      func([]byte) error // optional account quota errors that share HTTP 429 with API throttling
 	retryDelay       *time.Duration
 	reply            *apiReply // when set, receives the response status and headers
 	pace             *accountPacer
@@ -431,6 +448,24 @@ type apiRequest struct {
 	body             io.Reader  // raw body (with contentType)
 	ctype            string
 	hash             string // the add's info hash, for Real-Debrid decline tracking
+}
+
+// writeTorrentFile attaches the original metainfo using a fixed filename.
+func writeTorrentFile(w *multipart.Writer, field string, data []byte) {
+	h := textproto.MIMEHeader{}
+	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="%s"; filename="release.torrent"`, field))
+	h.Set("Content-Type", "application/x-bittorrent")
+	// Callers use a bytes.Buffer, which cannot fail a write.
+	part, _ := w.CreatePart(h)
+	_, _ = part.Write(data)
+}
+
+func torrentUpload(path, field string, data []byte) apiRequest {
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	writeTorrentFile(w, field, data)
+	_ = w.Close()
+	return apiRequest{method: http.MethodPost, path: path, body: &body, ctype: w.FormDataContentType()}
 }
 
 // apiReply is the status and headers of a provider response.
@@ -446,20 +481,89 @@ type providerDiagnostic struct {
 	provider, release, hash string
 }
 
-var diagnosticURL = regexp.MustCompile(`(?i)\b(?:https?|magnet)[:][^\s"']+`)
-var diagnosticCredential = regexp.MustCompile(`(?i)(bearer\s+|(?:api[_-]?key|access[_-]?token|token|password)\s*[=:]\s*)[^\s,;"']+`)
+var diagnosticURL = regexp.MustCompile(`(?i)\b(?:https?|udp|magnet)(?::|%3a)[^\s"']+`)
+var diagnosticCredential = regexp.MustCompile(`(?i)(bearer\s+|(?:api[_-]?key|access[_-]?token|passkey|token|password)\s*(?:[=:]|%3[ad])\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;"']+)`)
+
+type trackerRedactionKey struct{}
+
+// withTrackerRedaction also covers providers that echo only the tracker
+// credential, without its URL. Tracker credentials can live in path segments,
+// query values or userinfo.
+func withTrackerRedaction(ctx context.Context, magnet string) context.Context {
+	if _, ok := ctx.Value(trackerRedactionKey{}).([]string); ok {
+		return ctx
+	}
+	m, err := url.Parse(magnet)
+	if err != nil || !strings.EqualFold(m.Scheme, "magnet") {
+		return ctx
+	}
+	var secrets []string
+	for _, tracker := range m.Query()["tr"] {
+		if u, err := url.Parse(tracker); err == nil {
+			secrets = append(secrets, tracker)
+			secrets = append(secrets, strings.Split(u.Path, "/")...)
+			for _, values := range u.Query() {
+				secrets = append(secrets, values...)
+			}
+			if u.User != nil {
+				password, _ := u.User.Password()
+				secrets = append(secrets, u.User.Username(), password)
+			}
+		}
+	}
+	var forms []string
+	for _, secret := range secrets {
+		forms = appendDiagnosticSecretForms(forms, secret)
+	}
+	if len(forms) == 0 {
+		return ctx
+	}
+	slices.Sort(forms)
+	forms = slices.Compact(forms)
+	sort.SliceStable(forms, func(i, j int) bool { return len(forms[i]) > len(forms[j]) })
+	return context.WithValue(ctx, trackerRedactionKey{}, forms)
+}
+
+func cleanProviderDiagnostic(ctx context.Context, s, key string) string {
+	forms, _ := ctx.Value(trackerRedactionKey{}).([]string)
+	return cleanDiagnosticValues(s, key, forms)
+}
 
 func cleanDiagnostic(s, key string) string {
-	if key != "" {
-		s = strings.ReplaceAll(s, key, "[redacted]")
-		s = strings.ReplaceAll(s, url.QueryEscape(key), "[redacted]")
-	}
+	return cleanDiagnosticValues(s, key, nil)
+}
+
+func cleanDiagnosticValues(s, key string, trackerForms []string) string {
 	s = diagnosticURL.ReplaceAllString(s, "[redacted-url]")
 	s = diagnosticCredential.ReplaceAllString(s, "${1}[redacted]")
+	for _, secret := range trackerForms {
+		s = strings.ReplaceAll(s, secret, "[redacted]")
+	}
+	var keyForms [3]string
+	for _, secret := range appendDiagnosticSecretForms(keyForms[:0], key) {
+		s = strings.ReplaceAll(s, secret, "[redacted]")
+	}
 	if len(s) > 512 {
 		s = textclip.Bytes(s, 512)
 	}
 	return s
+}
+
+func appendDiagnosticSecretForms(forms []string, secret string) []string {
+	// A short value can be ordinary text. URLs and labeled credentials are
+	// scrubbed separately, regardless of the length of any value they contain.
+	if utf8.RuneCountInString(secret) < 4 {
+		return forms
+	}
+	forms = append(forms, secret)
+	query, path := url.QueryEscape(secret), url.PathEscape(secret)
+	if query != secret {
+		forms = append(forms, query)
+	}
+	if path != secret && path != query {
+		forms = append(forms, path)
+	}
+	return forms
 }
 
 type scrubbedProviderError struct {
@@ -470,9 +574,9 @@ type scrubbedProviderError struct {
 func (e scrubbedProviderError) Error() string { return e.message }
 func (e scrubbedProviderError) Unwrap() error { return e.cause }
 
-func scrubProviderError(err *error, key string) {
+func scrubProviderError(ctx context.Context, err *error, key string) {
 	if *err != nil {
-		if message := cleanDiagnostic((*err).Error(), key); message != (*err).Error() {
+		if message := cleanProviderDiagnostic(ctx, (*err).Error(), key); message != (*err).Error() {
 			*err = scrubbedProviderError{message: message, cause: *err}
 		}
 	}
@@ -485,7 +589,7 @@ func logProviderResponse(ctx context.Context, key string, status int, code, msg 
 	if !ok {
 		return
 	}
-	clean := func(s string) string { return cleanDiagnostic(s, key) }
+	clean := func(s string) string { return cleanProviderDiagnostic(ctx, s, key) }
 	if code == "" {
 		code = fmt.Sprintf("HTTP %d", status)
 	}
@@ -547,7 +651,7 @@ func call(ctx context.Context, hc *http.Client, base string, r apiRequest, auth 
 	// start a waiting Real-Debrid download, and Debridge provisions its
 	// upstream stream through the same endpoint used for link refreshes.
 	class := endpointClass(r)
-	if (class == "add" || class == "select" || r.path == "/v1/streams") && !mayTrialAdd(ctx) {
+	if (class == "add" || class == "select" || r.path == "/v1/streams") && !addAllowed(ctx, lane.SiteCallAdd, addClass(r.path)) {
 		return 0, nil, errBackgroundUndecided
 	}
 	if d, ok := ctx.Value(diagnosticKey{}).(providerDiagnostic); ok && d.log != nil && d.log.Enabled(ctx, slog.LevelDebug) {
@@ -592,6 +696,9 @@ func call(ctx context.Context, hc *http.Client, base string, r apiRequest, auth 
 	}
 	pace := r.pace
 	if pace != nil {
+		if err := pace.cooldown(); err != nil {
+			return 0, nil, err
+		}
 		pace.noteAttempt(ctx, class, r.retry)
 		replayCtx, cancel := context.WithCancelCause(ctx)
 		defer cancel(nil)
@@ -623,6 +730,11 @@ func call(ctx context.Context, hc *http.Client, base string, r apiRequest, auth 
 	// could forward authentication to an unintended endpoint.
 	client := *hc
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resource := "debrid"
+	if class == "add" || r.path == "/v1/streams" {
+		resource = "account_add"
+	}
+	core.RecordBackgroundSpend(ctx, resource, req.URL.Hostname(), 1)
 	resp, err := client.Do(req)
 	if err != nil {
 		if cause := context.Cause(req.Context()); cause != nil && ctx.Err() == nil {
@@ -631,11 +743,30 @@ func call(ctx context.Context, hc *http.Client, base string, r apiRequest, auth 
 		return 0, nil, fmt.Errorf("%w: %w", ErrTransport, sanitize(err))
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusTooManyRequests && pace != nil {
-		pace.noteLimit(true)
-	}
+	delay := retryAfter(resp.Header.Get("Retry-After"))
 	if r.retryDelay != nil {
-		*r.retryDelay, _ = retryafter.Parse(resp.Header.Get("Retry-After"), time.Now(), maxBackoff)
+		*r.retryDelay = delay
+	}
+	if resp.StatusCode == http.StatusTooManyRequests && r.classify429 != nil {
+		if body, err := io.ReadAll(io.LimitReader(resp.Body, 4096)); err == nil {
+			if quota := r.classify429(body); quota != nil {
+				return resp.StatusCode, nil, quota
+			}
+		}
+	}
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable && delay > 0 &&
+		(pace == nil || pace.kind != config.DebridDebridge) {
+		limited := &rateLimitError{retryAfter: delay}
+		if pace != nil {
+			pace.noteLimit(true)
+			if !r.paced {
+				pace.pauseRefusal(delay)
+				if core.IndexerPurpose(ctx) != core.IndexerPurposeTest {
+					return resp.StatusCode, nil, fmt.Errorf("%w: %w", pace.throttleErrorAt(pace.retryAt()), limited)
+				}
+			}
+		}
+		return resp.StatusCode, nil, limited
 	}
 	if r.reply != nil {
 		*r.reply = apiReply{status: resp.StatusCode, header: resp.Header}
@@ -647,9 +778,6 @@ func call(ctx context.Context, hc *http.Client, base string, r apiRequest, auth 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return resp.StatusCode, nil, fmt.Errorf("%w: %w", ErrTransport, sanitize(err))
-	}
-	if resp.StatusCode == http.StatusTooManyRequests {
-		return resp.StatusCode, data, &rateLimitError{retryAfter: retryAfter(resp.Header.Get("Retry-After"))}
 	}
 	if r.maxResponseBytes > 0 && int64(len(data)) > r.maxResponseBytes {
 		return resp.StatusCode, nil, errAPIResponseTooLarge
@@ -672,11 +800,9 @@ func sanitize(err error) error {
 	return err
 }
 
-// retryAfter parses a Retry-After header, capped at maxBackoff: a huge
-// value must neither overflow the duration nor pause a provider or CDN
-// host for longer than this server's own longest back-off.
+// retryAfter respects the upstream deadline within the account cooldown cap.
 func retryAfter(v string) time.Duration {
-	d, _ := retryafter.Parse(v, time.Now(), maxBackoff)
+	d, _ := retryafter.Parse(v, time.Now(), maxAccountPause)
 	return d
 }
 
@@ -736,6 +862,10 @@ type listCache struct {
 	nextBackground time.Time
 	byHash         map[string]string
 	flight         *listFlight
+	// heldAt and held describe the last account listing: when it was asked
+	// for and every hash it held, in any state (see showedHeld).
+	heldAt time.Time
+	held   map[string]struct{}
 }
 
 const listTTL = time.Minute
@@ -904,6 +1034,9 @@ func (c *listCache) remember(hash, id string) {
 	c.mu.Lock()
 	if c.byHash != nil {
 		c.byHash[key] = id
+	}
+	if c.held != nil {
+		c.held[key] = struct{}{}
 	}
 	if c.flight != nil {
 		if c.flight.added == nil {

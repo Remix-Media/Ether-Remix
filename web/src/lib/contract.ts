@@ -39,6 +39,7 @@ export interface ShowOrderCard extends TitleCard {
 }
 
 export interface TitleDetail extends TitleCard {
+  isReleased: boolean;
   episodeOrder?: EpisodeOrderDetails;
   imdbId?: string;
   cast?: { id: number; name: string; role?: string; image?: string }[];
@@ -83,6 +84,7 @@ export interface TitleLibraryStatus {
 
 const RULE_FIELDS = [
   "title",
+  "titleText",
   "genre",
   "keyword",
   "person",
@@ -105,6 +107,8 @@ const RULE_FIELDS = [
   "watched",
   "inProgress",
   "addedAt",
+  "etherAdded",
+  "displayAddedAt",
 ] as const;
 export type RuleField =
   (typeof RULE_FIELDS)[number] | `browse:${string}` | "group" | "viewer" | "library" | "tag";
@@ -226,6 +230,7 @@ export interface CollectionSpec {
   match: "all" | "any";
   rules: Rule[];
   exclude: Rule[];
+  excludeKeys?: string[];
   sort: CollectionSort;
   sortDesc: boolean;
   limit: number;
@@ -491,7 +496,8 @@ export interface LookupResult {
 
 export type ViewerAccessStatus = "owner" | "active" | "imported" | "inactive";
 
-export type ViewerSource = "owner" | "local" | "invite" | "plex" | "plexHome" | "dlnaGuest";
+export type ViewerSource =
+  "owner" | "local" | "invite" | "plex" | "plexHome" | "dlnaGuest" | "signInProvider";
 
 /** What the owner may do with this viewer, and who manages the account. */
 export interface ViewerLifecycle {
@@ -508,6 +514,7 @@ export interface ViewerLifecycle {
 }
 
 export interface Viewer {
+  kidProfile?: boolean;
   id: number;
   plexId: number;
   username: string;
@@ -532,6 +539,7 @@ interface ViewerActivity {
 }
 
 export interface ViewerDetail extends Viewer {
+  profilePinRequired?: boolean;
   recent: ViewerActivity[];
 }
 

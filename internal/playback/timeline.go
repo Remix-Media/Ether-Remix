@@ -37,6 +37,15 @@ func OwnerError(err error) string {
 	if err == nil {
 		return ""
 	}
+	var picked *core.PickedVersionError
+	if errors.As(err, &picked) && picked.Cause != nil {
+		err = picked.Cause
+	}
+	var cooldown core.EarliestSourceCooldown
+	cooldown.Add(err)
+	if failure := cooldown.Failure(); failure != nil {
+		return logredact.String(failure.Error())
+	}
 	var noMatch *core.NoProfileReleaseError
 	if errors.As(err, &noMatch) {
 		err = noMatch

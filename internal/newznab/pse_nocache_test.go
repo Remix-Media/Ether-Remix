@@ -26,6 +26,7 @@ func TestLocalAlkoSourceNeverWritesLinksToSearchCache(t *testing.T) {
 		if rs, err := c.Search(context.Background(), req); err != nil || len(rs) != 1 {
 			t.Fatal(id, rs, err)
 		}
+		waitSearchCache(t, c.cacheWriter)
 		var n int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM newznab_cache WHERE indexer_id=?`, id).Scan(&n); err != nil {
 			t.Fatal(err)

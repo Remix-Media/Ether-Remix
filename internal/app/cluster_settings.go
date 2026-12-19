@@ -78,6 +78,7 @@ func (a *App) connectClusterHooks() {
 	a.catalog.SetLibraryMembershipBus(bus)
 	a.catalog.SetIncludesBus(bus)
 	a.resolver.SetBus(bus)
+	a.connectBadReleaseBus()
 	a.personalize.SetBus(bus)
 	a.collections.SetBus(bus)
 	a.episodeorder.SetBus(bus)

@@ -25,40 +25,41 @@ const (
 // sectionScopes classifies every top-level key of Config whose whole value
 // shares one scope.
 var sectionScopes = map[string]Scope{
-	"vela":           Local, // installs and optional file:// release channels belong to this node
-	"frontends":      Shared,
-	"frontendPorts":  Local,
-	"posters":        Shared,
-	"discoveryCards": Shared,
-	"sharedCache":    Shared,
-	"availability":   Shared,
-	"indexers":       Shared,
-	"pluginIndexers": Shared, // one search order for the cluster
-	"clientIdentity": Shared, // one wire identity for every node
-	"prowlarr":       Shared, // one connection, and the indexers it syncs, for the cluster
-	"catalog":        Shared,
-	"resolver":       Shared,
-	"quality":        Shared,
-	"discMenus":      Local, // optional runtime and installed files belong to this node
-	"trakt":          Shared,
-	"simkl":          Shared,
-	"mdblist":        Shared,
-	"plexServers":    Shared,
-	"openSubtitles":  Shared,
-	"subdl":          Shared,
-	"subsource":      Shared,
-	"addic7ed":       Shared,
-	"llm":            Shared,
-	"updates":        Shared, // incl. maxDrain: every node drains the same way
-	"markers":        Shared,
-	"remuxdb":        Shared,
-	"telemetry":      Shared, // one collector for the cluster
-	"personalize":    Shared,
-	"clients":        Shared,
-	"setupComplete":  Shared,
-	"subtitles":      Shared,
-	"liveTV":         Shared,
-	"plugins":        Shared,
+	"vela":            Local, // installs and optional file:// release channels belong to this node
+	"frontends":       Shared,
+	"frontendPorts":   Local,
+	"posters":         Shared,
+	"discoveryCards":  Shared,
+	"sharedCache":     Shared,
+	"availability":    Shared,
+	"indexers":        Shared,
+	"pluginIndexers":  Shared, // one search order for the cluster
+	"clientIdentity":  Shared, // one wire identity for every node
+	"prowlarr":        Shared, // one connection, and the indexers it syncs, for the cluster
+	"catalog":         Shared,
+	"resolver":        Shared,
+	"quality":         Shared,
+	"discMenus":       Local, // optional runtime and installed files belong to this node
+	"trakt":           Shared,
+	"simkl":           Shared,
+	"mdblist":         Shared,
+	"plexServers":     Shared,
+	"openSubtitles":   Shared,
+	"subdl":           Shared,
+	"subsource":       Shared,
+	"addic7ed":        Shared,
+	"llm":             Shared,
+	"updates":         Shared, // incl. maxDrain: every node drains the same way
+	"markers":         Shared,
+	"remuxdb":         Shared,
+	"telemetry":       Shared, // one collector for the cluster
+	"personalize":     Shared,
+	"clients":         Shared,
+	"setupComplete":   Shared,
+	"subtitles":       Shared,
+	"liveTV":          Shared,
+	"plugins":         Shared,
+	"signInProviders": Shared,
 	// Radarr and Sonarr connections provide library membership on all nodes.
 	"arrIntegrations": Shared,
 	// Spike serves files from this node's disk.
@@ -227,6 +228,9 @@ var mixedSections = map[string]map[string]Scope{
 		// Whether unchecked article bytes may leave early is the owner's
 		// delivery policy, not a property of the node.
 		"serveArticlePrefix": Shared,
+		// Whether Play may start before the whole health sample is checked
+		// is the owner's playback policy.
+		"stagedHealth": Shared,
 		// How many articles a stream fetches at once follows this node's
 		// network.
 		"readAheadParallel":    Local,

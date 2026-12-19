@@ -1,6 +1,9 @@
 // PSE-HOOK: panneau des modèles de disposition — voir docs/pse/FORK.fr.md
 import { LayoutTemplates } from "../../pse/LayoutTemplates";
 import { DiscoveryCardsNotice } from "../../pse/DiscoveryCardsSetup";
+import { ConfigSection } from "../../components/ConfigSection";
+import { SaveBarHost } from "../../components/SaveBar";
+import { HOME_BROWSING } from "../settings/schema";
 // Recommendations: the designer for every page of rows (design §2.6). A slim
 // toolbar picks the page, who it's edited for and how it's previewed; the
 // page settings live in a drawer. The page itself takes the full width: it
@@ -327,6 +330,9 @@ function PageRowView({
   const { row } = item;
   const [target, setTarget] = useState<number | null>(null);
   const actions = useRef<HTMLDivElement>(null);
+  const focusPositionPicker = useCallback((form: HTMLFormElement | null) => {
+    form?.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')?.focus();
+  }, []);
   const slot = pageRow?.source.kind === "picked-by-ether";
   const emptySlot = slot && !row.items?.length && !row.present.surface;
   const personal = row.personal || row.kind === "continue" || row.kind === "up-next";
@@ -488,6 +494,7 @@ function PageRowView({
       {showPositionPicker ? (
         <form
           data-ui-overlay
+          ref={focusPositionPicker}
           className="mt-2 flex flex-wrap items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault();
@@ -497,23 +504,24 @@ function PageRowView({
           }}
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
+            if (event.currentTarget.querySelector('button[aria-expanded="true"]')) return;
             event.stopPropagation();
             closePositionPicker();
           }}
         >
-          <select
-            autoFocus
+          <Select
+            sheetTitle={t("Move to position…")}
+            className="w-auto min-w-0 max-w-full"
             aria-label={t("Move to position…")}
             value={target}
             onChange={(event) => setTarget(Number(event.currentTarget.value))}
-            className="h-8 min-w-0 max-w-full rounded-md border border-border bg-elevated px-2 text-sm text-fg"
           >
             {movePositions.map(({ key, title }, index) => (
               <option key={key} value={index}>
                 {t("#{n}: {title}", { n: index + 1, title })}
               </option>
             ))}
-          </select>
+          </Select>
           <Button size="sm" type="submit" disabled={target === currentPosition}>
             {t("Move")}
           </Button>
@@ -882,7 +890,18 @@ function PageEditor({
     row: string;
   } | null>(null);
   const [childSetup, setChildSetup] = useState(() => params.get("task") === "child");
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsOpen = params.get("settings") === "1";
+  const [settingsFooter, setSettingsFooter] = useState<HTMLDivElement | null>(null);
+  const setSettingsOpen = (open: boolean) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (open) next.set("settings", "1");
+        else next.delete("settings");
+        return next;
+      },
+      { replace: true, preventScrollReset: true },
+    );
   const [saving, setSaving] = useState(false);
 
   // Rows still missing a required choice stay in the drawer until complete.
@@ -2348,6 +2367,13 @@ function PageEditor({
     setSettingsOpen(true);
   };
 
+  const closeSettings = () => {
+    dropTemplateRequest();
+    setScopeRequest(null);
+    setSettingsOpen(false);
+    setConfirmReset(false);
+  };
+
   // ---- the toolbar ---------------------------------------------------------------------
   const scopePrompt =
     scopeRequest && shownName ? (
@@ -3119,27 +3145,18 @@ function PageEditor({
       </Workspace>
       <Drawer
         open={settingsOpen}
-        onClose={() => {
-          dropTemplateRequest();
-          setScopeRequest(null);
-          setSettingsOpen(false);
-          setConfirmReset(false);
-        }}
+        onClose={closeSettings}
         title={t("How Ether picks rows")}
         size="md"
         footer={
           scopePrompt ?? (
             <div className="flex w-full flex-wrap items-center justify-between gap-2">
               {resetControls}
-              <Button
-                onClick={() => {
-                  dropTemplateRequest();
-                  setConfirmReset(false);
-                  setSettingsOpen(false);
-                }}
-              >
-                {t("Done")}
-              </Button>
+              {pageKey === PAGE_HOME ? (
+                <div ref={setSettingsFooter} />
+              ) : (
+                <Button onClick={closeSettings}>{t("Done")}</Button>
+              )}
             </div>
           )
         }
@@ -3147,6 +3164,11 @@ function PageEditor({
         <div className="space-y-6">
           {tuningBody}
           {settingsBody}
+          {pageKey === PAGE_HOME && settingsOpen ? (
+            <SaveBarHost drawerFooter={{ target: settingsFooter, onClose: closeSettings }}>
+              <ConfigSection configKey="personalize" groups={HOME_BROWSING} label={t("Home")} />
+            </SaveBarHost>
+          ) : null}
         </div>
       </Drawer>
       <Drawer

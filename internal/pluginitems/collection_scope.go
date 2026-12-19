@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/libraryfilter"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -122,13 +123,17 @@ CREATE TRIGGER plugin_collection_item_sync AFTER INSERT OR UPDATE OF ` + collect
 	store.RegisterLocalTable("plugin_collection_tallies")
 	store.RegisterRestore("plugin_collection_tallies", func(context.Context, *sql.Tx) (func(context.Context, *sql.Tx) error, error) {
 		return func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM plugin_collection_tallies`); err != nil {
+			clear := "DELETE FROM plugin_collection_tallies"
+			if store.RestoreDialect(ctx) == store.Postgres {
+				clear = "TRUNCATE plugin_collection_tallies"
+			}
+			if _, err := tx.ExecContext(ctx, clear); err != nil {
 				return err
 			}
 			_, err := tx.ExecContext(ctx, collectionTallyRebuildSQL+` WHERE live=1`+collectionTallyGroupSQL)
 			return err
 		}, nil
-	})
+	}, "plugin_collection_tallies")
 }
 
 // ReplaceCollectionItemsTx is the item-only form used by store callers.
@@ -180,11 +185,12 @@ func (s *Service) ReplaceCollectionPicksTx(ctx context.Context, tx *sql.Tx, id i
 		}
 		from := collectionItemJoin(isPG, "("+refs+") r")
 		if _, err := tx.ExecContext(ctx, `INSERT INTO plugin_collection_items
-			(collection_id,item_ref,source_ref,part_key,part_title,library_id,level,parent_ref,sort_title,added_at,released,year,rating,idx,rating_level,live)
+			(collection_id,item_ref,source_ref,part_key,part_title,library_id,level,parent_ref,sort_title,added_at,released,year,rating,idx,rating_level,live,updated_at,track_order,rating_key)
 			SELECT ?,CASE WHEN r.part_key=0 THEN i.item_ref ELSE CAST(r.part_key AS TEXT) END,
 			  i.item_ref,r.part_key,r.part_title,i.library_id,i.level,i.parent_ref,
 			  CASE WHEN r.part_key=0 THEN i.sort_title ELSE r.part_sort END,
-			  i.added_at,i.released,i.year,i.rating,CASE WHEN r.part_key=0 THEN i.idx ELSE r.part_index END,i.rating_level,1 FROM `+from+
+			  i.added_at,i.released,i.year,i.rating,CASE WHEN r.part_key=0 THEN i.idx ELSE r.part_index END,i.rating_level,1,i.updated_at,i.track_order,
+			  `+memberKeySQL(true)+` FROM `+from+
 			` WHERE TRUE ON CONFLICT(collection_id,item_ref) DO NOTHING`, id, string(raw)); err != nil {
 			return err
 		}
@@ -216,14 +222,59 @@ func collectionEntryJoin(isPG bool, from string) string {
 	return from + " CROSS JOIN plugin_items i INDEXED BY sqlite_autoindex_plugin_items_1 ON i.item_ref=r.source_ref"
 }
 
+const collectionPartKeySQL = "r.part_key"
+
+func memberKeySQL(collection bool) string {
+	if collection {
+		return collectionRatingKeySQL(collectionPartKeySQL, "i.seq")
+	}
+	return pluginRatingKeySQL("i.seq")
+}
+
+// memberCursorRef matches the collection index tie-breaker. It is only
+// used in cursors, so a numeric member token never becomes an action ref.
+func memberCursorRef(item core.KindItem) string {
+	id := item.Identity()
+	if id.PartKey != 0 {
+		return id.PartKey.String()
+	}
+	return string(id.SourceRef)
+}
+
 func collectionProjectedCols(cols string) string {
-	return strings.NewReplacer("i.item_ref", "r.item_ref", "i.seq", "CASE WHEN r.part_key=0 THEN i.seq ELSE -r.part_key END",
-		"i.title", "CASE WHEN r.part_key=0 THEN i.title ELSE r.part_title END", "i.sort_title", "r.sort_title", "i.idx", "r.idx").Replace(cols)
+	return strings.NewReplacer("i.seq", "CASE WHEN "+collectionPartKeySQL+"=0 THEN i.seq ELSE -"+collectionPartKeySQL+" END",
+		"i.title", "CASE WHEN r.part_key=0 THEN i.title ELSE r.part_title END", "i.sort_title", "r.sort_title", "i.idx", "r.idx", "i.track_order", "r.track_order").Replace(cols)
+}
+
+// CollectionPart resolves only an explicitly picked part, using the
+// collection's primary key and the same source policies as its browse page.
+func (s *Service) CollectionPart(ctx context.Context, collectionID int64, libraryID core.LibraryID, partKey core.RatingKey, policy, scopePolicy *libraryfilter.Filter) (core.KindItem, error) {
+	if collectionID <= 0 || !partKey.IsPluginKey() {
+		return core.KindItem{}, core.ErrNotFound
+	}
+	condition, args := collectionPredicate(collectionID, libraryID)
+	var where strings.Builder
+	where.WriteString(condition + " AND r.item_ref=? AND " + collectionPartKeySQL + "=?")
+	args = append(args, partKey.String(), int64(partKey))
+	for _, filter := range []*libraryfilter.Filter{policy, scopePolicy} {
+		if err := s.appendVisibility(ctx, &where, &args, libraryID, filter, false); err != nil {
+			return core.KindItem{}, err
+		}
+	}
+	from := collectionEntryJoin(store.DialectOf(s.db) == store.Postgres, "plugin_collection_items r")
+	items, err := s.queryItems(ctx, "SELECT "+collectionProjectedCols(prefixedItemCols("i."))+" FROM "+from+" WHERE "+where.String(), args, true)
+	if err != nil {
+		return core.KindItem{}, err
+	}
+	if len(items) == 0 {
+		return core.KindItem{}, core.ErrNotFound
+	}
+	return items[0], nil
 }
 
 func (s *Service) CollectionRevision(ctx context.Context, id int64) (int64, error) {
 	var revision int64
-	err := s.db.QueryRowContext(ctx, `SELECT revision FROM plugin_collection_revisions WHERE collection_id=?`, id).Scan(&revision)
+	err := s.catalogueReader(ctx).QueryRowContext(ctx, `SELECT revision FROM plugin_collection_revisions WHERE collection_id=?`, id).Scan(&revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -241,10 +292,15 @@ func collectionIndexTable(isPG bool, orderBy string) string {
 	from := "plugin_collection_items r"
 	if !isPG {
 		index := "plugin_collection_ref_order"
-		if strings.Contains(orderBy, ",") {
+		if strings.HasPrefix(orderBy, "i.rating_key ") {
+			index = "plugin_collection_rating_key_page"
+		} else if strings.Contains(orderBy, ",") {
 			fields := strings.Fields(orderBy)
 			column := strings.TrimPrefix(fields[0], "i.")
 			index = "plugin_collection_" + column + "_asc"
+			if (column == "released" || column == "updated_at" || column == "track_order") && fields[1] == "DESC," {
+				index = "plugin_collection_" + column + "_desc"
+			}
 		}
 		from += " INDEXED BY " + index
 	}
@@ -284,7 +340,7 @@ func (s *Service) collectionBrowseTally(ctx context.Context, q BrowseQuery, pare
 		query += " AND root=1"
 	}
 	var tally browseTallyInfo
-	err := s.db.QueryRowContext(ctx, query, args...).Scan(&tally.total)
+	err := s.catalogueReader(ctx).QueryRowContext(ctx, query, args...).Scan(&tally.total)
 	tally.totalExact = err == nil
 	return tally, err
 }
@@ -298,7 +354,7 @@ func (s *Service) CollectionKindLibraries(ctx context.Context, ids []int64) (map
 		for n, id := range chunk {
 			args[n] = id
 		}
-		rows, err := s.db.QueryContext(ctx, `SELECT collection_id,library_id FROM plugin_collection_tallies
+		rows, err := s.catalogueReader(ctx).QueryContext(ctx, `SELECT collection_id,library_id FROM plugin_collection_tallies
 			WHERE total>0 AND collection_id IN (`+store.Placeholders(len(chunk))+`) GROUP BY collection_id,library_id`, args...)
 		if err != nil {
 			return nil, err
@@ -319,4 +375,32 @@ func (s *Service) CollectionKindLibraries(ctx context.Context, ids []int64) (map
 		}
 	}
 	return out, nil
+}
+
+// appendExcludedMemberKeys uses the same member identity as watch state,
+// comparing ordinary keys as sequences so the item column stays unwrapped.
+func appendExcludedMemberKeys(where *strings.Builder, args *[]any, keys []core.RatingKey, collection bool) {
+	var seqs, parts []string
+	var partArgs []any
+	for _, key := range keys {
+		if seq := key.PluginSeq(); seq > 0 {
+			seqs = append(seqs, "?")
+			*args = append(*args, seq)
+		}
+		if collection && key.IsPluginKey() {
+			parts = append(parts, "?")
+			partArgs = append(partArgs, int64(key))
+		}
+	}
+	if len(seqs) > 0 {
+		if collection {
+			where.WriteString(" AND (" + collectionPartKeySQL + ">0 OR i.seq NOT IN (" + strings.Join(seqs, ",") + "))")
+		} else {
+			where.WriteString(" AND i.seq NOT IN (" + strings.Join(seqs, ",") + ")")
+		}
+	}
+	if len(parts) > 0 {
+		where.WriteString(" AND " + collectionPartKeySQL + " NOT IN (" + strings.Join(parts, ",") + ")")
+		*args = append(*args, partArgs...)
+	}
 }

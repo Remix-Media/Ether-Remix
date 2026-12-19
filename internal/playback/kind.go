@@ -64,7 +64,7 @@ func (m *Manager) prepareKind(ctx context.Context, user *core.User, in core.Kind
 	// If the existing session does not fit the requested version or a newer
 	// remembered choice, stop it (for non-deferred callers) and open fresh.
 	if s := m.byIdent[id]; s != nil && !s.closed {
-		fits := m.sessionFitsSelection(s, caps, prefer, exact)
+		fits := m.sessionFitsSelection(ctx, s, caps, prefer, exact)
 		if fits && prefer == "" {
 			if g := s.current(); g != nil && !m.rememberedChoiceAllows(s, g.releaseID()) {
 				fits = false
@@ -72,6 +72,8 @@ func (m *Manager) prepareKind(ctx context.Context, user *core.User, in core.Kind
 		}
 		if fits {
 			s.setNoVideoTranscode(caps.NoVideoTranscode)
+			m.admitForegroundWarmLocked(id)
+			s.warmForeground = true
 			m.mu.Unlock()
 			s.touch(m.now())
 			return s.snapshot(m.now()), nil
@@ -85,22 +87,28 @@ func (m *Manager) prepareKind(ctx context.Context, user *core.User, in core.Kind
 			return nil, errors.New("playback: shutting down")
 		}
 	}
-	fk := flightKey{id: id, reuseID: reuseID, prefer: prefer, exact: exact, deferSupersession: deferSupersession}
+	fk := flightKey{id: id, reuseID: reuseID, prefer: prefer, exact: exact, deferSupersession: deferSupersession, noVideoTranscode: caps.NoVideoTranscode, clientCopyOnly: core.ClientConversionDisabled(ctx)}
+	m.admitForegroundWarmLocked(id)
 	f := m.flights[fk]
 	if f == nil {
 		parent := context.WithoutCancel(ctx)
 		wctx, cancel := context.WithTimeout(parent, m.opts.PrepareTimeout)
+		wctx, markPlay := core.WithExplicitPlayLatch(wctx)
 		kindCopy := in
 		kindCopy.PreferSourceID = prefer
 		kindCopy.Exact = exact
 		kindCopy.DeferSupersession = deferSupersession
-		f = &flight{sources: newSourceLifetime(user.ID, string(caps.Protocol), caps.ClientID), done: make(chan struct{}), cancel: cancel, kind: &kindCopy}
+		f = &flight{sources: newSourceLifetime(user.ID, string(caps.Protocol), caps.ClientID), done: make(chan struct{}), cancel: cancel, kind: &kindCopy, play: markPlay}
 		m.flights[fk] = f
 		u := *user
 		go m.runFlight(wctx, f, fk, &u, caps)
 	}
+	if f.play != nil && core.ExplicitPlay(ctx) {
+		f.play()
+	}
 	f.waiters++
 	f.playRequest = true
+	f.warmForeground = true
 	if f.playAt.IsZero() {
 		f.playAt = m.now()
 	}
@@ -227,7 +235,12 @@ func (m *Manager) openKindCandidate(ctx context.Context, s *session, exclude []s
 		return nil, res, core.ErrReleaseRejected
 	}
 	var cached *probeCache
-	if rel.GrantedLocalFile() {
+	if local, ok := src.(interface{ StoredMedia() *core.MediaInfo }); ok {
+		if info := local.StoredMedia(); info != nil {
+			cached = &probeCache{releaseID: rel.ID, info: *info, points: indexPointsOf(info.Keyframes), pointsSource: info.KeyframesSource, needsAugment: true}
+		}
+	}
+	if cached == nil && rel.GrantedLocalFile() {
 		cached = m.externalProbeCache(s.title, rel, src.Size(), "")
 	}
 	g, err := m.probeGeneration(ctx, s, res, src, finish, fallback, cached)

@@ -1,18 +1,33 @@
 import { IBroadcastSource } from "../../pse/OwnedMedia";
+import { ViewerContactForm } from "../../components/ViewerContactForm";
+import { parseViewerContact } from "../../lib/contact";
+import { useAsync } from "../../lib/hooks";
 import { pollPlexLink } from "./plex-link";
 import { t } from "../../i18n";
 import { SeasonLayer } from "../../components/SeasonLayer";
 import { SkinPortalArt } from "../../components/SkinPortalArt";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Alert, AlertDescription, Button, Card, Input, Label } from "@braedonsaunders/appkit-ui";
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Card,
+  Input,
+  Label,
+  SettingsSection,
+} from "@braedonsaunders/appkit-ui";
 import { PasswordInput, Segmented } from "../../components/fields";
 import { EtherLogo } from "../../components/brand";
 import { ContactOwnerHint, ServerOwnerCard, useOwnerContact } from "../../components/ContactLinks";
 import type { Bootstrap } from "../../lib/types";
 import { useVelaSkinTheme } from "../../lib/vela-skin-theme";
 import { ConnectApps } from "./ConnectApps";
+import { ReportProblem } from "./ReportProblem";
+import { ProfileEditor } from "../viewers/ProfileEditor";
+import { MyKids } from "./MyKids";
 import { PortalTrakt } from "./PortalTrakt";
 import { SeasonalThemes } from "./SeasonalThemes";
+import { WatchTogether } from "./WatchTogether";
 import SignInMethods, { MIN_LOCAL_PASSWORD } from "./SignInMethods";
 
 const SESSION_KEY = "ether.viewerPortal";
@@ -20,6 +35,7 @@ const CODE_LENGTH = 6;
 type Method = "plex" | "local";
 type Viewer = {
   id: number;
+  isOwner?: boolean;
   username?: string;
   title?: string;
   needsSignInSetup: boolean;
@@ -37,7 +53,11 @@ const APP_NAMES: Record<string, string> = {
 
 class PortalError extends Error {
   code: string;
-  constructor(code: string, message: string) {
+  constructor(
+    code: string,
+    message: string,
+    readonly fields?: { field: string }[],
+  ) {
     super(message);
     this.code = code;
   }
@@ -48,8 +68,10 @@ async function request<T>(
   token: string,
   body?: unknown,
   method?: "POST" | "PUT" | "DELETE",
+  signal?: AbortSignal,
 ): Promise<T> {
   const res = await fetch(`/ether/api/me${path}`, {
+    signal,
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -58,9 +80,15 @@ async function request<T>(
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const text = await res.text();
-  const data = text ? (JSON.parse(text) as { error?: { code?: string } }) : {};
+  const data = text
+    ? (JSON.parse(text) as { error?: { code?: string; fields?: { field: string }[] } })
+    : {};
   if (!res.ok) {
-    throw new PortalError(data.error?.code ?? "", failureMessage(res.status, data.error?.code));
+    throw new PortalError(
+      data.error?.code ?? "",
+      failureMessage(res.status, data.error?.code),
+      data.error?.fields,
+    );
   }
   return (text ? JSON.parse(text) : undefined) as T;
 }
@@ -129,6 +157,7 @@ function playApprovalSound() {
 
 export default function Me() {
   const [token, setToken] = useState(() => sessionStorage.getItem(SESSION_KEY) ?? "");
+  const [editingProfile, setEditingProfile] = useState(false);
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [methods, setMethods] = useState<Method[] | null>(null);
   const [method, setMethod] = useState<Method>("plex");
@@ -611,8 +640,26 @@ export default function Me() {
         {signedIn ? (
           <>
             <ServerOwnerCard contact={ownerContact} />
+            {viewer && !viewer.isOwner ? <YourContactInfo key={token} token={token} /> : null}
+            <ReportProblem token={token} />
+            {viewer && (
+              <Button variant="outline" onClick={() => setEditingProfile(true)}>
+                {t("Edit profile")}
+              </Button>
+            )}
+            {viewer && editingProfile && (
+              <ProfileEditor
+                name={viewer.title || viewer.username || ""}
+                path="/me/profile"
+                token={token}
+                onClose={() => setEditingProfile(false)}
+                onSaved={(name) => setViewer({ ...viewer, title: name })}
+              />
+            )}
             <ConnectApps base="/me" token={token} />
             <IBroadcastSource key={token} portalToken={token} />
+            <WatchTogether key={`watch-together:${token}`} token={token} />
+            <MyKids token={token} />
             <PortalTrakt token={token} />
             {viewer?.hasSeasons ? <SeasonalThemes token={token} /> : null}
             <SignInMethods base="/me" token={token} />
@@ -813,4 +860,42 @@ function suggestUsername(viewer: Viewer): string {
     .normalize("NFKD")
     .replace(/[^a-z0-9._-]+/g, "")
     .slice(0, 32);
+}
+
+function YourContactInfo({ token }: { token: string }) {
+  const contact = useAsync(
+    async (signal) =>
+      parseViewerContact(await request("/contact-info", token, undefined, undefined, signal)),
+    [token],
+  );
+  return (
+    <SettingsSection
+      title={t("Your contact info")}
+      description={t("Only the server owner sees this.")}
+    >
+      <div className="px-5 py-4">
+        {contact.loading ? (
+          <p role="status" className="text-sm text-fg-muted">
+            {t("Loading…")}
+          </p>
+        ) : contact.error || !contact.data ? (
+          <div className="space-y-2">
+            <p role="alert" className="text-sm text-danger">
+              {t("The request could not be completed. Try again.")}
+            </p>
+            <Button variant="secondary" onClick={() => void contact.reload()}>
+              {t("Try again")}
+            </Button>
+          </div>
+        ) : (
+          <ViewerContactForm
+            initial={contact.data}
+            save={async (value) =>
+              parseViewerContact(await request("/contact-info", token, value, "PUT"))
+            }
+          />
+        )}
+      </div>
+    </SettingsSection>
+  );
 }

@@ -48,6 +48,21 @@ func IntegrationEnvironmentSet(path string) bool {
 
 func integrationEnvironmentLocks() (map[string]settingLock, error) {
 	locks := make(map[string]settingLock)
+	if raw := strings.TrimSpace(os.Getenv("ETHER_SIGN_IN_PROVIDERS")); raw != "" {
+		var providers []SignInProvider
+		if err := json.Unmarshal([]byte(raw), &providers); err != nil {
+			return nil, fmt.Errorf("ETHER_SIGN_IN_PROVIDERS: expected a list of providers")
+		}
+		if err := ValidateSignInProviders(providers); err != nil {
+			return nil, fmt.Errorf("ETHER_SIGN_IN_PROVIDERS: %w", err)
+		}
+		lock, err := compileSettingLock("signInProviders", json.RawMessage(raw))
+		if err != nil {
+			return nil, err
+		}
+		lock.environment = "ETHER_SIGN_IN_PROVIDERS"
+		locks[lock.path] = lock
+	}
 	if raw := strings.TrimSpace(os.Getenv(OwnerContactEnv)); raw != "" {
 		lock, err := compileSettingLock("server.contact", json.RawMessage(raw))
 		if err != nil {
@@ -116,6 +131,8 @@ func integrationEnvironmentLocks() (map[string]settingLock, error) {
 	}
 	for _, setting := range []struct{ path, variable string }{
 		{"transcode.seekPreviews", "ETHER_SEEK_PREVIEWS"},
+		{"resolver.oneVersionPerResolution", "ETHER_ONE_VERSION_PER_RESOLUTION"},
+		{"usenet.stagedHealth", "ETHER_USENET_STAGED_HEALTH"},
 		{"plex.showUnwatchedEpisodeCounts", "ETHER_PLEX_SHOW_UNWATCHED_EPISODE_COUNTS"},
 	} {
 		raw := strings.ToLower(strings.TrimSpace(os.Getenv(setting.variable)))
@@ -162,6 +179,34 @@ func integrationEnvironmentLocks() (map[string]settingLock, error) {
 			return nil, fmt.Errorf("%s: entries must not be empty", RealDebridSkipAddNamesEnv)
 		}
 		if err := add("debrid.realDebridSkipAddNames", RealDebridSkipAddNamesEnv, entries); err != nil {
+			return nil, err
+		}
+	}
+	for _, setting := range []struct{ path, variable string }{
+		{"personalize.microReasons", "ETHER_PERSONALIZE_MICRO_REASONS"},
+		{"personalize.sessionIntent", "ETHER_PERSONALIZE_SESSION_INTENT"},
+	} {
+		raw := strings.TrimSpace(os.Getenv(setting.variable))
+		if raw == "" {
+			continue
+		}
+		on, err := strconv.ParseBool(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%s: expected true or false", setting.variable)
+		}
+		if err := add(setting.path, setting.variable, on); err != nil {
+			return nil, err
+		}
+	}
+	const clockFormatEnv = "ETHER_PERSONALIZE_CLOCK_FORMAT"
+	if raw, set := os.LookupEnv(clockFormatEnv); set {
+		format := strings.TrimSpace(raw)
+		switch format {
+		case "", "12h", "24h":
+		default:
+			return nil, fmt.Errorf("%s: expected 12h, 24h, or an empty value to use the language", clockFormatEnv)
+		}
+		if err := add("personalize.clockFormat", clockFormatEnv, format); err != nil {
 			return nil, err
 		}
 	}

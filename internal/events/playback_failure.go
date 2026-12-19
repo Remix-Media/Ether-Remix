@@ -10,6 +10,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/logredact"
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
 // ReportablePlaybackFailure excludes background work and intermediate retry responses.
@@ -22,6 +23,10 @@ func ReportablePlaybackFailure(ctx context.Context, caps core.ClientCaps, err er
 
 // SetPlaybackFailureReason describes the failure without exposing provider URLs or credentials.
 func (p *PlaybackSessionFailedPayload) SetPlaybackFailureReason(err error, title *core.Title) {
+	var picked *core.PickedVersionError
+	if errors.As(err, &picked) && picked.Cause != nil {
+		err = picked.Cause
+	}
 	var pin *core.PinnedReleaseError
 	var unreleased *core.UnreleasedError
 	var limit *core.ServerStreamLimitError
@@ -32,10 +37,18 @@ func (p *PlaybackSessionFailedPayload) SetPlaybackFailureReason(err error, title
 	var indexers *core.IndexersPausedError
 	var throttled *core.DebridThrottleError
 	var profile *core.NoProfileReleaseError
+	var copies interface{ OtherCopiesTried() bool }
+	p.OtherCopiesTried = errors.As(err, &copies) && copies.OtherCopiesTried()
 	var ownerReason interface{ PlaybackOwnerReason() string }
 	indexerBudget := core.IndexerBudgetDetail(err)
 	p.ReasonCode, p.Reason = "playback_failed", cmp.Or(p.Error, "playback stopped unexpectedly")
 	switch {
+	case errors.Is(err, core.ErrPreparing), errors.Is(err, core.ErrPrepareSlow), errors.Is(err, core.ErrJobsBusy), store.IsDatabaseWriteContention(err):
+		p.ReasonCode, p.Reason = "preparing", "The source is still getting ready"
+	case errors.Is(err, core.ErrDownloadQueued):
+		p.ReasonCode, p.Reason = "download_queued", "The download is queued"
+	case !core.SourceRetryAt(err).IsZero():
+		p.ReasonCode, p.Reason = "source_cooldown", p.Error
 	case errors.As(err, &pin):
 		p.ReasonCode, p.Reason = "pinned_release_failed", "pinned release couldn't play: "+logredact.Source(cmp.Or(pin.Reason, "the source could not be opened"))
 	case errors.As(err, &unreleased):
@@ -61,7 +74,14 @@ func (p *PlaybackSessionFailedPayload) SetPlaybackFailureReason(err error, title
 	case errors.Is(err, core.ErrPlaybackContentPolicy):
 		p.ReasonCode, p.Reason = "content_policy", "this viewer can't play this title under their access rules"
 	case errors.As(err, &bedtime):
-		p.ReasonCode, p.Reason = "bedtime", "playback is blocked by this viewer's bedtime settings"
+		switch bedtime.Limit {
+		case core.TimeLimitDailyWatch:
+			p.ReasonCode, p.Reason = bedtime.Code(), "this viewer's daily watch time is used up"
+		case core.TimeLimitItemsInARow:
+			p.ReasonCode, p.Reason = bedtime.Code(), "this viewer reached their episodes-in-a-row limit"
+		default:
+			p.ReasonCode, p.Reason = "bedtime", "playback is blocked by this viewer's bedtime settings"
+		}
 	case errors.Is(err, core.ErrUnauthorized):
 		p.ReasonCode, p.Reason = "access_denied", "this viewer isn't allowed to play here"
 	case errors.As(err, &providerLimit):
@@ -77,6 +97,8 @@ func (p *PlaybackSessionFailedPayload) SetPlaybackFailureReason(err error, title
 		p.ReasonCode, p.Reason = "stream_limit", "stream limit reached"
 	case errors.Is(err, core.ErrVersionUnavailable):
 		p.ReasonCode, p.Reason = "version_unavailable", "the selected version is no longer available"
+	case errors.Is(err, core.ErrClientConversionRefused):
+		p.ReasonCode, p.Reason = "client_conversion_refused", "The app asked to play without converting, and no version can play that way."
 	case errors.Is(err, core.ErrVideoTranscodingDisabled):
 		p.ReasonCode, p.Reason = "video_conversion_off", "this device needs video conversion, which is turned off"
 	case errors.As(err, &audio):
@@ -84,7 +106,7 @@ func (p *PlaybackSessionFailedPayload) SetPlaybackFailureReason(err error, title
 	case errors.Is(err, core.ErrTrackNotInRelease):
 		p.ReasonCode, p.Reason = "track_not_in_release", core.TrackNotInReleaseMessage
 	case errors.Is(err, core.ErrKindCandidatesRejected):
-		p.ReasonCode, p.Reason = "no_matching_version", "None of the versions matched this title"
+		p.ReasonCode, p.Reason = "no_matching_version", core.KindNoPlayableVersionMessage
 		if errors.As(err, &ownerReason) {
 			p.Reason = cmp.Or(ownerReason.PlaybackOwnerReason(), p.Reason)
 		}
@@ -117,6 +139,8 @@ func (p *PlaybackSessionFailedPayload) SetPlaybackFailureReason(err error, title
 		p.ReasonCode, p.Reason = "source_damaged", "part of the release is damaged"
 	case errors.Is(err, core.ErrDebridAuth):
 		p.ReasonCode, p.Reason = "provider_sign_in_failed", "the download provider rejected the server's sign-in"
+	case errors.Is(err, context.Canceled) && (p.Error == "" || p.Error == core.AppStoppedWaiting):
+		p.ReasonCode, p.Reason = "canceled", core.AppStoppedWaiting
 	case errors.Is(err, context.DeadlineExceeded):
 		p.ReasonCode, p.Reason = "timeout", "the source took too long to respond"
 	case errors.Is(err, core.ErrNoSources), errors.Is(err, core.ErrNoTorrentSources):
@@ -128,14 +152,22 @@ func (p *PlaybackSessionFailedPayload) SetPlaybackFailureReason(err error, title
 	case errors.Is(err, core.ErrDownloadRefused):
 		p.ReasonCode, p.Reason = "download_refused", "The download service refused to start the download"
 	case errors.Is(err, core.ErrNotCached):
-		p.ReasonCode, p.Reason = "copy_not_ready", "The download service has no copy ready to play"
+		p.ReasonCode, p.Reason = "copy_not_ready", core.CopyNotReadyMessage
+	case errors.Is(err, core.ErrReleaseRejected) && errors.As(err, &ownerReason):
+		p.ReasonCode, p.Reason = "release_unavailable", cmp.Or(ownerReason.PlaybackOwnerReason(), core.ErrReleaseRejected.Error())
+	case errors.Is(err, core.ErrReleaseIdentity):
+		p.ReasonCode, p.Reason = "release_identity_rejected", core.CopyTitleMismatchMessage
+	case errors.Is(err, core.ErrWrongContent):
+		p.ReasonCode, p.Reason = "wrong_content", core.CopyTitleMismatchMessage
+	case errors.Is(err, core.ErrDebridAddPaced):
+		p.ReasonCode, p.Reason = "source_unavailable", core.CopyCheckTimeoutMessage
 	case errors.Is(err, core.ErrSourceUnavailable):
 		p.ReasonCode, p.Reason = "source_unavailable", "the media source is temporarily unavailable"
 		if errors.As(err, &ownerReason) {
 			p.Reason = cmp.Or(ownerReason.PlaybackOwnerReason(), p.Reason)
 		}
-	case errors.Is(err, core.ErrReleaseIdentity):
-		p.ReasonCode, p.Reason = "release_identity_rejected", "the selected version does not match this title"
+	case errors.Is(err, core.ErrNoCopyFound):
+		p.ReasonCode, p.Reason = "no_release", core.ErrNoCopyFound.Error()
 	case errors.As(err, &profile):
 		p.QualityProfile = profile.Profile
 		p.ReasonCode, p.Reason = "release_unavailable", logredact.Source(profile.Error())
@@ -179,4 +211,45 @@ func (b *Bus) PublishPlaybackAttemptFailure(ctx context.Context, stage string, u
 	_ = b.PublishTyped(EventPlaybackSessionFailed, p, WithCorrelation(Correlation{
 		ViewerID: user.ID, TitleID: p.TitleKey, DeviceID: caps.ClientID,
 	}))
+}
+
+// AttemptOutcome exposes the same reason already sent to event subscribers.
+func (p PlaybackSessionFailedPayload) AttemptOutcome() core.AttemptOutcome {
+	state := core.AttemptFailed
+	switch p.ReasonCode {
+	case "canceled":
+		state = core.AttemptCanceled
+	case "source_cooldown", "indexer_budget_exhausted", "source_budget_exhausted", "search_paused", "download_service_busy", "preparing", "download_queued", "more_candidates":
+		state = core.AttemptDeferred
+	case "content_rating", "content_policy", "bedtime", "access_denied", "release_identity_rejected", "wrong_content", "release_rejected":
+		state = core.AttemptRejected
+	case "no_release", "no_matching_version":
+		state = core.AttemptEmpty
+	}
+	return core.AttemptOutcome{
+		State: state, Code: p.ReasonCode, Stage: p.Stage,
+		Detail: logredact.Source(cmp.Or(p.Reason, p.Error)), ReleaseDate: p.ReleaseDate,
+		Profile: p.QualityProfile, OtherCopies: p.OtherCopiesTried,
+	}
+}
+
+// ClassifyAttempt uses the playback failure vocabulary for resolver searches
+// and local diagnostics too. It does not affect admission or retry decisions.
+func ClassifyAttempt(stage string, err error, title *core.Title, detail string) core.AttemptOutcome {
+	if err == nil {
+		return core.AttemptOutcome{State: core.AttemptSucceeded, Stage: stage}
+	}
+	p := PlaybackSessionFailedPayload{Stage: stage, Error: logredact.Source(detail)}
+	p.SetPlaybackFailureReason(err, title)
+	switch {
+	case errors.Is(err, core.ErrMoreCandidates):
+		p.ReasonCode = "more_candidates"
+	case errors.Is(err, core.ErrWrongContent) && p.ReasonCode != "track_not_in_release":
+		p.ReasonCode = "wrong_content"
+	case errors.Is(err, core.ErrReleaseRejected) && p.ReasonCode == "playback_failed":
+		p.ReasonCode = "release_rejected"
+	}
+	outcome := p.AttemptOutcome()
+	outcome.RetryAt = core.SourceRetryAt(err)
+	return outcome
 }

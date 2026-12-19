@@ -21,7 +21,27 @@ const (
 	vaapiCPUStreams    = 2
 	vaapiHighCPU       = 75
 	vaapiMinimumHeight = 480
+	vaapiRetryMin      = 15 * time.Second
+	vaapiRetryMax      = 2 * time.Minute
 )
+
+var errCalibrationDeferred = errors.New("hardware capacity unavailable for calibration")
+
+type calibrationCommands struct {
+	load     hardwareLoad
+	device   string
+	deferred bool
+}
+
+// Release the idle analysis slot before retrying so other analysis can run.
+func waitCalibrationRetry(ctx context.Context) {
+	timer := time.NewTimer(vaapiRetryMin)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+}
 
 type vaapiSpeedKey struct {
 	vaapiToneKey
@@ -33,15 +53,26 @@ type vaapiSpeedResult struct {
 	method         vaapiToneMethod
 	cpu, gpu       float64
 	revision       uint64
+	restored       bool
 	softwareDecode bool
 	cpuScale       bool
 	liveSDR        bool
+	incomplete     bool // at least one calibration route timed out
 }
 
-func (r vaapiSpeedResult) current(revision uint64) bool {
+func (r vaapiSpeedResult) current(st *hardwareState) bool {
 	// A proven CPU mapper with hardware scaling does not depend on the
 	// hardware tone-mapper capability cache.
-	return r.revision == revision || r.method == "" && r.cpuScale && r.cpu >= vaapiMinimumFactor
+	if r.restored {
+		// Loading a stored capability verdict for the first time does not
+		// invalidate speeds measured against the same hardware identity.
+		if cache, ok := st.feat.decode.(*decodeProbeCache); ok {
+			cache.mu.Lock()
+			defer cache.mu.Unlock()
+			return cache.freshToneRevision == 0
+		}
+	}
+	return r.revision == st.toneCapabilityRevision() || r.method == "" && r.cpuScale && r.cpu >= vaapiMinimumFactor
 }
 
 type VAAPIToneDecision struct {
@@ -57,8 +88,11 @@ type VAAPIToneDecision struct {
 }
 
 type vaapiSpeedEntry struct {
-	done   chan struct{}
-	result vaapiSpeedResult
+	done       chan struct{}
+	result     vaapiSpeedResult
+	resumed    bool
+	retryAt    time.Time
+	retryDelay time.Duration
 }
 
 type vaapiSpeedCache struct {
@@ -145,7 +179,7 @@ func (c *vaapiSpeedCache) measured(key vaapiSpeedKey) (vaapiSpeedResult, bool) {
 	case <-entry.done:
 		res := entry.result
 		c.mu.Unlock()
-		return res, live || res.current(c.state().toneCapabilityRevision())
+		return res, !res.incomplete && (live || res.current(c.state()))
 	default:
 		c.mu.Unlock()
 		return vaapiSpeedResult{}, false
@@ -176,20 +210,46 @@ func (c *vaapiSpeedCache) measuredLowerUnavailable(key vaapiSpeedKey, vulkanUnav
 	return vaapiSpeedResult{}, false
 }
 
-// Measurements stay in the manager on this node, scoped to the selected
-// device, driver and FFmpeg build at startup. Serial measurements avoid
-// benchmarking routes against other calibration jobs.
+// Start calibration on demand. Serial measurements avoid benchmarking routes
+// against other calibration jobs.
 func (c *vaapiSpeedCache) demand(key vaapiSpeedKey) (vaapiSpeedResult, <-chan struct{}) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.demandLocked(key, true)
+}
+
+func (c *vaapiSpeedCache) demandLocked(key vaapiSpeedKey, sessionDemand bool) (vaapiSpeedResult, <-chan struct{}) {
 	st := c.state()
 	if key == liveSDRKey && c.liveSDR != nil {
 		return c.liveSDR.result, c.liveSDR.done
 	}
+	var retryDelay time.Duration
 	if entry := c.runs[key]; entry != nil {
 		select {
 		case <-entry.done:
-			if entry.result.current(st.toneCapabilityRevision()) {
+			switch {
+			case entry.result.incomplete:
+				if !sessionDemand {
+					return entry.result, entry.done
+				}
+				if entry.result.revision == st.toneCapabilityRevision() {
+					if c.m.now().Before(entry.retryAt) {
+						return entry.result, entry.done
+					}
+					retryDelay = entry.retryDelay
+				}
+			case entry.result.current(st):
+				if higher, ok := higherToneSpeedKey(key, entry.result); ok {
+					if entry.result.restored && !entry.resumed {
+						// A shutdown may have interrupted the climb to a higher rung.
+						entry.resumed = true
+						c.demandLocked(higher, false)
+					} else if sessionDemand && c.runs[higher] != nil {
+						// An unmeasured higher rung opens at the lower rung.
+						// Demand for playback there still lets calibration recover.
+						c.demandLocked(higher, true)
+					}
+				}
 				return entry.result, entry.done
 			}
 		default:
@@ -216,27 +276,52 @@ func (c *vaapiSpeedCache) demand(key vaapiSpeedKey) (vaapiSpeedResult, <-chan st
 				// Retry this same pending entry on the next idle interval.
 				continue
 			}
+			if errors.Is(failure, errCalibrationDeferred) {
+				waitCalibrationRetry(c.ctx)
+				continue
+			}
 			c.mu.Lock()
 			entry.result = result
+			if result.incomplete {
+				entry.retryDelay = min(vaapiRetryMax, max(vaapiRetryMin, 2*retryDelay))
+				entry.retryAt = c.m.now().Add(entry.retryDelay)
+			}
 			c.mu.Unlock()
 			if failure != nil {
 				c.m.log.Warn("hardware tone-map calibration failed", "accel", st.hw.Name, "sourceRange", key.source,
 					"encoder", key.encoder, "tenBit", key.tenBit, "fullRange", key.full,
 					"input", key.input, "output", key.output, "err", failure)
 			}
-			if key.input == 2160 && (key.output == 720 || key.output == 1080 && max(result.cpu, result.gpu) >= vaapiMinimumFactor) {
-				higher := key
-				if key.output == 720 {
-					higher.output = 1080
-				} else {
-					higher.output = 2160
-				}
-				c.demand(higher)
+			if result.incomplete {
+				return
+			}
+			if (failure == nil || result.cpu > 0 && result.gpu > 0) &&
+				(result.method != "" || result.cpuScale) {
+				c.saveMeasurement(key, result)
+			}
+			if higher, ok := higherToneSpeedKey(key, result); ok {
+				c.mu.Lock()
+				c.demandLocked(higher, false)
+				c.mu.Unlock()
 			}
 			return
 		}
 	})
 	return vaapiSpeedResult{}, entry.done
+}
+
+func higherToneSpeedKey(key vaapiSpeedKey, result vaapiSpeedResult) (vaapiSpeedKey, bool) {
+	if key.input == 2160 {
+		switch {
+		case key.output == 720:
+			key.output = 1080
+			return key, true
+		case key.output == 1080 && max(result.cpu, result.gpu) >= vaapiMinimumFactor:
+			key.output = 2160
+			return key, true
+		}
+	}
+	return key, false
 }
 
 func vaapiCPUToneFilter(f features, tenBit bool) string {
@@ -275,10 +360,32 @@ func (c *vaapiSpeedCache) benchmark(ctx context.Context, key vaapiSpeedKey, meth
 	return c.benchmarkRoutes(ctx, key, method, revision, false)
 }
 
-func (c *vaapiSpeedCache) benchmarkRoutes(ctx context.Context, key vaapiSpeedKey, method vaapiToneMethod, revision uint64, liveCalibration bool) (vaapiSpeedResult, error) {
+func (c *vaapiSpeedCache) benchmarkRoutes(ctx context.Context, key vaapiSpeedKey, method vaapiToneMethod, revision uint64, liveCalibration bool) (result vaapiSpeedResult, err error) {
 	m := c.m
 	st := c.state()
-	d := hwDetector{runner: m.runner, ffmpeg: st.ffmpeg, log: m.log, background: !liveCalibration, vaapiVulkan: st.feat.vaapiVulkan}
+	w, h := (key.output*16+8)/9, key.output
+	// Both routes encode on the device. Charge the output being measured.
+	commands := &calibrationCommands{
+		load: hardwareLoad{width: w, height: h, tenBit: key.tenBit}, device: st.hw.Device,
+	}
+	var timeout error
+	defer func() {
+		if commands.deferred {
+			// A timed-out subprocess may have put the device in cooldown.
+			// Preserve that measurement failure if a later route was refused.
+			if timeout != nil {
+				result, err = vaapiSpeedResult{revision: revision, incomplete: true}, timeout
+			} else {
+				result, err = vaapiSpeedResult{}, errCalibrationDeferred
+			}
+			return
+		}
+		result.incomplete = timeout != nil || errors.Is(err, context.DeadlineExceeded)
+		if timeout != nil && !errors.Is(err, context.DeadlineExceeded) {
+			err = errors.Join(err, timeout)
+		}
+	}()
+	d := hwDetector{runner: m.runner, ffmpeg: st.ffmpeg, log: m.log, background: !liveCalibration, vaapiVulkan: st.feat.vaapiVulkan, calibration: commands}
 	if err := ctx.Err(); err != nil {
 		return vaapiSpeedResult{}, err
 	}
@@ -298,13 +405,13 @@ func (c *vaapiSpeedCache) benchmarkRoutes(ctx context.Context, key vaapiSpeedKey
 	args := append(prefix, "-f", "lavfi", "-i", src, "-c:v", "libx265", "-preset", "ultrafast",
 		"-x265-params", "pools=4:frame-threads=2:log-level=error"+vaapiHDRMetadata(key.source), sample)
 	if err := d.testRun(ctx, args); err != nil {
-		return vaapiSpeedResult{revision: revision}, fmt.Errorf("generate HDR sample: %w", err)
+		return vaapiSpeedResult{revision: revision}, fmt.Errorf("generate HDR sample: %w", errors.Join(err, ctx.Err()))
 	}
 
-	w, h := (key.output*16+8)/9, key.output
 	pic := picturePlan{w: w, h: h, tenBit: key.tenBit}
 	spec := runSpec{Accel: st.hw, Rate: rateControl{TargetKbps: 5000}}
-	encode := planEncodeArgs(spec, pic, key.encoder, strings.TrimSuffix(key.encoder, "_"+st.hw.Name), true)
+	codec := strings.TrimSuffix(key.encoder, "_"+st.hw.Name)
+	encode := planEncodeArgs(spec, pic, key.encoder, codec, true)
 	if st.hw.Name == AccelVAAPI && key.fps > 30 {
 		encode = append(encode, "-bf", "0")
 	}
@@ -319,9 +426,6 @@ func (c *vaapiSpeedCache) benchmarkRoutes(ctx context.Context, key vaapiSpeedKey
 		}
 		args = append(args, "-i", sample, "-vf", chain, "-an")
 		args = append(args, encode...)
-		routeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		start := time.Now()
 		parser := progressParser{}
 		var final Progress
 		progress := &lineWriter{fn: func(line string) {
@@ -329,13 +433,15 @@ func (c *vaapiSpeedCache) benchmarkRoutes(ctx context.Context, key vaapiSpeedKey
 				final = report
 			}
 		}}
-		err := d.testRunWithOutput(routeCtx, append(args, "-progress", "pipe:1", "-f", "null", "-"), progress)
-		elapsed := time.Since(start)
+		elapsed, err := d.testRunTimed(ctx, append(args, "-progress", "pipe:1", "-f", "null", "-"), progress, 5*time.Second)
+		if errors.Is(err, context.DeadlineExceeded) {
+			timeout = fmt.Errorf("measure tone-map route: %w", context.DeadlineExceeded)
+			return 0, errors.Join(err, timeout)
+		}
 		if err == nil && key.fps > 30 && final.Ended && final.Frame >= int64(seconds*fps)-1 && final.FPS > 0 {
 			return final.FPS / fps, nil
 		}
-		if err == nil || (ctx.Err() == nil && routeCtx.Err() == context.DeadlineExceeded) {
-			// On timeout this is an upper bound, already below admission.
+		if err == nil {
 			return float64(seconds) / elapsed.Seconds(), err
 		}
 		return 0, err
@@ -434,8 +540,7 @@ func (c *vaapiSpeedCache) benchmarkRoutes(ctx context.Context, key vaapiSpeedKey
 		failure = fmt.Errorf("measure CPU route: %w", err)
 	}
 	gpu, gpuErr = measureGPU()
-	result := vaapiSpeedResult{method: method, cpu: cpu, gpu: gpu, revision: revision, softwareDecode: swDecode, cpuScale: cpuScale}
-	return result, errors.Join(failure, gpuErr)
+	return vaapiSpeedResult{method: method, cpu: cpu, gpu: gpu, revision: revision, softwareDecode: swDecode, cpuScale: cpuScale}, errors.Join(failure, gpuErr)
 }
 
 func (r vaapiSpeedResult) choose(output int, hostBusy bool, activeCPU, activeGPU int) VAAPIToneDecision {
@@ -458,7 +563,7 @@ func (r vaapiSpeedResult) choose(output int, hostBusy bool, activeCPU, activeGPU
 	switch {
 	case fasterGPU || offload:
 		d.Route, d.method = "gpu", r.method
-	case cpu < minimum && (r.cpu > 0 || r.gpu > 0):
+	case !r.incomplete && cpu < minimum && (r.cpu > 0 || r.gpu > 0):
 		d.Route = "unavailable"
 		d.contended = r.cpu >= vaapiMinimumFactor || r.gpu >= vaapiMinimumFactor
 	}
@@ -477,7 +582,8 @@ func vaapiToneKeyForState(st *hardwareState, s runSpec) (vaapiSpeedKey, bool) {
 	if !hw {
 		return vaapiSpeedKey{}, false
 	}
-	pic := planPicture(s, v, strings.TrimSuffix(encoder, "_"+s.Accel.Name))
+	codec := strings.TrimSuffix(encoder, "_"+s.Accel.Name)
+	pic := planPicture(s, v, codec)
 	source := encodedRange(v)
 	if !pic.tonemap || pic.convert != "" || (source != rangeHDR10 && source != rangeHLG) ||
 		vaapiCPUToneFilter(st.feat, pic.tenBit) == "" || pic.w <= 0 || pic.h <= 0 {
@@ -507,25 +613,25 @@ func vaapiToneKeyForState(st *hardwareState, s runSpec) (vaapiSpeedKey, bool) {
 // below real-time admission even when idle, so Manager.Decide steps down
 // instead of returning a decision that admitVAAPITone will reject at encoder
 // start. Use the same step down for unproven 4K and 1080p outputs from 4K.
-func vaapiToneMapCapForState(st *hardwareState, info core.MediaInfo, d core.Decision) int {
+func vaapiToneMapCapForState(st *hardwareState, info core.MediaInfo, d core.Decision) (height int, pending bool) {
 	s := runSpec{Info: info, Decision: d, Accel: st.hw, Features: st.feat}
 	key, ok := vaapiToneKeyForState(st, s)
 	if !ok {
-		return 0
+		return 0, false
 	}
 	vulkanOff := st.feat.vaapiVulkan.unavailable()
 	result, measured := st.vaapiSpeed.measured(key)
 	if measured && result.realTime(vulkanOff) {
-		return 0
+		return 0, false
 	}
 	_, unavailable := st.vaapiSpeed.measuredLowerUnavailable(key, vulkanOff)
 	if !unavailable && key.input == 2160 && key.output >= 1080 {
 		// An uncalibrated VAAPI tone-map starts on the CPU. Use the
 		// cheaper rung until this output has a proven real-time route.
-		unavailable = true
+		pending = true
 	}
-	if !unavailable {
-		return 0
+	if !unavailable && !pending {
+		return 0, false
 	}
 	var targetW, targetH int
 	switch key.output {
@@ -536,13 +642,37 @@ func vaapiToneMapCapForState(st *hardwareState, info core.MediaInfo, d core.Deci
 	case 720:
 		targetW, targetH = 854, vaapiMinimumHeight
 	default:
-		return 0
+		return 0, false
 	}
 	dw, dh := displaySize(info.Video())
 	if dw > targetW && dh > 0 {
-		return min(targetH, even(dh*targetW/dw))
+		return min(targetH, even(dh*targetW/dw)), pending
 	}
-	return targetH
+	return targetH, pending
+}
+
+func toneMapHeightCap(st *hardwareState, info core.MediaInfo, d core.Decision) (height int, pending bool) {
+	capH, pending := vaapiToneMapCapForState(st, info, d)
+	if capH == 0 {
+		return 0, false
+	}
+	for _, other := range st.alternatives {
+		spec := runSpec{Info: info, Decision: d, Accel: other.hw, Features: other.feat}
+		if !spec.usesHW() {
+			continue
+		}
+		plan := planVideo(spec, info.Video())
+		if plan.err == nil && hardwareToneGraph(plan) {
+			limit, otherPending := vaapiToneMapCapForState(other, info, d)
+			if limit == 0 {
+				return 0, false
+			}
+			if limit > capH || limit == capH && otherPending {
+				capH, pending = limit, otherPending
+			}
+		}
+	}
+	return capH, pending
 }
 
 func (r vaapiSpeedResult) realTime(vulkanOff bool) bool {
@@ -608,8 +738,7 @@ func stereoVideo(info core.MediaInfo) bool {
 
 // AdmitDecision checks whether a planned delivery decision can be built and
 // admitted in real time by this transcoder without starting a process or
-// reserving a slot. Direct play, video copy/remux, and audio-only decisions
-// are always admitted here.
+// reserving a slot.
 func (m *Manager) AdmitDecision(info core.MediaInfo, d core.Decision) error {
 	return m.AdmitReplacementDecision(info, d, "")
 }
@@ -621,6 +750,9 @@ func (m *Manager) AdmitReplacementDecision(info core.MediaInfo, d core.Decision,
 }
 
 func (m *Manager) admitReplacementDecisionFor(st *hardwareState, info core.MediaInfo, d core.Decision, sessionID string) error {
+	if !d.AudioCopy && d.AudioSampleRate == noCompatibleAudioRate {
+		return &GraphError{Message: "This player requires an audio sample rate the server cannot provide."}
+	}
 	if stereoVideo(info) && d.Kind != core.DecisionDirectPlay && d.EncodesVideo(info) {
 		return core.ErrStereoVideoEncode
 	}
@@ -632,15 +764,25 @@ func (m *Manager) admitReplacementDecisionFor(st *hardwareState, info core.Media
 		return &GraphError{Message: toneMapUnavailableMessage()}
 	}
 	spec := runSpec{Info: info, Decision: d, Accel: st.hw, Features: st.feat}
-	if err := graphFailure(spec); err != nil {
-		return err
+	err := graphFailure(spec)
+	if err == nil {
+		if height, _ := vaapiToneMapCapForState(st, info, d); height > 0 {
+			err = &GraphError{Message: slowVAAPIToneMapMessage(), Code: ReasonEncoderToneMapCapacity}
+		} else {
+			err = m.checkVAAPIToneFor(st, spec, sessionID)
+		}
 	}
-	// Reject explicit tone-map rungs above the proven VAAPI/QSV real-time
-	// capacity ceiling so manual quality menus match Auto admission.
-	if vaapiToneMapCapForState(st, info, d) > 0 {
-		return &GraphError{Message: slowVAAPIToneMapMessage(), Code: ReasonEncoderToneMapCapacity}
+	if err == nil {
+		return nil
 	}
-	return m.checkVAAPIToneFor(st, spec, sessionID)
+	for _, other := range st.alternatives {
+		alternate := runSpec{Info: info, Decision: d, Accel: other.hw, Features: other.feat, waitDecode: d.ToneMap}
+		if height, _ := vaapiToneMapCapForState(other, info, d); height == 0 && alternate.usesHardwarePipeline() && graphFailure(alternate) == nil &&
+			m.checkVAAPIToneFor(other, alternate, sessionID) == nil {
+			return nil
+		}
+	}
+	return err
 }
 
 type vaapiToneOwner struct {

@@ -165,7 +165,8 @@ func (i *instance) pseJellyfinThemeItems(w http.ResponseWriter, r *http.Request,
 	}
 	parent, _ := ids.GUID(ids.View, number)
 	r = r.WithContext(context.WithValue(r.Context(), pseJellyfinScopedParentKey{}, parent))
-	i.pageWithExtra(w, r, v, page, q.Offset, 0, "", nil, extra)
+	items := i.renderTitlePage(r, v, page.Items, 0, "", 0, extra)
+	i.replyItems(w, r, i.queryResult(items, max(page.Total+len(items)-len(page.Items), len(items)), q.Offset))
 	return true
 }
 

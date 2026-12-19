@@ -53,6 +53,7 @@
               "debrid_provider",
               "list_source",
               "metadata",
+              "sign_in",
               "plugin_directory",
               "livetv_channels",
               "subtitles",
@@ -468,20 +469,36 @@
                     },
                     "type": "array"
                   },
+                  "pairingCodeLength": {
+                    "default": 10,
+                    "description": "One-time code length in Connect apps when pairing paths are declared.",
+                    "maximum": 10,
+                    "minimum": 6,
+                    "type": "integer"
+                  },
                   "pairingPaths": {
                     "description": "Exact adapter subpaths accepting credential-less POSTs for pairing on token or Basic adapters.",
                     "items": {
                       "type": "string"
                     },
                     "maxItems": 16,
-                    "uniqueItems": true,
-                    "type": "array"
+                    "type": "array",
+                    "uniqueItems": true
                   },
                   "pathPrefix": {
                     "type": "string"
                   },
                   "protocolHint": {
                     "type": "string"
+                  },
+                  "publicPaths": {
+                    "description": "Exact adapter subpaths accepting GET without Authorization on token or Basic adapters.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 16,
+                    "type": "array",
+                    "uniqueItems": true
                   },
                   "searchPaths": {
                     "items": {
@@ -2112,6 +2129,52 @@
               },
               "type": "array"
             },
+            "setup": {
+              "properties": {
+                "closing": {
+                  "description": "Markdown shown after all steps pass or are skipped. Supports $t: strings.",
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "intro": {
+                  "description": "Markdown shown before the steps. Supports $t: strings.",
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "steps": {
+                  "items": {
+                    "properties": {
+                      "pairing": {
+                        "additionalProperties": false,
+                        "description": "Shows a code and QR code and polls until the device pairs. Both routes belong to this setup step.",
+                        "properties": {
+                          "poll": {
+                            "pattern": "^/ether/v1/setup/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                            "type": "string"
+                          },
+                          "start": {
+                            "pattern": "^/ether/v1/setup/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "start",
+                          "poll"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "steps"
+              ],
+              "type": "object"
+            },
             "slots": {
               "items": {
                 "allOf": [
@@ -2550,7 +2613,7 @@
           "type": "object"
         },
         "settings": {
-          "description": "Settings schema, {} or {\"$ref\":\"file\"}."
+          "description": "Settings schema, {} or {\"$ref\":\"file\"}. A field can declare visibleWhen with key naming another field in the same form and either equals (a JSON value) or in (an array of JSON values). The console hides the field when the value does not match and keeps its saved value."
         },
         "strings": {
           "description": "Locale to file path or inline key map. en is required when $t: keys are used.",

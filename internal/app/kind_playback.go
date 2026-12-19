@@ -3,11 +3,13 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
+	"github.com/braedonsaunders/ether/internal/kindstream"
 	"github.com/braedonsaunders/ether/internal/newznab"
 	"github.com/braedonsaunders/ether/internal/plugins/adapters"
 	"github.com/braedonsaunders/ether/internal/releaseparse"
@@ -70,7 +72,7 @@ func (a *App) pluginKindVersions(ctx context.Context, viewer *core.Viewer, key c
 	if a == nil || viewer == nil {
 		return nil, core.ErrNotFound
 	}
-	if fileID, ok := key.LocalFileID(); ok && a.spikeLibrary == nil {
+	if _, ok := key.LocalFileID(); ok && a.spikeLibrary == nil {
 		_, item, file, err := a.personalPlayableTitle(ctx, viewer, key, false)
 		if err != nil {
 			return nil, err
@@ -79,13 +81,12 @@ func (a *App) pluginKindVersions(ctx context.Context, viewer *core.Viewer, key c
 		if svc == nil {
 			return nil, core.ErrNotFound
 		}
-		rel := svc.PersonalRelease(ctx, item, file.Probe)
-		storedMedia, hasProbe, _ := svc.MediaInfoOf(ctx, fileID)
-		if hasProbe {
-			if rel.Size > storedMedia.Size {
-				storedMedia.Size = rel.Size
-				storedMedia.FileSize = rel.Size
-			}
+		playback, err := svc.PersonalRelease(ctx, item, file)
+		if err != nil {
+			return nil, core.ErrNotAvailable
+		}
+		rel, storedMedia := playback.Release, playback.Media
+		if !storedMedia.Estimated {
 			a.attachLocalReleaseSidecars(ctx, &core.Resolution{Release: rel}, &storedMedia)
 		}
 		label := releaseparse.VersionLabelFromMedia(rel, storedMedia)
@@ -155,18 +156,21 @@ func (a *App) kindSourceFunc() func(context.Context, *core.Viewer, core.RatingKe
 			if svc == nil {
 				return nil, core.ErrNotFound
 			}
-			rel := svc.PersonalRelease(ctx, item, file.Probe)
+			playback, err := svc.PersonalRelease(ctx, item, file)
+			if err != nil {
+				return nil, core.ErrNotAvailable
+			}
+			rel, storedMedia := playback.Release, playback.Media
 			var storedPtr *core.MediaInfo
-			if storedMedia, hasProbe, merr := svc.MediaInfoOf(ctx, fileID); merr == nil && hasProbe && storedMedia.HasPlayableMedia() {
-				if rel.Size > storedMedia.Size {
-					storedMedia.Size = rel.Size
-					storedMedia.FileSize = rel.Size
-				}
+			if storedMedia.HasPlayableMedia() {
 				a.attachLocalReleaseSidecars(ctx, &core.Resolution{Release: rel}, &storedMedia)
 				storedPtr = &storedMedia
 			}
 			liveApp := core.LiveApp(ctx)
 			titleCopy := *title
+			if playback.PartCount > 1 {
+				titleCopy.Runtime = storedMedia.Duration
+			}
 			in := &core.KindInput{
 				Title:       &titleCopy,
 				SourceID:    key.String(),
@@ -187,7 +191,7 @@ func (a *App) kindSourceFunc() func(context.Context, *core.Viewer, core.RatingKe
 						return nil, core.Release{}, core.ErrVersionUnavailable
 					}
 				}
-				src, err := svc.OpenSource(core.WithCatalogViewer(octx, viewer), fileID, rel.ID)
+				src, err := svc.OpenSourceGUID(core.WithCatalogViewer(octx, viewer), rel.GUID, rel.ID)
 				if err != nil {
 					return nil, core.Release{}, err
 				}
@@ -226,8 +230,9 @@ func (a *App) kindSourceFunc() func(context.Context, *core.Viewer, core.RatingKe
 		}
 		liveApp := core.LiveApp(ctx)
 		in := &core.KindInput{
-			Title:    &title,
-			SourceID: key.String(),
+			Title:       &title,
+			SourceID:    key.String(),
+			StoredMedia: resolver.StoredFileMedia(ctx, viewer, key),
 			AwaitSource: func(ctx context.Context) (context.Context, error) {
 				return resolver.AwaitKindSource(ctx, viewer, key, kindAccept)
 			},
@@ -261,6 +266,9 @@ func (a *App) kindSourceFunc() func(context.Context, *core.Viewer, core.RatingKe
 				return nil, core.Release{}, err
 			}
 			source, release := kindMediaCandidate(media, key)
+			if a.loudness != nil {
+				a.loudness.ObserveSource(octx, key, media)
+			}
 			return source, release, nil
 		}
 		in.Open = func(octx context.Context) (core.MediaSource, error) {
@@ -299,6 +307,14 @@ func wrapKindMediaSource(media *frontend.KindMedia, releaseID string) core.Media
 		inner:     inner,
 		releaseID: releaseID,
 	}
+	localReader := media.ReaderAt
+	if wrapped, ok := localReader.(interface{ UnwrapByteSource() kindstream.ByteSource }); ok {
+		localReader = wrapped.UnwrapByteSource()
+	}
+	if local, ok := localReader.(kindFileIdentity); ok {
+		return &kindFileMediaSource{kindMediaSource: base, kindFileIdentity: local}
+	}
+
 	if avs, ok := inner.(core.ArchiveVolumeSource); ok {
 		arch := &kindMediaSourceArchive{kindMediaSource: base, avs: avs}
 		if sd, ok := inner.(core.SourceDeliveryReporter); ok {
@@ -328,6 +344,16 @@ func wrapKindMediaSource(media *frontend.KindMedia, releaseID string) core.Media
 	}
 }
 
+type kindFileIdentity interface {
+	LocalFile() *os.File
+	LocalFilePath() string
+}
+
+type kindFileMediaSource struct {
+	*kindMediaSource
+	kindFileIdentity
+}
+
 // kindMediaSource adapts a frontend.KindMedia (a byte-addressable plugin
 // stream) into a core.MediaSource so the playback session pipeline can probe
 // and encode it like any other source.
@@ -336,6 +362,8 @@ type kindMediaSource struct {
 	inner     any
 	releaseID string
 }
+
+func (k *kindMediaSource) StoredMedia() *core.MediaInfo { return k.media.StoredMedia }
 
 func (k *kindMediaSource) ReadAt(p []byte, off int64) (int, error) { return k.media.ReadAt(p, off) }
 func (k *kindMediaSource) ReadAtContext(ctx context.Context, p []byte, off int64) (int, error) {

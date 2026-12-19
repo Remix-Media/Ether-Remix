@@ -42,10 +42,17 @@ type SetupTestResult struct {
 }
 
 func validateSetup(e *EtherBlock, add func(string, string), label func(string, string, int)) {
-	if e.Contributes.Setup == nil {
+	setup := e.Contributes.Setup
+	if setup == nil {
 		return
 	}
-	steps := e.Contributes.Setup.Steps
+	if setup.Intro != "" {
+		label("ether.contributes.setup.intro", setup.Intro, 300)
+	}
+	if setup.Closing != "" {
+		label("ether.contributes.setup.closing", setup.Closing, 300)
+	}
+	steps := setup.Steps
 	if len(steps) == 0 {
 		add("ether.contributes.setup.steps", "must list at least one step")
 	}
@@ -125,6 +132,20 @@ func validateSetup(e *EtherBlock, add func(string, string), label func(string, s
 			return adapter.Key == s.AppToken && adapter.Auth != "none_lan"
 		}) {
 			add(base+".appToken", "must name a frontend adapter that uses an app sign-in")
+		}
+		if s.Pairing != nil {
+			if !validSetupPairingRoute(s.Key, s.Pairing.Start) {
+				add(base+".pairing.start", "must be a route under /ether/v1/setup/<step>/")
+			}
+			if !validSetupPairingRoute(s.Key, s.Pairing.Poll) || s.Pairing.Poll == s.Pairing.Start {
+				add(base+".pairing.poll", "must be a different route under /ether/v1/setup/<step>/")
+			}
+			if s.Test != "" || s.WaitFor || s.Action != "" || s.Grant != "" || s.AppToken != "" || s.Link != "" {
+				add(base+".pairing", "cannot be combined with a test, waitFor, action, grant, appToken, or link")
+			}
+			if e.Runtime.Kind == "data" {
+				add(base+".pairing", "requires a plugin runtime that handles requests")
+			}
 		}
 	}
 }
@@ -318,7 +339,7 @@ func (m *Manager) RunSetupAction(ctx context.Context, pluginID, stepKey, locale 
 	} else if reply.Job != "" {
 		return result, fmt.Errorf("the plugin returned an invalid job")
 	}
-	if step.Test == "" && step.Grant == "" && step.AppToken == "" {
+	if step.Test == "" && step.Grant == "" && step.AppToken == "" && step.Pairing == nil {
 		if err := m.recordSetupResult(ctx, record, stepKey, SetupOK, result.Detail); err != nil {
 			return result, err
 		}
@@ -330,8 +351,7 @@ func (m *Manager) recordSetupResult(ctx context.Context, record Record, stepKey,
 	if err := m.store.putSetupState(ctx, record.ID, stepKey, status, detail); err != nil {
 		return err
 	}
-	m.syncDescriptors(ctx, record)
-	m.broadcast(ctx)
+	m.broadcast(ctx, record.ID)
 	return nil
 }
 
@@ -358,6 +378,9 @@ func (m *Manager) TestSetupStep(ctx context.Context, pluginID, stepKey string) (
 	step, ok := setupStepOf(r, stepKey)
 	if !ok {
 		return SetupTestResult{}, fmt.Errorf("%w: plugin has no setup step %q", ErrUnavailable, stepKey)
+	}
+	if step.Pairing != nil {
+		return SetupTestResult{}, fmt.Errorf("%w: this step completes when the device pairs", ErrUnavailable)
 	}
 	if step.Test == "" {
 		res := SetupTestResult{OK: true}
@@ -430,7 +453,6 @@ func (m *Manager) SkipSetupStep(ctx context.Context, pluginID, stepKey string) e
 	if err := m.store.putSetupState(ctx, pluginID, stepKey, SetupSkipped, ""); err != nil {
 		return err
 	}
-	m.syncDescriptors(ctx, r)
-	m.broadcast(ctx)
+	m.broadcast(ctx, pluginID)
 	return nil
 }

@@ -15,6 +15,7 @@ import (
 )
 
 func init() {
+	store.RegisterViewerRevision("state", 20, "state_playlists", "state_playlists_revision", "")
 	// Some older databases recorded state/1 without the optional member
 	// table. Ensure that legacy shape exists before copying its entries.
 	store.Register("state", 7, `
@@ -114,17 +115,25 @@ func (s *State) loadPlaylistFrom(ctx context.Context, db playlistQuerier, userID
 	if err := json.Unmarshal(itemsJSON, &p.ItemIDs); err != nil {
 		return nil, err
 	}
-	var dates []int64
-	if err := json.Unmarshal(datesJSON, &dates); err != nil {
+	p.ItemAddedAt, err = decodePlaylistDates(datesJSON)
+	if err != nil {
 		return nil, err
 	}
-	p.ItemAddedAt = make([]time.Time, len(dates))
+	return p, nil
+}
+
+func decodePlaylistDates(encoded []byte) ([]time.Time, error) {
+	var dates []int64
+	if err := json.Unmarshal(encoded, &dates); err != nil {
+		return nil, err
+	}
+	out := make([]time.Time, len(dates))
 	for i, added := range dates {
 		if added > 0 {
-			p.ItemAddedAt[i] = time.Unix(0, added).UTC()
+			out[i] = time.Unix(0, added).UTC()
 		}
 	}
-	return p, nil
+	return out, nil
 }
 
 // List returns the user's playlists (with items), most recently updated first.
@@ -133,10 +142,21 @@ func (s *State) List(ctx context.Context, userID int64) ([]core.Playlist, error)
 	if err != nil || len(out) == 0 {
 		return out, err
 	}
+	return s.LoadPlaylistMembers(ctx, userID, out)
+}
+
+// LoadPlaylistMembers fills a selected set of playlist headers in their order.
+func (s *State) LoadPlaylistMembers(ctx context.Context, userID int64, headers []core.Playlist) ([]core.Playlist, error) {
+	if len(headers) == 0 {
+		return headers, nil
+	}
+	out := append([]core.Playlist(nil), headers...)
 	byID := make(map[int64]int, len(out))
 	args := make([]any, 0, len(out))
 	for i := range out {
 		out[i].Items = []core.RatingKey{}
+		out[i].ItemIDs = nil
+		out[i].ItemAddedAt = nil
 		id := out[i].Key.TMDB()
 		byID[id] = i
 		args = append(args, id)
@@ -147,15 +167,15 @@ func (s *State) List(ctx context.Context, userID int64) ([]core.Playlist, error)
 	array := s.playlistArrayAggregate()
 	for chunk := range store.Chunks(args, 400) {
 		rows, err := s.db.QueryContext(ctx, `SELECT playlist_id,`+array+`(rating_key ORDER BY position),`+
-			array+`(item_id ORDER BY position) FROM state_playlist_items WHERE playlist_id IN (`+
-			store.Placeholders(len(chunk))+`) GROUP BY playlist_id`, chunk...)
+			array+`(item_id ORDER BY position),`+array+`(added_at ORDER BY position) FROM state_playlist_items WHERE playlist_id IN (SELECT id FROM state_playlists WHERE user_id=? AND id IN (`+
+			store.Placeholders(len(chunk))+`)) GROUP BY playlist_id`, append([]any{userID}, chunk...)...)
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
 			var id int64
-			var keysJSON, itemsJSON []byte
-			if err := rows.Scan(&id, &keysJSON, &itemsJSON); err != nil {
+			var keysJSON, itemsJSON, datesJSON []byte
+			if err := rows.Scan(&id, &keysJSON, &itemsJSON, &datesJSON); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -168,6 +188,12 @@ func (s *State) List(ctx context.Context, userID int64) ([]core.Playlist, error)
 				rows.Close()
 				return nil, err
 			}
+			dates, err := decodePlaylistDates(datesJSON)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			playlist.ItemAddedAt = dates
 		}
 		err = rows.Err()
 		rows.Close()
@@ -487,11 +513,104 @@ func (v playlistsView) List(ctx context.Context, userID int64) ([]core.Playlist,
 func (v playlistsView) ListHeaders(ctx context.Context, userID int64) ([]core.Playlist, error) {
 	return v.s.ListHeaders(ctx, userID)
 }
+func (v playlistsView) LoadPlaylistMembers(ctx context.Context, userID int64, headers []core.Playlist) ([]core.Playlist, error) {
+	return v.s.LoadPlaylistMembers(ctx, userID, headers)
+}
 func (v playlistsView) GetHeader(ctx context.Context, userID int64, key core.RatingKey) (*core.Playlist, error) {
 	return v.s.GetPlaylistHeader(ctx, userID, key)
 }
 func (v playlistsView) GetHeaders(ctx context.Context, userID int64, keys []core.RatingKey) (map[core.RatingKey]core.Playlist, error) {
 	return v.s.GetPlaylistHeaders(ctx, userID, keys)
+}
+
+// ShuffleQueueWindow reads one seeded page over the entire stored order.
+func (v playlistsView) ShuffleQueueWindow(ctx context.Context, userID int64, key, start core.RatingKey, seed uint64, limit int) (*core.Playlist, []int, int, error) {
+	id, err := playlistID(key)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	tx, err := beginPlaylistQueueRead(ctx, v.s.db)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	defer tx.Rollback()
+	pl, err := loadPlaylistHeader(ctx, tx, userID, id)
+	if err != nil || pl.SmartURI != "" {
+		return pl, nil, 0, err
+	}
+	var total, first, last int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MIN(position),0), COALESCE(MAX(position),0)
+		FROM state_playlist_items WHERE playlist_id=?`, id).Scan(&total, &first, &last); err != nil {
+		return nil, nil, 0, err
+	}
+	dense := last-first == total-1
+	selected := -1
+	if start != 0 {
+		var position int
+		err := tx.QueryRowContext(ctx, `SELECT position FROM state_playlist_items
+			WHERE playlist_id=? AND rating_key=? ORDER BY position LIMIT 1`, id, start).Scan(&position)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil, 0, core.ErrNotFound
+		}
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		selected = position - first
+		if !dense {
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM state_playlist_items
+				WHERE playlist_id=? AND position<?`, id, position).Scan(&selected); err != nil {
+				return nil, nil, 0, err
+			}
+		}
+	}
+	order := core.PlaylistShufflePage(total, seed, selected, 0, limit)
+	if len(order) == 0 {
+		return pl, order, 0, nil
+	}
+	args := make([]any, 1, len(order)+1)
+	args[0] = id
+	query := `SELECT position, rating_key FROM state_playlist_items WHERE playlist_id=? AND position IN (`
+	base := first
+	if !dense {
+		// Older playlists can have sparse positions. Rank only this playlist.
+		query = `SELECT ordinal, rating_key FROM (
+			SELECT ROW_NUMBER() OVER (ORDER BY position)-1 AS ordinal, rating_key
+			FROM state_playlist_items WHERE playlist_id=?) AS members WHERE ordinal IN (`
+		base = 0
+	}
+	for _, ordinal := range order {
+		args = append(args, ordinal+base)
+	}
+	rows, err := tx.QueryContext(ctx, query+store.Placeholders(len(order))+`)`, args...)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	defer rows.Close()
+	byOrdinal := make(map[int]core.RatingKey, len(order))
+	for rows.Next() {
+		var position int
+		var item core.RatingKey
+		if err := rows.Scan(&position, &item); err != nil {
+			return nil, nil, 0, err
+		}
+		byOrdinal[position-base] = item
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, 0, err
+	}
+	pl.Items = make([]core.RatingKey, len(order))
+	for i, ordinal := range order {
+		pl.Items[i] = byOrdinal[ordinal]
+	}
+	return pl, order, total - len(order), nil
+}
+
+func beginPlaylistQueueRead(ctx context.Context, db *sql.DB) (*sql.Tx, error) {
+	options := &sql.TxOptions{ReadOnly: true}
+	if store.DialectOf(db) == store.Postgres {
+		options.Isolation = sql.LevelRepeatableRead
+	}
+	return db.BeginTx(ctx, options)
 }
 
 // QueueWindow takes the bounded window of a stored playlist in one snapshot.
@@ -501,11 +620,7 @@ func (v playlistsView) QueueWindow(ctx context.Context, userID int64, key, start
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	options := &sql.TxOptions{ReadOnly: true}
-	if store.DialectOf(v.s.db) == store.Postgres {
-		options.Isolation = sql.LevelRepeatableRead
-	}
-	tx, err := v.s.db.BeginTx(ctx, options)
+	tx, err := beginPlaylistQueueRead(ctx, v.s.db)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -709,7 +824,7 @@ func (v playlistsView) MutatePlaylist(ctx context.Context, userID int64, key cor
 	}
 	defer tx.Rollback()
 	now := v.s.now().UTC().UnixNano()
-	res, err := tx.ExecContext(ctx, `UPDATE state_playlists SET updated_at=? WHERE id=? AND user_id=?`, now, id, userID)
+	res, err := tx.ExecContext(ctx, `UPDATE state_playlists SET updated_at=CASE WHEN updated_at>=? THEN updated_at+1 ELSE ? END WHERE id=? AND user_id=?`, now, now, id, userID)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -720,7 +835,7 @@ func (v playlistsView) MutatePlaylist(ctx context.Context, userID int64, key cor
 	if n == 0 {
 		return nil, 0, core.ErrNotFound
 	}
-	pl, err := v.s.loadPlaylistFrom(ctx, tx, userID, id)
+	pl, err := loadPlaylistHeader(ctx, tx, userID, id)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -731,45 +846,11 @@ func (v playlistsView) MutatePlaylist(ctx context.Context, userID int64, key cor
 	if err != nil {
 		return nil, 0, err
 	}
-	changed := 0
-	switch m.Operation {
-	case "add":
-		for _, key := range m.Items {
-			entries = append(entries, playlistEntry{key: key})
-		}
-		changed = len(m.Items)
-	case "clear":
-		entries = nil
-	case "remove", "move":
-		from := -1
-		for i, e := range entries {
-			if e.id == m.ItemID {
-				from = i
-				break
-			}
-		}
-		if from < 0 {
-			return nil, 0, core.ErrNotFound
-		}
-		item := entries[from]
-		if m.Operation == "move" && m.ItemID == m.AfterID {
-			break
-		}
-		entries = append(entries[:from], entries[from+1:]...)
-		if m.Operation == "move" {
-			to := 0
-			for i, e := range entries {
-				if e.id == m.AfterID {
-					to = i + 1
-					break
-				}
-			}
-			entries = append(entries, playlistEntry{})
-			copy(entries[to+1:], entries[to:])
-			entries[to] = item
-		}
-	default:
-		return nil, 0, fmt.Errorf("unsupported playlist operation")
+	entries, changed, err := core.ApplyPlaylistMutation(entries, m,
+		func(e playlistEntry) int64 { return e.id },
+		func(key core.RatingKey) playlistEntry { return playlistEntry{key: key} })
+	if err != nil {
+		return nil, 0, err
 	}
 	if err := rewritePlaylistEntries(ctx, tx, id, entries, now); err != nil {
 		return nil, 0, err
