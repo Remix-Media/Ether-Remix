@@ -488,10 +488,22 @@ func (s *Service) entryByID(id string) *entry {
 	return nil
 }
 
+func localTorrentEntry(e *entry) bool {
+	return isLocalProvider(e.p) || e.config().Kind == "plugin:remix-torrent"
+}
+
+func (s *Service) torrentEntries(remoteOnly bool) []*entry {
+	entries := s.active()
+	if remoteOnly {
+		entries = slices.DeleteFunc(entries, localTorrentEntry)
+	}
+	return entries
+}
+
 // HasRemoteTorrentProvider excludes owner-operated download clients.
 func (s *Service) HasRemoteTorrentProvider() bool {
 	for _, e := range s.active() {
-		if !isLocalProvider(e.p) && e.config().Kind != "plugin:remix-torrent" {
+		if !localTorrentEntry(e) {
 			return true
 		}
 	}
@@ -1583,10 +1595,7 @@ func (s *Service) Acquire(ctx context.Context, rel core.Release) ([]byte, error)
 		s.log.DebugContext(ctx, "debrid payload timings", "release", rel.ID, "lookup", lookup,
 			"queued", queued, "accounts", accounts, "save", save, "took", time.Since(start))
 	}()
-	entries := s.active()
-	if core.QuickSource(ctx) == "debrid" {
-		entries = slices.DeleteFunc(entries, func(e *entry) bool { return isLocalProvider(e.p) || e.config().Kind == "plugin:remix-torrent" })
-	}
+	entries := s.torrentEntries(core.QuickSource(ctx) == "debrid")
 	// PSE-HOOK: sequential source scope — see docs/pse/FORK.fr.md.
 	if core.QuickSource(ctx) == "torrent" {
 		filtered := entries[:0:0]
@@ -2914,7 +2923,7 @@ func (s *Service) Refresh(ctx context.Context, p Payload, force bool) (Payload, 
 		errs = append(errs, err)
 	}
 	var retry *entry
-	if e := s.entryByID(p.Provider); e != nil {
+	if e := s.entryByID(p.Provider); e != nil && (!p.DebridOnly || !localTorrentEntry(e)) {
 		if err := e.blocked(s.now()); err != nil {
 			errs = append(errs, err)
 		} else if pauseErr := s.checkMediaPaused(p.Provider, p.URL); pauseErr != nil {
@@ -2939,14 +2948,14 @@ func (s *Service) Refresh(ctx context.Context, p Payload, force bool) (Payload, 
 		}
 	}
 	// Standalone verified files must never fall back to torrent acquisition.
-	if p.VerifiedFile || p.NativeTorrentOnly || p.DebridOnly {
+	if p.VerifiedFile || p.NativeTorrentOnly {
 		if len(errs) == 0 {
 			return p, ErrNoProvider
 		}
 		return p, s.joinProviderErrors(errs)
 	}
 	// Another provider may hold the same torrent.
-	entries := s.active()
+	entries := s.torrentEntries(p.DebridOnly)
 	held := s.accountTorrents(ctx, entries, p.InfoHash)
 	if retry != nil && held[retry] == p.TorrentID {
 		delete(held, retry)
@@ -2965,7 +2974,7 @@ func (s *Service) Refresh(ctx context.Context, p Payload, force bool) (Payload, 
 			errs = append(errs, err)
 			continue
 		}
-		base := Payload{TorrentID: held[e], Key: p.Key, ReleaseID: p.ReleaseID, InfoHash: p.InfoHash, Magnet: p.Magnet, NativeTorrentOnly: p.NativeTorrentOnly, Private: p.Private, Target: p.Target, Release: p.Release}
+		base := Payload{TorrentID: held[e], Key: p.Key, ReleaseID: p.ReleaseID, InfoHash: p.InfoHash, Magnet: p.Magnet, DebridOnly: p.DebridOnly, NativeTorrentOnly: p.NativeTorrentOnly, Private: p.Private, Target: p.Target, Release: p.Release}
 		out, err := s.acquireOn(ctx, e, base, sameFile(p), false, len(held) > 1)
 		if err == nil {
 			e.count(func(st *ProviderStats) { st.LinksRefreshed++ })
@@ -3003,10 +3012,10 @@ func (s *Service) Refresh(ctx context.Context, p Payload, force bool) (Payload, 
 // a media host refuses connections. It never treats a different signed URL
 // on the same host as a change of route.
 func (s *Service) alternateProvider(ctx context.Context, p Payload) (Payload, error) {
-	if p.VerifiedFile || p.NativeTorrentOnly || p.DebridOnly {
+	if p.VerifiedFile || p.NativeTorrentOnly {
 		return p, core.ErrSourceUnavailable
 	}
-	entries := s.active()
+	entries := s.torrentEntries(p.DebridOnly)
 	if !core.IsReleaseHealthCheck(ctx) {
 		// Playback may move to another account when the current CDN fails.
 		entries = slices.DeleteFunc(entries, func(e *entry) bool { return e.config().ID == p.Provider })
@@ -3019,7 +3028,7 @@ func (s *Service) alternateProvider(ctx context.Context, p Payload) (Payload, er
 		if e.config().ID == p.Provider || e.blocked(s.now()) != nil {
 			continue
 		}
-		base := Payload{TorrentID: held[e], Key: p.Key, ReleaseID: p.ReleaseID, InfoHash: p.InfoHash, Magnet: p.Magnet, NativeTorrentOnly: p.NativeTorrentOnly, Private: p.Private, Target: p.Target, Release: p.Release}
+		base := Payload{TorrentID: held[e], Key: p.Key, ReleaseID: p.ReleaseID, InfoHash: p.InfoHash, Magnet: p.Magnet, DebridOnly: p.DebridOnly, NativeTorrentOnly: p.NativeTorrentOnly, Private: p.Private, Target: p.Target, Release: p.Release}
 		out, err := s.acquireOn(ctx, e, base, sameFile(p), false, len(held) > 1)
 		if err == nil && dialAddr(out.URL) != "" && dialAddr(out.URL) != dialAddr(p.URL) {
 			s.savePayload(ctx, out)

@@ -577,6 +577,7 @@ export function IndexerList({
     const { index } = editing;
     const normalized: Indexer = {
       ...editing.draft,
+      aioSources: isTorrent(editing.draft) ? editing.draft.aioSources : undefined,
       dailyLimit: editing.draft.unlimitedDailyLimit ? 0 : editing.draft.dailyLimit,
       unlimitedDailyLimit: editing.draft.unlimitedDailyLimit ? true : undefined,
     };
@@ -1230,9 +1231,7 @@ export function IndexerList({
                       size="sm"
                       options={PROTOCOLS}
                       value={isTorrent(draft) ? "torrent" : "usenet"}
-                      onChange={(v) =>
-                        set({ protocol: v, aioSources: v === "torrent" ? draft.aioSources : false })
-                      }
+                      onChange={(v) => set({ protocol: v })}
                     />
                   }
                 />
@@ -1243,7 +1242,7 @@ export function IndexerList({
                   value={draft.url}
                   placeholder="https://indexer.example.com"
                   help={
-                    draft.aioSources
+                    draft.aioSources && isTorrent(draft)
                       ? getLocale().startsWith("fr")
                         ? "Dans AIOSources, ouvrez Connexions > Torznab sur une instance publique ou privée. Copiez l’URL complète terminée par /api et la clé séparément. Choisissez une connexion sans vérification de cache débrideur."
                         : "Open Connections > Torznab on a public or private AIOSources instance. Copy the full URL ending in /api and the key separately. Choose a connection without debrid cache checks."

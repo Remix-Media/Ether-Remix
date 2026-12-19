@@ -41,6 +41,10 @@ func TestPassiveFeedsAndSearch(t *testing.T) {
 	if _, err := m.Search(core.WithUnattendedSearch(t.Context()), core.SearchRequest{}); err != nil {
 		t.Fatal(err)
 	}
+	result, err := m.SearchWithOptions(core.WithIndexerPurpose(t.Context(), core.IndexerPurposeWarmup), core.SearchRequest{}, SearchOptions{})
+	if err != nil || len(result.Indexers) != 1 || result.Indexers[0].Status != core.IndexerStatusSkipped {
+		t.Fatalf("statuses=%v err=%v", result.Indexers, err)
+	}
 	if calls.Load() != 0 {
 		t.Fatal("tracker contacted")
 	}

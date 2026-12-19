@@ -31,3 +31,34 @@ func TestPassivePreventsAccountRequests(t *testing.T) {
 		t.Fatalf("play: %v, calls=%d", err, calls.Load())
 	}
 }
+
+func TestPassiveManualHealthCheck(t *testing.T) {
+	for _, value := range []string{"1", " true ", "YES", "oui", "ON"} {
+		restore := pseenv.Replace(map[string]string{"PSE_INDEXER_PASSIVE": value})
+		manual := core.WithReleaseHealthCheck(t.Context())
+		ok := pseenv.Passive() && !pseenv.PassiveWork(manual) && pseenv.PassiveWork(core.WithUnattendedSearch(manual))
+		restore()
+		if !ok {
+			t.Errorf("unexpected health policy for %q", value)
+		}
+	}
+}
+
+func TestRemoteOnlyRefreshSkipsReplacedProvider(t *testing.T) {
+	h := newHarness(t, 1<<20, "realdebrid", "torbox")
+	h.cacheEverywhere(testHash)
+	b, err := h.svc.Acquire(core.WithQuickSource(t.Context(), "debrid", nil), torrentRelease("r"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := DecodePayload(b)
+	if !p.DebridOnly || p.Provider != "realdebrid-0" {
+		t.Fatal("unexpected initial provider")
+	}
+	e := h.svc.entryByID(p.Provider)
+	e.p = &localFake{fakeProvider: h.provs[p.Provider]}
+	out, err := h.svc.Refresh(t.Context(), p, true)
+	if err != nil || !out.DebridOnly || out.Provider != "torbox-1" {
+		t.Fatalf("provider=%s remoteOnly=%v err=%v", out.Provider, out.DebridOnly, err)
+	}
+}

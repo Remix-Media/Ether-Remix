@@ -348,6 +348,7 @@ func (s *Service) finishLibnup(ctx context.Context, p *libnup, key string, r cor
 			payload = fallback
 		}
 	}
+	payload.DebridOnly = core.QuickSource(ctx) == "debrid"
 	s.savePayload(ctx, payload)
 	_, err = s.db.ExecContext(ctx, `UPDATE libnup_jobs SET file_id=? WHERE account=? AND release_key=?`, acq.File.ID, libnupAccount(p), key)
 	if err != nil {
@@ -600,6 +601,7 @@ func (s *Service) refreshLibnup(ctx context.Context, old Payload) (Payload, erro
 	if fallback.Size != old.Size {
 		return old, core.ErrWrongContent
 	}
+	fallback.DebridOnly = old.DebridOnly
 	fallback.LibnupNative = &handle
 	fallback.Provider = p.cfg.ID
 	fallback.TorrentID = handle.TorrentID

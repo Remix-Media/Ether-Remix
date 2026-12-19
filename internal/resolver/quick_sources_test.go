@@ -306,7 +306,7 @@ type routeIndexer struct {
 func (ix *routeIndexer) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) {
 	ix.attempts = append(ix.attempts, core.QuickSource(ctx))
 	if core.QuickSource(ctx) == "debrid" {
-		return nil, core.ErrNotAvailable
+		return nil, core.ErrArticleMissing
 	}
 	return ix.fakeIndexer.FetchNZB(ctx, r)
 }

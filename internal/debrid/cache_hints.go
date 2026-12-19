@@ -291,7 +291,7 @@ func (r *hintRunner) work() {
 		case <-r.ctx.Done():
 			return
 		case j := <-r.jobs:
-			if r.ctx.Err() == nil {
+			if r.ctx.Err() == nil && !pseenv.PassiveWork(j.src) {
 				j.run(core.InheritBackground(core.InheritIndexerPurpose(r.ctx, j.src), j.src))
 			}
 			r.mu.Lock()

@@ -576,6 +576,11 @@ func (s *Service) recentlyFailedRelease(rel core.Release, extraKeys ...string) b
 // the short in-memory health skip map and durable cross-indexer failed-grab
 // memory. Callers pass a non-speculative Resolve context.
 func (s *Service) recordFailedValidation(ctx context.Context, rel core.Release, v validation) {
+	// Failure on one transport does not establish that the torrent is dead.
+	// Quick playback already deduplicates attempts within each stage.
+	if core.QuickSource(ctx) == "debrid" || core.QuickSource(ctx) == "torrent" {
+		return
+	}
 	if s == nil || ctx.Value(speculativeHealthKey{}) != nil || core.IsOwnerPinnedRelease(ctx, rel.ID) {
 		return
 	}
