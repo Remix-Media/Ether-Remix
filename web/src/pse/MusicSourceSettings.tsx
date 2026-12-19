@@ -1,3 +1,4 @@
+import { MUSIC_GROUPS } from "./navigation";
 import { Badge, Button } from "@braedonsaunders/appkit-ui";
 import { SettingsSection } from "../components/CollapsibleSections";
 import { Link, useSearchParams, useLocation } from "react-router-dom";
@@ -92,7 +93,7 @@ export function MusicSourceSettings({ fields }: { fields: SourceField[] }) {
   }
   const [params, setParams] = useSearchParams();
   const location = useLocation();
-  const groups = ["eclipse", "realdebrid", "ibroadcast", "other", "diagnostic"];
+  const groups: string[] = MUSIC_GROUPS.map(([id]) => id);
   const hash = location.hash.toLowerCase();
   const hashField = fields.find((f) => hash.includes(f.key.toLowerCase()));
   const active = groups.includes(params.get("musicGroup") ?? "")
@@ -119,13 +120,7 @@ export function MusicSourceSettings({ fields }: { fields: SourceField[] }) {
         role="tablist"
         className="flex flex-wrap gap-2"
       >
-        {[
-          ["eclipse", "Eclipse"],
-          ["realdebrid", "DMM / Real-Debrid"],
-          ["ibroadcast", "iBroadcast"],
-          ["other", L("Autres sources", "Other sources")],
-          ["diagnostic", L("Diagnostic audio", "Audio diagnostics")],
-        ].map(([id, label]) => (
+        {MUSIC_GROUPS.map(([id, fr, en]) => (
           <Button
             role="tab"
             id={`music-tab-${id}`}
@@ -141,7 +136,7 @@ export function MusicSourceSettings({ fields }: { fields: SourceField[] }) {
               })
             }
           >
-            {label}
+            {L(fr, en)}
           </Button>
         ))}
       </nav>

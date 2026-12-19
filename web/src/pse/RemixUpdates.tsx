@@ -26,8 +26,23 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-19-ebookrequest-demandes",
+    id: "2026-12-19-remix-search",
     version: "current",
+    date: "2026-12-19",
+    title: [
+      "Retrouver les fonctions de Remix dans la recherche",
+      "Find Remix features in console search",
+    ],
+    items: [
+      [
+        "Tapez Réparer pour ouvrir les serveurs Plex, puis cliquez sur Modifier pour le spectateur concerné. La fiche explique pourquoi le propriétaire est exclu. La recherche retrouve aussi les sources et les sous-onglets en français ou en anglais, même sans accents.",
+        "Search for Repair to open Plex servers, then choose Change for the affected viewer. The panel explains why the owner is excluded. Search also finds sources and subtabs in English or French, even without accents.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-19-ebookrequest-demandes",
+    version: "0.2.37-remix.243.1",
     date: "2026-12-19",
     title: ["Demander un ebook depuis Remix", "Request an ebook from Remix"],
     items: [

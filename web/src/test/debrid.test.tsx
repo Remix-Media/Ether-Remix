@@ -235,13 +235,15 @@ describe("Sources › Indexers protocol", () => {
   ])(
     "finds %s in global search and opens its gallery form with the correct protocol",
     async (service, protocol) => {
-      renderApp("/remix/sources?source=indexeurs");
+      renderApp("/");
       const input = await screen.findByLabelText("Search Ether");
       fireEvent.focus(input);
       fireEvent.change(input, { target: { value: service.toLowerCase() } });
       const listbox = await screen.findByRole("listbox");
-      const destination = await within(listbox).findByRole("option", { name: /^Indexers/ });
-      fireEvent.click(destination);
+      const destination = await within(listbox).findByRole("option", {
+        name: /^Indexers .*Prowlarr.*Jackett.*NZBHydra2/,
+      });
+      fireEvent.mouseDown(destination);
       expect(await screen.findByRole("tab", { name: /Indexers.*Jackett/ })).toHaveAttribute(
         "aria-selected",
         "true",

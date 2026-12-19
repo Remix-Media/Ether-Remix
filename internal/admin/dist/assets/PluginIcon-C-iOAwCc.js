@@ -1,1 +1,0 @@
-import{Bd as e,Ks as t,af as n,tf as r}from"./index-CxiqQ8d9.js";var i=n(r(),1),a=e();function o({src:e,fallback:n,size:r,className:o}){let s=e&&/^(https?:|data:image\/|\/)/i.test(e)?e:void 0,[c,l]=(0,i.useState)(),u=t(s);return!u||c===s?n:(0,a.jsx)(`img`,{src:u,alt:``,"aria-hidden":!0,width:r,height:r,className:o,onError:()=>l(s)})}export{o as t};

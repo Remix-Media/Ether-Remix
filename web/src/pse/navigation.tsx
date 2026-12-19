@@ -271,3 +271,39 @@ export function visibleRemixViews(
 ): readonly { key: string; fr: string; en: string }[] {
   return REMIX_VIEWS[tab];
 }
+
+export const CATEGORIES = [
+  ["stremio", "Stremio", "Stremio"],
+  [
+    "indexeurs",
+    "Indexeurs · Prowlarr / Jackett / NZBHydra2",
+    "Indexers · Prowlarr / Jackett / NZBHydra2",
+  ],
+  ["usenet", "Fournisseurs Usenet", "Usenet providers"],
+  ["debrid", "Debrid", "Debrid"],
+  ["torrent", "Clients BitTorrent", "BitTorrent clients"],
+  ["xdcc", "XDCC", "XDCC"],
+  ["amule", "aMule", "aMule"],
+  ["slskd", "Soulseek (slskd)", "Soulseek (slskd)"],
+  ["ftp", "FTP / SFTP", "FTP / SFTP"],
+  ["alko", "Alkodiques (API StreamFusion)", "Alkodiques (StreamFusion API)"],
+  ["musique", "Streaming musical", "Music streaming"],
+  ["local", "Fichiers locaux", "Local files"],
+  ["books", "Livres audio", "Audiobooks"],
+  ["iptv", "IPTV", "IPTV"],
+] as const;
+export const CONTENT_TYPES = [
+  { key: "films", fr: "Films", en: "Movies" },
+  { key: "series", fr: "Séries", en: "Shows" },
+  { key: "animes", fr: "Animes", en: "Anime" },
+  { key: "musique", fr: "Musique", en: "Music" },
+  { key: "livres-audio", fr: "Livres audio", en: "Audiobooks" },
+  { key: "bibliotheques", fr: "Toutes les bibliothèques", en: "All libraries" },
+] as const;
+export const MUSIC_GROUPS = [
+  ["eclipse", "Eclipse", "Eclipse"],
+  ["realdebrid", "DMM / Real-Debrid", "DMM / Real-Debrid"],
+  ["ibroadcast", "iBroadcast", "iBroadcast"],
+  ["other", "Autres sources", "Other sources"],
+  ["diagnostic", "Diagnostic audio", "Audio diagnostics"],
+] as const;

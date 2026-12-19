@@ -1,5 +1,7 @@
 # Réparer un historique Plex
 
+Dans la recherche de la console, tapez "Réparer" ou "reparer" et choisissez "Réparer l’historique Plex". Dans Intégrations > Serveurs multimédias > Plex, cliquez sur "Modifier" sur la ligne du spectateur associé. Le compte marqué "Propriétaire du serveur" sert de référence et ne peut pas être réparé.
+
 Cet outil s’adresse au propriétaire de Remix après un ancien import partagé entre plusieurs comptes ([#327](https://github.com/Remix-Media/Ether-Remix/issues/327)). La mise à jour ajoute une table de sauvegarde et des index. Elle ne modifie aucun visionnage existant.
 
 1. Conservez une sauvegarde indépendante de la base. Gardez le serveur Plex source accessible et le compte propriétaire associé. Dans la fiche de synchronisation du spectateur concerné, désactivez les deux sens et enregistrez. **Ne supprimez pas l’association.** Laissez le service global actif. Mettez en pause les associations de ce spectateur sur tous les serveurs Plex. Évitez les lectures et changements de statut pendant cette pause. À la réactivation, les envois reprennent à l’heure courante et les imports remontent seulement cinq minutes en arrière. Vérifiez séparément toute modification intervenue pendant la pause.
@@ -14,6 +16,8 @@ Remix recherche une seule lecture importée et datée, toujours marquée vue, av
 Le retrait corrige la lecture locale, ses compteurs et le statut vu. Il n’envoie aucune commande de modification à Plex et ne recrée pas une ancienne position perdue. La sauvegarde ciblée réside dans la même base que les données, dans `pse_history_backup`. Elle ne protège pas contre la perte de cette base. Seules les sauvegardes encore compatibles avec l’association et l’état local sont proposées. Une restauration réussie consomme la sauvegarde. La suppression ou fusion du spectateur source supprime ses sauvegardes.
 
 ## English
+
+In console search, type "Repair" and choose "Repair Plex history". In Integrations > Media servers > Plex, choose "Change" on the mapped viewer’s row. The account marked "Server owner" serves as the reference and cannot be repaired.
 
 Only the Remix owner can repair a viewer’s imports. Keep an independent database backup, the source Plex server online, global sync enabled and the owner mapped. Set the affected viewer’s sync direction to Off, save and reopen the panel. **Keep the mapping.** Pause this viewer’s mappings on every Plex server. Avoid playback or status changes while paused. On resumption, outgoing sync starts at the current time and incoming sync only looks back five minutes. Review any changes made during the pause separately.
 

@@ -10,7 +10,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api, apiFetch, errorMessage } from "../lib/api";
-import { t, tn } from "../i18n";
+import { remixSearch } from "../pse/remixSearch";
+import { getLocale, t, tn } from "../i18n";
 import { BUILTIN, textOf, useRegistry, type Descriptor } from "../lib/extend";
 import {
   pluginPageRoute,
@@ -173,6 +174,11 @@ export function CommandSearch({ compact = false }: { compact?: boolean } = {}) {
       const pages = all.filter((d) => d.kind === "page") as Descriptor<PageMeta>[];
       const commands = all.filter((d) => d.kind === "command") as Descriptor<CommandMeta>[];
       const groups: GlobalSearchGroup[] = [];
+      const routes = new Set(
+        pages.filter((p) => p.owner === BUILTIN).map((p) => p.meta?.route ?? ""),
+      );
+      const remix = remixSearch(q, getLocale().startsWith("fr"), routes);
+      if (remix.length) groups.push({ id: "remix", label: "Remix", hits: remix });
       const places = destinationsFrom(pages)
         .filter((d) => matches(q, d.title, d.page, d.keywords))
         .slice(0, 8)
