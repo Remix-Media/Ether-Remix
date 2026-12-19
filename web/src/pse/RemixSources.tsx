@@ -122,7 +122,6 @@ export function RemixSources({
     if (config.debrid?.providers?.some((p) => p.enabled)) known.debrid = "on";
     if (config.usenet?.providers?.some((p) => p.enabled)) known.usenet = "on";
   }
-  const summary = CATEGORIES.filter(([id]) => known[id] && (!simple || !EXPERT_ONLY.has(id)));
   function select(id: string) {
     setParams((p) => {
       const next = new URLSearchParams(p);
@@ -203,7 +202,6 @@ export function RemixSources({
               .map((id) => CATEGORIES.find(([key]) => key === id)!)
               .filter(([id]) => !simple || !EXPERT_ONLY.has(id) || id === category),
           })).filter((group) => group.items.length)}
-          summary={summary}
           current={category}
           known={known}
           onSelect={select}

@@ -15,7 +15,7 @@ function NavItem({
 }: {
   label: string;
   state?: TabState;
-  variant: "default" | "outline" | "ghost";
+  variant: "default" | "outline";
   selected?: boolean;
   role?: "tab";
   onClick: () => void;
@@ -43,42 +43,21 @@ export type NavGroup = {
 
 /**
  * Navigation secondaire des sources : colonne à gauche sur grand écran, lignes qui
- * passent à la ligne sur petit écran. Le bandeau « Mes sources » résume les sources
- * dont l’état est connu.
+ * passent à la ligne sur petit écran. Les points d’état signalent les sources actives.
  */
 export function SourceNav({
   groups,
-  summary,
   current,
   known,
   onSelect,
 }: {
   groups: readonly NavGroup[];
-  summary: readonly (readonly [id: string, fr: string, en: string])[];
   current: string;
   known: Record<string, TabState | undefined>;
   onSelect: (id: string) => void;
 }) {
   return (
     <div className="space-y-4 lg:sticky lg:top-4">
-      {summary.length ? (
-        <div className="space-y-1" aria-label={L("Mes sources", "My sources")} role="group">
-          <p className="text-xs uppercase tracking-wide text-fg-muted">
-            {L("Mes sources", "My sources")}
-          </p>
-          <div className="flex flex-wrap gap-2 lg:flex-col lg:items-stretch lg:gap-1.5">
-            {summary.map(([id, fr, en]) => (
-              <NavItem
-                key={id}
-                label={L(fr, en)}
-                state={known[id]}
-                variant="ghost"
-                onClick={() => onSelect(id)}
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
       <nav
         role="tablist"
         className="flex flex-wrap gap-x-6 gap-y-3 lg:flex-col lg:gap-y-4"
