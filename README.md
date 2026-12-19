@@ -107,7 +107,7 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 ### <img src="docs/assets/icons/books.svg" width="24" height="24" alt=""> Écouter des livres audio
 
 - **Lecteur web dédié** : chapitres, reprise par utilisateur, marque-pages, vitesse réglable, minuterie et suggestions de livres. [Fonctionnement et limites](docs/pse/AUDIOBOOKS.fr.md#lecteur-web-natif).
-- **[EbookRequest](docs/pse/AUDIOBOOKS.fr.md#ebookrequest-et-piper-local)** permet d’importer un EPUB joint à une demande terminée et de le convertir avec Piper local sans volume partagé.
+- **[EbookRequest](docs/pse/AUDIOBOOKS.fr.md#ebookrequest-et-piper-local)** permet de rechercher, demander et suivre un EPUB dans Contenus > Livres audio. Vous pouvez ensuite convertir le fichier joint avec Piper local sans volume partagé.
 - **Conversion EPUB en audio facultative** : Piper installé depuis la WebUI, ou worker externe avec Piper et Kokoro ; voix françaises et anglaises, export M4B. [Installation et limites](workers/audiobook-tts/README.md).
 - **Suivi audio** : identification des nouvelles lectures dans Activité > En cours et Historique ; compteurs et classement des livres / chapitres dans Écoutes, avec les filtres par période et utilisateur.
 - **Parcours dédiés** : dans Contenus > Livres audio, combinez streaming, demandes de téléchargement et lecture locale ; accès direct aux bibliothèques et contrôle côté serveur des parcours désactivés.

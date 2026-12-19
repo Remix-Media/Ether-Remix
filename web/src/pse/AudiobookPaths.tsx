@@ -1,3 +1,4 @@
+import { EbookRequests } from "./EbookRequests";
 import { AudiobookTTS } from "./AudiobookTTS";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -129,6 +130,7 @@ export function AudiobookPaths({
           </li>
         ))}
       </ul>
+      <EbookRequests downloads={downloads} />
       {downloads ? (
         <BookAcquisition />
       ) : (

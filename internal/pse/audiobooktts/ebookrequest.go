@@ -1,6 +1,7 @@
 package audiobooktts
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -103,11 +104,22 @@ func (s *Service) ebookConnection(ctx context.Context) (EbookSettings, error) {
 }
 
 func (s *Service) ebookRead(ctx context.Context, c EbookSettings, path string, max int64) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+"/api/requests/"+path, nil)
+	return s.ebookCall(ctx, c, "/api/requests/"+path, nil, max)
+}
+
+func (s *Service) ebookCall(ctx context.Context, c EbookSettings, path string, payload []byte, max int64) ([]byte, error) {
+	method := http.MethodGet
+	if payload != nil {
+		method = http.MethodPost
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.URL+path, bytes.NewReader(payload))
 	if err != nil {
 		return nil, errors.New("URL EbookRequest invalide")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	client := http.Client{}
 	if s.HTTP != nil {
 		client = *s.HTTP
@@ -116,17 +128,32 @@ func (s *Service) ebookRead(ctx context.Context, c EbookSettings, path string, m
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {
+		if payload != nil {
+			return nil, errUnconfirmed
+		}
 		return nil, errors.New("EbookRequest inaccessible")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, errors.New("limite EbookRequest atteinte")
+	}
+	if payload != nil && resp.StatusCode >= 500 {
+		return nil, errUnconfirmed
+	}
+	if resp.StatusCode != http.StatusOK && !(payload != nil && resp.StatusCode == http.StatusCreated) {
 		return nil, errors.New("accès EbookRequest refusé ou fichier indisponible")
 	}
 	if resp.ContentLength > max {
+		if payload != nil {
+			return nil, errUnconfirmed
+		}
 		return nil, errors.New("réponse EbookRequest trop volumineuse")
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
 	if err != nil || int64(len(data)) > max {
+		if payload != nil {
+			return nil, errUnconfirmed
+		}
 		return nil, errors.New("réponse EbookRequest trop volumineuse ou illisible")
 	}
 	return data, nil
