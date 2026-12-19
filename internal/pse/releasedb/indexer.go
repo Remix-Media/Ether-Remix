@@ -259,7 +259,7 @@ func (s *Service) activeSourceIDs() []string {
 			ids = append(ids, ix.ID)
 		}
 	}
-	if s.d.Settings.SFR.Enabled {
+	if s.d.Settings.SFR.Enabled && !s.d.Settings.SFR.API { // en mode API, ses résumés comptent à part
 		ids = append(ids, SFRSourceID)
 	}
 	if s.d.Settings.Alko {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -382,5 +383,219 @@ func TestIndexerSourcesIgnoreSFRSearchInAPIMode(t *testing.T) {
 	}
 	if got := mk(false).sources(); len(got) != 1 || got[0].id != core.SFRSearchIndexerID {
 		t.Fatalf("source perdue en mode PostgreSQL : %v", got)
+	}
+}
+
+// Révocation : le périmètre réduit vide les résumés même si /titres échoue ;
+// sans réduction, un échec conserve l'ancienne part.
+func TestSFRAPISyncRevocationClearsShareDespiteFailure(t *testing.T) {
+	cas := []struct {
+		nom    string
+		retire func(f *fakeSFR, cfg *SFRSettings)
+	}{
+		{"catégorie privée retirée côté StreamFusion", func(f *fakeSFR, _ *SFRSettings) { f.cats = []string{"public"} }},
+		{"option privés retirée côté Remix", func(_ *fakeSFR, cfg *SFRSettings) { cfg.Private = false }},
+	}
+	for _, c := range cas {
+		t.Run(c.nom, func(t *testing.T) {
+			e := newFreshEnv(t)
+			f := newFakeSFR(t)
+			f.cats = []string{"public", "prive"}
+			f.titres = []sfrapi.Titre{apiTitre(1, "movie", 2)}
+			cfg := f.cfg()
+			cfg.Private = true
+			cl := f.client(t)
+			if err := e.s.sfrAPISync(e.ctx, cl, cfg); err != nil {
+				t.Fatal(err)
+			}
+			if n, _, _ := e.s.st.CountSourceTitles(e.ctx, SFRAPISourceID); n != 1 {
+				t.Fatalf("part initiale : %d", n)
+			}
+			f.mu.Lock()
+			f.revision = "r2"
+			c.retire(f, &cfg)
+			f.titresFail = f.calls["/titres"] + 1
+			f.mu.Unlock()
+			if err := e.s.sfrAPISync(e.ctx, cl, cfg); err == nil {
+				t.Fatal("échec de /titres attendu")
+			}
+			if n, _, _ := e.s.st.CountSourceTitles(e.ctx, SFRAPISourceID); n != 0 {
+				t.Fatalf("part non vidée malgré la réduction du périmètre : %d", n)
+			}
+		})
+	}
+	// Sans réduction de périmètre, l'échec conserve l'ancienne part.
+	e := newFreshEnv(t)
+	f := newFakeSFR(t)
+	f.cats = []string{"public", "prive"}
+	f.titres = []sfrapi.Titre{apiTitre(1, "movie", 2)}
+	cfg := f.cfg()
+	cfg.Private = true
+	cl := f.client(t)
+	if err := e.s.sfrAPISync(e.ctx, cl, cfg); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.revision = "r2"
+	f.titresFail = f.calls["/titres"] + 1
+	f.mu.Unlock()
+	if err := e.s.sfrAPISync(e.ctx, cl, cfg); err == nil {
+		t.Fatal("échec de /titres attendu")
+	}
+	if n, _, _ := e.s.st.CountSourceTitles(e.ctx, SFRAPISourceID); n != 1 {
+		t.Fatalf("ancienne part perdue sans réduction de périmètre : %d", n)
+	}
+}
+
+func TestSFRAPIPerimeterShrinks(t *testing.T) {
+	for sig, want := range map[string]bool{
+		"":                 false,
+		"r1|true|false|ab": true,
+		"r1|false|true|ab": true,
+		"r1|false|false|a": false,
+	} {
+		if got := sfrAPIPerimeterShrinks(sig, sfrapi.Perimetre{}); got != want {
+			t.Errorf("%q : %v", sig, got)
+		}
+	}
+	if sfrAPIPerimeterShrinks("r1|true|true|ab", sfrapi.Perimetre{Prives: true, Inconnus: true}) {
+		t.Error("périmètre identique : pas de réduction")
+	}
+}
+
+func TestActiveSourceIDsSFRMode(t *testing.T) {
+	mk := func(sfr SFRSettings) []string {
+		s := New(Deps{Config: func() config.Config { return config.Config{} }, Settings: Settings{SFR: sfr}})
+		return s.activeSourceIDs()
+	}
+	api := mk(SFRSettings{Enabled: true, API: true, URL: "http://hote.test/api/torrents/v1", Key: testSFRKey})
+	if slices.Contains(api, SFRSourceID) {
+		t.Fatalf("sfr-db active en mode API : %v", api)
+	}
+	if pg := mk(SFRSettings{Enabled: true, URL: "postgres://u:p@hote.test/db"}); !slices.Contains(pg, SFRSourceID) {
+		t.Fatalf("sfr-db absente en mode PostgreSQL : %v", pg)
+	}
+}
+
+func insertLegacy(t *testing.T, e *freshEnv, source string, n int) {
+	t.Helper()
+	tx, err := e.s.st.db.BeginTx(e.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range n {
+		if _, err := tx.ExecContext(e.ctx, `INSERT INTO pse_releases(id,title_key,media_type,source_id,source_name,name,first_seen,last_seen) VALUES(?,?,'movie',?,'Source','Release',1,1)`,
+			fmt.Sprintf("%s-%d", source, i), i+1, source); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func countSource(t *testing.T, e *freshEnv, source string) int {
+	t.Helper()
+	var n int
+	if err := e.s.st.db.QueryRowContext(e.ctx, `SELECT COUNT(*) FROM pse_releases WHERE source_id=?`, source).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestSFRPurgeLegacyByBatches(t *testing.T) {
+	e := newFreshEnv(t)
+	insertLegacy(t, e, SFRSourceID, 5200) // plus d'un lot de 5000
+	insertLegacy(t, e, "autre", 3)
+	e.s.sfrPurgeLegacy(e.ctx)
+	if n := countSource(t, e, SFRSourceID); n != 0 {
+		t.Fatalf("%d lignes sfr-db restantes", n)
+	}
+	if n := countSource(t, e, "autre"); n != 3 {
+		t.Fatalf("autre source touchée : %d", n)
+	}
+}
+
+func TestSFRAPISyncPurgesLegacyAfterSuccess(t *testing.T) {
+	e := newFreshEnv(t)
+	f := newFakeSFR(t)
+	f.titres = []sfrapi.Titre{apiTitre(1, "movie", 1)}
+	insertLegacy(t, e, SFRSourceID, 10)
+	insertLegacy(t, e, "autre", 2)
+	// Un échec ne purge rien.
+	f.titresFail = 1
+	if err := e.s.sfrAPISync(e.ctx, f.client(t), f.cfg()); err == nil {
+		t.Fatal("échec attendu")
+	}
+	if n := countSource(t, e, SFRSourceID); n != 10 {
+		t.Fatalf("purge malgré l'échec : %d", n)
+	}
+	if err := e.s.sfrAPISync(e.ctx, f.client(t), f.cfg()); err != nil {
+		t.Fatal(err)
+	}
+	if n := countSource(t, e, SFRSourceID); n != 0 {
+		t.Fatalf("%d lignes sfr-db après synchro réussie", n)
+	}
+	if n := countSource(t, e, "autre"); n != 2 {
+		t.Fatalf("autre source touchée : %d", n)
+	}
+}
+
+// searchServer répond à /recherche via h et compte les requêtes (corps ignoré).
+func searchServer(t *testing.T, h func(n int, query string, w http.ResponseWriter)) (SFRSettings, *[]string) {
+	t.Helper()
+	var mu sync.Mutex
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		queries = append(queries, r.URL.RawQuery)
+		h(len(queries), r.URL.RawQuery, w)
+	}))
+	t.Cleanup(srv.Close)
+	return SFRSettings{Enabled: true, API: true, URL: srv.URL + "/api/torrents/v1", Key: testSFRKey}, &queries
+}
+
+func TestSearchSFRAPIForbiddenPrivateFallsBackToPublic(t *testing.T) {
+	cfg, queries := searchServer(t, func(_ int, q string, w http.ResponseWriter) {
+		if strings.Contains(q, "prives=true") {
+			http.Error(w, `{"detail":{"code":"refus"}}`, http.StatusForbidden)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"elements": []sfrapi.Release{apiRelease(1, "Film.2020.MULTi.1080p")}, "suivant": nil})
+	})
+	cfg.Private = true
+	req := core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{TMDB: 42}}
+	got, err := searchSFRAPI(context.Background(), cfg, req)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%d résultats, erreur %v", len(got), err)
+	}
+	qs := *queries
+	if len(qs) != 2 || !strings.Contains(qs[0], "prives=true") || strings.Contains(qs[1], "prives=true") {
+		t.Fatalf("requêtes : %q", qs)
+	}
+}
+
+func TestSearchSFRAPIForbiddenPublicIsError(t *testing.T) {
+	cfg, _ := searchServer(t, func(_ int, _ string, w http.ResponseWriter) {
+		http.Error(w, `{"detail":{"code":"refus"}}`, http.StatusForbidden)
+	})
+	cfg.Private = true
+	got, err := searchSFRAPI(context.Background(), cfg, core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{TMDB: 42}})
+	if err == nil || !errors.Is(err, core.ErrUnauthorized) || len(got) != 0 {
+		t.Fatalf("%d résultats, erreur %v", len(got), err)
+	}
+}
+
+func TestSearchSFRAPITruncationIsReported(t *testing.T) {
+	cfg, queries := searchServer(t, func(n int, _ string, w http.ResponseWriter) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"elements": []sfrapi.Release{apiRelease(n, fmt.Sprintf("Film.2020.MULTi.1080p.v%d", n))}, "suivant": strconv.Itoa(n)})
+	})
+	got, err := searchSFRAPI(context.Background(), cfg, core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{TMDB: 42}})
+	if err == nil || !errors.Is(err, core.ErrSourceUnavailable) {
+		t.Fatalf("erreur attendue pour des résultats tronqués : %v", err)
+	}
+	if len(*queries) != sfrAPIMaxPages || len(got) != sfrAPIMaxPages {
+		t.Fatalf("%d requêtes, %d résultats lus", len(*queries), len(got))
 	}
 }

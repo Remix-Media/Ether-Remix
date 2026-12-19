@@ -13,6 +13,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/sfrapi"
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
 // SFRAPISourceID identifie les résumés par titre lus par l'API de
@@ -65,8 +66,18 @@ func searchSFRAPI(ctx context.Context, cfg SFRSettings, req core.SearchRequest) 
 	}
 	var rows []sfrRow
 	var failed error
-	for page := 0; page < sfrAPIMaxPages; page++ {
-		res, err := cl.Recherche(ctx, sfrAPIPerimetre(cfg), q)
+	per := sfrAPIPerimetre(cfg)
+	for page := 0; ; page++ {
+		if page >= sfrAPIMaxPages { // résultats tronqués : le dire plutôt que les présenter complets
+			failed = sfrAPIError(sfrapi.ErrIndisponible)
+			break
+		}
+		res, err := cl.Recherche(ctx, per, q)
+		if errors.Is(err, sfrapi.ErrInterdit) && (per.Prives || per.Inconnus) {
+			// Option non autorisée côté StreamFusion : les torrents publics restent lisibles.
+			per = sfrapi.Perimetre{}
+			res, err = cl.Recherche(ctx, per, q)
+		}
 		if err != nil {
 			failed = sfrAPIError(err)
 			break
@@ -125,6 +136,16 @@ func sfrAPILogError(err error) string {
 
 func sfrAPIStatusError(err error) string { return sfrAPILogError(err) }
 
+// sfrAPIPerimeterShrinks : la signature enregistrée (révision|privés|inconnus|…)
+// couvrait une catégorie que le périmètre actuel n'inclut plus.
+func sfrAPIPerimeterShrinks(sig string, per sfrapi.Perimetre) bool {
+	f := strings.Split(sig, "|")
+	if len(f) < 3 {
+		return false
+	}
+	return (f[1] == "true" && !per.Prives) || (f[2] == "true" && !per.Inconnus)
+}
+
 func (s *Service) sfrAPICycle(ctx context.Context, cfg SFRSettings) error {
 	cl, err := sfrapi.New(cfg.URL, cfg.Key)
 	if err != nil {
@@ -159,7 +180,15 @@ func (s *Service) sfrAPISync(ctx context.Context, cl *sfrapi.Client, cfg SFRSett
 	sum := sha256.Sum256([]byte(cfg.URL))
 	sig := fmt.Sprintf("%s|%t|%t|%s", etat.Revision, per.Prives, per.Inconnus, hex.EncodeToString(sum[:6]))
 	n, rel, _ := s.st.CountSourceTitles(ctx, SFRAPISourceID)
-	if old, _ := s.st.sfrGet(ctx, sfrAPISigKey); old == sig && n > 0 {
+	old, _ := s.st.sfrGet(ctx, sfrAPISigKey)
+	if sfrAPIPerimeterShrinks(old, per) {
+		// Catégorie retirée : ses titres disparaissent avant la reconstruction, même si elle échoue.
+		if err := s.st.ClearSourceTitles(ctx, SFRAPISourceID); err != nil {
+			return err
+		}
+		n, rel = 0, 0
+	}
+	if old == sig && n > 0 {
 		return s.st.sfrSetStatus(ctx, SFRStatus{State: "ok", Last: s.d.Now().Unix(), Releases: rel, Titles: n, API: true})
 	}
 	var rows []SourceTitle
@@ -190,6 +219,7 @@ func (s *Service) sfrAPISync(ctx context.Context, cl *sfrapi.Client, cfg SFRSett
 	if err := s.st.sfrSet(ctx, sfrAPISigKey, sig); err != nil {
 		return err
 	}
+	s.sfrPurgeLegacy(ctx)
 	n, rel, _ = s.st.CountSourceTitles(ctx, SFRAPISourceID)
 	s.d.Logger.Info("pse streamfusion api sync done", "titles", n, "releases", rel)
 	return s.st.sfrSetStatus(ctx, SFRStatus{State: "ok", Last: s.d.Now().Unix(), Releases: rel, Titles: n, API: true})
@@ -228,6 +258,25 @@ func (s *Service) sfrAPITitles(ctx context.Context, cl *sfrapi.Client, per sfrap
 		after = page.Suivant
 		if !sleepCtx(ctx, sfrAPIPause) {
 			return nil, ctx.Err()
+		}
+	}
+}
+
+// sfrPurgeLegacy retire par petits lots les releases de l'ancien import
+// PostgreSQL (source sfr-db), devenues inutiles en mode API. Elles ne comptent
+// déjà plus : la source n'est plus active (activeSourceIDs).
+func (s *Service) sfrPurgeLegacy(ctx context.Context) {
+	for ctx.Err() == nil {
+		res, err := s.st.db.ExecContext(ctx, `DELETE FROM pse_releases WHERE id IN (SELECT id FROM pse_releases WHERE source_id=? LIMIT 5000)`, SFRSourceID)
+		if err != nil {
+			s.d.Logger.Warn("pse streamfusion legacy purge failed", "err", "écriture impossible")
+			return
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return
+		}
+		if err := store.WaitWALBudget(ctx, s.st.db); err != nil || !sleepCtx(ctx, sfrAPIPause) {
+			return
 		}
 	}
 }
