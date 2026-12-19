@@ -1,8 +1,8 @@
 package releasedb
 
 import (
-	"strings"
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/braedonsaunders/ether/internal/core"
