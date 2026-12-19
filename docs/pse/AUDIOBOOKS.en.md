@@ -102,6 +102,16 @@ Audnexus can be self-hosted with MongoDB; Redis and Audible device credentials s
 
 Console screenshots: [options](../assets/screenshots/audiobook-options.jpg) and [manual correction](../assets/screenshots/audiobook-correction.jpg). The latter uses a synthetic silent file to verify the mechanism; it does not demonstrate identification of actual book content.
 
+## EbookRequest and local Piper
+
+This optional integration uses the [EbookRequest](https://github.com/zlimteck/ebookrequest_app) 1.7.5 API. It is restricted to Remix administrators and independent of ReadMeABook and Shelfmark.
+
+1. Install local Piper in Sources > Audiobooks. Open "Configure EbookRequest". Enter the instance base URL without an API suffix and the personal token under Settings > Access token. Prefer HTTPS and a dedicated account. Changing the instance requires a new token.
+2. Request a book in EbookRequest. That instance handles connectors, external search and file storage. Remix does not poll it.
+3. In Content > Audiobooks, open conversion, test the Piper connection and choose a voice. Click "List my EbookRequest EPUBs". The title and author filter searches completed requests for the connected account. External links, PDFs and requests without an attached EPUB are excluded.
+4. Choose a book you have permission to convert and click "Import and convert with Piper". Book downloads must be allowed. EbookRequest records the download. Remix checks the selection again and transfers the file in memory to local Piper. Redirects are rejected. Limits are 25 MiB per EPUB and 4 MiB for the request list response.
+5. Check chapters and export the M4B. The original EPUB stays in EbookRequest storage. No shared volume is required. Local Piper stores tasks, extracted text, segments and exports in `audiobook-tts/data` under the Remix data directory. Download the M4B before automatic cleanup of completed jobs. Disconnecting EbookRequest removes the connection and token while keeping existing jobs.
+
 ## EPUB to audio conversion
 
 Under Sources > Audiobooks, enable local Piper from the console or configure the optional external Docker worker. Conversion is available in Content > Audiobooks, Playback > Audio and Activity > Listening. [Worker guide](../../workers/audiobook-tts/README.en.md): setup, FR/EN voices, resume, export, resources, remote consent and estimated budgets.
@@ -115,7 +125,7 @@ The local sleep timer offers 5–120 minutes. Smart rewind removes ten seconds a
 
 Suggestions use a bounded sample of the accessible library, combining authors, narrators, genres and twelve recent books from this player, without remote searches. Rights are rechecked for metadata, state and media. Audio uses existing short-lived tickets, never provider credentials. `/ether/api/audiobook-reader/` accepts console and viewer-portal sessions in headers; the current UI is integrated into the console. Specialized player resume is not claimed to synchronize with Vox, VyseTV or other clients; general Ether progress is also updated when durations are known.
 
-Sources > Audiobooks links to Ether Books Remix 1.2 settings: Littérature Audio, Archive/LibriVox, Audiocité/Radio France feeds, Audiobookshelf and direct audiobook addons. All remain optional; provider capabilities and terms are documented in the [plugin](https://github.com/Remix-Media/ether-plugin-books). AudioBookBay and Knaben exclusively use your Jackett/Prowlarr indexers and category 3030.
+Ether Books 1.1 offers LibriVox. The [proposed 1.2 release](https://github.com/Remix-Media/ether-plugin-books/pull/2) adds Littérature Audio, Archive/LibriVox, Audiocité/Radio France feeds, Audiobookshelf and direct audiobook addons. All remain optional; provider capabilities and terms are documented in the [plugin](https://github.com/Remix-Media/ether-plugin-books). AudioBookBay and Knaben exclusively use your Jackett/Prowlarr indexers and category 3030.
 
 Thanks to [Ether](https://github.com/braedonsaunders/ether) for the reused resolver, access control and stream tickets, and [Vox](https://github.com/fspecii/vox-audiobooks) for the functional player reference. No client code is copied and no Vox/VyseTV fork is required.
 
