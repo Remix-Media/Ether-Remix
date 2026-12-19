@@ -396,6 +396,7 @@ type App struct {
 	ebookConfigMu     sync.RWMutex
 	audiobookLocal    *audiobooktts.Local
 	audiobookLocalMu  sync.Mutex
+	ebookSubmitMu     sync.Mutex
 	closeOnce         sync.Once
 	stopPrewarm       context.CancelFunc
 	prewarmDone       chan struct{}

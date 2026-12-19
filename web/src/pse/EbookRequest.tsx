@@ -28,8 +28,8 @@ export function EbookRequestSettings({ busy, run }: Controls) {
     setNotice(
       c.hasToken
         ? L(
-            "Connexion enregistrée. Retrouvez vos EPUB dans la conversion avec Piper local.",
-            "Connection saved. Find your EPUBs in local Piper conversion.",
+            "Connexion enregistrée. Demandez un ebook dans Contenus > Livres audio.",
+            "Connection saved. Request an ebook in Content > Audiobooks.",
           )
         : L("Connexion supprimée.", "Connection removed."),
     );
@@ -67,8 +67,8 @@ export function EbookRequestSettings({ busy, run }: Controls) {
       <h4 className="font-medium">EbookRequest</h4>
       <p className="text-sm text-fg-muted">
         {L(
-          "Pour convertir vos EPUB terminés avec Piper local, copiez le jeton personnel dans Paramètres > Token d'accès sur votre instance. Utilisez un compte dédié. HTTPS est obligatoire hors boucle locale.",
-          "To convert completed EPUBs with local Piper, copy your personal token from Settings > Access token on your instance. Use a dedicated account. HTTPS is required outside loopback.",
+          "Copiez le jeton personnel dans Paramètres > Token d'accès sur votre instance. Utilisez un compte dédié. HTTPS est obligatoire hors boucle locale.",
+          "Copy your personal token from Settings > Access token on your instance. Use a dedicated account. HTTPS is required outside loopback.",
         )}
       </p>
       <label>
@@ -120,7 +120,7 @@ export function EbookRequestSettings({ busy, run }: Controls) {
       </div>
       {saved.hasToken && /^https?:\/\//i.test(saved.url) && (
         <a className="underline" target="_blank" rel="noopener noreferrer" href={saved.url}>
-          {L("Ouvrir EbookRequest pour demander un livre", "Open EbookRequest to request a book")}
+          {L("Ouvrir EbookRequest", "Open EbookRequest")}
         </a>
       )}
       {notice && <p role="status">{notice}</p>}

@@ -25,6 +25,8 @@ it("streaming-only shows audio libraries and no acquisition or local controls", 
   );
   expect(screen.queryByText("Musique privée")).toBeNull();
   expect(screen.queryByText("ACQUISITION")).toBeNull();
+  expect(screen.getByText("Mes demandes EbookRequest")).toBeTruthy();
+  expect(screen.queryByText("Demander un ebook avec EbookRequest")).toBeNull();
   expect(screen.queryByText("Gérer les dossiers locaux")).toBeNull();
   expect(screen.getByText(/aucun pont automatique/)).toBeTruthy();
 });
@@ -36,6 +38,7 @@ it("local and download paths work independently of streaming", async () => {
   );
   await screen.findByRole("link", { name: "Audio FR" });
   expect(screen.getByText("ACQUISITION")).toBeTruthy();
+  expect(screen.getByText("Demander un ebook avec EbookRequest")).toBeTruthy();
   expect(screen.getByText("Gérer les dossiers locaux")).toBeTruthy();
   expect(screen.queryByText("Configurer le plugin")).toBeNull();
 });

@@ -131,6 +131,44 @@ func (a *App) pseAudiobookTTSAPI(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = json.NewEncoder(w).Encode(settings)
 			return
+		case "/ebookrequest/confirmation", "/ebookrequest/requests", "/ebookrequest/search":
+			var result any
+			var err error
+			switch {
+			case path == "/ebookrequest/confirmation" && r.Method == http.MethodGet:
+				w.Header().Set("Cache-Control", "no-store")
+				var revision string
+				revision, err = s.EbookConfirmation(ctx)
+				result = map[string]string{"revision": revision}
+			case path == "/ebookrequest/search" && r.Method == http.MethodGet:
+				result, err = s.SearchEbooks(ctx, r.URL.Query().Get("q"))
+			case path == "/ebookrequest/requests" && r.Method == http.MethodGet:
+				result, err = s.EbookRequests(ctx)
+			case path == "/ebookrequest/requests" && r.Method == http.MethodPost:
+				var book struct {
+					audiobooktts.EbookTitle
+					Revision string
+				}
+				if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&book) != nil {
+					fail(400, "titre ou auteur invalide")
+					return
+				}
+				if !a.ebookSubmitMu.TryLock() {
+					fail(409, "une demande est déjà en cours, actualisez la liste")
+					return
+				}
+				defer a.ebookSubmitMu.Unlock()
+				result, err = s.RequestEbook(ctx, book.EbookTitle, book.Revision)
+			default:
+				w.WriteHeader(405)
+				return
+			}
+			if err != nil {
+				fail(400, err.Error())
+				return
+			}
+			_ = json.NewEncoder(w).Encode(result)
+			return
 		case "/ebookrequest/books":
 			if r.Method != http.MethodGet {
 				w.WriteHeader(405)

@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-19-ether-041",
+    id: "2026-12-19-ebookrequest-demandes",
     version: "current",
+    date: "2026-12-19",
+    title: ["Demander un ebook depuis Remix", "Request an ebook from Remix"],
+    items: [
+      [
+        "Dans Contenus > Livres audio, recherchez un ebook ou saisissez son titre et son auteur. Confirmez l’envoi à EbookRequest, puis cliquez sur Actualiser mes demandes pour suivre son état. Piper est facultatif.",
+        "In Content > Audiobooks, search for an ebook or enter its title and author. Confirm submission to EbookRequest, then click Refresh my requests to track its status. Piper is optional.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-19-ether-041",
+    version: "0.2.37-remix.242.1",
     date: "2026-12-19",
     title: ["Ether 0.4.1 dans Remix", "Ether 0.4.1 in Remix"],
     items: [
