@@ -375,6 +375,7 @@ type App struct {
 	front             atomic.Pointer[frontDoor]
 	instanceLock      *instanceLock
 	closers           []func()
+	ebookConfigMu     sync.RWMutex
 	audiobookLocal    *audiobooktts.Local
 	audiobookLocalMu  sync.Mutex
 	closeOnce         sync.Once

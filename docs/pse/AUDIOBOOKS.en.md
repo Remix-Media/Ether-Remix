@@ -106,7 +106,7 @@ Console screenshots: [options](../assets/screenshots/audiobook-options.jpg) and 
 
 This optional integration uses the [EbookRequest](https://github.com/zlimteck/ebookrequest_app) 1.7.5 API. It is restricted to Remix administrators and independent of ReadMeABook and Shelfmark.
 
-1. Install local Piper in Sources > Audiobooks. Open "Configure EbookRequest". Enter the instance base URL without an API suffix and the personal token under Settings > Access token. Prefer HTTPS and a dedicated account. Changing the instance requires a new token.
+1. Install local Piper in Sources > Audiobooks. Open "Configure EbookRequest". Enter the instance base URL without an API suffix and the personal token under Settings > Access token. Use a dedicated account. HTTPS is required outside loopback. Changing the instance requires a new token.
 2. Request a book in EbookRequest. That instance handles connectors, external search and file storage. Remix does not poll it.
 3. In Content > Audiobooks, open conversion, test the Piper connection and choose a voice. Click "List my EbookRequest EPUBs". The title and author filter searches completed requests for the connected account. External links, PDFs and requests without an attached EPUB are excluded.
 4. Choose a book you have permission to convert and click "Import and convert with Piper". Book downloads must be allowed. EbookRequest records the download. Remix checks the selection again and transfers the file in memory to local Piper. Redirects are rejected. Limits are 25 MiB per EPUB and 4 MiB for the request list response.

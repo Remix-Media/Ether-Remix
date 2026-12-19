@@ -96,6 +96,16 @@ func (a *App) pseAudiobookTTSAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(path, "/ebookrequest/") {
+		if path == "/ebookrequest/settings" && r.Method == http.MethodPut {
+			if !a.ebookConfigMu.TryLock() {
+				fail(409, "EbookRequest en cours d’utilisation, réessayez après la fin de l’opération")
+				return
+			}
+			defer a.ebookConfigMu.Unlock()
+		} else {
+			a.ebookConfigMu.RLock()
+			defer a.ebookConfigMu.RUnlock()
+		}
 		s.HTTP = egress.Client(egress.CapMetadata, 30*time.Second)
 		w.Header().Set("Content-Type", "application/json")
 		switch path {
@@ -176,12 +186,12 @@ func (a *App) pseAudiobookTTSAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	var body io.Reader = http.MaxBytesReader(w, r.Body, 25<<20)
 	if importBook {
-		var input struct{ ID, Voice string }
+		var input struct{ ID, Voice, Revision string }
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&input) != nil || !audiobooktts.ValidVoice(input.Voice) {
 			fail(400, "livre ou voix invalide")
 			return
 		}
-		data, err := s.DownloadEPUB(ctx, input.ID)
+		data, err := s.DownloadEPUB(ctx, input.ID, input.Revision)
 		if err != nil {
 			fail(400, err.Error())
 			return

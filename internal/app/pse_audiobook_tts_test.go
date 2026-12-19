@@ -58,6 +58,9 @@ func TestEbookRequestAdminAndLocalOnly(t *testing.T) {
 	if strings.Contains(settings, "test-only") || calls.Load() != 0 {
 		t.Fatal("secret returned or eager API request")
 	}
+	a.ebookConfigMu.RLock()
+	call("PUT", "/ebookrequest/settings", "{}", 409)
+	a.ebookConfigMu.RUnlock()
 	books := call("GET", "/ebookrequest/books", "", 200)
 	if !strings.Contains(books, "0123456789abcdef01234567") || strings.Contains(books, "test.epub") {
 		t.Fatal("missing or private fields")

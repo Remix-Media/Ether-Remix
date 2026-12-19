@@ -67,26 +67,32 @@ func TestEbookRequest(t *testing.T) {
 	if err != nil || len(books) != 1 || books[0].ID != id || strings.Contains(string(b), "private") {
 		t.Fatalf("books: %v", err)
 	}
+	if err = s.SaveEbook(ctx, EbookSettings{URL: "http://books.example.org", Token: token}); err == nil {
+		t.Fatal("plaintext accepted")
+	}
+	if _, err = s.DownloadEPUB(ctx, id, "stale"); err == nil {
+		t.Fatal("stale selection accepted")
+	}
 	restore := pseenv.Replace(map[string]string{"PSE_AUDIOBOOK_DOWNLOADS": "off"})
-	_, err = s.DownloadEPUB(ctx, id)
+	_, err = s.DownloadEPUB(ctx, id, books[0].Revision)
 	restore()
 	if err == nil {
 		t.Fatal("disabled download")
 	}
 	for _, bad := range []string{"../other", "aaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbb"} {
-		if _, err = s.DownloadEPUB(ctx, bad); err == nil {
+		if _, err = s.DownloadEPUB(ctx, bad, books[0].Revision); err == nil {
 			t.Error("unexpected download")
 		}
 	}
 	if downloads.Load() != 0 {
 		t.Fatal("downloaded before selection")
 	}
-	if data, err := s.DownloadEPUB(ctx, id); err != nil || len(data) != 8 {
+	if data, err := s.DownloadEPUB(ctx, id, books[0].Revision); err != nil || len(data) != 8 {
 		t.Fatalf("download: %v", err)
 	}
 	for i := int32(1); i <= 3; i++ {
 		mode.Store(i)
-		if _, err = s.DownloadEPUB(ctx, id); err == nil {
+		if _, err = s.DownloadEPUB(ctx, id, books[0].Revision); err == nil {
 			t.Error("invalid download accepted")
 		}
 	}

@@ -65,7 +65,7 @@ test("EbookRequest attend la sélection avant de transmettre le livre à Piper",
         storageLimitBytes: 1,
       };
     if (path.endsWith("/ebookrequest/books"))
-      return [{ id, title: "Le Voyage", author: "Camille" }];
+      return [{ id, revision: "rev", title: "Le Voyage", author: "Camille" }];
     if (path.endsWith("/ebookrequest/jobs")) return { id: "test" };
     if (path.endsWith("/jobs/test"))
       return { id: "test", title: "Le Voyage", status: "complete", segments: [] };
@@ -93,7 +93,7 @@ test("EbookRequest attend la sélection avant de transmettre le livre à Piper",
   await waitFor(() =>
     expect(apiFetch).toHaveBeenCalledWith("/pse/audiobook-tts/ebookrequest/jobs", {
       method: "POST",
-      body: JSON.stringify({ id, voice }),
+      body: JSON.stringify({ id, voice, revision: "rev" }),
     }),
   );
   await waitFor(() => expect(select).toHaveValue(""));

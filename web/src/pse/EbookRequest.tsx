@@ -7,10 +7,11 @@ const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
 const base = "/pse/audiobook-tts/ebookrequest";
 const field = "w-full rounded border border-border bg-surface p-2";
 type Connection = { url: string; hasToken: boolean };
-type Book = { id: string; title: string; author: string };
+type Book = { revision: string; id: string; title: string; author: string };
 type Controls = { busy: boolean; run: (work: () => Promise<void>) => Promise<void> };
 
 export function EbookRequestSettings({ busy, run }: Controls) {
+  const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState<Connection>();
   const [url, setURL] = useState("");
   const [token, setToken] = useState("");
@@ -39,13 +40,20 @@ export function EbookRequestSettings({ busy, run }: Controls) {
         disabled={busy}
         onClick={() =>
           void run(async () => {
-            const c = await apiFetch<Connection>(base + "/settings");
-            setSaved(c);
-            setURL(c.url);
+            setLoading(true);
+            try {
+              const c = await apiFetch<Connection>(base + "/settings");
+              setSaved(c);
+              setURL(c.url);
+            } finally {
+              setLoading(false);
+            }
           })
         }
       >
-        {L("Configurer EbookRequest", "Configure EbookRequest")}
+        {loading
+          ? L("Chargement…", "Loading…")
+          : L("Configurer EbookRequest", "Configure EbookRequest")}
       </Button>
     );
   return (
@@ -59,8 +67,8 @@ export function EbookRequestSettings({ busy, run }: Controls) {
       <h4 className="font-medium">EbookRequest</h4>
       <p className="text-sm text-fg-muted">
         {L(
-          "Pour convertir vos EPUB terminés avec Piper local, copiez le jeton personnel dans Paramètres > Token d'accès sur votre instance. Utilisez de préférence un compte dédié et HTTPS.",
-          "To convert completed EPUBs with local Piper, copy your personal token from Settings > Access token on your instance. Prefer a dedicated account and HTTPS.",
+          "Pour convertir vos EPUB terminés avec Piper local, copiez le jeton personnel dans Paramètres > Token d'accès sur votre instance. Utilisez un compte dédié. HTTPS est obligatoire hors boucle locale.",
+          "To convert completed EPUBs with local Piper, copy your personal token from Settings > Access token on your instance. Use a dedicated account. HTTPS is required outside loopback.",
         )}
       </p>
       <label>
@@ -127,6 +135,7 @@ export function EbookRequestImport({
   refresh,
 }: Controls & { voice: string; refresh: (id: string) => Promise<void> }) {
   const [books, setBooks] = useState<Book[]>();
+  const [loading, setLoading] = useState(false);
   const [id, setID] = useState("");
   const [q, setQ] = useState("");
   const matches = books?.filter((b) =>
@@ -142,11 +151,18 @@ export function EbookRequestImport({
             setID("");
             setQ("");
             setBooks(undefined);
-            setBooks(await apiFetch<Book[]>(base + "/books"));
+            setLoading(true);
+            try {
+              setBooks(await apiFetch<Book[]>(base + "/books"));
+            } finally {
+              setLoading(false);
+            }
           })
         }
       >
-        {L("Lister mes EPUB EbookRequest", "List my EbookRequest EPUBs")}
+        {loading
+          ? L("Chargement…", "Loading…")
+          : L("Lister mes EPUB EbookRequest", "List my EbookRequest EPUBs")}
       </Button>
       {books?.length === 0 && (
         <p>
@@ -193,7 +209,11 @@ export function EbookRequestImport({
               void run(async () => {
                 const created = await apiFetch<{ id: string }>(base + "/jobs", {
                   method: "POST",
-                  body: JSON.stringify({ id, voice }),
+                  body: JSON.stringify({
+                    id,
+                    voice,
+                    revision: books?.find((b) => b.id === id)?.revision,
+                  }),
                 });
                 setID("");
                 await refresh(created.id);

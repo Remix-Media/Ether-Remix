@@ -2,10 +2,13 @@ package audiobooktts
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -22,14 +25,16 @@ func init() {
 
 // The connection is independent of the TTS worker and the audiobook request service.
 type EbookSettings struct {
+	revision string
 	URL      string `json:"url"`
 	Token    string `json:"token,omitempty"`
 	HasToken bool   `json:"hasToken"`
 }
 type EPUB struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Author string `json:"author"`
+	Revision string `json:"revision"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Author   string `json:"author"`
 }
 
 var requestID = regexp.MustCompile("^[0-9a-f]{24}$")
@@ -44,6 +49,16 @@ func (s *Service) EbookSettings(ctx context.Context) (EbookSettings, error) {
 	return c, err
 }
 
+func validateEbookURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
+		return errors.New("URL EbookRequest invalide")
+	}
+	if u.Scheme != "https" && !net.ParseIP(u.Hostname()).IsLoopback() {
+		return errors.New("HTTPS requis pour EbookRequest hors boucle locale")
+	}
+	return nil
+}
 func (s *Service) SaveEbook(ctx context.Context, c EbookSettings) error {
 	c.URL = strings.TrimRight(strings.TrimSpace(c.URL), "/")
 	c.Token = strings.TrimSpace(c.Token)
@@ -51,9 +66,8 @@ func (s *Service) SaveEbook(ctx context.Context, c EbookSettings) error {
 		_, err := s.DB.ExecContext(ctx, "DELETE FROM pse_ebookrequest WHERE id=1")
 		return err
 	}
-	u, err := url.Parse(c.URL)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(c.URL, "#") {
-		return errors.New("URL EbookRequest invalide")
+	if err := validateEbookURL(c.URL); err != nil {
+		return err
 	}
 	if c.Token == "" {
 		old, err := s.EbookSettings(ctx)
@@ -76,6 +90,10 @@ func (s *Service) ebookConnection(ctx context.Context) (EbookSettings, error) {
 	if err := s.DB.QueryRowContext(ctx, "SELECT url,secret FROM pse_ebookrequest WHERE id=1").Scan(&c.URL, &secret); err != nil {
 		return c, errors.New("configurez EbookRequest dans Sources > Livres audio")
 	}
+	if err := validateEbookURL(c.URL); err != nil {
+		return c, err
+	}
+	c.revision = fmt.Sprintf("%x", sha256.Sum256([]byte(c.URL+"\x00"+secret)))
 	raw, err := s.Sealer.Unseal("pse.ebookrequest:"+c.URL, secret)
 	if err != nil || len(raw) == 0 {
 		return c, errors.New("jeton EbookRequest indisponible")
@@ -129,7 +147,7 @@ func (s *Service) completed(ctx context.Context, c EbookSettings) ([]EPUB, error
 	out := []EPUB{}
 	for _, r := range rows {
 		if r.Status == "completed" && requestID.MatchString(r.ID) && r.Title != "" && (r.Category == "" || r.Category == "ebook") && (r.Format == "" || strings.EqualFold(r.Format, "epub")) && strings.HasSuffix(strings.ToLower(r.FilePath), ".epub") {
-			out = append(out, EPUB{ID: r.ID, Title: r.Title, Author: r.Author})
+			out = append(out, EPUB{Revision: c.revision, ID: r.ID, Title: r.Title, Author: r.Author})
 		}
 	}
 	return out, nil
@@ -145,13 +163,16 @@ func (s *Service) CompletedEPUBs(ctx context.Context) ([]EPUB, error) {
 
 // Recheck membership with the same credentials used for download. Admin tokens
 // can otherwise access other users' files by ID on the upstream service.
-func (s *Service) DownloadEPUB(ctx context.Context, id string) ([]byte, error) {
+func (s *Service) DownloadEPUB(ctx context.Context, id, revision string) ([]byte, error) {
 	if !audiobookpath.Downloads() || !requestID.MatchString(id) {
 		return nil, errors.New("téléchargement EPUB non autorisé")
 	}
 	c, err := s.ebookConnection(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if revision != c.revision {
+		return nil, errors.New("connexion modifiée, actualisez la liste des EPUB")
 	}
 	books, err := s.completed(ctx, c)
 	if err != nil {
