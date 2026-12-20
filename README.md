@@ -187,9 +187,9 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 
 **Indexation passive sans débrideur**. Dans Remix > Indexation, suspendez les recherches automatiques par titre et la vérification de disponibilité. Les imports configurés restent disponibles. Ajoutez une connexion Torznab publique ou privée avec "Ajouter AIOSources". L’onglet Stremio renvoie vers [StremioFR](https://stremiofr.me/). [Fonctionnement et limites](docs/pse/SETUP.fr.md#indexation-passive).
 
-**Page Sources**. Une navigation à gauche regroupe les sources par rôle (films et séries, comptes de lecture, téléchargement et partage, musique, livres audio, fichiers et télévision). Une pastille verte indique une source active, une rouge une erreur. « Ajouter une source » se trouve en haut à droite, et les indexeurs sont réunis sous un seul onglet. Sur téléphone, la navigation devient une liste en tête de page.
+**Page Sources**. Une navigation à gauche sépare « Où chercher » (Stremio, Alkodiques, StreamFusion Reborn, indexeurs) et « Qui lit » (débrideurs, Usenet), puis le téléchargement et le partage, la musique, les livres audio, les fichiers et la télévision. Chaque onglet dit par qui ses fichiers sont lus. Une pastille verte indique une source active, une rouge une erreur. « Ajouter une source » se trouve en haut à droite, et les indexeurs sont réunis sous un seul onglet. Sur téléphone, la navigation devient une liste en tête de page.
 
-**Parcours des sources**. Le parcours Mes sources, Mon catalogue et Ma lecture propose quatre profils personnalisables. Le profil Liens puis Usenet essaie les Alkodiques, Usenet, les torrents via débrideur, le client BitTorrent puis Seedstrem.
+**Parcours des sources**. Le parcours Mes sources, Mon catalogue et Ma lecture propose quatre profils personnalisables. Le profil « Alkodiques, Usenet, torrents, BitTorrent » essaie les Alkodiques, Usenet, les torrents de StreamFusion et des indexeurs lus par votre débrideur, le client BitTorrent puis Seedstrem. Chaque étape de Lecture > Priorités dit où elle cherche, qui la lit et ce qui lui manque.
 
 **RemuxDB** — Dans Intégrations > RemuxDB, activez le service puis choisissez les options voulues. Les deux sont désactivées par défaut.
 

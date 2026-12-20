@@ -57,6 +57,6 @@ La lecture et les tests explicites peuvent émettre des requêtes. Les traitemen
 2. Dans "Mon catalogue", sélectionnez les imports et le mode d’indexation.
 3. Dans "Ma lecture", choisissez un profil et ajustez l’ordre. Enregistrez pour appliquer.
 
-"Liens puis Usenet" essaie les Alkodiques, Usenet, les torrents via débrideur, le client BitTorrent puis Seedstrem. "Sans débrideur" conserve Usenet, le client et Seedstrem. "Débrideur uniquement" utilise les Alkodiques et les torrents via débrideur. "Stremio uniquement" utilise les addons hors instance Seedstrem réservée. Chaque addon reste responsable de ses propres appels.
+"Alkodiques, Usenet, torrents, BitTorrent" essaie les Alkodiques, Usenet, les torrents (StreamFusion Reborn et indexeurs, lus par votre débrideur), le client BitTorrent puis Seedstrem. "Sans débrideur" conserve Usenet, le client et Seedstrem. "Alkodiques puis torrents" utilise les Alkodiques, puis les torrents lus par votre débrideur. "Stremio uniquement" utilise les addons hors instance Seedstrem réservée. Chaque addon reste responsable de ses propres appels.
 
 Les profils ne lancent aucune mise en file sur le client BitTorrent sans cocher l’autorisation. Un ajout accepté arrête les essais. Les anciens parcours rapides gardent le secours Stremio tant que vous ne modifiez pas la sélection. Désactivez la configuration rapide pour retrouver les priorités avancées.

@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-20-sfr-debrid-stage",
+    id: "2026-12-20-sources-roles",
     version: "current",
+    date: "2026-12-20",
+    title: ["Sources et priorités plus claires", "Clearer sources and priorities"],
+    items: [
+      [
+        "Dans Sources, « Où chercher » (Stremio, Alkodiques, StreamFusion Reborn, indexeurs) se distingue de « Qui lit » (débrideurs, Usenet), et chaque onglet dit par qui ses fichiers sont lus. Dans Lecture > Priorités, chaque étape se nomme par sa source, indique où elle cherche et ce qui lui manque, avec un lien vers le bon onglet.",
+        "In Sources, “Where to look” (Stremio, Alkodiques, StreamFusion Reborn, indexers) is separate from “Who plays” (debrid, Usenet), and each tab says who plays its files. In Playback > Priorities, each step is named after its source and says where it searches and what it is missing, with a link to the right tab.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-20-sfr-debrid-stage",
+    version: "0.2.37-remix.250.1",
     date: "2026-12-20",
     title: ["Lecture de secours par StreamFusion", "StreamFusion fallback playback"],
     items: [

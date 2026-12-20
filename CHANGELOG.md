@@ -2,6 +2,8 @@
 
 ## Ether-Remix - 2026-12-20
 
+- Dans Sources et dans Lecture > Priorités, chaque étape se nomme par sa source et dit qui la lit : « Alkodiques », « Torrents (StreamFusion, indexeurs) » et « Addons Stremio » indiquent où elles cherchent et par quel compte elles sont lues, et une étape non prête dit ce qui lui manque, avec le lien vers le bon onglet. La navigation de Sources sépare « Où chercher » et « Qui lit », et l’onglet Debrid devient « Débrideurs ». Les parcours prédéfinis sont renommés « Alkodiques, Usenet, torrents, BitTorrent » et « Alkodiques puis torrents ». Aucune action requise.
+
 - Avec les Alkodiques et StreamFusion Reborn activés, un fichier des Alkodiques refusé à la lecture (durée ne correspondant pas à l’épisode, par exemple) n’empêche plus la recherche StreamFusion des étages « Torrents via débrideur » et « Torrents ». Aucune action requise.
 
 - La page Sources se réorganise : une navigation à gauche regroupe les sources par rôle, avec une pastille verte (active) ou rouge (en erreur), « Ajouter une source » en haut à droite et les indexeurs réunis sous un seul onglet. Les champs techniques (FTP, hôtes, dossiers) n’affichent plus le panneau Langues/Résolution, les listes déroulantes ne sont plus tronquées et le bloc « Mes sources » redondant disparaît. Aucune action requise.

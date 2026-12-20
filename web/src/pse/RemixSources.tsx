@@ -1,6 +1,7 @@
 import { CATEGORIES } from "./navigation";
 import { Segmented } from "../components/fields";
 import { SourceNav } from "./sources/SourceNav";
+import { SourceRole } from "./sources/SourceRole";
 import type { TabState } from "./sources/StateDot";
 import { ReleaseHealthSection } from "../pages/sources/ReleaseHealthSettings";
 import { AudiobookTTS } from "./AudiobookTTS";
@@ -31,11 +32,17 @@ const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
 /** Catégories regroupées par usage ; celles de `expert` n’apparaissent qu’en mode Expert. */
 const GROUPS = [
   {
-    fr: "Sources de films et séries",
-    en: "Movie and show sources",
+    fr: "Où chercher",
+    en: "Where to look",
+    hint: ["Elles trouvent les fichiers.", "They find the files."],
     ids: ["stremio", "alko", "sfr", "indexeurs"],
   },
-  { fr: "Comptes de lecture", en: "Playback accounts", ids: ["debrid", "usenet"] },
+  {
+    fr: "Qui lit",
+    en: "Who plays",
+    hint: ["Ils lisent ce que les sources trouvent.", "They play what the sources find."],
+    ids: ["debrid", "usenet"],
+  },
   {
     fr: "Téléchargement et partage",
     en: "Download and sharing",
@@ -198,6 +205,7 @@ export function RemixSources({
           groups={GROUPS.map((group) => ({
             fr: group.fr,
             en: group.en,
+            hint: "hint" in group ? group.hint : undefined,
             items: group.ids
               .map((id) => CATEGORIES.find(([key]) => key === id)!)
               .filter(([id]) => !simple || !EXPERT_ONLY.has(id) || id === category),
@@ -240,6 +248,7 @@ export function RemixSources({
               )}
             </p>
           )}
+          <SourceRole category={category} onSelect={select} />
           <CollapsibleSections.Provider value={false}>
             {category === "stremio" ? (
               <>
