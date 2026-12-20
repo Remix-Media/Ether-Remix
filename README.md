@@ -189,7 +189,7 @@ L’ancienne image `ghcr.io/aerya/ether-remix:latest` reste maintenue par un mir
 
 **Page Sources**. Une navigation à gauche sépare « Où chercher » (Stremio, Alkodiques, StreamFusion Reborn, indexeurs) et « Qui lit » (débrideurs, Usenet), puis le téléchargement et le partage, la musique, les livres audio, les fichiers et la télévision. Chaque onglet dit par qui ses fichiers sont lus. Une pastille verte indique une source active, une rouge une erreur. « Ajouter une source » se trouve en haut à droite, et les indexeurs sont réunis sous un seul onglet. Sur téléphone, la navigation devient une liste en tête de page.
 
-**Parcours des sources**. Le parcours Mes sources, Mon catalogue et Ma lecture propose quatre profils personnalisables. Le profil « Alkodiques, Usenet, torrents, BitTorrent » essaie les Alkodiques, Usenet, les torrents de StreamFusion et des indexeurs lus par votre débrideur, le client BitTorrent puis Seedstrem. Chaque étape de Lecture > Priorités dit où elle cherche, qui la lit et ce qui lui manque.
+**Priorités de lecture**. Lecture > Priorités propose quatre profils personnalisables. Le profil « Alkodiques, Usenet, torrents, BitTorrent » essaie les Alkodiques, Usenet, les torrents de StreamFusion et des indexeurs lus par votre débrideur, le client BitTorrent puis Seedstrem. Chaque étape de Lecture > Priorités dit où elle cherche, qui la lit et ce qui lui manque.
 
 **RemuxDB** — Dans Intégrations > RemuxDB, activez le service puis choisissez les options voulues. Les deux sont désactivées par défaut.
 

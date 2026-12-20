@@ -2,7 +2,7 @@
 
 ## Ether-Remix - 2026-12-20
 
-- Dans Sources et dans Lecture > Priorités, chaque étape se nomme par sa source et dit qui la lit : « Alkodiques », « Torrents (StreamFusion, indexeurs) » et « Addons Stremio » indiquent où elles cherchent et par quel compte elles sont lues, et une étape non prête dit ce qui lui manque, avec le lien vers le bon onglet. La navigation de Sources sépare « Où chercher » et « Qui lit », et l’onglet Debrid devient « Débrideurs ». Les parcours prédéfinis sont renommés « Alkodiques, Usenet, torrents, BitTorrent » et « Alkodiques puis torrents ». Aucune action requise.
+- Dans Sources et dans Lecture > Priorités, chaque étape se nomme par sa source et dit qui la lit : « Alkodiques », « Torrents (StreamFusion, indexeurs) » et « Addons Stremio » indiquent où elles cherchent et par quel compte elles sont lues, et une étape non prête dit ce qui lui manque, avec le lien vers le bon onglet. La navigation de Sources sépare « Où chercher » et « Qui lit », et l’onglet Debrid devient « Débrideurs ». Les trois boutons « Mes sources », « Mon catalogue » et « Ma lecture » disparaissent aussi des pages Indexation et Lecture. Les parcours prédéfinis sont renommés « Alkodiques, Usenet, torrents, BitTorrent » et « Alkodiques puis torrents ». Aucune action requise.
 
 - Avec les Alkodiques et StreamFusion Reborn activés, un fichier des Alkodiques refusé à la lecture (durée ne correspondant pas à l’épisode, par exemple) n’empêche plus la recherche StreamFusion des étages « Torrents via débrideur » et « Torrents ». Aucune action requise.
 

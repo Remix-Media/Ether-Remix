@@ -1,4 +1,3 @@
-import { SourceSteps } from "./SourceSteps";
 import { LayoutTemplates } from "./LayoutTemplates";
 import { AnimeMetadata } from "./AnimeMetadata";
 import { AudiobookPaths } from "./AudiobookPaths";
@@ -499,7 +498,6 @@ function PseSettings() {
           ) : null}
           {tab === "indexation" && view !== "releases" && view !== "pre" ? (
             <>
-              <SourceSteps current="indexation" />
               <p className="text-sm text-fg-muted">
                 {L(
                   "Choisissez quelles sources interroger à l’avance, à quelle cadence et pour quels titres. Ces choix ne désactivent pas les sources à la lecture.",
@@ -536,7 +534,6 @@ function PseSettings() {
           ) : null}
           {tab === "lecture" && view === "priorites" ? (
             <>
-              <SourceSteps current="lecture" />
               <p className="text-sm text-fg-muted">
                 {L(
                   "La configuration rapide essaie les sources sélectionnées dans l’ordre. Les réglages avancés ci-dessous s’appliquent lorsqu’elle est désactivée. La sélection d’indexation se règle dans l’onglet Indexation.",

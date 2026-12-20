@@ -51,11 +51,11 @@ Activez "Indexation passive sans débrideur" dans l’assistant ou dans Indexati
 
 La lecture et les tests explicites peuvent émettre des requêtes. Les traitements autonomes des services externes restent sous leur contrôle. Vérifiez leurs réglages et n’utilisez que des flux de confiance.
 
-## Parcours des sources
+## Configurer les sources
 
-1. Dans "Mes sources", ajoutez les connexions dont vous disposez.
-2. Dans "Mon catalogue", sélectionnez les imports et le mode d’indexation.
-3. Dans "Ma lecture", choisissez un profil et ajustez l’ordre. Enregistrez pour appliquer.
+1. Dans Sources, ajoutez les connexions dont vous disposez : « Où chercher » (Stremio, Alkodiques, StreamFusion Reborn, indexeurs) et « Qui lit » (débrideurs, Usenet).
+2. Dans Indexation, sélectionnez les imports et le mode d’indexation.
+3. Dans Lecture > Priorités, choisissez un profil et ajustez l’ordre. Enregistrez pour appliquer.
 
 "Alkodiques, Usenet, torrents, BitTorrent" essaie les Alkodiques, Usenet, les torrents (StreamFusion Reborn et indexeurs, lus par votre débrideur), le client BitTorrent puis Seedstrem. "Sans débrideur" conserve Usenet, le client et Seedstrem. "Alkodiques puis torrents" utilise les Alkodiques, puis les torrents lus par votre débrideur. "Stremio uniquement" utilise les addons hors instance Seedstrem réservée. Chaque addon reste responsable de ses propres appels.
 
