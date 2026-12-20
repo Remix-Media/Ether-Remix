@@ -178,6 +178,11 @@ func (a *App) retainedReleaseLibrary(ctx context.Context, req core.SearchRequest
 		}
 	}
 	for _, r := range candidates {
+		// Les Alkodiques ont leur étage : leur fichier mémorisé ne doit pas répondre à la
+		// place de la recherche StreamFusion des étages torrent et debrid.
+		if qs := core.QuickSource(ctx); (qs == "torrent" || qs == "debrid") && r.IndexerID == alkoSourceID {
+			continue
+		}
 		if strings.HasPrefix(r.IndexerID, "rss:") {
 			switch core.QuickSource(ctx) {
 			case "":
