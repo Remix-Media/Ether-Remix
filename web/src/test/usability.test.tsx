@@ -53,7 +53,8 @@ describe("Owner usability", () => {
     if (path === "/sources/debrid") {
       // The provider page and its MediaFlow section each load configuration.
       // Both initial reads must start before measuring drawer-only requests.
-      await waitFor(() => expect(calls(fake, "GET", "/config")).toHaveLength(2), WAIT);
+      // PSE-HOOK: troisième lecture pour les points d'état de Sources — voir docs/pse/FORK.fr.md
+      await waitFor(() => expect(calls(fake, "GET", "/config")).toHaveLength(3), WAIT);
     }
     const page = control.closest("main")!;
     const configReads = calls(fake, "GET", "/config").length;
