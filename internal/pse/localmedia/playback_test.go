@@ -1,0 +1,90 @@
+package localmedia
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/store"
+)
+
+func TestKnownSQLVideoAccess(t *testing.T) {
+	db := store.OpenTest(t)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("INSERT INTO pse_local_roots VALUES('r','r','/r','video')")
+	exec("INSERT INTO pse_media_sources(id,owner_user_id) VALUES('local:r',1)")
+	exec("INSERT INTO pse_media_shares VALUES('local:r',2)")
+	for i, k := range []core.RatingKey{core.MovieKey(1), core.EpisodeKey(10, 0, 0), core.EpisodeKey(12, 999, 9999), core.ShowKey(15), core.EpisodeKey(99999999, 999, 9999)} {
+		exec("INSERT INTO pse_local_files(root_id,path,kind,size,modified,data,title_key) VALUES('r',?,'video',1,1,'',?)", i, k)
+	}
+	exec("INSERT INTO pse_local_files(root_id,path,kind,size,modified,data,title_key) VALUES('r','audio','audio',1,1,'',?)", core.EpisodeKey(11, 1, 1))
+	check := func(k core.RatingKey, want bool, viewer ...int64) {
+		t.Helper()
+		var got bool
+		if err := db.QueryRow("SELECT "+KnownSQL("t.key", viewer...)+" FROM (SELECT ? AS key) t", k).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("key=%d viewer=%v got %v want %v", k, viewer, got, want)
+		}
+	}
+	for _, k := range []core.RatingKey{core.MovieKey(1), core.ShowKey(10), core.ShowKey(12), core.ShowKey(15), core.ShowKey(99999999), core.EpisodeKey(10, 0, 0)} {
+		check(k, true)
+		check(k, true, 1)
+		check(k, true, 2)
+		check(k, false, 0)
+		check(k, false, 3)
+	}
+	for _, k := range []core.RatingKey{core.ShowKey(9), core.ShowKey(11), core.ShowKey(13), core.ShowKey(100000000), core.LocalKey(1), core.EpisodeKey(10, 1, 1)} {
+		check(k, false, 1)
+	}
+	exec("DELETE FROM pse_media_shares WHERE viewer_id=2")
+	check(core.ShowKey(10), false, 2)
+	exec("UPDATE pse_media_sources SET shared_all=1 WHERE id='local:r'")
+	check(core.ShowKey(10), true, 3)
+}
+
+func TestKnownSQLIndexedEpisodeRange(t *testing.T) {
+	db := store.OpenTest(t)
+	// Avec une seule racine et beaucoup d’épisodes, ANALYZE révélait un
+	// parcours complet des fichiers locaux pour chaque titre du catalogue.
+	for _, q := range []string{
+		"INSERT INTO pse_local_roots VALUES('r','r','/r','video')",
+		"INSERT INTO pse_media_sources(id,owner_user_id) VALUES('local:r',1)",
+		`WITH RECURSIVE seq(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM seq WHERE x<1000)
+		 INSERT INTO pse_local_files(root_id,path,kind,size,modified,data,title_key)
+		 SELECT 'r', 'episode-'||x, 'video', 1, 1, '', 4000000000000000+x*10000000+10001 FROM seq`,
+		"ANALYZE",
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := db.Query("EXPLAIN QUERY PLAN SELECT COUNT(*) FROM (SELECT 1 AS key) t WHERE " + KnownSQL("t.key", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	details := strings.Join(plan, "\n")
+	if !strings.Contains(details, "pse_local_files_key (title_key=?)") ||
+		!strings.Contains(details, "pse_local_files_key (title_key>? AND title_key<?)") {
+		t.Fatalf("missing bounded episode lookup: %v", plan)
+	}
+}

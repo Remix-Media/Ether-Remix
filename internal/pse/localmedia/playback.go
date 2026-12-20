@@ -24,8 +24,20 @@ func KnownSQL(col string, viewer ...int64) string {
 	if len(viewer) > 0 {
 		acl = " AND " + mediaaccess.Predicate("'local:'||lr.id", viewer[0])
 	}
-	parent := fmt.Sprintf("(lf.title_key>=%d AND lf.title_key<%d AND ((lf.title_key-%d)/10000000)+%d=%s)", core.EpisodeKey(0, 0, 0), int64(core.EpisodeKey(0, 0, 0))+1000000000000000, core.EpisodeKey(0, 0, 0), core.ShowKey(0), col)
-	return "EXISTS (SELECT 1 FROM pse_local_files lf JOIN pse_local_roots lr ON lr.id=lf.root_id WHERE lf.kind='video' AND (lf.title_key=" + col + " OR " + parent + ")" + acl + ")"
+	// Deux recherches sur pse_local_files_key. Décoder chaque lf.title_key
+	// obligeait SQLite à reparcourir les épisodes pour chaque titre candidat.
+	exists := func(match string) string {
+		return "EXISTS (SELECT 1 FROM pse_local_files lf WHERE lf.kind='video' AND " + match +
+			" AND EXISTS (SELECT 1 FROM pse_local_roots lr WHERE lr.id=lf.root_id" + acl + " LIMIT 1 OFFSET 0))"
+	}
+	// Chaque série occupe une plage contiguë. Le CASE évite de multiplier
+	// les clés des autres types (débordement BIGINT sur PostgreSQL).
+	const shows = 100_000_000
+	stride := core.EpisodeKey(1, 0, 0) - core.EpisodeKey(0, 0, 0)
+	start := fmt.Sprintf("(CASE WHEN %[1]s BETWEEN %[2]d AND %[3]d THEN %[4]d + (%[1]s - %[2]d) * %[5]d END)",
+		col, core.ShowKey(0), core.ShowKey(shows-1), core.EpisodeKey(0, 0, 0), stride)
+	episodes := fmt.Sprintf("lf.title_key >= %s AND lf.title_key < %s + %d", start, start, stride)
+	return "(" + exists("lf.title_key="+col) + " OR " + exists(episodes) + ")"
 }
 func Known(ctx context.Context, db *sql.DB, key core.RatingKey) bool {
 	if db == nil {

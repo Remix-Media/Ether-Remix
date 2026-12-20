@@ -44,6 +44,8 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 Themed libraries only open titles of their own type and keep their Collections tab limited to their rows.
 
+Large Plex libraries open faster when local episodes are linked to shows. Remix respects viewer permissions for cached pages and totals from startup. No configuration changes are needed.
+
 Collection cards respect private local folders, and library access is read fresh after a revocation.
 
 Remix filters for playable titles available in French before applying collection rotation and limits. A row capped at four titles shows two if only two qualify.
