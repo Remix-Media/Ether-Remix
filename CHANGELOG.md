@@ -2,6 +2,8 @@
 
 ## Ether-Remix - 2026-12-20
 
+- Avec les Alkodiques et StreamFusion Reborn activés, un fichier des Alkodiques refusé à la lecture (durée ne correspondant pas à l’épisode, par exemple) n’empêche plus la recherche StreamFusion des étages « Torrents via débrideur » et « Torrents ». Aucune action requise.
+
 - La page Sources se réorganise : une navigation à gauche regroupe les sources par rôle, avec une pastille verte (active) ou rouge (en erreur), « Ajouter une source » en haut à droite et les indexeurs réunis sous un seul onglet. Les champs techniques (FTP, hôtes, dossiers) n’affichent plus le panneau Langues/Résolution, les listes déroulantes ne sont plus tronquées et le bloc « Mes sources » redondant disparaît. Aucune action requise.
 - Dans l’ordre des sources rapides, l’étage « Torrents via débrideur » est prêt quand StreamFusion Reborn est lu par son API.
 

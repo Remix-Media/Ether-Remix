@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-20-sources-layout",
+    id: "2026-12-20-sfr-debrid-stage",
     version: "current",
+    date: "2026-12-20",
+    title: ["Lecture de secours par StreamFusion", "StreamFusion fallback playback"],
+    items: [
+      [
+        "Quand un fichier des Alkodiques est refusé à la lecture, Remix interroge désormais StreamFusion Reborn à l’étage « Torrents via débrideur » au lieu de s’arrêter sur ce seul fichier.",
+        "When an Alkodiques file is refused at playback, Remix now queries StreamFusion Reborn at the “Torrents via debrid” stage instead of stopping at that single file.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-20-sources-layout",
+    version: "0.2.37-remix.249.1",
     date: "2026-12-20",
     title: ["Une page Sources plus lisible", "A clearer Sources page"],
     items: [

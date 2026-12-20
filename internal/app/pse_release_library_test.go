@@ -164,3 +164,24 @@ func TestReleaseLibraryAuditKeepsLegacyCounterShape(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseLibraryDebridStageIgnoresAlkodiquesFile(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{db: store.OpenTest(t), cfg: cfg, log: slog.Default()}
+	t.Cleanup(pseenv.Replace(map[string]string{"PSE_RELEASE_LIBRARY": "on"}))
+	req := core.SearchRequest{Type: core.TypeMovie, Title: "Film", Year: 2020, IDs: core.IDs{TMDB: 42}}
+	r := core.Release{ID: "alko-1", Name: "Film.2020.FRENCH.1080p", TitleIDs: core.IDs{TMDB: 42}, Indexer: "Alkodiques", IndexerID: alkoSourceID, Protocol: core.ProtocolHTTP, StreamURL: "https://example.test/f", StreamDebrid: "alldebrid"}
+	a.rememberSearchReferences(context.Background(), req, []core.Release{r})
+	play := core.WithIndexerPurpose(context.Background(), core.IndexerPurposePlayback)
+	if rs, ok := a.retainedReleaseLibrary(core.WithQuickSource(play, "alko", nil), req); !ok || len(rs) != 1 {
+		t.Fatal("l'étage alko doit retrouver son fichier", rs, ok)
+	}
+	for _, stage := range []string{"debrid", "torrent"} {
+		if rs, ok := a.retainedReleaseLibrary(core.WithQuickSource(play, stage, nil), req); ok {
+			t.Fatal("l'étage", stage, "ne doit pas répondre avec le fichier des Alkodiques", rs)
+		}
+	}
+}
