@@ -13,7 +13,7 @@ Ce guide mène une installation neuve d'Ether-Remix jusqu'aux films et séries l
 | La **clé de lecture** de StreamFusion | Administration de StreamFusion, page `/admin/api-keys#alko` |
 | Une **clé API TMDB** (gratuite) | [Réglages TMDB](https://www.themoviedb.org/settings/api) |
 
-Remix et StreamFusion doivent partager un réseau Docker ([étape 2 du guide StreamFusion](STREAMFUSION.fr.md)).
+Remix et StreamFusion doivent partager un réseau Docker ([étape 2 de « Adapter le compose »](STREAMFUSION.fr.md#adapter-le-compose)).
 
 Ouvrez la page `/ether/setup` de votre serveur Remix.
 

@@ -332,6 +332,13 @@ function PseSettings() {
       });
       setResets([]);
       setData(next);
+      // Un secret renvoyé masqué ne change pas la valeur enregistrée : sans ce
+      // rappel, le brouillon garde la saisie et la barre reste « non enregistré ».
+      const nv = valuesOf(next);
+      if (nv)
+        setDraft((d) =>
+          d ? { ...d, ...Object.fromEntries(Object.keys(values).map((k) => [k, nv[k] ?? ""])) } : d,
+        );
       toast.success(L("Réglages enregistrés", "Settings saved"));
     } catch (e) {
       setError(e);
@@ -365,6 +372,9 @@ function PseSettings() {
     />
   );
   const music = current.features.find((f) => f.id === "music");
+  const seerrStatus = current.features.find((f) => f.id === "seerrcatalog")?.status;
+  const seerrActive =
+    seerrStatus && "active" in seerrStatus ? seerrStatus.active === true : undefined;
   const musicPart = (placement: "source" | "content" | "tracking") =>
     music
       ? renderFeature(
@@ -423,6 +433,7 @@ function PseSettings() {
           {tab === "sources" ? (
             <RemixSources
               simple={mode === "simple"}
+              tabStatus={sourceTabStatus(current.features)}
               music={musicPart("source")}
               torrent={current.features
                 .filter((f) => ["torrent", "torrent2", "torrent3"].includes(f.id))
@@ -432,10 +443,22 @@ function PseSettings() {
               xdcc={current.features.filter((f) => f.id === "xdcc").map((f) => renderFeature(f))}
               ftp={current.features.filter((f) => f.id === "ftp").map((f) => renderFeature(f))}
               alko={current.features.filter((f) => f.id === "alko").map((f) => renderFeature(f))}
+              sfr={current.features.filter((f) => f.id === "sfr").map((f) => renderFeature(f))}
               stremio={
                 <>
-                  {current.features.filter((f) => f.id === "sfr").map((f) => renderFeature(f))}
-                  <CollapsibleBlock title="SeerrCatalog" id="seerrcatalog-integration">
+                  <CollapsibleBlock
+                    title={
+                      <>
+                        SeerrCatalog
+                        {seerrActive === undefined ? null : (
+                          <Badge variant={seerrActive ? "success" : "secondary"} className="ml-2">
+                            {seerrActive ? L("Actif", "On") : L("Inactif", "Off")}
+                          </Badge>
+                        )}
+                      </>
+                    }
+                    id="seerrcatalog-integration"
+                  >
                     <div className="space-y-4 p-4">
                       <a
                         className="text-sm underline"
@@ -829,19 +852,21 @@ function FeatureSection({
     );
   if (feature.id === "sfr")
     return (
-      <CollapsibleBlock id="pse-sfr" title={T(feature.title)} description={T(feature.description)}>
-        <StatusLine feature={feature} />
-        {basic.map(row)}
-        <SfrHelp />
-        {advanced.length ? (
-          <details className="border-t border-border">
-            <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium text-fg-muted hover:text-fg">
-              {L("Options avancées", "Advanced options")} ({advanced.length})
-            </summary>
-            {advanced.map(row)}
-          </details>
-        ) : null}
-      </CollapsibleBlock>
+      <div id="pse-sfr">
+        <SettingsSection title={T(feature.title)} description={T(feature.description)}>
+          <StatusLine feature={feature} />
+          {basic.map(row)}
+          <SfrHelp />
+          {advanced.length ? (
+            <details className="border-t border-border">
+              <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium text-fg-muted hover:text-fg">
+                {L("Options avancées", "Advanced options")} ({advanced.length})
+              </summary>
+              {advanced.map(row)}
+            </details>
+          ) : null}
+        </SettingsSection>
+      </div>
     );
   return (
     <div id={`pse-${feature.id}`}>
@@ -1255,6 +1280,22 @@ function MusicTest({ field, url }: { field: string; url: string }) {
 
 // --- état de chaque fonction ---
 
+/** Point d’état des onglets de Sources : seulement pour les catégories dont la fonction est connue. */
+function sourceTabStatus(features: Feature[]): Record<string, "on" | "error"> {
+  const out: Record<string, "on" | "error"> = {};
+  const of = (ids: string[]) => features.filter((f) => ids.includes(f.id));
+  const one = (id: string, failed: (s: Record<string, unknown>) => boolean) => {
+    const live = of([id]).filter((f) => f.status?.active === true);
+    if (live.length) out[id] = live.some((f) => failed(f.status!)) ? "error" : "on";
+  };
+  one("alko", (s) => (s.state as { state?: string } | undefined)?.state === "error");
+  one("sfr", (s) => (s.import as { state?: string } | undefined)?.state === "error");
+  for (const id of ["xdcc", "amule", "slskd", "ftp"]) one(id, () => false);
+  if (of(["torrent", "torrent2", "torrent3"]).some((f) => f.status?.active === true))
+    out.torrent = "on";
+  return out;
+}
+
 const num = (v: unknown) => (typeof v === "number" ? v.toLocaleString(getLocale()) : "0");
 
 function StatusLine({ feature }: { feature: Feature }) {
@@ -1269,27 +1310,54 @@ function StatusLine({ feature }: { feature: Feature }) {
       </Badge>,
     );
   if (feature.id === "sfr" && s.import && typeof s.import === "object") {
-    const run = s.import as { state?: string; releases?: number; titles?: number; error?: string };
-    if (run.state === "running")
+    const run = s.import as {
+      state?: string;
+      last?: number;
+      releases?: number;
+      titles?: number;
+      error?: string;
+      api?: boolean;
+    };
+    if (run.api && !active) {
+      // Source arrêtée : ses résumés sont effacés, rien à afficher en plus de « Inactif ».
+    } else if (run.api) {
+      const when = run.last ? new Date(run.last * 1000).toLocaleString(getLocale()) : "";
       items.push(
         <span key="sfr">
-          {L(
-            `Import en cours : ${num(run.releases)} releases`,
-            `Importing: ${num(run.releases)} releases`,
-          )}
+          {run.last
+            ? L(
+                `${num(run.titles)} titres suivis, ${num(run.releases)} releases annoncées · dernière synchronisation : ${when}`,
+                `${num(run.titles)} titles tracked, ${num(run.releases)} releases announced · last sync: ${when}`,
+              )
+            : L("Pas encore synchronisé", "Not synced yet")}
         </span>,
       );
-    if (run.state === "ok")
-      items.push(
-        <span key="sfr">
-          {L(
-            `${num(run.releases)} releases importées pour ${num(run.titles)} titres`,
-            `${num(run.releases)} releases imported for ${num(run.titles)} titles`,
-          )}
-        </span>,
-      );
-    if (run.state === "error")
-      items.push(<span key="sfr">{L(`Échec : ${run.error}`, `Failed: ${run.error}`)}</span>);
+      if (run.state === "error")
+        items.push(
+          <span key="sfr-error">{L(`Échec : ${run.error}`, `Failed: ${run.error}`)}</span>,
+        );
+    } else {
+      if (run.state === "running")
+        items.push(
+          <span key="sfr">
+            {L(
+              `Import en cours : ${num(run.releases)} releases`,
+              `Importing: ${num(run.releases)} releases`,
+            )}
+          </span>,
+        );
+      if (run.state === "ok")
+        items.push(
+          <span key="sfr">
+            {L(
+              `${num(run.releases)} releases importées pour ${num(run.titles)} titres`,
+              `${num(run.releases)} releases imported for ${num(run.titles)} titles`,
+            )}
+          </span>,
+        );
+      if (run.state === "error")
+        items.push(<span key="sfr">{L(`Échec : ${run.error}`, `Failed: ${run.error}`)}</span>);
+    }
   }
   if (feature.id === "notify")
     items.push(

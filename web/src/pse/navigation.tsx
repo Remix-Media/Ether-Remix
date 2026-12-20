@@ -254,6 +254,7 @@ export function sourcesHref(tab = "debrid", search = "") {
             "slskd",
             "ftp",
             "alko",
+            "sfr",
           ].includes(tab)
         ? tab
         : "debrid",
@@ -287,6 +288,7 @@ export const CATEGORIES = [
   ["slskd", "Soulseek (slskd)", "Soulseek (slskd)"],
   ["ftp", "FTP / SFTP", "FTP / SFTP"],
   ["alko", "Alkodiques (API StreamFusion)", "Alkodiques (StreamFusion API)"],
+  ["sfr", "StreamFusion Reborn", "StreamFusion Reborn"],
   ["musique", "Streaming musical", "Music streaming"],
   ["local", "Fichiers locaux", "Local files"],
   ["books", "Livres audio", "Audiobooks"],

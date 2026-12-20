@@ -170,6 +170,11 @@ func (s *Service) Start() {
 		s.maintain(context.Background())
 		s.refreshRisk(context.Background())
 	}()
+	if cfg := s.d.Settings.SFR; !cfg.Enabled || !cfg.API {
+		// Plus de source par API : ses résumés ne comptent plus.
+		s.wg.Add(1)
+		go func() { defer s.wg.Done(); _ = s.st.ClearSourceTitles(context.Background(), SFRAPISourceID) }()
+	}
 	if cfg := s.d.Settings.SFR; cfg.Enabled {
 		ctx, cancel := context.WithCancel(context.Background())
 		s.sfrStop = cancel
@@ -254,7 +259,7 @@ func (s *Service) activeSourceIDs() []string {
 			ids = append(ids, ix.ID)
 		}
 	}
-	if s.d.Settings.SFR.Enabled {
+	if s.d.Settings.SFR.Enabled && !s.d.Settings.SFR.API { // en mode API, ses résumés comptent à part
 		ids = append(ids, SFRSourceID)
 	}
 	if s.d.Settings.Alko {
@@ -334,6 +339,9 @@ func (s *Service) sources() []source {
 	for _, ix := range cfg.Indexers {
 		if !ix.Enabled || ix.ID == "" {
 			continue
+		}
+		if ix.ID == core.SFRSearchIndexerID && s.d.Settings.SFR.API {
+			continue // lue en direct, jamais copiée release par release
 		}
 		stremio := ix.Kind == config.IndexerKindStremio
 		if len(explicit) > 0 && !explicit[ix.ID] {

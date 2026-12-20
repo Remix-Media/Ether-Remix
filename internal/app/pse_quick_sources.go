@@ -71,7 +71,9 @@ func quickIndexerSelected(ix config.Indexer, source, seedstremID string) bool {
 	case "usenet":
 		return !ix.IsStremio() && !ix.IsAddon() && !ix.IsTorrent()
 	case "torrent", "debrid":
-		return !ix.IsStremio() && !ix.IsAddon() && ix.IsTorrent()
+		// La ligne StreamFusion est de type addon mais fournit des torrents : elle
+		// est cherchée ici (l'étage torrent écarte ses releases, voir quickReleaseAllowed).
+		return ix.ID == sfrSearchID || (!ix.IsStremio() && !ix.IsAddon() && ix.IsTorrent())
 	case "seedstrem":
 		return ix.IsStremio() && ix.ID == seedstremID
 	case "addons", "addons-rescue":

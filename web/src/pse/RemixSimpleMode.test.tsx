@@ -293,6 +293,7 @@ it("la page Sources du mode simple masque les catégories réservées aux expert
   ).toEqual([
     "Stremio",
     "Alkodiques (API StreamFusion)",
+    "StreamFusion Reborn",
     "Debrid",
     "Fournisseurs Usenet",
     "Streaming musical",
@@ -311,7 +312,7 @@ it("la page Sources du mode expert garde toutes les catégories", async () => {
   await screen.findByRole("button", { name: "Ajouter une source" });
   expect(screen.getByRole("tab", { name: "XDCC" })).toBeTruthy();
   expect(screen.getByRole("tab", { name: "FTP / SFTP" })).toBeTruthy();
-  expect(screen.getByText("Contenus concernés :")).toBeTruthy();
+  expect(screen.getByText(/^Contenus concernés :/)).toBeTruthy();
 });
 
 it("place chaque fonction Remix dans un seul onglet, sans orpheline", async () => {

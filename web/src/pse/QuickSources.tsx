@@ -91,7 +91,7 @@ export function QuickSources({
   const on = (key: string) => ["on", "true", "1"].includes(values[key] ?? "");
   const ready: Record<string, boolean> = {
     alko:
-      (on("PSE_ALKO") || (on("PSE_SFR") && !!values.PSE_SFR_URL)) &&
+      (on("PSE_ALKO") || (on("PSE_SFR") && /^postgres(ql)?:/i.test(values.PSE_SFR_URL ?? ""))) &&
       !!config.debrid?.providers?.some((p) => p.enabled && p.kind === "alldebrid"),
     debrid:
       !!config.debrid?.providers?.some((p) => p.enabled && p.kind !== "plugin:remix-torrent") &&

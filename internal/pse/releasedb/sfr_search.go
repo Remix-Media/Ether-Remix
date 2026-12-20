@@ -32,6 +32,9 @@ func SearchSFR(ctx context.Context, cfg SFRSettings, req core.SearchRequest) ([]
 	if !cfg.Enabled || req.IDs.TMDB <= 0 || (req.Type != core.TypeMovie && req.Type != core.TypeShow && req.Type != core.TypeEpisode) {
 		return nil, nil
 	}
+	if cfg.API {
+		return searchSFRAPI(ctx, cfg, req)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	reader, err := openPgxSFR(ctx, cfg.URL)

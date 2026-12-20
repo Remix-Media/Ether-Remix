@@ -64,6 +64,12 @@ type SFRSettings struct {
 	URL     string
 	Every   time.Duration
 	Private bool
+	// API : l'adresse est celle de l'API des torrents (http ou https), lue en
+	// direct, et non une base PostgreSQL. Key est alors la clé de lecture,
+	// Unknown ajoute les torrents de provenance inconnue.
+	API     bool
+	Key     string
+	Unknown bool
 }
 
 func isOn(name string) bool {
@@ -77,9 +83,15 @@ func isOn(name string) bool {
 // LoadSFRSettings lit la configuration.
 func LoadSFRSettings() SFRSettings {
 	s := SFRSettings{URL: strings.TrimSpace(pseenv.Get("PSE_SFR_URL")), Every: sfrDefaultStep, Private: isOn("PSE_SFR_PRIVATE")}
-	s.Enabled = isOn("PSE_SFR") && s.URL != ""
+	s.API = strings.HasPrefix(strings.ToLower(s.URL), "http://") || strings.HasPrefix(strings.ToLower(s.URL), "https://")
+	s.Key = strings.TrimSpace(pseenv.Get("PSE_SFR_KEY"))
+	s.Unknown = isOn("PSE_SFR_UNKNOWN")
+	s.Enabled = isOn("PSE_SFR") && s.URL != "" && (!s.API || s.Key != "")
 	if d, err := time.ParseDuration(strings.TrimSpace(pseenv.Get("PSE_SFR_INTERVAL"))); err == nil {
 		s.Every = d
+	}
+	if s.API && strings.TrimSpace(pseenv.Get("PSE_SFR_INTERVAL")) == "" {
+		s.Every = 3 * time.Hour // le guide de StreamFusion conseille trois heures
 	}
 	if s.Every < sfrMinStep {
 		s.Every = sfrMinStep
@@ -197,6 +209,9 @@ func sfrFirstEpisode(seasons, episodes string) bool {
 
 func sfrSignature(s SFRSettings) string {
 	sum := sha256.Sum256([]byte(s.URL))
+	if s.API {
+		return "api-v1|" + strconv.FormatBool(s.Private) + "|" + strconv.FormatBool(s.Unknown) + "|" + hex.EncodeToString(sum[:8])
+	}
 	return "strict-reference-v3|" + strconv.FormatBool(s.Private) + "|" + hex.EncodeToString(sum[:8])
 }
 
@@ -230,6 +245,7 @@ type SFRStatus struct {
 	Last     int64  `json:"last"`
 	Releases int    `json:"releases"`
 	Titles   int    `json:"titles"`
+	API      bool   `json:"api,omitempty"` // résumés par titre lus par l'API : releases annoncées, non copiées
 	Error    string `json:"error,omitempty"`
 }
 
@@ -746,6 +762,10 @@ func (s *Service) sfrCycle(ctx context.Context, cfg SFRSettings) error {
 }
 
 func (s *Service) runSFR(ctx context.Context, cfg SFRSettings) {
+	if cfg.API {
+		s.runSFRAPI(ctx, cfg)
+		return
+	}
 	wait := sfrStartDelay
 	if last, err := s.st.sfrInt(ctx, "sfr_last"); err == nil && last > 0 {
 		if left := time.Unix(last, 0).Add(cfg.Every).Sub(s.d.Now()); left > wait {

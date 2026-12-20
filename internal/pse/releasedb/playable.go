@@ -194,6 +194,12 @@ func (p PlayableSettings) PlayableSQL(keyCol string, langFree bool) (string, []a
 	if p.Pending {
 		clause += " OR NOT EXISTS (SELECT 1 FROM pse_index_titles pi WHERE pi.title_key=" + keyCol + ")"
 	}
+	// Une source qui ne copie pas ses releases (StreamFusion par son API)
+	// résume ses titres : ils comptent pour la visibilité.
+	if extra, eargs := sourceTitlesPlayableSQL(keyCol, p.Filter, p.ShowMin()); extra != "" {
+		clause += " OR " + extra
+		args = append(args, eargs...)
+	}
 	trusted, targs := seerrcatalog.TrustedSQL(keyCol)
 	if langFree {
 		trusted, targs = seerrcatalog.TrustedAnySQL(keyCol)

@@ -31,6 +31,18 @@ export function SfrHelp() {
             Discord
           </a>
         </p>
+        <p>
+          {L(
+            "Méthode recommandée : l'API. Dans l'administration de StreamFusion (Clés API → Lecture des torrents), activez l'API et copiez la clé, puis saisissez-la ci-dessus avec l'adresse. Aucun compte PostgreSQL n'est nécessaire ; Ether et StreamFusion doivent partager un réseau Docker privé (HTTPS pour un accès distant).",
+            "Recommended method: the API. In StreamFusion's administration (API keys → Torrent reading), enable the API and copy the key, then enter it above with the address. No PostgreSQL account is needed; Ether and StreamFusion must share a private Docker network (HTTPS for remote access).",
+          )}
+        </p>
+        <p className="font-medium">
+          {L(
+            "Ancienne méthode (base PostgreSQL, obsolète)",
+            "Legacy method (PostgreSQL database, obsolete)",
+          )}
+        </p>
         <p>{L("1. Créez un compte en lecture seule :", "1. Create a read-only account:")}</p>
         <pre className="overflow-x-auto rounded bg-muted p-2 text-xs">{ROLE}</pre>
         <p>

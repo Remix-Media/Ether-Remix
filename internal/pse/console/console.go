@@ -609,10 +609,19 @@ func validate(fd Field, v string, sources []Option) (string, error) {
 		}
 		u, err := url.Parse(v)
 		if fd.Key == "PSE_SFR_URL" {
-			if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Host == "" {
-				return "", errors.New("adresse postgres://… attendue")
+			if err != nil || u.Host == "" {
+				return "", errors.New("adresse http(s)://… ou postgres://… attendue")
 			}
-			return v, nil
+			switch u.Scheme {
+			case "postgres", "postgresql":
+				return v, nil
+			case "http", "https":
+				if u.User != nil {
+					return "", errors.New("adresse sans identifiants attendue : la clé a son propre champ")
+				}
+				return strings.TrimRight(v, "/"), nil
+			}
+			return "", errors.New("adresse http(s)://… ou postgres://… attendue")
 		}
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return "", errors.New("adresse http(s)://… attendue")

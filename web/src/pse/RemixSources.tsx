@@ -10,8 +10,10 @@ import { LocalMedia } from "./OwnedMedia";
 import { CollapsibleSections, CollapsibleBlock } from "../components/CollapsibleSections";
 import { AddSourceGallery, type GalleryChoice } from "../pages/sources/cards";
 import type { DebridKind } from "../lib/types";
-import { Badge, Button } from "@braedonsaunders/appkit-ui";
-import { useRef, useState, type ReactNode } from "react";
+import { Button } from "@braedonsaunders/appkit-ui";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api } from "../lib/api";
+import { useAsync } from "../lib/hooks";
 import { useSearchParams } from "react-router-dom";
 import { getLocale } from "../i18n";
 import { ProviderImportDrawer } from "../pages/sources/ProviderImport";
@@ -32,6 +34,7 @@ const GROUPS = [
     ids: [
       "stremio",
       "alko",
+      "sfr",
       "debrid",
       "usenet",
       "indexeurs",
@@ -48,8 +51,26 @@ const GROUPS = [
 ] as const;
 const EXPERT_ONLY = new Set(["indexeurs", "torrent", "xdcc", "ftp", "amule", "slskd"]);
 
+type TabState = "on" | "error";
+
+/** Point d’état d’un onglet ; le texte masqué le rend lisible hors couleur. */
+function StateDot({ state }: { state: TabState }) {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className={`ml-1.5 size-2 shrink-0 rounded-full ${state === "error" ? "bg-destructive" : "bg-success"}`}
+      />
+      <span className="sr-only">
+        {state === "error" ? L("erreur", "error") : L("actif", "active")}
+      </span>
+    </>
+  );
+}
+
 export function RemixSources({
   simple = false,
+  tabStatus,
   music,
   stremio,
   torrent,
@@ -58,8 +79,11 @@ export function RemixSources({
   xdcc,
   ftp,
   alko,
+  sfr,
 }: {
   simple?: boolean;
+  /** État connu des catégories alko, sfr, torrent, xdcc, amule, slskd et ftp (calculé par la page). */
+  tabStatus?: Record<string, TabState>;
   music: ReactNode;
   stremio?: ReactNode;
   torrent?: ReactNode;
@@ -68,13 +92,24 @@ export function RemixSources({
   xdcc?: ReactNode;
   ftp?: ReactNode;
   alko?: ReactNode;
+  sfr?: ReactNode;
 }) {
   const app = useAppOptional();
   const [providerImport, setProviderImport] = useState(false);
   const [providerVersion, setProviderVersion] = useState(0);
+  const [version, setVersion] = useState(0);
   const [params, setParams] = useSearchParams();
   const raw = params.get("source");
   const category = CATEGORIES.find(([id]) => id === raw)?.[0] ?? "stremio";
+  // Les ajouts et retraits se font dans des composants d'Ether qui ne préviennent
+  // pas la page : les points d'état relisent la configuration à chaque changement
+  // d'onglet et toutes les 20 secondes.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((t) => t + 1), 20_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const config = useAsync(() => api.getConfig(), [providerVersion, version, category, tick]).data;
   const protocol = params.get("protocol");
   const [add, setAdd] = useState<{
     nonce: number;
@@ -86,10 +121,17 @@ export function RemixSources({
   const stremioList = useRef<HTMLDivElement>(null);
   const [savedSource, setSavedSource] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
-  const [version, setVersion] = useState(0);
   const [gallery, setGallery] = useState(false);
   const [debridAdd, setDebridAdd] = useState<{ nonce: number; kind: DebridKind } | null>(null);
   const [usenetAdd, setUsenetAdd] = useState<number | null>(null);
+  const indexers = config?.indexers?.filter((i) => i.enabled) ?? [];
+  const known: Record<string, TabState | undefined> = { ...tabStatus };
+  if (config) {
+    if (indexers.some((i) => i.kind === "stremio")) known.stremio = "on";
+    if (indexers.some((i) => i.kind !== "stremio")) known.indexeurs = "on";
+    if (config.debrid?.providers?.some((p) => p.enabled)) known.debrid = "on";
+    if (config.usenet?.providers?.some((p) => p.enabled)) known.usenet = "on";
+  }
   function pick(choice: GalleryChoice) {
     const nonce = Date.now();
     setGallery(false);
@@ -183,6 +225,7 @@ export function RemixSources({
                     }
                   >
                     {L(fr, en)}
+                    {known[id] ? <StateDot state={known[id]} /> : null}
                   </Button>
                 ))}
               </div>
@@ -191,8 +234,8 @@ export function RemixSources({
         })}
       </nav>
       {simple ? null : (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
-          <span>{L("Contenus concernés :", "Relevant content:")}</span>
+        <p className="text-xs text-fg-muted">
+          {L("Contenus concernés : ", "Relevant content: ")}
           {(category === "local"
             ? [L("Vidéos", "Videos"), L("Musique", "Music")]
             : category === "musique"
@@ -212,18 +255,13 @@ export function RemixSources({
                           ? [L("Musique", "Music")]
                           : []),
                     ]
-          ).map((label) => (
-            <Badge key={label} variant="outline">
-              {label}
-            </Badge>
-          ))}
-          <span>
-            {L(
-              "Selon les contenus disponibles chez le fournisseur.",
-              "Subject to the provider’s available content.",
-            )}
-          </span>
-        </div>
+          ).join(", ")}
+          {". "}
+          {L(
+            "Selon les contenus disponibles chez le fournisseur.",
+            "Subject to the provider’s available content.",
+          )}
+        </p>
       )}
       <CollapsibleSections.Provider value={true}>
         {category === "stremio" ? (
@@ -392,6 +430,7 @@ export function RemixSources({
         {category === "xdcc" ? xdcc : null}
         {category === "ftp" ? ftp : null}
         {category === "alko" ? alko : null}
+        {category === "sfr" ? sfr : null}
         {category === "musique" ? <>{music}</> : null}
         {category === "books" ? (
           <>
