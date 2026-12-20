@@ -44,6 +44,8 @@ Ether-Remix brings remote sources and local files together in an on-demand media
 
 Themed libraries only open titles of their own type and keep their Collections tab limited to their rows.
 
+On SQLite, the French catalogue filter checks release languages faster. The first startup after the update may take longer while the database index is rebuilt. You don’t need to reindex your sources.
+
 Large Plex libraries open faster when local episodes are linked to shows. Remix respects viewer permissions for cached pages and totals from startup. No configuration changes are needed.
 
 Collection cards respect private local folders, and library access is read fresh after a revocation.

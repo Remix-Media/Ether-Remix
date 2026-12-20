@@ -24,8 +24,8 @@ describe("Limiter le recours aux débrideurs, voire préférer le téléchargeme
         <SourceOrder />
       </MemoryRouter>,
     );
-    // Wait for the fetched configuration before editing its initial state.
     await screen.findAllByText("Mon Seedstrem");
+    await screen.findByRole("button", { name: "Revenir au choix automatique" });
     const mode = await screen.findByRole("switch", { name: "Configuration rapide" });
     expect(mode).not.toBeChecked();
     expect(screen.queryByLabelText("Usenet")).not.toBeInTheDocument();
@@ -97,7 +97,10 @@ describe("Limiter le recours aux débrideurs, voire préférer le téléchargeme
 });
 
 it("enregistre le profil de lecture sans ajouter de secours ou de mise en file implicite", async () => {
-  const cfg = { indexers: [], resolver: { sourceOrder: {} } } as unknown as EtherConfig;
+  const cfg = {
+    indexers: [],
+    resolver: { sourceOrder: { families: ["torrent", "usenet"] } },
+  } as unknown as EtherConfig;
   vi.spyOn(api, "getConfig").mockResolvedValue(cfg);
   const save = vi.spyOn(api, "putConfig").mockResolvedValue(cfg);
   render(
@@ -105,7 +108,9 @@ it("enregistre le profil de lecture sans ajouter de secours ou de mise en file i
       <SourceOrder />
     </MemoryRouter>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Liens puis Usenet" }));
+  // Les profils sont visibles avant que l’effet de SourceOrder applique les réglages.
+  await screen.findByRole("button", { name: "Revenir au choix automatique" });
+  fireEvent.click(screen.getByRole("button", { name: "Liens puis Usenet" }));
   const queue = screen.getByLabelText(/Autoriser la mise en file/);
   expect(queue).not.toBeChecked();
   fireEvent.click(queue);

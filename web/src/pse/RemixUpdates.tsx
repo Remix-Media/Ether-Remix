@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-20-plex-local-episodes",
+    id: "2026-12-20-french-catalogue-index",
     version: "current",
+    date: "2026-12-20",
+    title: ["Filtrage du catalogue en français", "French catalogue filtering"],
+    items: [
+      [
+        "Sur SQLite, le filtre du catalogue en français vérifie plus vite les langues des releases. Le premier démarrage après la mise à jour peut prendre plus de temps pendant la reconstruction de l’index. Aucune réindexation des sources n’est nécessaire.",
+        "On SQLite, the French catalogue filter checks release languages faster. The first startup after the update may take longer while the database index is rebuilt. You don’t need to reindex your sources.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-20-plex-local-episodes",
+    version: "0.2.37-remix.246.1",
     date: "2026-12-20",
     title: ["Ouverture des bibliothèques Plex", "Opening Plex libraries"],
     items: [

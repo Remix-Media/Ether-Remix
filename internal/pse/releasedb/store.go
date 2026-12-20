@@ -68,6 +68,14 @@ CREATE TABLE pse_index_cursor(
   next_offset INTEGER NOT NULL DEFAULT 0
 );
 `)
+	// Le filtre français vérifie les langues pour chaque titre. SQLite
+	// peut lire les deux colonnes dans l’index sans charger les releases.
+	// Conserver title_key en tête pour les recherches par titre.
+	store.Register("pse_releases", 15, `
+DROP INDEX IF EXISTS pse_releases_title;
+CREATE INDEX pse_releases_title ON pse_releases(title_key, languages);
+`)
+	store.RegisterDialect("pse_releases", 15, store.Postgres, "SELECT 1;")
 }
 
 // Store lit et écrit les tables pse_*.
