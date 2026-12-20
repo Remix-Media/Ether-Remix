@@ -148,7 +148,9 @@ describe("Indexer daily limit control and Prowlarr provenance", () => {
 
     // Usage line on the card shows Unlimited · Synced from Prowlarr rather than a 1,000 budget.
     const usage = await screen.findByText(/Unlimited · Synced from Prowlarr/, {}, WAIT);
-    usage.closest("details")!.open = true;
+    // PSE-HOOK: blocs de Sources ouverts d'office — voir docs/pse/FORK.fr.md
+    const block = usage.closest("details");
+    if (block) block.open = true;
     expect(usage).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit Prowlarr / Unlimited" }));

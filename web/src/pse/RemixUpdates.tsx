@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-19-sfr-api",
+    id: "2026-12-20-sources-layout",
     version: "current",
+    date: "2026-12-20",
+    title: ["Une page Sources plus lisible", "A clearer Sources page"],
+    items: [
+      [
+        "Dans Sources, une navigation à gauche regroupe les sources par rôle. Une pastille verte indique une source active, une rouge une erreur. « Ajouter une source » se trouve en haut à droite et les indexeurs sont réunis sous un seul onglet. L’étage « Torrents via débrideur » de l’ordre rapide est aussi prêt avec StreamFusion lu par son API.",
+        "In Sources, a left navigation groups sources by role. A green dot marks an active source, a red one an error. “Add a source” sits at the top right and indexers share a single tab. The “Torrents via debrid” stage of the quick order is also ready when StreamFusion is read through its API.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-19-sfr-api",
+    version: "0.2.37-remix.248.1",
     date: "2026-12-20",
     title: [
       "StreamFusion Reborn se lit par son API",

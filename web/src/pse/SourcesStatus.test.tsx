@@ -104,3 +104,22 @@ it("re-reads the configuration when the category changes", async () => {
   xdcc.click();
   expect(await within(await tab(/Debrid/)).findByText("active")).toBeTruthy();
 });
+
+it("groups tabs by role, with no separate summary block", async () => {
+  mount({ debrid: { providers: [{ id: "d", enabled: true }] } }, [
+    feature("alko", { active: true, state: { state: "error" } }),
+  ]);
+  const tabs = await screen.findByRole("tablist", { name: "Source categories" });
+  expect(await within(await tab(/Debrid/)).findByText("active")).toBeTruthy();
+  expect(within(tabs).getByText("Playback accounts")).toBeTruthy();
+  expect(within(tabs).getByText("Download and sharing")).toBeTruthy();
+  expect(screen.queryByRole("group", { name: "My sources" })).toBeNull();
+});
+
+it("hides expert-only tabs in Simple mode and names the groups", async () => {
+  window.localStorage.setItem("remix.mode", "simple");
+  mount({}, [feature("xdcc", { active: true })]);
+  const tabs = await screen.findByRole("tablist", { name: "Source categories" });
+  expect(within(tabs).queryByText("XDCC")).toBeNull();
+  expect(screen.getByRole("group", { name: "Playback accounts" })).toBeTruthy();
+});

@@ -44,7 +44,7 @@ it("matches both languages, punctuation and accents only for available routes", 
   for (const q of ["aiosources", "AIO Sources", "aio-sources"]) {
     for (const fr of [true, false]) {
       expect(remixSearch(q, fr, routes)[0]).toMatchObject({
-        title: expect.stringContaining("AIOSources"),
+        title: expect.stringMatching(/^Indexe(ur|r)s$/),
         href: "/remix/sources?source=indexeurs",
       });
     }

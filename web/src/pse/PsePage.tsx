@@ -779,7 +779,7 @@ function FeatureSection({
       setting={`pse-${fd.key.toLowerCase()}`}
       stacked={
         fd.kind === "multi" ||
-        fd.kind === "filter" ||
+        (fd.kind === "filter" && fd.key === "PSE_PLAYABLE_FILTER") ||
         fd.kind === "feeds" ||
         (fd.kind === "url" && feature.id !== "seerrcatalog")
       }
@@ -944,7 +944,7 @@ function Control({
       return (
         <Select
           aria-label={label}
-          className="h-9 w-56 text-sm"
+          className="h-9 w-auto min-w-56 max-w-full text-sm sm:max-w-md"
           value={value}
           onChange={(e) => onChange(e.target.value)}
         >
@@ -972,14 +972,28 @@ function Control({
         />
       );
     case "filter":
-      return <FilterControl value={value} onChange={onChange} />;
+      // Seul le critère de lecture a le panneau Langues / Résolution ; les autres
+      // champs « filter » (hôte, dossiers, ratio…) sont du texte libre.
+      if (field.key === "PSE_PLAYABLE_FILTER")
+        return <FilterControl value={value} onChange={onChange} />;
+      return (
+        <Input
+          aria-label={label}
+          className="h-9 w-full min-w-48 text-base sm:w-72 sm:text-base"
+          placeholder={field.placeholder}
+          value={value}
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(e) => onChange(e.target.value)}
+        />
+      );
     case "secret":
       // Mot de passe : le serveur ne renvoie qu'un masque, jamais la valeur.
       return (
         <Input
           aria-label={label}
           type="password"
-          className="h-9 w-48"
+          className="h-9 w-full min-w-48 text-base sm:w-72 sm:text-base"
           value={value}
           autoComplete="new-password"
           spellCheck={false}
@@ -995,7 +1009,7 @@ function Control({
               ? "h-9 min-w-0 flex-1 sm:w-96 sm:flex-none"
               : field.kind === "url"
                 ? "h-9 w-full min-w-72"
-                : "h-9 w-48"
+                : "h-9 w-full min-w-48 text-base sm:w-72 sm:text-base"
           }
           placeholder={field.placeholder}
           value={value}
