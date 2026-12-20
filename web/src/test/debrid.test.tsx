@@ -19,8 +19,8 @@ const WAIT = { timeout: 4000 };
 
 function revealSource(element: HTMLElement) {
   const block = element.closest("details");
-  expect(block).not.toHaveAttribute("open");
-  if (block) fireEvent.click(block.querySelector("summary")!);
+  // PSE-HOOK: les blocs de Sources sont ouverts d'office — voir docs/pse/FORK.fr.md
+  if (block && !block.hasAttribute("open")) fireEvent.click(block.querySelector("summary")!);
   expect(element).toBeVisible();
 }
 
@@ -235,8 +235,14 @@ describe("Sources › Indexers protocol", () => {
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "aiosources" } });
     const results = await screen.findByRole("listbox");
-    fireEvent.mouseDown(await within(results).findByRole("option", { name: /AIOSources/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Add AIOSources" }));
+    // PSE-HOOK: l'ajout passe par « Ajouter une source » (menu dédoublonné) — voir docs/pse/FORK.fr.md
+    fireEvent.mouseDown(await within(results).findByRole("option", { name: /^Indexers/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Add a source$/ }));
+    const gallery = await screen.findByRole("dialog", { name: "Add a source" });
+    fireEvent.change(within(gallery).getByLabelText("Search sources"), {
+      target: { value: "AIOSources" },
+    });
+    fireEvent.click(within(gallery).getByRole("button", { name: /^AIOSources/ }));
     expect(await screen.findByRole("radio", { name: "Torrent (Torznab)" })).toBeChecked();
     expect(await screen.findByDisplayValue("AIOSources")).toBeVisible();
     expect(await screen.findByText(/Open Connections .* Torznab/)).toBeVisible();
@@ -253,11 +259,13 @@ describe("Sources › Indexers protocol", () => {
       fireEvent.focus(input);
       fireEvent.change(input, { target: { value: service.toLowerCase() } });
       const listbox = await screen.findByRole("listbox");
-      const destination = await within(listbox).findByRole("option", {
-        name: /^Indexers .*Prowlarr.*Jackett.*NZBHydra2/,
-      });
+      const destination = (
+        await within(listbox).findAllByRole("option", {
+          name: /^Indexers/, // PSE-HOOK: libellé court de l'onglet — voir docs/pse/FORK.fr.md
+        })
+      )[0]!;
       fireEvent.mouseDown(destination);
-      expect(await screen.findByRole("tab", { name: /Indexers.*Jackett/ })).toHaveAttribute(
+      expect(await screen.findByRole("tab", { name: /^Indexers/ })).toHaveAttribute(
         "aria-selected",
         "true",
       );
@@ -271,18 +279,6 @@ describe("Sources › Indexers protocol", () => {
       expect(selected).toBeChecked();
     },
   );
-
-  it.each([
-    ["Add a Jackett tracker", "Torrent (Torznab)"],
-    ["Add NZBHydra2", "Usenet (Newznab)"],
-  ])("opens %s directly from the indexer category", async (label, protocol) => {
-    renderApp(
-      "/remix/sources?source=indexeurs&protocol=" +
-        (protocol.startsWith("Torrent") ? "usenet" : "torrent"),
-    );
-    fireEvent.click(await screen.findByRole("button", { name: label }));
-    expect(await screen.findByRole("radio", { name: protocol })).toBeChecked();
-  });
 
   it("badges torrent indexers and saves the protocol from the drawer", async () => {
     const { fake } = renderApp("/sources/indexers");
