@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
@@ -23,6 +23,7 @@ vi.mock("../pages/sources/Indexers", () => ({
   IndexerList: () => null,
 }));
 vi.mock("../pages/sources/cards", () => ({ AddSourceGallery: () => null }));
+vi.mock("../pages/sources/Debrid", () => ({ DebridSources: () => null }));
 
 const feature = (id: string, status?: Record<string, unknown>) => ({
   id,
@@ -111,7 +112,7 @@ it("groups tabs by role, with no separate summary block", async () => {
   ]);
   const tabs = await screen.findByRole("tablist", { name: "Source categories" });
   expect(await within(await tab(/Debrid/)).findByText("active")).toBeTruthy();
-  expect(within(tabs).getByText("Playback accounts")).toBeTruthy();
+  expect(within(tabs).getByText("Who plays")).toBeTruthy();
   expect(within(tabs).getByText("Download and sharing")).toBeTruthy();
   expect(screen.queryByRole("group", { name: "My sources" })).toBeNull();
 });
@@ -121,5 +122,14 @@ it("hides expert-only tabs in Simple mode and names the groups", async () => {
   mount({}, [feature("xdcc", { active: true })]);
   const tabs = await screen.findByRole("tablist", { name: "Source categories" });
   expect(within(tabs).queryByText("XDCC")).toBeNull();
-  expect(screen.getByRole("group", { name: "Playback accounts" })).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Who plays" })).toBeTruthy();
+});
+
+it("says who plays what a source finds, with a link to the other end of the chain", async () => {
+  mount({}, []);
+  fireEvent.click(await tab(/^StreamFusion Reborn/));
+  expect(await screen.findByText(/Its torrents are played by your debrid\./)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Debrid" }));
+  expect(await screen.findByText(/Plays the torrents found by StreamFusion Reborn/)).toBeTruthy();
+  expect(within(await screen.findByRole("tablist")).getByText("Where to look")).toBeTruthy();
 });

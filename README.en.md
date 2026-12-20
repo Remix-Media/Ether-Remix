@@ -186,9 +186,9 @@ The old `ghcr.io/aerya/ether-remix:latest` image remains maintained through a mi
 
 **Passive indexing without debrid**. In Remix > Indexing, pause automatic per-title searches and availability checks while keeping scheduled imports. Use "Add AIOSources" for a public or private Torznab connection. The Stremio tab links to [StremioFR](https://stremiofr.me/). [How it works and limitations](docs/pse/SETUP.en.md#passive-indexing).
 
-**Sources page**. A left navigation groups sources by role (movies and shows, playback accounts, download and sharing, music, audiobooks, files and TV). A green dot marks an active source and a red one an error. “Add a source” sits at the top right, and indexers share a single tab. On phones, the navigation becomes a list at the top of the page.
+**Sources page**. A left navigation separates “Where to look” (Stremio, Alkodiques, StreamFusion Reborn, indexers) from “Who plays” (debrid, Usenet), then download and sharing, music, audiobooks, files and TV. Each tab says who plays its files. A green dot marks an active source and a red one an error. “Add a source” sits at the top right, and indexers share a single tab. On phones, the navigation becomes a list at the top of the page.
 
-**Source setup**. My sources, My catalog and My playback offer four customizable profiles. Links then Usenet tries Alkodiques, Usenet, torrents through debrid, the BitTorrent client and finally Seedstrem.
+**Playback priorities**. Playback > Priorities offers four customizable profiles. The “Alkodiques, Usenet, torrents, BitTorrent” profile tries Alkodiques, Usenet, the StreamFusion and indexer torrents played by your debrid, the BitTorrent client and finally Seedstrem. Each step in Playback > Priorities says where it searches, who plays it and what it is missing.
 
 **RemuxDB** — Enable the service under Integrations > RemuxDB, then choose either or both options. Both default to off.
 

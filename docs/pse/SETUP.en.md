@@ -56,12 +56,12 @@ Enable "Passive indexing without debrid" in the wizard or under Indexing (`PSE_I
 
 Playback and explicit tests may make requests. External services control their own background activity. Check their settings and use trusted feeds only.
 
-## Source setup
+## Setting up sources
 
-1. Add your connections in "My sources".
-2. Choose imports and indexing mode in "My catalog".
-3. Choose a profile in "My playback", adjust the order and save.
+1. In Sources, add your connections: "Where to look" (Stremio, Alkodiques, StreamFusion Reborn, indexers) and "Who plays" (debrid, Usenet).
+2. Choose imports and indexing mode in Indexing.
+3. Choose a profile in Playback > Priorities, adjust the order and save.
 
-"Links then Usenet" tries Alkodiques, Usenet, torrents through debrid, the BitTorrent client and finally Seedstrem. "No debrid" keeps Usenet, the client and Seedstrem. "Debrid only" uses Alkodiques and torrents through debrid. "Stremio only" uses addons excluding the selected Seedstrem instance. Each addon controls its own requests.
+"Alkodiques, Usenet, torrents, BitTorrent" tries Alkodiques, Usenet, torrents (StreamFusion Reborn and indexers, played by your debrid), the BitTorrent client and finally Seedstrem. "No debrid" keeps Usenet, the client and Seedstrem. "Alkodiques then torrents" uses Alkodiques, then torrents played by your debrid. "Stremio only" uses addons excluding the selected Seedstrem instance. Each addon controls its own requests.
 
 Profiles require explicit permission to queue downloads on the BitTorrent client. An accepted queue request stops fallback. Existing quick setups keep their Stremio fallback until the selection changes. Turn off quick setup to return to advanced priorities.

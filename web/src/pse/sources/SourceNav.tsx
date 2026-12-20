@@ -38,6 +38,8 @@ function NavItem({
 export type NavGroup = {
   fr: string;
   en: string;
+  /** Une phrase qui dit le rôle du groupe. */
+  hint?: readonly [fr: string, en: string];
   items: readonly (readonly [id: string, fr: string, en: string])[];
 };
 
@@ -73,6 +75,11 @@ export function SourceNav({
             <p aria-hidden="true" className="text-xs uppercase tracking-wide text-fg-muted">
               {L(group.fr, group.en)}
             </p>
+            {group.hint ? (
+              <p aria-hidden="true" className="text-xs text-fg-muted">
+                {L(group.hint[0], group.hint[1])}
+              </p>
+            ) : null}
             <div role="presentation" className="flex flex-wrap gap-2 lg:flex-col lg:gap-1.5">
               {group.items.map(([id, fr, en]) => (
                 <NavItem

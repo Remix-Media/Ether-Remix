@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { SourceOrder } from "./SourceOrder";
+import { QuickSources } from "./QuickSources";
 import { api } from "../lib/api";
 import type { EtherConfig } from "../lib/types";
 
@@ -35,8 +36,8 @@ describe("Limiter le recours aux débrideurs, voire préférer le téléchargeme
     fireEvent.change(screen.getByLabelText("Instance Seedstrem"), { target: { value: "seed" } });
     fireEvent.click(screen.getByRole("button", { name: "Monter BitTorrent — Seedstrem" }));
     fireEvent.click(screen.getByRole("button", { name: "Monter BitTorrent — Seedstrem" }));
-    expect(screen.getAllByText(/Non configurée .*réglages requis/)).toHaveLength(5);
-    expect(screen.getAllByRole("link", { name: "Paramètres" })).toHaveLength(6);
+    expect(screen.getAllByText(/Non configurée — manque/)).toHaveLength(5);
+    expect(screen.getAllByRole("link", { name: "Paramètres" })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls[0]?.[0].resolver?.sourceOrder).toEqual({
@@ -110,13 +111,13 @@ it("enregistre le profil de lecture sans ajouter de secours ou de mise en file i
   );
   // Les profils sont visibles avant que l’effet de SourceOrder applique les réglages.
   await screen.findByRole("button", { name: "Revenir au choix automatique" });
-  fireEvent.click(screen.getByRole("button", { name: "Liens puis Usenet" }));
+  fireEvent.click(screen.getByRole("button", { name: "Alkodiques, Usenet, torrents, BitTorrent" }));
   const queue = screen.getByLabelText(/Autoriser la mise en file/);
   expect(queue).not.toBeChecked();
   fireEvent.click(queue);
   fireEvent.click(screen.getByRole("button", { name: "Stremio uniquement" }));
   expect(screen.queryByLabelText(/Autoriser la mise en file/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Liens puis Usenet" }));
+  fireEvent.click(screen.getByRole("button", { name: "Alkodiques, Usenet, torrents, BitTorrent" }));
   fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(save.mock.calls.at(-1)?.[0].resolver?.sourceOrder?.quick).toMatchObject({
@@ -125,4 +126,32 @@ it("enregistre le profil de lecture sans ajouter de secours ou de mise en file i
     allowQueue: false,
     order: ["alko", "usenet", "debrid", "torrent", "seedstrem"],
   });
+});
+
+it("dit où chaque étape cherche, qui la lit et ce qui manque, avec le lien vers le bon onglet", () => {
+  const cfg = {
+    indexers: [{ id: "uwu", name: "uwu", kind: "stremio", enabled: true, priority: 1 }],
+    debrid: { providers: [{ id: "d", name: "Mon AllDebrid", kind: "alldebrid", enabled: true }] },
+    usenet: { providers: [] },
+  } as unknown as EtherConfig;
+  render(
+    <MemoryRouter>
+      <QuickSources
+        value={{ enabled: true, explicit: true, order: ["alko", "debrid", "addons"] }}
+        onChange={() => {}}
+        config={cfg}
+        values={{ PSE_SFR: "on", PSE_SFR_URL: "https://sfr.example", PSE_SFR_KEY: "x" }}
+      />
+    </MemoryRouter>,
+  );
+  // Noms par source : ni « StreamFusion Reborn — Alkodiques uniquement », ni « via débrideur » seul.
+  expect(screen.getByLabelText("Alkodiques")).toBeTruthy();
+  expect(screen.getByLabelText("Torrents (StreamFusion, indexeurs)")).toBeTruthy();
+  expect(screen.getByText("Cherche dans StreamFusion Reborn, lit via Mon AllDebrid")).toBeTruthy();
+  expect(screen.getByText("Flux de uwu")).toBeTruthy();
+  // Alkodiques désactivés : l’étape dit ce qui manque et renvoie à son onglet.
+  expect(screen.getByRole("link", { name: "les Alkodiques" })).toHaveAttribute(
+    "href",
+    "/remix/sources?source=alko",
+  );
 });

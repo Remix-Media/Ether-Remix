@@ -277,7 +277,7 @@ export const CATEGORIES = [
   ["stremio", "Stremio", "Stremio"],
   ["indexeurs", "Indexeurs", "Indexers"],
   ["usenet", "Fournisseurs Usenet", "Usenet providers"],
-  ["debrid", "Debrid", "Debrid"],
+  ["debrid", "Débrideurs", "Debrid"],
   ["torrent", "Clients BitTorrent", "BitTorrent clients"],
   ["xdcc", "XDCC", "XDCC"],
   ["amule", "aMule", "aMule"],

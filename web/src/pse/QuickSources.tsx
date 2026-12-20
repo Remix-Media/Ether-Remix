@@ -46,11 +46,14 @@ export function QuickSources({
   const rows = quickRows(value);
   const recipes = [
     {
-      label: L("Liens puis Usenet", "Links then Usenet"),
+      label: L(
+        "Alkodiques, Usenet, torrents, BitTorrent",
+        "Alkodiques, Usenet, torrents, BitTorrent",
+      ),
       steps: ["alko", "usenet", "debrid", "torrent", "seedstrem"],
     },
     { label: L("Sans débrideur", "No debrid"), steps: ["usenet", "torrent", "seedstrem"] },
-    { label: L("Débrideur uniquement", "Debrid only"), steps: ["alko", "debrid"] },
+    { label: L("Alkodiques puis torrents", "Alkodiques then torrents"), steps: ["alko", "debrid"] },
     { label: L("Stremio uniquement", "Stremio only"), steps: ["addons"] },
   ];
   const apply = (steps: string[]) =>
@@ -81,8 +84,8 @@ export function QuickSources({
   const indexers = (config.indexers ?? []).filter((ix) => ix.enabled);
   const addons = indexers.filter((ix) => ix.kind === "stremio");
   const labels: Record<string, string> = {
-    alko: L("StreamFusion Reborn — Alkodiques uniquement", "StreamFusion Reborn — Alkodiques only"),
-    debrid: L("Torrents via débrideur", "Torrents via debrid"),
+    alko: "Alkodiques",
+    debrid: L("Torrents (StreamFusion, indexeurs)", "Torrents (StreamFusion, indexers)"),
     addons: L("Addons Stremio", "Stremio addons"),
     usenet: "Usenet",
     torrent: L("BitTorrent — client distant Ether-Remix", "BitTorrent — Ether-Remix remote client"),
@@ -117,6 +120,108 @@ export function QuickSources({
     torrent: "torrent",
     seedstrem: "stremio",
   };
+  const providers = (config.debrid?.providers ?? []).filter(
+    (p) => p.enabled && p.kind !== "plugin:remix-torrent",
+  );
+  const accounts = providers.map((p) => p.name || p.kind).join(", ");
+  const alldebrid = providers.some((p) => p.kind === "alldebrid");
+  const torrentIndexers = indexers.filter(
+    (ix) => ix.kind !== "stremio" && ix.protocol === "torrent",
+  );
+  const alkoOn =
+    on("PSE_ALKO") || (on("PSE_SFR") && /^postgres(ql)?:/i.test(values.PSE_SFR_URL ?? ""));
+  /** Une ligne qui dit ce que fait l’étape : où elle cherche, qui la lit. */
+  const detail: Record<string, string> = {
+    alko: L(
+      `Fichiers vérifiés, lus via ${accounts || "votre débrideur"}`,
+      `Verified files, played through ${accounts || "your debrid"}`,
+    ),
+    debrid: L(
+      `Cherche dans ${
+        [
+          sfrApi && "StreamFusion Reborn",
+          torrentIndexers.length > 0 &&
+            `${torrentIndexers.length} indexeur${torrentIndexers.length > 1 ? "s" : ""} torrent`,
+        ]
+          .filter(Boolean)
+          .join(" et ") || "aucune source de torrents"
+      }, lit via ${accounts || "votre débrideur"}`,
+      `Searches ${
+        [
+          sfrApi && "StreamFusion Reborn",
+          torrentIndexers.length > 0 &&
+            `${torrentIndexers.length} torrent indexer${torrentIndexers.length > 1 ? "s" : ""}`,
+        ]
+          .filter(Boolean)
+          .join(" and ") || "no torrent source"
+      }, plays through ${accounts || "your debrid"}`,
+    ),
+    addons: L(
+      `Flux de ${
+        addons
+          .filter((ix) => ix.id !== value.seedstremId)
+          .map((ix) => ix.name)
+          .join(", ") || "aucun addon activé"
+      }`,
+      `Streams from ${
+        addons
+          .filter((ix) => ix.id !== value.seedstremId)
+          .map((ix) => ix.name)
+          .join(", ") || "no enabled add-on"
+      }`,
+    ),
+    usenet: L(
+      "Indexeurs Usenet, lus via votre fournisseur",
+      "Usenet indexers, played through your provider",
+    ),
+    torrent: L(
+      "Torrents lus par le client BitTorrent d’Ether-Remix",
+      "Torrents played by the Ether-Remix BitTorrent client",
+    ),
+    seedstrem: L(
+      "Flux Seedstrem de votre addon Stremio",
+      "Seedstrem streams from your Stremio add-on",
+    ),
+  };
+  /** Ce qui manque à une étape, chacun avec l’onglet où le régler. */
+  const missing = (id: string): [string, string][] =>
+    (
+      [
+        id === "alko" && !alkoOn && [L("les Alkodiques", "Alkodiques"), "alko"],
+        id === "alko" && !alldebrid && [L("un compte AllDebrid", "an AllDebrid account"), "debrid"],
+        id === "debrid" &&
+          !providers.length && [L("un compte débrideur", "a debrid account"), "debrid"],
+        id === "debrid" &&
+          !(sfrApi || torrentIndexers.length) && [
+            L(
+              "StreamFusion Reborn ou un indexeur torrent",
+              "StreamFusion Reborn or a torrent indexer",
+            ),
+            "sfr",
+          ],
+        id === "addons" &&
+          !ready.addons && [L("un addon Stremio activé", "an enabled Stremio add-on"), "stremio"],
+        id === "usenet" &&
+          !config.usenet?.providers?.some((p) => p.enabled) && [
+            L("un fournisseur Usenet", "a Usenet provider"),
+            "usenet",
+          ],
+        id === "usenet" &&
+          !indexers.some((ix) => ix.kind !== "stremio" && ix.protocol !== "torrent") && [
+            L("un indexeur Usenet", "a Usenet indexer"),
+            "indexeurs",
+          ],
+        id === "torrent" &&
+          !(on("PSE_TORRENT") && values.PSE_TORRENT_URL) && [
+            L("un client BitTorrent", "a BitTorrent client"),
+            "torrent",
+          ],
+        id === "torrent" &&
+          !torrentIndexers.length && [L("un indexeur torrent", "a torrent indexer"), "indexeurs"],
+        id === "seedstrem" &&
+          !ready.seedstrem && [L("une instance Seedstrem", "a Seedstrem instance"), "stremio"],
+      ] as (false | [string, string])[]
+    ).filter((m): m is [string, string] => !!m);
   return (
     <section className="space-y-3 rounded border border-border p-3">
       <h3 className="font-medium">
@@ -235,17 +340,35 @@ export function QuickSources({
                     ↓
                   </Button>
                 </div>
+                <p className="text-sm text-fg-muted">{detail[id]}</p>
                 <p className="text-sm text-fg-muted">
-                  {ready[id]
-                    ? L("Configurée", "Configured")
-                    : L(
-                        "Non configurée — réglages requis",
-                        "Not configured — settings required",
-                      )}{" "}
-                  ·{" "}
-                  <Link className="underline" to={`/remix/sources?source=${links[id]}`}>
-                    {L("Paramètres", "Settings")}
-                  </Link>
+                  {ready[id] ? (
+                    <>
+                      {L("Configurée", "Configured")} ·{" "}
+                      <Link className="underline" to={`/remix/sources?source=${links[id]}`}>
+                        {L("Paramètres", "Settings")}
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      {L("Non configurée — manque ", "Not configured — missing ")}
+                      {missing(id).map(([text, tab], i) => (
+                        <span key={tab + text}>
+                          {i ? " · " : ""}
+                          <Link className="underline" to={`/remix/sources?source=${tab}`}>
+                            {text}
+                          </Link>
+                        </span>
+                      ))}
+                      {missing(id).length ? (
+                        ""
+                      ) : (
+                        <Link className="underline" to={`/remix/sources?source=${links[id]}`}>
+                          {L("les réglages", "settings")}
+                        </Link>
+                      )}
+                    </>
+                  )}
                 </p>
                 {id === "seedstrem" && (
                   <label className="text-sm">
