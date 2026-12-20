@@ -45,6 +45,8 @@ La [version 0.4.1 d’Ether](release-notes/v0.4.1.md) ajoute les limites de visi
 
 Les bibliothèques à thème n’ouvrent que les titres de leur type et gardent leur onglet Collections réduit à leurs rangées.
 
+Les grandes bibliothèques Plex s’ouvrent plus vite lorsque des épisodes locaux sont associés à des séries. Dès le démarrage, Remix tient compte des droits de chaque spectateur pour les pages et les totaux en cache. Aucun réglage supplémentaire n’est nécessaire.
+
 Les cartes de collection respectent les dossiers locaux privés et les droits de bibliothèque se relisent à jour après une révocation.
 
 Remix filtre les titres pour ne garder que ceux en français et lisibles avant d’appliquer la rotation et la limite de la collection. Une rangée limitée à quatre titres en affiche deux si seuls deux titres remplissent ces critères.

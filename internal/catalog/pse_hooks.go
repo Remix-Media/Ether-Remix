@@ -105,7 +105,12 @@ func localMediaWhere(viewer int64) string {
 	return fmt.Sprintf("(t.key<%d OR t.key>=%d OR %s)", core.LocalKey(localmedia.VideoBase), core.LocalKey(localmedia.VideoBase+localmedia.Span), localmedia.KnownSQL("t.key", viewer))
 }
 func (c *Catalog) loadLocalMedia(ctx context.Context) {
-	var n int
-	_ = c.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM catalog_titles WHERE key>=? AND key<?", core.LocalKey(localmedia.VideoBase), core.LocalKey(localmedia.VideoBase+localmedia.Span)).Scan(&n)
-	c.localMedia.Store(n > 0)
+	// Les vidéos associées à des clés TMDB n’ont pas forcément de clé
+	// locale. Leurs exceptions PSE dépendent aussi du spectateur dès le
+	// démarrage, avant le premier scan. En cas d’erreur, isoler les caches.
+	var present bool
+	err := c.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM catalog_titles WHERE key>=? AND key<?)
+		OR EXISTS (SELECT 1 FROM pse_local_files WHERE kind='video')`,
+		core.LocalKey(localmedia.VideoBase), core.LocalKey(localmedia.VideoBase+localmedia.Span)).Scan(&present)
+	c.localMedia.Store(err != nil || present)
 }

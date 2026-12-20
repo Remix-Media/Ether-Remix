@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix - 2026-12-20
+
+- Les grandes bibliothèques Plex s’ouvrent plus vite lorsque des épisodes locaux sont associés à des séries. Dès le démarrage, Remix tient compte des droits de chaque spectateur pour les pages et les totaux en cache. Aucun réglage supplémentaire n’est nécessaire.
+
 ## Ether-Remix — 2026-12-19
 
 - La recherche de la console retrouve les rubriques Remix en français et en anglais, avec ou sans accents. Tapez "AIOSources" pour accéder aux indexeurs ou "Réparer" pour ouvrir les serveurs Plex. La fiche précise pourquoi le compte propriétaire est exclu et quand enregistrer l’association.

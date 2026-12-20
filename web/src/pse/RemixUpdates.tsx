@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-19-remix-search",
+    id: "2026-12-20-plex-local-episodes",
     version: "current",
+    date: "2026-12-20",
+    title: ["Ouverture des bibliothèques Plex", "Opening Plex libraries"],
+    items: [
+      [
+        "Les grandes bibliothèques Plex s’ouvrent plus vite lorsque des épisodes locaux sont associés à des séries. Dès le démarrage, Remix tient compte des droits de chaque spectateur pour les pages et les totaux en cache. Aucun réglage supplémentaire n’est nécessaire.",
+        "Large Plex libraries open faster when local episodes are linked to shows. Remix respects viewer permissions for cached pages and totals from startup. No configuration changes are needed.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-19-remix-search",
+    version: "0.2.37-remix.245.1",
     date: "2026-12-19",
     title: [
       "Retrouver les fonctions de Remix dans la recherche",
