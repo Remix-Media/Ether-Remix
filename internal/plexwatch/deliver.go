@@ -119,7 +119,7 @@ func (s *Service) deliverClaim(ctx context.Context, row state.SyncRow, attempt s
 	if row.Key.Kind() != core.KindMovie && row.Key.Kind() != core.KindEpisode {
 		return s.state.DeadSync(ctx, row.Seq, attempt, "guid_kind")
 	}
-	guid, gerr := s.lookupGUID(ctx, row.Key)
+	guid, gerr := s.lookupGUID(plexguid.WithWatchSync(ctx), row.Key)
 	if gerr != nil {
 		if errors.Is(gerr, plexguid.ErrAmbiguous) || errors.Is(gerr, errGUIDKind) {
 			return s.state.DeadSync(ctx, row.Seq, attempt, "ambiguous_guid")
@@ -127,7 +127,11 @@ func (s *Service) deliverClaim(ctx context.Context, row state.SyncRow, attempt s
 		if row.Attempts+1 >= missingGUIDLimit {
 			return s.state.DeadSync(ctx, row.Seq, attempt, "missing_guid")
 		}
-		return s.state.DeferSync(ctx, row.Seq, attempt, s.now().Add(backoff(row.Attempts)), "missing_guid")
+		delay := backoff(row.Attempts)
+		if errors.Is(gerr, core.ErrNotFound) {
+			delay = max(delay, plexguid.WatchSyncMissTTL)
+		}
+		return s.state.DeferSync(ctx, row.Seq, attempt, s.now().Add(delay), "missing_guid")
 	}
 	w := wish{hexKey: guidHex(guid)}
 	switch row.Kind {
@@ -173,13 +177,17 @@ func (s *Service) deliverClaim(ctx context.Context, row state.SyncRow, attempt s
 	// never unwatch a title Plex has as watched. A removal is always read
 	// first too: it needs to know whether Plex already has the position.
 	var neverSent int
-	if err := s.db.QueryRowContext(ctx, `SELECT never_sent FROM state_sync_journal WHERE seq=?`, row.Seq).Scan(&neverSent); err != nil {
+	var lastError string
+	if err := s.db.QueryRowContext(ctx, `SELECT never_sent, last_error FROM state_sync_journal WHERE seq=?`, row.Seq).Scan(&neverSent, &lastError); err != nil {
 		return err
 	}
 	clearing := w.offset && w.offsetMS == 0
 	// position is whether a removal must first send Ether's position.
 	position := w.remove && w.offsetMS > 0 && w.durationMS > 0
-	if neverSent == 0 || clearing || w.remove {
+	// A delayed position can predate newer playback on Plex even on its
+	// first write. Retry resets attempts but preserves the last error.
+	delayedPosition := w.offset && (row.Attempts > 0 || lastError != "" || s.now().Sub(row.At) >= time.Minute)
+	if neverSent == 0 || clearing || w.remove || delayedPosition {
 		states, err := s.client.userStates(ctx, acct.token, []string{w.hexKey})
 		if err != nil {
 			return s.sendFailed(ctx, row, attempt, acct, err, false)

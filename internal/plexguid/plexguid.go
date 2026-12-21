@@ -648,11 +648,25 @@ func (s *Service) CachedMany(ctx context.Context, keys []core.RatingKey) map[cor
 	return out
 }
 
+// WatchSyncMissTTL keeps a failed lookup shorter than the delivery retry
+// window, including misses on an episode's parent season or show.
+const WatchSyncMissTTL = 15 * time.Minute
+
+type watchSyncKey struct{}
+
+// WithWatchSync scopes the shorter negative cache to outgoing watch changes.
+func WithWatchSync(ctx context.Context) context.Context {
+	return context.WithValue(ctx, watchSyncKey{}, true)
+}
+
 func (s *Service) freshCached(ctx context.Context, k core.RatingKey) (string, bool) {
 	var cached string
 	var at int64
 	var hasIdentity, staleCredits bool
 	if e := s.db.QueryRowContext(ctx, `SELECT m.guid,m.checked_at, `+identityExists+`, `+staleCreditsRule+` FROM plexguid_mappings m WHERE m.rating_key=? AND (m.guid='' OR (`+identityVerified+` AND NOT `+childGUIDCollision+`)) AND (`+verifiedKeyKind+` NOT IN (3,4) OR m.guid='' OR EXISTS (SELECT 1 FROM plexguid_parentage p WHERE p.rating_key=m.rating_key))`, int64(k)).Scan(&cached, &at, &hasIdentity, &staleCredits); e == nil && time.Since(time.Unix(at, 0)) < recheckInterval {
+		if cached == "" && ctx.Value(watchSyncKey{}) == true && time.Since(time.Unix(at, 0)) >= WatchSyncMissTTL {
+			return "", false
+		}
 		// An unproven row on a namesake title is not fresh: it is withheld
 		// until re-verified, which either proves the guid or drops it.
 		if cached != "" && (!hasIdentity || staleCredits) {
@@ -1134,16 +1148,17 @@ func conflictingTMDB(item providerItem, tmdbID string) bool {
 // localIdentity is what Ether knows about a local title, read once per
 // resolution so verification can compare identity rather than title text.
 type localIdentity struct {
-	title     string
-	year      int
-	imdb      string
-	directors []string // catalogue directors, TMDB order
-	cast      []string // top-billed cast, TMDB billing order
+	originalTitle, englishTitle string
+	title                       string
+	year                        int
+	imdb                        string
+	directors                   []string // catalogue directors, TMDB order
+	cast                        []string // top-billed cast, TMDB billing order
 }
 
 func (s *Service) localIdentity(ctx context.Context, k core.RatingKey) localIdentity {
 	var li localIdentity
-	_ = s.db.QueryRowContext(ctx, `SELECT title, year, imdb FROM catalog_titles WHERE key=?`, int64(k)).Scan(&li.title, &li.year, &li.imdb)
+	_ = s.db.QueryRowContext(ctx, `SELECT title, year, imdb, original_title, english_title FROM catalog_titles WHERE key=?`, int64(k)).Scan(&li.title, &li.year, &li.imdb, &li.originalTitle, &li.englishTitle)
 	li.directors = s.localCreditNames(ctx, k, "director", 0)
 	li.cast = s.localCreditNames(ctx, k, "cast", topBilledCast)
 	return li
@@ -1243,7 +1258,9 @@ func (s *Service) verifyItemsWithProof(ctx context.Context, k core.RatingKey, ki
 		if !hasExternalID(item, tmdbID) && (localTitle == "" || item.Title == "") {
 			continue
 		}
-		if titleWanted && localTitle != "" && item.Title != "" && !titlesAgree(localTitle, item.Title) {
+		if titleWanted && localTitle != "" && item.Title != "" && !titlesAgree(localTitle, item.Title) &&
+			(li.originalTitle == "" || !titlesAgree(li.originalTitle, item.Title)) &&
+			(li.englishTitle == "" || !titlesAgree(li.englishTitle, item.Title)) {
 			continue
 		}
 		// A merged Plex record can carry the right TMDB id, title and year

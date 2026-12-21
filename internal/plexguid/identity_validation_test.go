@@ -263,3 +263,36 @@ func TestLegacyRowWithheldUntilRepairDropsWrongOne(t *testing.T) {
 		t.Fatalf("right legacy row not granted identity record: n=%d err=%v", n, err)
 	}
 }
+
+func TestLocalizedShowStillRequiresCanonicalProof(t *testing.T) {
+	ctx := context.Background()
+	db := store.OpenTest(t)
+	defer db.Close()
+	key := core.ShowKey(48866)
+	seedCatalogTitle(t, db, key, "show", "Les 100", 2014)
+	if _, err := db.Exec("UPDATE catalog_titles SET original_title='The 100' WHERE key=?", int64(key)); err != nil {
+		t.Fatal(err)
+	}
+	s := New(db, Options{})
+	defer s.Close()
+	li := s.localIdentity(ctx, key)
+	const guid = "plex://show/602e5e2294f08e002d003344"
+	for _, tc := range []struct {
+		title, id string
+		year      int
+		want      bool
+	}{
+		{"The 100", "tmdb://48866", 2014, true},
+		{"The 100", "tmdb://48867", 2014, false},
+		{"The 100", "tmdb://48866", 2000, false},
+		{"The 100 Days", "tmdb://48866", 2014, false},
+	} {
+		item := providerItem{Type: "show", GUID: guid, Title: tc.title, Year: tc.year}
+		item.IDs = append(item.IDs, struct {
+			ID string `json:"id"`
+		}{tc.id})
+		if got := s.verifyItems(ctx, key, "show", guid, []providerItem{item}, li); (got.GUID == guid) != tc.want {
+			t.Errorf("%+v: got %q", tc, got.GUID)
+		}
+	}
+}
