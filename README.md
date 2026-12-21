@@ -45,6 +45,8 @@ La [version 0.4.1 d’Ether](release-notes/v0.4.1.md) ajoute les limites de visi
 
 Les bibliothèques à thème n’ouvrent que les titres de leur type et gardent leur onglet Collections réduit à leurs rangées.
 
+Avec une grande bibliothèque musicale locale, l’ouverture des films et séries pouvait dépasser le délai de 15 secondes sur SQLite. Remix recherche désormais les vidéos dans un index dédié. La mise à jour est automatique. Gardez vos dossiers et vos fichiers en place.
+
 Sur SQLite, le filtre du catalogue en français vérifie plus vite les langues des releases. Le premier démarrage après la mise à jour peut prendre plus de temps pendant la reconstruction de l’index. Aucune réindexation des sources n’est nécessaire.
 
 Les grandes bibliothèques Plex s’ouvrent plus vite lorsque des épisodes locaux sont associés à des séries. Dès le démarrage, Remix tient compte des droits de chaque spectateur pour les pages et les totaux en cache. Aucun réglage supplémentaire n’est nécessaire.

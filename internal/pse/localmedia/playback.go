@@ -24,7 +24,7 @@ func KnownSQL(col string, viewer ...int64) string {
 	if len(viewer) > 0 {
 		acl = " AND " + mediaaccess.Predicate("'local:'||lr.id", viewer[0])
 	}
-	// Deux recherches sur pse_local_files_key. Décoder chaque lf.title_key
+	// Deux recherches indexées par clé. Décoder chaque lf.title_key
 	// obligeait SQLite à reparcourir les épisodes pour chaque titre candidat.
 	exists := func(match string) string {
 		return "EXISTS (SELECT 1 FROM pse_local_files lf WHERE lf.kind='video' AND " + match +
