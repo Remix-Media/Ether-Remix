@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-21-plex-localized-guid",
+    id: "2026-12-21-plex-address-recovery",
     version: "current",
+    date: "2026-12-21",
+    title: ["Récupération automatique de l'adresse Plex", "Automatic Plex address recovery"],
+    items: [
+      [
+        "Si l'adresse enregistrée d'un Plex Media Server ne répond plus, Remix récupère automatiquement une autre adresse HTTPS publiée par Plex.tv pour le même serveur, la vérifie avec le jeton propriétaire et reprend la synchronisation. Aucune action requise tant qu'une adresse publiée reste accessible.",
+        "If a saved Plex Media Server address stops responding, Remix automatically gets another HTTPS address published by Plex.tv for the same server, verifies it with the owner token, and resumes synchronization. No action is needed while a published address remains reachable.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-21-plex-localized-guid",
+    version: "0.2.37-remix.253.1",
     date: "2026-12-21",
     title: ["Visionnages Plex.tv et titres traduits", "Plex.tv watch history and translated titles"],
     items: [
