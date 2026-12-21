@@ -26,18 +26,6 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-21-unified-libraries-workspace",
-    version: "current",
-    date: "2026-12-21",
-    title: ["Un espace commun pour les bibliothèques", "One workspace for all libraries"],
-    items: [
-      [
-        "Bibliothèques rassemble maintenant les bibliothèques Ether, qui filtrent les sources, et les bibliothèques Remix, qui associent des collections aux applications publiées. Les réglages restent séparés pour conserver leurs fonctions respectives. Contenus > Toutes les bibliothèques ouvre ce nouvel espace.",
-        "Libraries now brings together Ether libraries, which filter sources, and Remix libraries, which associate collections with published apps. Their settings remain separate so each keeps its purpose. Content > All libraries opens this workspace.",
-      ],
-    ],
-  },
-  {
     id: "2026-12-21-french-filter-multi-quebec",
     version: "current",
     date: "2026-12-21",
@@ -46,6 +34,18 @@ export const REMIX_UPDATES = [
       [
         "Avec le filtre du catalogue en français, une release MULTi québécoise (MULTi.VFQ, MULTi.CA) ne fait plus passer un film quand seule la VFF est choisie. Elle compte toujours si la VFQ est cochée. Aucune action requise.",
         "With the French catalogue filter, a Quebec MULTi release (MULTi.VFQ, MULTi.CA) no longer lets a movie through when only VFF is selected. It still counts when VFQ is selected. No action required.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-21-unified-libraries-workspace",
+    version: "0.2.37-remix.256.1",
+    date: "2026-12-21",
+    title: ["Un espace commun pour les bibliothèques", "One workspace for all libraries"],
+    items: [
+      [
+        "Bibliothèques rassemble maintenant les bibliothèques Ether, qui filtrent les sources, et les bibliothèques Remix, qui associent des collections aux applications publiées. Les réglages restent séparés pour conserver leurs fonctions respectives. Contenus > Toutes les bibliothèques ouvre ce nouvel espace.",
+        "Libraries now brings together Ether libraries, which filter sources, and Remix libraries, which associate collections with published apps. Their settings remain separate so each keeps its purpose. Content > All libraries opens this workspace.",
       ],
     ],
   },
