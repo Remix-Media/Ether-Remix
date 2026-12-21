@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -360,6 +361,15 @@ func TestPrepareSearchPublishesLocalAndTailIndexes(t *testing.T) {
 	}
 	if c.searchIx.ix.Load() == nil || !c.TailStatus().Ready {
 		t.Fatal("search indexes were not published before startup returned")
+	}
+}
+
+func TestSearchRecordsUsesCollectionIndexForFranchises(t *testing.T) {
+	c := newChunkTestCatalog(t)
+	ctx := t.Context()
+	plan := explainPlanLines(t, ctx, c, c.searchRecordsQuery("1=1"))
+	if store.DialectOf(c.db) == store.SQLite && !strings.Contains(plan, "catalog_titles_collection") {
+		t.Fatalf("franchise lookup did not use catalog_titles_collection:\n%s", plan)
 	}
 }
 

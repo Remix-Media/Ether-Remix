@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-21-plex-address-recovery",
+    id: "2026-12-21-search-index-startup",
     version: "current",
+    date: "2026-12-21",
+    title: ["Démarrage fiable de la recherche", "Reliable search startup"],
+    items: [
+      [
+        "Sur SQLite, le démarrage ne dépend plus des statistiques parfois périmées de l'index des collections pour construire l'index de recherche des titres. Les grandes bases ne restent plus bloquées cinq minutes sur la préparation de la recherche.",
+        "On SQLite, startup no longer depends on occasionally stale collection-index statistics to build the title search index. Large databases no longer remain blocked for five minutes while search is prepared.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-21-plex-address-recovery",
+    version: "0.2.37-remix.253.1",
     date: "2026-12-21",
     title: ["Récupération automatique de l'adresse Plex", "Automatic Plex address recovery"],
     items: [
