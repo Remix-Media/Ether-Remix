@@ -2,6 +2,8 @@
 
 ## Ether-Remix - 2026-12-21
 
+- Pour les résultats StreamFusion Reborn lus depuis PostgreSQL, les entrées non expirées de `debrid_cache` indiquent désormais les débrideurs susceptibles d'avoir déjà le fichier. Cet état reste un indice : le fournisseur configuré vérifie toujours la lecture avant de servir le fichier.
+
 - Sur SQLite, le démarrage ne dépend plus des statistiques parfois périmées de l'index des collections pour construire l'index de recherche des titres. Les grandes bases ne restent plus bloquées cinq minutes sur la préparation de la recherche.
 
 - Si l'adresse enregistrée d'un Plex Media Server ne répond plus, Remix récupère automatiquement une autre adresse HTTPS publiée par Plex.tv pour le même serveur, la vérifie avec le jeton propriétaire et reprend la synchronisation. Aucune action requise tant qu'une adresse publiée reste accessible.

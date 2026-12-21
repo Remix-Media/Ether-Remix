@@ -27,6 +27,18 @@ func TestSFRCandidatesEpisodeAndPacks(t *testing.T) {
 		}
 	}
 }
+
+func TestSFRCandidatesKeepDebridCacheAsHint(t *testing.T) {
+	got := sfrCandidates([]sfrRow{{
+		Hash:   strings.Repeat("a", 40),
+		Name:   "Film.2020.FRENCH.1080p",
+		Cached: []string{"realdebrid"},
+	}}, core.SearchRequest{Type: core.TypeMovie})
+	if len(got) != 1 || len(got[0].DebridCached) != 1 || got[0].DebridCached[0] != "realdebrid" {
+		t.Fatalf("debrid cache hint was not propagated: %+v", got)
+	}
+}
+
 func TestSFRCacheProofExpires(t *testing.T) {
 	e := newFreshEnv(t)
 	key := core.MovieKey(42)

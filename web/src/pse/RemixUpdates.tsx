@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-21-search-index-startup",
+    id: "2026-12-21-sfr-debrid-cache-hint",
     version: "current",
+    date: "2026-12-21",
+    title: ["Indice de cache StreamFusion pour la lecture", "StreamFusion cache hint for playback"],
+    items: [
+      [
+        "Les résultats StreamFusion Reborn lus depuis PostgreSQL indiquent maintenant les débrideurs susceptibles d'avoir déjà le fichier grâce aux entrées non expirées de debrid_cache. Cet état aide à choisir une release à qualité égale, mais le fournisseur vérifie toujours la lecture avant de servir le fichier.",
+        "StreamFusion Reborn results read from PostgreSQL now show which debrid providers may already have the file, using non-expired debrid_cache entries. This helps choose a release at equal quality, while the provider still verifies playback before serving the file.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-21-search-index-startup",
+    version: "0.2.37-remix.254.1",
     date: "2026-12-21",
     title: ["Démarrage fiable de la recherche", "Reliable search startup"],
     items: [
