@@ -157,8 +157,18 @@ func (s Settings) SQL(keyCol, typeCol string, kind core.MediaType, nowTS int64, 
 	}
 	if len(s.Releases) > 0 {
 		var likes []string
+		quebec := false
 		for _, l := range s.Releases {
-			likes = append(likes, "(','||fr.languages||',') LIKE ?")
+			quebec = quebec || l == "vfq"
+		}
+		for _, l := range s.Releases {
+			if l == "multi" && !quebec {
+				// Une release MULTi québécoise (MULTi.VFQ, MULTi.CA) ne
+				// compte pas quand la VFQ n'est pas choisie.
+				likes = append(likes, "((','||fr.languages||',') LIKE ? AND (','||fr.languages||',') NOT LIKE '%,vfq,%' AND ' '||UPPER(fr.name)||' ' NOT GLOB '*[^A-Z0-9]MULTI[^A-Z0-9]CA[^A-Z0-9]*')")
+			} else {
+				likes = append(likes, "(','||fr.languages||',') LIKE ?")
+			}
 			args = append(args, "%,"+l+",%")
 		}
 		ors = append(ors, "EXISTS (SELECT 1 FROM pse_releases fr WHERE fr.title_key="+keyCol+" AND ("+strings.Join(likes, " OR ")+"))")
