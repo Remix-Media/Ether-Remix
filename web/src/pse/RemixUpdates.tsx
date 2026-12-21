@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-21-sfr-debrid-cache-hint",
+    id: "2026-12-21-unified-libraries-workspace",
     version: "current",
+    date: "2026-12-21",
+    title: ["Un espace commun pour les bibliothèques", "One workspace for all libraries"],
+    items: [
+      [
+        "Bibliothèques rassemble maintenant les bibliothèques Ether, qui filtrent les sources, et les bibliothèques Remix, qui associent des collections aux applications publiées. Les réglages restent séparés pour conserver leurs fonctions respectives. Contenus > Toutes les bibliothèques ouvre ce nouvel espace.",
+        "Libraries now brings together Ether libraries, which filter sources, and Remix libraries, which associate collections with published apps. Their settings remain separate so each keeps its purpose. Content > All libraries opens this workspace.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-21-sfr-debrid-cache-hint",
+    version: "0.2.37-remix.255.1",
     date: "2026-12-21",
     title: ["Indice de cache StreamFusion pour la lecture", "StreamFusion cache hint for playback"],
     items: [
@@ -65,7 +77,10 @@ export const REMIX_UPDATES = [
     id: "2026-12-21-plex-localized-guid",
     version: "0.2.37-remix.253.1",
     date: "2026-12-21",
-    title: ["Visionnages Plex.tv et titres traduits", "Plex.tv watch history and translated titles"],
+    title: [
+      "Visionnages Plex.tv et titres traduits",
+      "Plex.tv watch history and translated titles",
+    ],
     items: [
       [
         "Pour synchroniser les visionnages avec Plex.tv, Remix vérifie aussi le titre original et le titre anglais. Si le GUID manque, Remix attend au moins 15 minutes avant la prochaine recherche automatique. Dans Comptes connectés, cliquez sur Réessayer pour relancer les échecs sans réimporter l’historique.",
