@@ -119,7 +119,7 @@ func (s *Service) deliverClaim(ctx context.Context, row state.SyncRow, attempt s
 	if row.Key.Kind() != core.KindMovie && row.Key.Kind() != core.KindEpisode {
 		return s.state.DeadSync(ctx, row.Seq, attempt, "guid_kind")
 	}
-	guid, gerr := s.lookupGUID(ctx, row.Key)
+	guid, gerr := s.lookupGUID(plexguid.WithWatchSync(ctx), row.Key)
 	if gerr != nil {
 		if errors.Is(gerr, plexguid.ErrAmbiguous) || errors.Is(gerr, errGUIDKind) {
 			return s.state.DeadSync(ctx, row.Seq, attempt, "ambiguous_guid")
@@ -127,7 +127,11 @@ func (s *Service) deliverClaim(ctx context.Context, row state.SyncRow, attempt s
 		if row.Attempts+1 >= missingGUIDLimit {
 			return s.state.DeadSync(ctx, row.Seq, attempt, "missing_guid")
 		}
-		return s.state.DeferSync(ctx, row.Seq, attempt, s.now().Add(backoff(row.Attempts)), "missing_guid")
+		delay := backoff(row.Attempts)
+		if errors.Is(gerr, core.ErrNotFound) {
+			delay = max(delay, plexguid.WatchSyncMissTTL)
+		}
+		return s.state.DeferSync(ctx, row.Seq, attempt, s.now().Add(delay), "missing_guid")
 	}
 	w := wish{hexKey: guidHex(guid)}
 	switch row.Kind {

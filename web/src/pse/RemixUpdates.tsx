@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-21-local-video-index",
+    id: "2026-12-21-plex-localized-guid",
     version: "current",
+    date: "2026-12-21",
+    title: ["Visionnages Plex.tv et titres traduits", "Plex.tv watch history and translated titles"],
+    items: [
+      [
+        "Pour synchroniser les visionnages avec Plex.tv, Remix vérifie aussi le titre original et le titre anglais. Si le GUID manque, Remix attend au moins 15 minutes avant la prochaine recherche automatique. Dans Comptes connectés, cliquez sur Réessayer pour relancer les échecs sans réimporter l’historique.",
+        "When syncing watch history with Plex.tv, Remix also checks the original and English titles. If the GUID is missing, Remix waits at least 15 minutes before the next automatic lookup. In Connected accounts, click Retry to resend failed changes without importing your history again.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-21-local-video-index",
+    version: "0.2.37-remix.252.1",
     date: "2026-12-21",
     title: ["Films et séries avec musique locale", "Movies and shows with local music"],
     items: [
