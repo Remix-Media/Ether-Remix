@@ -24,6 +24,31 @@ describe("Libraries workspace", () => {
     expect(screen.queryByText(/Titles from:/)).not.toBeInTheDocument();
   });
 
+  it("keeps Ether and Remix libraries in one workspace", async () => {
+    renderAppWith("/libraries?view=remix", (method, path) => {
+      if (method !== "GET") return undefined;
+      if (path === "/pse/owned/viewers") return [];
+      if (path === "/pse/themes/") {
+        return {
+          libraries: [
+            { id: 1, name: "Remix collections", type: "movie", collections: [], position: 0 },
+          ],
+          collections: [],
+          presets: [],
+          max: 99,
+        };
+      }
+      return undefined;
+    });
+    expect(await screen.findByDisplayValue("Remix collections")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Remix libraries" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Ether libraries" }));
+    expect(await screen.findByRole("region", { name: "Books" })).toBeInTheDocument();
+  });
+
   it("publishes a library to its named adapter and saves adapter visibility", async () => {
     const { fake } = renderApp("/libraries");
     const card = await screen.findByRole("region", { name: "Music" });

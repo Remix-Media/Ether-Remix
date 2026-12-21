@@ -2,6 +2,8 @@
 
 ## Ether-Remix - 2026-12-21
 
+- Les bibliothèques Ether et les bibliothèques Remix se gèrent désormais depuis l'espace Bibliothèques commun. Ether conserve ses filtres de sources et Remix ses associations de collections aux bibliothèques publiées ; Contenus > Toutes les bibliothèques ouvre directement cet espace.
+
 - Pour les résultats StreamFusion Reborn lus depuis PostgreSQL, les entrées non expirées de `debrid_cache` indiquent désormais les débrideurs susceptibles d'avoir déjà le fichier. Cet état reste un indice : le fournisseur configuré vérifie toujours la lecture avant de servir le fichier.
 
 - Sur SQLite, le démarrage ne dépend plus des statistiques parfois périmées de l'index des collections pour construire l'index de recherche des titres. Les grandes bases ne restent plus bloquées cinq minutes sur la préparation de la recherche.
