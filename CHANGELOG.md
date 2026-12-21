@@ -2,6 +2,8 @@
 
 ## Ether-Remix - 2026-12-21
 
+- Les badges dessinés sur les affiches suivent la langue du catalogue : avec le français, « NEW SEASON » devient « NOUVELLE SAISON », « NEW EPISODE » « NOUVEL ÉPISODE », « NEW RELEASE » « NOUVEAUTÉ », « LEAVING ROW » « QUITTE LA RANGÉE » et « PLAYED » « VU ». Les autres langues gardent l’anglais. Aucune action requise.
+
 - Les bibliothèques Ether et les bibliothèques Remix se gèrent désormais depuis l'espace Bibliothèques commun. Ether conserve ses filtres de sources et Remix ses associations de collections aux bibliothèques publiées ; Contenus > Toutes les bibliothèques ouvre directement cet espace.
 
 - Pour les résultats StreamFusion Reborn lus depuis PostgreSQL, les entrées non expirées de `debrid_cache` indiquent désormais les débrideurs susceptibles d'avoir déjà le fichier. Cet état reste un indice : le fournisseur configuré vérifie toujours la lecture avant de servir le fichier.

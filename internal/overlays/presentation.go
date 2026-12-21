@@ -62,7 +62,12 @@ func (s *Service) presentation(ctx context.Context, u *core.User, t *core.Title,
 	if cfg.Enabled && len(sets) > 0 {
 		pluginLabels = s.pluginBadgeLabelsForTitle(ctx, t, cfg, sets)
 	}
-	return posterPlan(t, cfg, s.o.Now(), f, scores, sets, pluginLabels)
+	plan := posterPlan(t, cfg, s.o.Now(), f, scores, sets, pluginLabels)
+	// PSE-HOOK: badges d’affiche en français — voir docs/pse/FORK.fr.md
+	if s.o.Language != nil {
+		plan = localizePlan(plan, s.o.Language())
+	}
+	return plan
 }
 
 func posterPlan(t *core.Title, cfg Settings, now time.Time, f Facts, scores []ratings.Badge, pluginSets []PluginBadgeSet, pluginLabels map[string][]string) Presentation {

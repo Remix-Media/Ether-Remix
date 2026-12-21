@@ -121,6 +121,10 @@ type Options struct {
 	Now               func() time.Time
 	Variants          func(context.Context, *core.Title, string) (Artwork, error)
 	PluginBadges      func(context.Context) []PluginBadgeSet
+	// PSE-HOOK: badges d’affiche en français — voir docs/pse/FORK.fr.md
+	// Language is the server's catalogue language (e.g. "fr-FR"); poster
+	// status words follow it. Nil or an unknown language keeps English.
+	Language func() string
 }
 type Service struct {
 	db         *sql.DB

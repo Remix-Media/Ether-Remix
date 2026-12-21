@@ -34,6 +34,7 @@ Les fichiers d'Ether ne sont modifiés que pour des **points d'accroche** : quel
 | --- | --- |
 | `internal/animemap/animemap.go`, `internal/app/build_sources.go`, `internal/resolver/resolver.go` | Correspondances explicites Anime-Lists facultatives (`pse_episodes.go`), branchement du service et épisode initial ; aucun changement d’identité canonique. |
 | `internal/notify/notify.go` (`deliver`) | notifications FR (`internal/notify/pse_localize.go`) |
+| `internal/overlays/overlays.go` (`Options.Language`), `internal/overlays/presentation.go` (`presentation`), `internal/app/discovery.go` (`buildDiscovery`) | mots des badges d’affiche (NEW SEASON, NEW EPISODE, NEW RELEASE…) traduits selon la langue du catalogue (`internal/overlays/pse_labels_locale.go`) |
 | `internal/app/build_integrations.go` | indexeur de releases (`internal/app/pse_indexer.go`), API Subsonic (`internal/app/pse_music.go`) |
 | `internal/catalog/browse.go` (`browseWhere`) | catalogue lisible uniquement et en français (`internal/catalog/pse_hooks.go`) |
 | `internal/app/build_personalization.go` (`FilterAvailable`), `internal/app/collections.go` (`collectionOptions`), `internal/catalog/lists.go` (`Similar`), `internal/collections/collections.go` (`serve` renommé `serveMembers`, franchises) | filtre français et lisible des rangées d'accueil, des collections et des titres similaires (`internal/catalog/pse_discovery.go`, `internal/collections/pse_keys.go`) |
