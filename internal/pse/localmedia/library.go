@@ -39,6 +39,13 @@ CREATE TABLE pse_local_files(id INTEGER PRIMARY KEY, root_id TEXT NOT NULL, path
 CREATE INDEX pse_local_files_root ON pse_local_files(root_id);
 CREATE INDEX pse_local_files_key ON pse_local_files(title_key);
 `)
+	// Les pistes audio ont toutes title_key=0. Après ANALYZE, SQLite peut
+	// alors parcourir toute la musique pour chaque vidéo recherchée.
+	// Conserver aussi l’index général, utilisé notamment par les livres audio.
+	store.Register("pse_local_media", 2, `
+CREATE INDEX pse_local_files_video_key ON pse_local_files(title_key) WHERE kind='video';
+`)
+	store.RegisterDialect("pse_local_media", 2, store.Postgres, "SELECT 1;")
 }
 
 type Root struct {

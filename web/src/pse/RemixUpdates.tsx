@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-20-sources-roles",
+    id: "2026-12-21-local-video-index",
     version: "current",
+    date: "2026-12-21",
+    title: ["Films et séries avec musique locale", "Movies and shows with local music"],
+    items: [
+      [
+        "Avec une grande bibliothèque musicale locale, l’ouverture des films et séries pouvait dépasser le délai de 15 secondes sur SQLite. Remix recherche désormais les vidéos dans un index dédié. La mise à jour est automatique. Gardez vos dossiers et vos fichiers en place.",
+        "With a large local music library, opening movies and shows could exceed the 15-second timeout on SQLite. Remix now uses a dedicated video index. The update is automatic. Keep your folders and files in place.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-20-sources-roles",
+    version: "0.2.37-remix.251.1",
     date: "2026-12-20",
     title: ["Sources et priorités plus claires", "Clearer sources and priorities"],
     items: [
