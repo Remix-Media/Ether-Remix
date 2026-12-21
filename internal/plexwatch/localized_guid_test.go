@@ -58,3 +58,27 @@ func TestLocalizedGUIDRetryWithoutReimport(t *testing.T) {
 	h.deliverAll(t)
 	wantWrites(t, h, "scrobble "+hexA+" ")
 }
+
+func TestRecoveredGUIDPreservesNewerPlexPosition(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, 42)
+	h.connect(t, 2, 42, 1)
+	key := core.MovieKey(101)
+	if err := h.st.Progress(ctx, 2, key, 10*time.Minute, time.Hour, "paused"); err != nil {
+		t.Fatal(err)
+	}
+	h.deliverAll(t)
+	wantWrites(t, h)
+	h.clock.Add(time.Minute)
+	h.plex.play(hexA, "movie", 1200000, h.clock.Now())
+	h.guid.add(key, hexA)
+	if _, err := h.svc.Retry(ctx, 2, 42); err != nil {
+		t.Fatal(err)
+	}
+	h.deliverAll(t)
+	wantWrites(t, h)
+	var delivered int
+	if err := h.db.QueryRow("SELECT count(*) FROM state_sync_journal WHERE delivered_at>0").Scan(&delivered); err != nil || delivered != 1 {
+		t.Fatalf("delivered=%d err=%v", delivered, err)
+	}
+}
