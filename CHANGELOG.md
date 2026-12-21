@@ -2,6 +2,8 @@
 
 ## Ether-Remix - 2026-12-21
 
+- Sur SQLite, le démarrage ne dépend plus des statistiques parfois périmées de l'index des collections pour construire l'index de recherche des titres. Les grandes bases ne restent plus bloquées cinq minutes sur la préparation de la recherche.
+
 - Si l'adresse enregistrée d'un Plex Media Server ne répond plus, Remix récupère automatiquement une autre adresse HTTPS publiée par Plex.tv pour le même serveur, la vérifie avec le jeton propriétaire et reprend la synchronisation. Aucune action requise tant qu'une adresse publiée reste accessible.
 
 - Pour synchroniser les visionnages avec Plex.tv, Remix vérifie aussi le titre original et le titre anglais. Si le GUID manque, Remix attend au moins 15 minutes avant la prochaine recherche automatique. Dans Comptes connectés, cliquez sur Réessayer pour relancer les échecs sans réimporter l’historique.

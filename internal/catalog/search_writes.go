@@ -22,16 +22,20 @@ type searchRecord struct {
 	franchise string
 }
 
-func (c *Catalog) readSearchRecords(ctx context.Context, where string, args ...any) ([]*searchRecord, error) {
-	rows, err := c.db.QueryContext(ctx, `SELECT t.key, t.type, t.title, t.original_title, t.english_title,
+func (c *Catalog) searchRecordsQuery(where string) string {
+	return `SELECT t.key, t.type, t.title, t.original_title, t.english_title,
 		t.popularity, t.vote_count, t.year,
 		CASE WHEN t.type='movie' AND t.collection_id>0 AND EXISTS (
-			SELECT 1 FROM catalog_titles m WHERE m.collection_id=t.collection_id AND m.type='movie' AND m.adult=0
+			SELECT 1 FROM catalog_titles m` + c.indexedBy("catalog_titles_collection") + `WHERE m.collection_id=t.collection_id AND m.type='movie' AND m.adult=0
 			LIMIT 1 OFFSET 1
 		) THEN COALESCE(NULLIF(t.collection_name,''), (
 			SELECT f.name FROM catalog_franchises f WHERE f.collection_id=t.collection_id AND f.member_count>=2
 		), '') ELSE '' END
-		FROM catalog_titles t WHERE t.type IN ('movie','show') AND t.adult=0 AND `+where, args...)
+		FROM catalog_titles t WHERE t.type IN ('movie','show') AND t.adult=0 AND ` + where
+}
+
+func (c *Catalog) readSearchRecords(ctx context.Context, where string, args ...any) ([]*searchRecord, error) {
+	rows, err := c.db.QueryContext(ctx, c.searchRecordsQuery(where), args...)
 	if err != nil {
 		return nil, err
 	}
