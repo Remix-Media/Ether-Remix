@@ -207,6 +207,28 @@ func (s *Servers) syncPair(ctx context.Context, serverID, accountID int64) error
 		pctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		err = s.runPair(pctx, p)
 		cancel()
+		if errors.Is(err, ErrPMSUnreachable) && ctx.Err() == nil {
+			recovered, recoveryErr := s.recoverPMSAddress(ctx, serverID)
+			if recovered {
+				retryLease := s.now().Add(10 * time.Minute).UnixNano()
+				if res, renewErr := s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET lease=? WHERE server_id=? AND account_id=? AND lease=?`, retryLease, serverID, accountID, lease); renewErr == nil {
+					if n, rowsErr := res.RowsAffected(); rowsErr == nil && n > 0 {
+						lease = retryLease
+						if retry, loadErr := s.loadPair(ctx, serverID, accountID, lease); loadErr == nil {
+							p = retry
+							pctx, cancel = context.WithTimeout(ctx, 5*time.Minute)
+							err = s.runPair(pctx, p)
+							cancel()
+						}
+					}
+				}
+			} else if recoveryErr != nil {
+				var st *StatusError
+				if errors.As(recoveryErr, &st) && st.Status == http.StatusTooManyRequests {
+					err = recoveryErr
+				}
+			}
+		}
 	}
 	if ctx.Err() != nil || !s.syncEnabled() {
 		// Leadership ended or the owner paused sync: release the lease with a short independent context.

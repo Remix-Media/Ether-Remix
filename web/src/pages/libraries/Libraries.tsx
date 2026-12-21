@@ -14,14 +14,14 @@ import {
 } from "@braedonsaunders/appkit-ui";
 import { ArrowLeft, ArrowRight, Clapperboard, EyeOff, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
 import { useApp } from "../../app-context";
 import { ActionMenu } from "../../components/ActionMenu";
 import { ErrorPanel, LoadingRows } from "../../components/feedback";
 import { DomainPage } from "../../components/layout";
 import { DragHandle, SortableList, arrayMove } from "../../components/Sortable";
 import { LevelBadge } from "../../components/status";
-import { t, tn, tx } from "../../i18n";
+import { getLocale, t, tn, tx } from "../../i18n";
 import { errorMessage } from "../../lib/api";
 import { formatNumber } from "../../lib/format";
 import { useAsync } from "../../lib/hooks";
@@ -29,6 +29,7 @@ import { librariesApi, publishedTo, type Library, type LibrarySync } from "./api
 import { NewLibraryDrawer } from "./LibraryEditor";
 import { LibraryPage } from "./LibraryPage";
 import { LibraryVisibilityWarning } from "./LibraryVisibilityWarning";
+import { ThemeLibraries } from "../../pse/ThemeLibraries";
 import {
   formatCatalogueHierarchy,
   formatDeleteGuardSummary,
@@ -40,10 +41,46 @@ import "./libraries.css";
 export default function Libraries() {
   return (
     <Routes>
-      <Route index element={<LibrariesList />} />
+      <Route index element={<LibrariesIndex />} />
       <Route path=":id/:tab?" element={<LibraryPage />} />
       <Route path="*" element={<Navigate to="/libraries" replace />} />
     </Routes>
+  );
+}
+
+export const libraryWorkspaceTabs = () =>
+  [
+    {
+      key: "ether",
+      label: getLocale().startsWith("fr") ? "Bibliothèques Ether" : "Ether libraries",
+    },
+    {
+      key: "remix",
+      label: getLocale().startsWith("fr") ? "Bibliothèques Remix" : "Remix libraries",
+    },
+  ] as const;
+
+export function libraryWorkspaceHref(key: string): string {
+  return key === "remix" ? "/libraries?view=remix" : "/libraries";
+}
+
+function LibrariesIndex() {
+  const [params] = useSearchParams();
+  if (params.get("view") === "remix") return <RemixLibrariesPage />;
+  return <LibrariesList />;
+}
+
+function RemixLibrariesPage() {
+  return (
+    <DomainPage
+      title={t("Libraries")}
+      base="/libraries"
+      tabs={libraryWorkspaceTabs()}
+      active="remix"
+      tabHref={libraryWorkspaceHref}
+    >
+      <ThemeLibraries />
+    </DomainPage>
   );
 }
 
@@ -177,6 +214,9 @@ function LibrariesList() {
     <DomainPage
       title={t("Libraries")}
       base="/libraries"
+      tabs={libraryWorkspaceTabs()}
+      active="ether"
+      tabHref={libraryWorkspaceHref}
       actions={
         <>
           <LayoutTemplates />

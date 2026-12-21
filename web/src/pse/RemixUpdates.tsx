@@ -26,6 +26,18 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
+    id: "2026-12-21-unified-libraries-workspace",
+    version: "current",
+    date: "2026-12-21",
+    title: ["Un espace commun pour les bibliothèques", "One workspace for all libraries"],
+    items: [
+      [
+        "Bibliothèques rassemble maintenant les bibliothèques Ether, qui filtrent les sources, et les bibliothèques Remix, qui associent des collections aux applications publiées. Les réglages restent séparés pour conserver leurs fonctions respectives. Contenus > Toutes les bibliothèques ouvre ce nouvel espace.",
+        "Libraries now brings together Ether libraries, which filter sources, and Remix libraries, which associate collections with published apps. Their settings remain separate so each keeps its purpose. Content > All libraries opens this workspace.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-21-french-filter-multi-quebec",
     version: "current",
     date: "2026-12-21",
@@ -38,10 +50,49 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-21-sfr-debrid-cache-hint",
+    version: "0.2.37-remix.255.1",
+    date: "2026-12-21",
+    title: ["Indice de cache StreamFusion pour la lecture", "StreamFusion cache hint for playback"],
+    items: [
+      [
+        "Les résultats StreamFusion Reborn lus depuis PostgreSQL indiquent maintenant les débrideurs susceptibles d'avoir déjà le fichier grâce aux entrées non expirées de debrid_cache. Cet état aide à choisir une release à qualité égale, mais le fournisseur vérifie toujours la lecture avant de servir le fichier.",
+        "StreamFusion Reborn results read from PostgreSQL now show which debrid providers may already have the file, using non-expired debrid_cache entries. This helps choose a release at equal quality, while the provider still verifies playback before serving the file.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-21-search-index-startup",
+    version: "0.2.37-remix.254.1",
+    date: "2026-12-21",
+    title: ["Démarrage fiable de la recherche", "Reliable search startup"],
+    items: [
+      [
+        "Sur SQLite, le démarrage ne dépend plus des statistiques parfois périmées de l'index des collections pour construire l'index de recherche des titres. Les grandes bases ne restent plus bloquées cinq minutes sur la préparation de la recherche.",
+        "On SQLite, startup no longer depends on occasionally stale collection-index statistics to build the title search index. Large databases no longer remain blocked for five minutes while search is prepared.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-21-plex-address-recovery",
+    version: "0.2.37-remix.253.1",
+    date: "2026-12-21",
+    title: ["Récupération automatique de l'adresse Plex", "Automatic Plex address recovery"],
+    items: [
+      [
+        "Si l'adresse enregistrée d'un Plex Media Server ne répond plus, Remix récupère automatiquement une autre adresse HTTPS publiée par Plex.tv pour le même serveur, la vérifie avec le jeton propriétaire et reprend la synchronisation. Aucune action requise tant qu'une adresse publiée reste accessible.",
+        "If a saved Plex Media Server address stops responding, Remix automatically gets another HTTPS address published by Plex.tv for the same server, verifies it with the owner token, and resumes synchronization. No action is needed while a published address remains reachable.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-21-plex-localized-guid",
     version: "0.2.37-remix.253.1",
     date: "2026-12-21",
-    title: ["Visionnages Plex.tv et titres traduits", "Plex.tv watch history and translated titles"],
+    title: [
+      "Visionnages Plex.tv et titres traduits",
+      "Plex.tv watch history and translated titles",
+    ],
     items: [
       [
         "Pour synchroniser les visionnages avec Plex.tv, Remix vérifie aussi le titre original et le titre anglais. Si le GUID manque, Remix attend au moins 15 minutes avant la prochaine recherche automatique. Dans Comptes connectés, cliquez sur Réessayer pour relancer les échecs sans réimporter l’historique.",

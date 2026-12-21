@@ -3,6 +3,7 @@ package plexwatch
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -153,6 +154,36 @@ func TestPMSPlexLoginAcceptsOnlyTheMappedAccount(t *testing.T) {
 	got, err = h.svc.Server(h.ctx, srv.ID)
 	if err != nil || got.Viewers[0].Direction != 3 || got.Viewers[0].Problem != "" {
 		t.Fatalf("a verified token was stopped: %+v, %v", got.Viewers, err)
+	}
+}
+
+func TestPMSRecoversAnUnreachableSavedAddress(t *testing.T) {
+	h := newPMSHarness(t)
+	f, srv := h.server("accounts", 100, pmsReceive)
+	f.view(1, 101, h.clock.Now())
+	tls := httptest.NewTLSServer(f)
+	t.Cleanup(tls.Close)
+	h.svc.http = tls.Client()
+	stale := "http://127.0.0.1:1"
+	if _, err := h.svc.db.Exec(`UPDATE plexwatch_pms SET base_url=? WHERE id=?`, stale, srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.plexTV = &fakePlexTV{owned: []PlexOwnedServer{{
+		MachineID: "accounts",
+		Name:      "accounts",
+		URLs:      []string{stale, srv.URL, tls.URL},
+	}}}
+
+	h.pass()
+	got, err := h.svc.Server(h.ctx, srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.URL != tls.URL || got.Problem != "" {
+		t.Fatalf("Plex address was not recovered: %+v", got)
+	}
+	if !h.localWatched(movieA) {
+		t.Fatal("the sync did not resume after recovering the Plex address")
 	}
 }
 

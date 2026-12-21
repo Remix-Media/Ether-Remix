@@ -54,6 +54,7 @@ type Servers struct {
 	wake         chan struct{}
 	closed       chan struct{}
 	closeMu      sync.Mutex
+	settingsMu   sync.Mutex
 
 	heldMu      sync.Mutex
 	heldRev     atomic.Uint64
@@ -91,9 +92,10 @@ type ServersOptions struct {
 }
 
 const (
-	pmsMaxServers   = 8
-	pmsMaxAccounts  = 200
-	pmsUnmatchedCap = 2000
+	pmsMaxServers             = 8
+	pmsMaxAccounts            = 200
+	pmsUnmatchedCap           = 2000
+	pmsAddressRecoveryTimeout = 10 * time.Second
 )
 
 // Direction bits, shared with the account path: 1 Ether → Plex, 2 Plex → Ether.
@@ -397,6 +399,8 @@ func (s *Servers) Add(ctx context.Context, name, baseURL, token string) (PMSServ
 // An empty token keeps the stored one only at the same address. The address
 // must still answer as the same server, so cursors and matches stay valid.
 func (s *Servers) Update(ctx context.Context, id int64, name, baseURL, token string) (PMSServer, error) {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
 	row, err := s.loadServer(ctx, id)
 	if err != nil {
 		return PMSServer{}, err
@@ -446,6 +450,8 @@ func (s *Servers) Update(ctx context.Context, id int64, name, baseURL, token str
 
 // Remove forgets a server, its mappings, cursors, matches, held titles and echo records.
 func (s *Servers) Remove(ctx context.Context, id int64) error {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -480,6 +486,125 @@ func (s *Servers) loadServer(ctx context.Context, id int64) (pmsServerRow, error
 	}
 	r.stepAside = stepAside != 0
 	return r, err
+}
+
+// recoverPMSAddress asks plex.tv for the current connections of the linked
+// server when its saved address is unreachable. The owner token validates each
+// candidate before the address is persisted, so a connection for another PMS
+// cannot replace the saved one.
+func (s *Servers) recoverPMSAddress(ctx context.Context, id int64) (bool, error) {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	if s.plexTV == nil {
+		return false, nil
+	}
+	if !s.syncEnabled() {
+		return false, nil
+	}
+	row, err := s.loadServer(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	ownerToken, err := s.open(row.token, row.machineID)
+	if err != nil || ownerToken == "" {
+		return false, err
+	}
+	discover, cancel := context.WithTimeout(ctx, pmsAddressRecoveryTimeout)
+	owned, err := s.plexTV.OwnedServers(discover, ownerToken)
+	cancel()
+	if err != nil {
+		return false, err
+	}
+	candidates := make([]string, 0, len(owned)*2)
+	seen := map[string]bool{}
+	for _, candidate := range owned {
+		if candidate.MachineID != row.machineID {
+			continue
+		}
+		for _, raw := range candidate.URLs {
+			u, parseErr := parsePMSURL(raw)
+			if parseErr != nil {
+				continue
+			}
+			if u.Scheme != "https" {
+				continue
+			}
+			baseURL := u.String()
+			if baseURL == row.baseURL || seen[baseURL] {
+				continue
+			}
+			seen[baseURL] = true
+			candidates = append(candidates, baseURL)
+		}
+	}
+	if len(candidates) == 0 || !s.syncEnabled() {
+		return false, nil
+	}
+	candidateCtx, cancel := context.WithTimeout(ctx, pmsAddressRecoveryTimeout)
+	defer cancel()
+	type result struct {
+		machine, version, owner string
+		err                     error
+	}
+	results := make([]result, len(candidates))
+	var wg sync.WaitGroup
+	for i, baseURL := range candidates {
+		wg.Add(1)
+		go func(i int, baseURL string) {
+			defer wg.Done()
+			if !s.syncEnabled() {
+				return
+			}
+			machine, version, owner, validateErr := s.validateRecoveryCandidate(candidateCtx, baseURL, ownerToken)
+			results[i] = result{machine: machine, version: version, owner: owner, err: validateErr}
+		}(i, baseURL)
+	}
+	wg.Wait()
+	var retryAfter time.Duration
+	for i, baseURL := range candidates {
+		got := results[i]
+		var status *StatusError
+		if errors.As(got.err, &status) && status.Status == http.StatusTooManyRequests && status.RetryAfter > retryAfter {
+			retryAfter = status.RetryAfter
+		}
+		if got.err != nil || got.machine != row.machineID || !s.syncEnabled() {
+			continue
+		}
+		res, updateErr := s.db.ExecContext(ctx, `UPDATE plexwatch_pms SET base_url=?,version=?,owner_name=?,checked_at=?,problem='' WHERE id=? AND base_url=? AND token=?`,
+			baseURL, got.version, got.owner, s.now().Unix(), id, row.baseURL, row.token)
+		if updateErr != nil {
+			return false, updateErr
+		}
+		n, rowsErr := res.RowsAffected()
+		if rowsErr != nil {
+			return false, rowsErr
+		}
+		if n == 0 {
+			return false, nil
+		}
+		if _, updateErr = s.db.ExecContext(ctx, `UPDATE plexwatch_pms_viewer SET problem='',failures=0,next_allowed=0 WHERE server_id=? AND problem='unreachable'`, id); updateErr != nil {
+			return false, updateErr
+		}
+		return true, nil
+	}
+	if retryAfter > 0 {
+		return false, &StatusError{Status: http.StatusTooManyRequests, RetryAfter: retryAfter, Op: "PMS address recovery"}
+	}
+	return false, nil
+}
+
+func (s *Servers) validateRecoveryCandidate(ctx context.Context, baseURL, token string) (machine, version, owner string, err error) {
+	c, err := s.clientFor(baseURL)
+	if err != nil {
+		return "", "", "", err
+	}
+	c.enabled = s.syncEnabled
+	machine, version, err = c.identity(ctx, token)
+	if err != nil {
+		return "", "", "", err
+	}
+	owner, err = c.ownerAccount(ctx, token)
+	return machine, version, owner, err
 }
 
 // List returns every server with its mappings.
