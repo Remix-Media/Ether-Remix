@@ -158,7 +158,8 @@ func (a *App) buildDiscovery() {
 	a.discoveryPersonal.HomeLayout = a.personalize
 	a.discoveryPersonal.NotInterested = a.notInterestedSignals
 	a.discoveryPersonal.AllowedFacts = a.safety.TitleFacts
-	a.overlays = overlays.New(a.db, overlays.Options{CacheDir: filepath.Join(a.opts.DataDir, "cache", "overlays"), Images: a.images, Allowed: a.safety.Allowed, Ratings: a.ratings, FactsFor: a.overlayFacts, PreparePage: a.prepareOverlayPage, Variants: a.artworkVariants, PluginBadges: a.overlayPluginBadgeSets, Taste: func(ctx context.Context, u *core.User) []string {
+	// PSE-HOOK: badges d’affiche en français — voir docs/pse/FORK.fr.md
+	a.overlays = overlays.New(a.db, overlays.Options{CacheDir: filepath.Join(a.opts.DataDir, "cache", "overlays"), Images: a.images, Allowed: a.safety.Allowed, Ratings: a.ratings, FactsFor: a.overlayFacts, PreparePage: a.prepareOverlayPage, Variants: a.artworkVariants, PluginBadges: a.overlayPluginBadgeSets, Language: func() string { return a.cfg.Get().Catalog.Language }, Taste: func(ctx context.Context, u *core.User) []string {
 		p, err := a.personalize.Taste(ctx, u)
 		if err != nil {
 			return nil
