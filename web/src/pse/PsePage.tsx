@@ -596,14 +596,43 @@ function PseSettings() {
                   </p>
                 </>
               ) : null}
-              {content !== "musique" && content !== "livres-audio" ? <JukeboxQuickSetup /> : null}
-              {content !== "musique" && content !== "livres-audio"
+              {content !== "musique" &&
+              content !== "livres-audio" &&
+              content !== "bibliotheques" ? (
+                <JukeboxQuickSetup />
+              ) : null}
+              {content !== "musique" && content !== "livres-audio" && content !== "bibliotheques"
                 ? current.features
                     .filter((f) => f.id === "librarysort" || f.id === "jellyfinlatest")
                     .map((f) => renderFeature(f))
                 : null}
-              {content !== "musique" && content !== "livres-audio" && mode === "expert" ? (
+              {content !== "musique" &&
+              content !== "livres-audio" &&
+              content !== "bibliotheques" &&
+              mode === "expert" ? (
                 <XperienceImport />
+              ) : null}
+              {content === "bibliotheques" ? (
+                <div className="space-y-3 rounded-lg border border-border bg-bg-subtle p-4">
+                  <h2 className="text-base font-semibold">
+                    {L(
+                      "Un espace commun pour les bibliothèques",
+                      "One workspace for all libraries",
+                    )}
+                  </h2>
+                  <p className="text-sm text-fg-muted">
+                    {L(
+                      "Les bibliothèques Ether filtrent les sources et montrent les titres qui apparaîtront. Les bibliothèques Remix associent ces collections aux bibliothèques publiées dans Plex et les autres applications. Les deux réglages restent distincts, mais se gèrent maintenant au même endroit.",
+                      "Ether libraries filter sources and show which titles will appear. Remix libraries associate those collections with libraries published to Plex and other apps. The two settings stay distinct, but are now managed from one place.",
+                    )}
+                  </p>
+                  <Link
+                    to="/libraries?view=remix"
+                    className="inline-flex w-fit items-center rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-fg hover:bg-primary/90"
+                  >
+                    {L("Gérer les bibliothèques", "Manage libraries")}
+                  </Link>
+                </div>
               ) : null}
               {content === "musique" ? (
                 <>
@@ -625,7 +654,7 @@ function PseSettings() {
                     <MusicExplorer />
                   )}
                 </>
-              ) : content !== "livres-audio" ? (
+              ) : content !== "livres-audio" && content !== "bibliotheques" ? (
                 <ThemeLibraries
                   key={content}
                   preset={content === "animes" ? "anime" : undefined}

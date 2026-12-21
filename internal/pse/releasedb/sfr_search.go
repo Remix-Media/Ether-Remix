@@ -43,7 +43,6 @@ func SearchSFR(ctx context.Context, cfg SFRSettings, req core.SearchRequest) ([]
 	}
 	defer reader.close()
 	p := reader.(*pgxSFR)
-	p.cacheAvailable = false // playback verifies against its configured providers, not stored hints
 	media := "movie"
 	if req.Type != core.TypeMovie {
 		media = "tv"
@@ -91,9 +90,10 @@ func sfrCandidates(rows []sfrRow, req core.SearchRequest) []core.Release {
 			}
 		}
 		seen[hash] = true
-		// Cache facts from PostgreSQL never bypass the configured provider's
-		// availability/health checks. Only stable descriptors enter search caches.
-		out = append(out, core.Release{ID: hash, GUID: hash, InfoHash: hash, MagnetURL: "magnet:?xt=urn:btih:" + hash + "&dn=" + url.QueryEscape(r.Name), Name: r.Name, Size: r.Size, Protocol: core.ProtocolTorrent, Indexer: sfrName, TitleIDs: core.IDs{TMDB: r.TMDB}, Info: info, PubDate: time.Unix(r.Stamp, 0)})
+		// Cache facts from PostgreSQL are only a routing hint. Playback still
+		// asks the configured provider, whose availability and health checks
+		// remain final.
+		out = append(out, core.Release{ID: hash, GUID: hash, InfoHash: hash, MagnetURL: "magnet:?xt=urn:btih:" + hash + "&dn=" + url.QueryEscape(r.Name), Name: r.Name, Size: r.Size, Protocol: core.ProtocolTorrent, Indexer: sfrName, TitleIDs: core.IDs{TMDB: r.TMDB}, Info: info, DebridCached: append([]string(nil), r.Cached...), PubDate: time.Unix(r.Stamp, 0)})
 	}
 	return out
 }
