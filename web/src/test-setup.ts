@@ -23,22 +23,21 @@ if (dom) {
   }
 }
 
-// jsdom lacks a few browser APIs that AppKit and the app use.
-if (!window.matchMedia) {
-  Object.defineProperty(window, "matchMedia", {
-    writable: true,
-    value: (query: string) => ({
-      matches: query.includes("min-width"), // render the desktop layout in tests
-      media: query,
-      onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-      dispatchEvent: () => false,
-    }),
-  });
-}
+// jsdom 31.3 uses a fixed 1024px screen even when innerWidth is overridden.
+// Start with the wide desktop layout. Responsive tests can override innerWidth.
+Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+const nativeMatchMedia = window.matchMedia.bind(window);
+window.matchMedia = (query: string) => {
+  const media = nativeMatchMedia(query);
+  const width = /^\((min|max)-width:\s*(\d+)px\)$/.exec(query);
+  if (width) {
+    const limit = Number(width[2]);
+    Object.defineProperty(media, "matches", {
+      get: () => (width[1] === "min" ? window.innerWidth >= limit : window.innerWidth <= limit),
+    });
+  }
+  return media;
+};
 
 class NoopObserver {
   observe() {}
