@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix - 2026-12-22
+
+- Si TMDB refuse une page au-delà de sa limite, Remix conserve les résultats accessibles et poursuit la synchronisation des jours suivants. Les reprises bloquées à la page 1001 repartent automatiquement. Les modifications inaccessibles peuvent laisser certaines fiches obsolètes.
+
 ## Ether-Remix - 2026-12-21
 
 - Les badges dessinés sur les affiches suivent la langue du catalogue : avec le français, « NEW SEASON » devient « NOUVELLE SAISON », « NEW EPISODE » « NOUVEL ÉPISODE », « NEW RELEASE » « NOUVEAUTÉ », « LEAVING ROW » « QUITTE LA RANGÉE » et « PLAYED » « VU ». Les autres langues gardent l’anglais. Aucune action requise.

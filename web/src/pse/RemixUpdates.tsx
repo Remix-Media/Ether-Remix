@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-21-french-filter-multi-quebec",
+    id: "2026-12-22-tmdb-changes-pagination",
     version: "current",
+    date: "2026-12-22",
+    title: ["Reprise des mises à jour du catalogue TMDB", "TMDB catalogue updates resume"],
+    items: [
+      [
+        "Si TMDB refuse une page au-delà de sa limite, Remix conserve les résultats accessibles et poursuit la synchronisation des jours suivants. Les reprises bloquées à la page 1001 repartent automatiquement. Les modifications inaccessibles peuvent laisser certaines fiches obsolètes.",
+        "When TMDB rejects a page beyond its limit, Remix keeps the available changes and continues with subsequent days. Syncs stuck on page 1001 resume automatically. Some titles may remain out of date if changes are inaccessible.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-21-french-filter-multi-quebec",
+    version: "0.2.37-remix.258.1",
     date: "2026-12-21",
     title: ["Filtre français et releases MULTi québécoises", "French filter and Quebec MULTi releases"],
     items: [

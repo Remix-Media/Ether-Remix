@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +32,17 @@ type changesSource interface {
 // changesMaxPages bounds a window. Split large ranges by date, and page
 // through a single oversized day over successive scheduled runs.
 const changesMaxPages = 1000
+
+// TMDB can serve more than its stated 500-page limit for /changes.
+// Split ranges early, but keep reading a single day until TMDB explicitly
+// rejects the page. The 1000-page checkpoint format must stay compatible.
+const changesPageLimit = 500
+
+func changesPageRejected(err error) bool {
+	var he *tmdb.HTTPError
+	return errors.As(err, &he) && he.StatusCode == http.StatusBadRequest &&
+		strings.HasPrefix(he.StatusMsg, "Invalid page: Pages start at 1 and max at 500.")
+}
 
 // syncChanges refreshes stored titles TMDB changed since the last pass.
 // The first pass only records today: the mirror was just filled.
@@ -230,6 +243,12 @@ func (c *Catalog) changedIDs(ctx context.Context, src changesSource, tv bool, si
 			if res == nil {
 				var err error
 				res, err = readPage(start, end, page)
+				if page > changesPageLimit && start.Equal(end) && changesPageRejected(err) {
+					// There is no smaller date range. Keep the IDs already
+					// read and allow later days to be processed.
+					c.log.Warn("catalog: TMDB changes partially available", "tv", tv, "day", start.Format(time.DateOnly), "first_unavailable_page", page, "total_pages", total)
+					return nil, nil
+				}
 				if err != nil {
 					return nil, err
 				}
@@ -238,7 +257,7 @@ func (c *Catalog) changedIDs(ctx context.Context, src changesSource, tv bool, si
 			if len(res.Results) == 0 && (page > 1 || total > 1) {
 				return nil, fmt.Errorf("catalog: empty TMDB changes page %d of %d for %s..%s", page, total, start.Format(time.DateOnly), end.Format(time.DateOnly))
 			}
-			if total > changesMaxPages && start.Before(end) {
+			if total > changesPageLimit && start.Before(end) {
 				days := int(end.Sub(start) / (24 * time.Hour))
 				mid := start.AddDate(0, 0, days/2)
 				next, err := readWindow(start, mid, 1, 0, nil)
