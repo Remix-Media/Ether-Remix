@@ -215,6 +215,8 @@ Captures d’une installation réelle, avec ses sources et bibliothèques config
 | Sources francophones | [Alkodiques](docs/pse/ALKODIQUES.fr.md) · [Flux RSS](docs/pse/RSS.fr.md) |
 | Historique Plex | [Vérifier et réparer un import](docs/pse/plex-history-repair.md) |
 
+Quand TMDB refuse une page au-delà de sa limite de pagination pour une même journée, Remix traite les modifications accessibles et poursuit la synchronisation. Le journal indique la date et la première page inaccessible. Certaines fiches peuvent rester obsolètes.
+
 <a id="nav-origine-et-licence"></a>
 <a id="origine-et-licence"></a>
 

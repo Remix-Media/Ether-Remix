@@ -215,6 +215,8 @@ Screenshots from a real installation with its configured sources and libraries.
 | French-language sources | [Alkodiques (FR)](docs/pse/ALKODIQUES.fr.md) · [RSS feeds](docs/pse/RSS.en.md) |
 | Plex history | [Check and repair an import](docs/pse/plex-history-repair.md#english) |
 
+When TMDB rejects a page beyond its pagination limit for a single day, Remix processes the available changes and continues syncing. The log shows the date and first unavailable page. Some titles may remain out of date.
+
 <a id="nav-origin-and-license"></a>
 <a id="origin-and-license"></a>
 
