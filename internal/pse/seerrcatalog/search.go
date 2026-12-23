@@ -67,15 +67,40 @@ func (s *Service) serveSearch(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Search unavailable", 503)
 		return
 	}
+	result, status := s.Discover(r.Context(), in, false)
+	if status != 200 {
+		if status == 429 {
+			w.Header().Set("Retry-After", "30")
+			http.Error(w, "Search busy", 429)
+		} else {
+			http.Error(w, "Indexer search failed", 502)
+		}
+		return
+	}
+	_ = json.NewEncoder(w).Encode(result)
+}
+
+type Result struct {
+	Schema           string         `json:"schema"`
+	Streams          []SearchStream `json:"streams"`
+	Conclusive       bool           `json:"conclusive"`
+	Ignored          int            `json:"ignored"`
+	SubtitlesPending bool           `json:"subtitlesPending"`
+}
+
+// Discover shares slots, coverage, source policy and subtitle proofs. Native
+// requests require external identifiers even for matching titles and years.
+func (s *Service) Discover(parent context.Context, in SearchInput, strict bool) (Result, int) {
+	if s.Search == nil {
+		return Result{}, 503
+	}
 	select {
 	case s.searchSlots <- struct{}{}:
 		defer func() { <-s.searchSlots }()
 	default:
-		w.Header().Set("Retry-After", "30")
-		http.Error(w, "Search busy", 429)
-		return
+		return Result{}, 429
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 75*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 75*time.Second)
 	defer cancel()
 	ctx = context.WithValue(ctx, delegatedSearchKey{}, true)
 	ctx = core.WithRemixSourceSearch(ctx)
@@ -90,8 +115,7 @@ func (s *Service) serveSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	releases, err := s.Search(ctx, req)
 	if err != nil {
-		http.Error(w, "Indexer search failed", 502)
-		return
+		return Result{}, 502
 	}
 	out := []SearchStream{}
 	ignored := 0
@@ -105,6 +129,9 @@ func (s *Service) serveSearch(w http.ResponseWriter, r *http.Request) {
 		// or a matching parsed title/year, and always scope series to the episode.
 		identified := rel.TitleIDs.IMDB == in.Media.IMDB || rel.TitleIDs.TMDB == in.Media.TMDB
 		if (rel.TitleIDs.IMDB != "" && rel.TitleIDs.IMDB != in.Media.IMDB) || (rel.TitleIDs.TMDB > 0 && rel.TitleIDs.TMDB != in.Media.TMDB) {
+			continue
+		}
+		if strict && !identified {
 			continue
 		}
 		if !identified && (!releaseparse.TitleMatchesAny(rel.Info, req.Title, append(req.AlternativeTitles, req.OriginalTitle)) || !releaseparse.YearMatches(rel.Info.Year, req.Year)) {
@@ -135,5 +162,5 @@ func (s *Service) serveSearch(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, st)
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"schema": SearchSchema, "streams": out, "conclusive": !coverage.Incomplete() && ctx.Err() == nil, "ignored": ignored, "subtitlesPending": pendingSubtitles})
+	return Result{SearchSchema, out, !coverage.Incomplete() && ctx.Err() == nil, ignored, pendingSubtitles}, 200
 }
