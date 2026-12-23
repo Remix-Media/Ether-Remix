@@ -29,11 +29,19 @@ export const REMIX_UPDATES = [
     id: "2026-12-23-seerr-native",
     version: "current",
     date: "2026-12-23",
-    title: ["Suivi des demandes Seerr", "Seerr request tracking"],
+    title: ["Seerr et SeerrNG avec ou sans Plex", "Seerr and SeerrNG with or without Plex"],
     items: [
       [
-        "Dans Sources, ouvrez Gestion des demandes pour tester Seerr ou SeerrNG. Le scanner Plex peut afficher les titres indexés dans Seerr avant toute demande. Remix cherche uniquement ce qui manque à son index et regroupe les résultats avec SeerrCatalog dans la bibliothèque Demandes.",
-        "Open Request management in Sources to test Seerr or SeerrNG. The Plex scanner can show indexed titles in Seerr before a request. Remix searches only for missing items and groups results with SeerrCatalog in the Demandes library.",
+        "Dans Sources > Gestion des demandes, ouvrez le guide de connexion. Choisissez Jellyfin émulé sans compte Plex ou utilisez votre compte Plex pour afficher les disponibilités avant toute demande.",
+        "Open the connection guide in Sources > Request management. Use emulated Jellyfin without a Plex account or connect Plex to show availability before a request.",
+      ],
+      [
+        "Activez les bibliothèques Index Remix dans Seerr puis lancez un scan complet. Les scans récents de Jellyfin récupèrent ensuite les changements par lots de 12, sans perdre les suivants.",
+        "Enable the Index Remix libraries in Seerr and run a full scan. Recent Jellyfin scans then pick up 12 changes at a time and keep the rest queued.",
+      ],
+      [
+        "Pour chaque demande approuvée, Remix vérifie son index avant de chercher les titres manquants. La bibliothèque Demandes réunit les résultats avec ceux de SeerrCatalog. Votre configuration existante reste active.",
+        "Remix checks the index for approved requests before searching for missing titles. The Demandes library combines results with SeerrCatalog. Your existing setup stays active.",
       ],
     ],
   },

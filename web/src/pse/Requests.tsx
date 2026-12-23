@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { X } from "lucide-react";
+import { useRef, useEffect, useState } from "react";
 import { Button, Select } from "@braedonsaunders/appkit-ui";
 import { apiFetch } from "../lib/api";
 import { getLocale } from "../i18n";
@@ -64,6 +65,8 @@ type Report = {
     titles?: number;
     sections?: number;
     overflow?: number;
+    mode?: "plex" | "jellyfin";
+    pending?: number;
   } | null;
   jobs: Job[];
   running: boolean;
@@ -375,6 +378,154 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
     </details>
   );
 }
+export function ScannerGuide({ plex = false }: { plex?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [jelly, setJelly] = useState(!plex);
+  const [copied, copy] = useState(false);
+  const path = "/api/integrations/seerr/jellyfin";
+  const steps = jelly
+    ? [
+        L(
+          "Dans Remix, choisissez Jellyfin émulé et enregistrez un mot de passe aléatoire dédié d’au moins 32 caractères.",
+          "In Remix, select Emulated Jellyfin and save a dedicated random password of at least 32 characters.",
+        ),
+        L(
+          "Dans Seerr ou SeerrNG, choisissez Jellyfin. Indiquez l’hôte et le port principal de Remix, puis utilisez les valeurs ci-dessous.",
+          "Select Jellyfin in Seerr or SeerrNG. Enter the Remix host and main port, then use the values below.",
+        ),
+        L(
+          "Une fois l’index prêt, activez les bibliothèques Index Remix et lancez un scan complet. Les scans récents récupèrent ensuite 12 changements par section à chaque passage.",
+          "When the index is ready, enable the Index Remix libraries and run a full scan. Recent scans then collect up to 12 changes per section on each pass.",
+        ),
+      ]
+    : [
+        L(
+          "Dans Remix, activez l’import des demandes, choisissez Plex et enregistrez l’empreinte SHA-256 du jeton Plex du propriétaire de Seerr.",
+          "In Remix, enable request import, choose Plex and save the SHA-256 digest of the Seerr owner’s Plex token.",
+        ),
+        L(
+          "Configurez le serveur Plex dans Seerr ou SeerrNG avec l’hôte et le port principal de Remix. Laissez le chemin de base vide.",
+          "Configure the Plex server in Seerr or SeerrNG using the Remix host and main port. Leave the base path empty.",
+        ),
+        L(
+          "Une fois l’index prêt, activez les bibliothèques Index Remix et lancez un scan complet. Gardez les scans récents actifs. Au-delà de 500 changements par section, relancez un scan complet.",
+          "When the index is ready, enable the Index Remix libraries and run a full scan. Keep recent scans active. Run another full scan after more than 500 changes per section.",
+        ),
+      ];
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          setJelly(!plex);
+          copy(false);
+          ref.current?.showModal();
+        }}
+      >
+        {L("Guide de connexion", "Connection guide")}
+      </Button>
+      <dialog
+        ref={ref}
+        aria-labelledby="seerr-guide-title"
+        className="m-auto w-[calc(100%-2rem)] max-w-xl max-h-[90dvh] overflow-y-auto rounded-2xl border border-border bg-bg p-0 text-fg shadow-xl backdrop:bg-black/60"
+      >
+        <header className="flex items-start justify-between gap-3 border-b border-border p-5">
+          <div>
+            <p className="text-xs text-fg-muted">Seerr / SeerrNG</p>
+            <h2 className="mt-1 text-lg font-semibold" id="seerr-guide-title">
+              {L("Afficher les titres disponibles", "Show available titles")}
+            </h2>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={L("Fermer", "Close")}
+            onClick={() => ref.current?.close()}
+          >
+            <X size={18} />
+          </Button>
+        </header>
+        <div className="space-y-4 p-5 text-sm leading-relaxed">
+          <div className="flex flex-wrap gap-2">
+            {[true, false].map((v) => (
+              <Button
+                key={String(v)}
+                aria-pressed={jelly === v}
+                size="sm"
+                variant={jelly === v ? "default" : "outline"}
+                onClick={() => setJelly(v)}
+              >
+                {v ? L("Jellyfin sans Plex", "Jellyfin without Plex") : "Plex"}
+              </Button>
+            ))}
+          </div>
+          <ol className="space-y-4">
+            {steps.map((step, i) => (
+              <li className="flex items-start gap-3" key={step}>
+                <span
+                  aria-hidden
+                  className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold"
+                >
+                  {i + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  {step}
+                  {i === 1 && jelly && (
+                    <div className="mt-2 space-y-2 rounded-lg border border-border p-3">
+                      <div className="text-xs text-fg-muted">
+                        {L("Compte technique", "Service account")}
+                      </div>
+                      <code>remix-index</code>
+                      <div className="text-xs text-fg-muted">
+                        {L("Chemin de base", "Base URL path")}
+                      </div>
+                      <code className="block break-all text-xs">{path}</code>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(path);
+                            copy(true);
+                          } catch {
+                            const range = document.createRange();
+                            const el = ref.current?.querySelector("code.break-all");
+                            if (el) {
+                              range.selectNodeContents(el);
+                              window.getSelection()?.removeAllRanges();
+                              window.getSelection()?.addRange(range);
+                            }
+                          }
+                        }}
+                      >
+                        {copied
+                          ? L("Chemin copié", "Path copied")
+                          : L("Copier le chemin", "Copy path")}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p className="border-t border-border pt-3 text-xs text-fg-muted">
+            {L(
+              "Utilisez HTTPS. Le scan partage tout l’index vidéo et peut modifier les badges dans Seerr, même si la publication est coupée.",
+              "Use HTTPS. Scanning shares the entire video index and can change badges in Seerr even when publishing is off.",
+            )}{" "}
+            {jelly &&
+              L(
+                "Gardez ce mot de passe privé. Ce compte peut administrer Seerr.",
+                "Keep this password private. This account can administer Seerr.",
+              )}
+          </p>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
 export function RequestAdmin() {
   const [limit, more] = useState(100);
   const [report, set] = useState<Report>(),
@@ -444,7 +595,10 @@ export function RequestAdmin() {
   );
   return (
     <section className="space-y-4 rounded-xl border border-border p-4 text-sm">
-      <h3 className="font-semibold">{L("Suivi des demandes", "Request monitor")}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">{L("Suivi des demandes", "Request monitor")}</h3>
+        <ScannerGuide plex={report?.feed?.mode === "plex"} />
+      </div>
       <p>
         {L(
           "Associez les comptes dans le champ JSON. Exemple pour le compte Remix 7 et le compte Seerr 12",
@@ -474,9 +628,18 @@ export function RequestAdmin() {
           Index Remix ·{" "}
           {
             {
-              ready: L("Prêt pour le scan Plex", "Ready for Plex scan"),
+              ready:
+                report.feed.mode === "jellyfin"
+                  ? L("Prêt pour le scan Jellyfin", "Ready for Jellyfin scan")
+                  : L("Prêt pour le scan Plex", "Ready for Plex scan"),
               building: L("Préparation en cours", "Building"),
-              invalid: L("Empreinte SHA-256 invalide", "Invalid SHA-256 digest"),
+              invalid:
+                report.feed.mode === "jellyfin"
+                  ? L(
+                      "Mot de passe absent, trop court ou déjà utilisé",
+                      "Missing, short or reused password",
+                    )
+                  : L("Empreinte SHA-256 invalide", "Invalid SHA-256 digest"),
               error: L(
                 "Échec du traitement local, nouvel essai automatique",
                 "Local update failed, retry scheduled",
@@ -487,6 +650,16 @@ export function RequestAdmin() {
             <>
               {" "}
               · {report.feed.titles} {L("titres", "titles")} · {report.feed.sections} sections
+            </>
+          )}
+          {report.feed.pending !== undefined && (
+            <>
+              <br />
+              {L(
+                "Fiches en attente du scanner Jellyfin",
+                "Items waiting for the Jellyfin scanner",
+              )}{" "}
+              · {report.feed.pending}
             </>
           )}
           {!!report.feed.overflow && (
@@ -504,8 +677,8 @@ export function RequestAdmin() {
       {report?.blocked && (
         <p>
           {L(
-            "Publication bloquée pendant l’import SeerrCatalog.",
-            "Publishing blocked during SeerrCatalog import.",
+            "Publication bloquée pendant l’import SeerrCatalog. Les scans restent indépendants.",
+            "Publishing blocked during SeerrCatalog import. Library scans remain independent.",
           )}
         </p>
       )}

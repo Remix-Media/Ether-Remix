@@ -54,3 +54,30 @@ it("propose l'import après simulation et affiche le verrou de coexistence", asy
     body: JSON.stringify({ action: "preview" }),
   });
 });
+
+it("explique la connexion sans Plex et distingue le rattrapage des demandes", async () => {
+  apiFetch.mockResolvedValue({
+    jobs: [],
+    feed: { mode: "jellyfin", state: "ready", titles: 38, sections: 2, pending: 14 },
+  });
+  const original = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    },
+  });
+  try {
+    render(<RequestAdmin />);
+    expect(await screen.findByText(/Prêt pour le scan Jellyfin/)).toHaveTextContent("14");
+    fireEvent.click(screen.getByText("Guide de connexion"));
+    expect(screen.getByRole("dialog")).toHaveTextContent("remix-index");
+    expect(screen.getByRole("dialog")).toHaveTextContent("/api/integrations/seerr/jellyfin");
+    fireEvent.click(screen.getByRole("button", { name: "Plex" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("SHA-256");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("remix-index");
+  } finally {
+    if (original) Object.defineProperty(HTMLDialogElement.prototype, "showModal", original);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+  }
+});
