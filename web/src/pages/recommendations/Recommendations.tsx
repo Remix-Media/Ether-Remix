@@ -798,7 +798,8 @@ function PageEditor({
   );
   const sources = useAsync(
     (signal) => (pageKey ? api.pageSources(pageKey, signal) : Promise.resolve(null)),
-    [pageKey],
+    // PSE-HOOK: idem pour les sources de rangées (collection créée sur cette page) — voir docs/pse/FORK.fr.md
+    [pageKey, params.get("add")],
   );
 
   // ---- the draft ------------------------------------------------------------

@@ -32,8 +32,8 @@ export const REMIX_UPDATES = [
     title: ["Des rangées toutes prêtes à ajouter", "Ready-made rows to add"],
     items: [
       [
-        "Dans « Modèles », la section « Rangées à ajouter » propose un hommage à Clint Eastwood (69 films). La rangée s’ajoute à l’accueil sans remplacer les autres : choisissez son emplacement et son public, puis enregistrez.",
-        "In “Layout templates”, “Rows to add” offers a Clint Eastwood tribute (69 films). The row is added to the home screen without replacing the others: choose its position and audience, then save.",
+        "Dans « Modèles » (depuis Collections ou Écrans d’accueil), la section « Rangées à ajouter » propose un hommage à Clint Eastwood (69 films). La rangée s’ajoute à l’accueil sans remplacer les autres : choisissez son emplacement et son public, puis enregistrez.",
+        "In “Layout templates” (from Collections or Home Screens), “Rows to add” offers a Clint Eastwood tribute (69 films). The row is added to the home screen without replacing the others: choose its position and audience, then save.",
       ],
     ],
   },
