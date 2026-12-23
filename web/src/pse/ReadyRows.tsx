@@ -36,7 +36,7 @@ export function ReadyRows({ disabled, onDone }: { disabled: boolean; onDone: () 
           }),
         ));
       onDone();
-      navigate(designerAddCollectionHref("home", collection.id!) + "&editing=everyone");
+      navigate(designerAddCollectionHref("home", collection.id!));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);

@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("react-router-dom", () => ({ useNavigate: () => mocks.navigate }));
 vi.mock("../lib/api", () => ({ api: mocks }));
 
-const href = "/recommendations?page=home&add=collection%3A7&editing=everyone";
+const href = "/recommendations?page=home&add=collection%3A7";
 const done = vi.fn();
 
 beforeEach(() => {
