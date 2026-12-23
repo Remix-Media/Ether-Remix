@@ -294,6 +294,7 @@ it("la page Sources du mode simple masque les catégories réservées aux expert
     "Stremio",
     "Alkodiques",
     "StreamFusion Reborn",
+    "Gestion des demandes",
     "Débrideurs",
     "Fournisseurs Usenet",
     "Streaming musical",

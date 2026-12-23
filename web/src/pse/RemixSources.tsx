@@ -35,7 +35,7 @@ const GROUPS = [
     fr: "Où chercher",
     en: "Where to look",
     hint: ["Elles trouvent les fichiers.", "They find the files."],
-    ids: ["stremio", "alko", "sfr", "indexeurs"],
+    ids: ["stremio", "alko", "sfr", "indexeurs", "requests"],
   },
   {
     fr: "Qui lit",
@@ -58,6 +58,7 @@ export function RemixSources({
   simple = false,
   tabStatus,
   music,
+  requests,
   stremio,
   torrent,
   amule,
@@ -71,6 +72,7 @@ export function RemixSources({
   /** État connu des catégories alko, sfr, torrent, xdcc, amule, slskd et ftp (calculé par la page). */
   tabStatus?: Record<string, TabState>;
   music: ReactNode;
+  requests?: ReactNode;
   stremio?: ReactNode;
   torrent?: ReactNode;
   amule?: ReactNode;
@@ -250,6 +252,7 @@ export function RemixSources({
           )}
           <SourceRole category={category} onSelect={select} />
           <CollapsibleSections.Provider value={false}>
+            {category === "requests" ? requests : null}
             {category === "stremio" ? (
               <>
                 <a

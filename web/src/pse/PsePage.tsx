@@ -40,6 +40,7 @@ import { IndexerDetails } from "./IndexerDetails";
 import { MusicSourceSettings } from "./MusicSourceSettings";
 import { SourceOrder } from "./SourceOrder";
 import { SfrHelp } from "./SfrHelp";
+import { RequestAdmin } from "./Requests";
 import { SeerrCatalogHelp } from "./SeerrCatalogHelp";
 import { TorrentStatus } from "./TorrentStatus";
 import { XdccStatus } from "./XdccStatus";
@@ -443,6 +444,12 @@ function PseSettings() {
               ftp={current.features.filter((f) => f.id === "ftp").map((f) => renderFeature(f))}
               alko={current.features.filter((f) => f.id === "alko").map((f) => renderFeature(f))}
               sfr={current.features.filter((f) => f.id === "sfr").map((f) => renderFeature(f))}
+              requests={
+                <>
+                  {current.features.filter((f) => f.id === "requests").map((f) => renderFeature(f))}
+                  <RequestAdmin />
+                </>
+              }
               stremio={
                 <>
                   <CollapsibleBlock

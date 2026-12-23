@@ -23,6 +23,7 @@ import type { Bootstrap } from "../../lib/types";
 import { useVelaSkinTheme } from "../../lib/vela-skin-theme";
 import { ConnectApps } from "./ConnectApps";
 import { ReportProblem } from "./ReportProblem";
+import { MyRequests } from "../../pse/Requests";
 import { ProfileEditor } from "../viewers/ProfileEditor";
 import { MyKids } from "./MyKids";
 import { PortalTrakt } from "./PortalTrakt";
@@ -640,6 +641,9 @@ export default function Me() {
         {signedIn ? (
           <>
             <ServerOwnerCard contact={ownerContact} />
+            {signedIn && (
+              <MyRequests key={token} call={(body) => request("/requests", token, body)} />
+            )}
             {viewer && !viewer.isOwner ? <YourContactInfo key={token} token={token} /> : null}
             <ReportProblem token={token} />
             {viewer && (

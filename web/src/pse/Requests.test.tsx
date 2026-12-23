@@ -1,0 +1,56 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { MyRequests, RequestAdmin } from "./Requests";
+const apiFetch = vi.hoisted(() => vi.fn());
+vi.mock("../lib/api", () => ({ apiFetch }));
+vi.mock("../i18n", () => ({ getLocale: () => "fr" }));
+const movie = {
+  ID: 1,
+  Type: "movie",
+  Title: "Les îles de verre",
+  TMDB: 123,
+  State: "VF",
+  Date: "2026-01-01",
+  Last: 0,
+  Next: 0,
+  Ready: 1,
+  Total: 1,
+  Remote: 5,
+};
+it("masque les actions sans autorisation et filtre mes demandes", async () => {
+  const call = vi.fn().mockResolvedValue({ cards: [movie], create: false, permissions: 0 });
+  render(<MyRequests call={call} />);
+  fireEvent.click(await screen.findByText(/Mes demandes/));
+  expect(screen.queryByText("Demander")).toBeNull();
+  expect(screen.getByText(movie.Title)).toBeTruthy();
+  fireEvent.change(screen.getByPlaceholderText("Titre ou TMDB"), { target: { value: "456" } });
+  expect(screen.queryByText(movie.Title)).toBeNull();
+});
+it("transmet le TMDB choisi et cache la 4K sans permission", async () => {
+  const call = vi.fn().mockResolvedValue({ cards: [], create: true, permissions: 32 });
+  render(<MyRequests call={call} />);
+  fireEvent.click(await screen.findByText(/Mes demandes/));
+  expect(screen.queryByText("4K")).toBeNull();
+  fireEvent.change(screen.getByPlaceholderText("ID TMDB"), { target: { value: "123" } });
+  fireEvent.click(screen.getByText("Demander"));
+  await waitFor(() =>
+    expect(call).toHaveBeenCalledWith({
+      mediaType: "movie",
+      mediaId: 123,
+      is4k: false,
+      seasons: undefined,
+    }),
+  );
+});
+it("propose l'import après simulation et affiche le verrou de coexistence", async () => {
+  apiFetch.mockResolvedValue({ jobs: [], blocked: true, running: false, last: 0 });
+  render(<RequestAdmin />);
+  await screen.findByText(/Publication bloquée/);
+  expect(screen.queryByText("Importer les confirmations compatibles")).toBeNull();
+  fireEvent.click(screen.getByText("Simuler la reprise"));
+  await screen.findByText("Importer les confirmations compatibles");
+  expect(apiFetch).toHaveBeenCalledWith("/pse/requests", {
+    method: "POST",
+    body: JSON.stringify({ action: "preview" }),
+  });
+});

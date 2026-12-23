@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-22-tmdb-changes-pagination",
+    id: "2026-12-23-seerr-native",
     version: "current",
+    date: "2026-12-23",
+    title: ["Suivi des demandes Seerr", "Seerr request tracking"],
+    items: [
+      [
+        "Dans Sources, ouvrez Gestion des demandes pour tester Seerr ou SeerrNG. La connexion est facultative et indépendante de SeerrCatalog.",
+        "Open Request management in Sources to test Seerr or SeerrNG. This optional connection is independent of SeerrCatalog.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-22-tmdb-changes-pagination",
+    version: "0.2.37-remix.263.1",
     date: "2026-12-22",
     title: ["Reprise des mises à jour du catalogue TMDB", "TMDB catalogue updates resume"],
     items: [
@@ -41,7 +53,10 @@ export const REMIX_UPDATES = [
     id: "2026-12-21-french-filter-multi-quebec",
     version: "0.2.37-remix.258.1",
     date: "2026-12-21",
-    title: ["Filtre français et releases MULTi québécoises", "French filter and Quebec MULTi releases"],
+    title: [
+      "Filtre français et releases MULTi québécoises",
+      "French filter and Quebec MULTi releases",
+    ],
     items: [
       [
         "Avec le filtre du catalogue en français, une release MULTi québécoise (MULTi.VFQ, MULTi.CA) ne fait plus passer un film quand seule la VFF est choisie. Elle compte toujours si la VFQ est cochée. Aucune action requise.",
