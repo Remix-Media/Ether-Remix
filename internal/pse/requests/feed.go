@@ -55,6 +55,7 @@ func (s *Service) scanCursor(ctx context.Context) (cursor, error) {
 // bounded pages. Leave the current second open for concurrent writers.
 func (s *Service) advance(ctx context.Context, now int64) (int, error) {
 	c, err := s.scanCursor(ctx)
+	wasReady := c.Ready == 1
 	if err != nil {
 		return 0, err
 	}
@@ -164,9 +165,12 @@ func (s *Service) advance(ctx context.Context, now int64) (int, error) {
 		return 0, err
 	}
 	dirty := map[int]bool{}
+	queue := jellySecret() != "" && wasReady
+
 	for _, key := range ids {
 		var section int
-		e := tx.QueryRowContext(ctx, "SELECT section FROM pse_scan_titles WHERE k=?", int64(key)).Scan(&section)
+		var previous string
+		e := tx.QueryRowContext(ctx, "SELECT section,data FROM pse_scan_titles WHERE k=?", int64(key)).Scan(&section, &previous)
 		if e != nil && !errors.Is(e, sql.ErrNoRows) {
 			return 0, e
 		}
@@ -174,6 +178,9 @@ func (s *Service) advance(ctx context.Context, now int64) (int, error) {
 		if v == nil {
 			if section == 0 {
 				continue
+			}
+			if _, err = tx.ExecContext(ctx, "DELETE FROM pse_jf_pending WHERE k=?", int64(key)); err != nil {
+				return 0, err
 			}
 			sizes[section]--
 			dirty[section] = true
@@ -199,6 +206,14 @@ func (s *Service) advance(ctx context.Context, now int64) (int, error) {
 		data, err := json.Marshal(v)
 		if err != nil {
 			return 0, err
+		}
+		if queue && previous != string(data) {
+			if _, err = tx.ExecContext(ctx, "DELETE FROM pse_jf_pending WHERE k=?", int64(key)); err != nil {
+				return 0, err
+			}
+			if _, err = tx.ExecContext(ctx, "INSERT INTO pse_jf_pending(k,section) VALUES(?,?)", int64(key), section); err != nil {
+				return 0, err
+			}
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO pse_scan_titles(k,section,changed,recheck,data) VALUES(?,?,?,?,?)
  ON CONFLICT(k) DO UPDATE SET changed=CASE WHEN pse_scan_titles.data<>excluded.data THEN excluded.changed ELSE pse_scan_titles.changed END,recheck=excluded.recheck,data=excluded.data`, int64(key), section, now, now+86400, string(data))
@@ -237,7 +252,7 @@ func sectionSizes(ctx context.Context, q interface {
 	return sizes, rows.Err()
 }
 func feedDigest() []byte {
-	if pseenv.Get("PSE_REQUESTS_PLEX_SHA256") == "" || !Load().Enabled {
+	if scanMode() != "plex" || pseenv.Get("PSE_REQUESTS_PLEX_SHA256") == "" || !Load().Enabled {
 		return nil
 	}
 	sum, err := hex.DecodeString(strings.TrimSpace(pseenv.Get("PSE_REQUESTS_PLEX_SHA256")))
@@ -256,7 +271,7 @@ func (s *Service) runFeed(ctx context.Context) {
 		case <-time.After(delay):
 		}
 		delay = 15 * time.Second
-		if s.lookup == nil || feedDigest() == nil {
+		if s.lookup == nil || (feedDigest() == nil && jellySecret() == "") {
 			continue
 		}
 		tick, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -482,11 +497,12 @@ func (s *Service) ServeScanner(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Service) scanReport(ctx context.Context) object {
-	if !Load().Enabled || pseenv.Get("PSE_REQUESTS_PLEX_SHA256") == "" {
+	mode := scanMode()
+	if mode == "off" || mode == "plex" && !Load().Enabled {
 		return nil
 	}
-	if feedDigest() == nil {
-		return object{"state": "invalid"}
+	if feedDigest() == nil && jellySecret() == "" {
+		return object{"state": "invalid", "mode": mode}
 	}
 	c, err := s.scanCursor(ctx)
 	sizes, e := sectionSizes(ctx, s.db)
@@ -501,5 +517,15 @@ func (s *Service) scanReport(ctx context.Context) object {
 	if c.Ready == 1 {
 		state = "ready"
 	}
-	return object{"state": state, "titles": count, "sections": len(sizes), "overflow": s.feedOverflow.Load()}
+	report := object{"state": state, "titles": count, "sections": len(sizes), "mode": mode}
+	if mode == "jellyfin" {
+		var pending int
+		if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pse_jf_pending").Scan(&pending); err != nil {
+			return object{"state": "error"}
+		}
+		report["pending"] = pending
+	} else {
+		report["overflow"] = s.feedOverflow.Load()
+	}
+	return report
 }

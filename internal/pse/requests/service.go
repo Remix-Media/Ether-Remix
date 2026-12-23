@@ -28,6 +28,7 @@ CREATE TABLE pse_request_events(scope TEXT,at INTEGER,id INTEGER,event TEXT);
 }
 
 type Service struct {
+	jfSeed       atomic.Value
 	feedDone     chan struct{}
 	feedOverflow atomic.Int64
 	feedError    atomic.Bool

@@ -173,6 +173,7 @@ func (a *App) buildIntegrations(ctx context.Context, cfg config.Config) error {
 	}
 	if s := pseRuntimeOf(a).requests; s != nil {
 		mux.HandleFunc("/api/integrations/seerr/v1/events", s.Webhook)
+		mux.HandleFunc("/api/integrations/seerr/jellyfin/", s.Jellyfin)
 		mux.Handle("/api/integrations/seerr/dispatch/", s.Dispatch(a.catalog))
 	}
 	a.mountPSEMusic(mux) // PSE-HOOK: musique

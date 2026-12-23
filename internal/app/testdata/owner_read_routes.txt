@@ -444,6 +444,7 @@ watchlist/http.go Router GET / | read
 watchlist/http.go Router GET /settings | read
 admin/admin.go routes * /api/me/media/ | media
 app/build_integrations.go buildIntegrations * /api/integrations/seerr/dispatch/ | protocol
+app/build_integrations.go buildIntegrations * /api/integrations/seerr/jellyfin/ | protocol
 app/build_integrations.go buildIntegrations * /api/integrations/seerr/v1/events | protocol
 app/build_integrations.go buildIntegrations * /api/integrations/seerrcatalog/v1/events | protocol
 app/build_integrations.go buildIntegrations * /api/integrations/seerrcatalog/v1/search | protocol

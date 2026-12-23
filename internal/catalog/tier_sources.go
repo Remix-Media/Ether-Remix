@@ -199,6 +199,8 @@ var tierUntouchedTables = []string{
 	"pse_releases_quarantine",        // Rejected automatic associations, not viewer intent.
 	"pse_book_acquisition_config",    // External connection settings, no catalogue title key.
 	"pse_book_acquisition_choices",   // Expiring external edition selections, no catalogue title key.
+	"pse_jf_identity",                // Local service identity, unrelated to viewers.
+	"pse_jf_pending",                 // Pending scanner updates.
 	"pse_scan_sizes",                 // Scanner pagination counters.
 	"pse_scan_titles",                // Derived scanner data, not viewer intent.
 	"pse_scan_cursor",                // Position in the release index.

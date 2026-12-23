@@ -29,3 +29,16 @@ func TestSeerrIndexScannerRouting(t *testing.T) {
 		}
 	}
 }
+
+func TestSeerrJellyfinRoutingWithoutPlex(t *testing.T) {
+	t.Setenv("PSE_REQUESTS_SCANNER", "jellyfin")
+	t.Setenv("PSE_REQUESTS_JELLYFIN_SECRET", strings.Repeat("x", 40))
+	a := setupTestApp(t, true)
+	for path, status := range map[string]int{"/System/Info/Public": 200, "/Library/MediaFolders": 401} {
+		w := httptest.NewRecorder()
+		a.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/integrations/seerr/jellyfin"+path, nil))
+		if w.Code != status {
+			t.Fatalf("%s HTTP %d", path, w.Code)
+		}
+	}
+}
