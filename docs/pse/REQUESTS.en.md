@@ -11,6 +11,29 @@ Remix checks the index for approved requests and searches its providers for miss
 3. Request an indexed movie and a missing title. After approval, check the index label for the first and the search count for the second. The first available result creates a shared mixed library named "Demandes". Plex clients show separate movie and TV sections. Review library access, which defaults to all users.
 4. To let Remix update global statuses, stop other writers, disable SeerrCatalog import and enable Report availability to Seerr or SeerrNG. Allow French subtitles separately if appropriate. Remix reads the request before and after each write. It never automatically downgrades a remote status.
 
+## Search badges before a request
+
+This option is for Seerr and SeerrNG instances using Plex. The scanner reads a technical view of the Remix index. Available movies and series can then show badges in search. Missing titles remain requestable. Typing in search never calls Remix indexers.
+
+1. Verify that the scanner owner has a valid Plex token. Calculate the digest of the exact token sent by this instance locally. This Bash example hides input and keeps the value out of the command.
+
+```bash
+read -rs -p "Scanner Plex token " plex_token
+printf '\n'
+printf '%s' "$plex_token" | sha256sum
+unset plex_token
+```
+
+2. Under Sources > Request management, enable import and enter the 64 hexadecimal characters without the trailing dash in "Remix index for Seerr and SeerrNG". Save and refresh until the monitor shows "Ready for Plex scan". It shows title and section counts. Clear the field to disable the view. Update the digest after token rotation.
+3. In the Seerr media server settings, use the main Remix Plex host and port without an extra path. Use HTTPS on a trusted network because the scanner sends its Plex token in a header. Sync libraries, enable the "Index Remix" sections and run a full scan. Keep recently added scans enabled. Verify one known and one missing title in search. Separate 4K detection also depends on Seerr's 4K configuration.
+4. If Seerr already uses Jellyfin, Emby or another Plex server, test separately before switching. The view provides neither playback nor Plex authentication. The connector does not switch your media server.
+
+This option operates independently of PUBLISH. A library scan can change global availability even during SeerrCatalog import. Enable only if the entire index may be disclosed to that server. One digest is supported. Only Seerr and SeerrNG presenting the paired token see these sections. Scanning does not add titles to "Demandes". The equivalent variable is PSE_REQUESTS_PLEX_SHA256.
+
+Remix initially processes up to 80 keys per batch, then follows the last observation index using a persistent cursor. Batches are separated by 500 ms, with a 15-second idle wait. Unchanged availability and metadata keep their original timestamp. Deferred checks revisit removals and expiry in batches of 20 starting after 24 hours. Recent scans do not clear stale remote badges. Review server reconciliation settings before cleanup.
+
+Sections hold at most 50,000 titles. Sync libraries and enable new sections when the count increases. Both tested clients request at most 500 recent additions per section. Run a full catch-up scan if the monitor reports overflow. To roll back, disable the sections in Seerr, restore the previous server settings and clear the digest in Remix. Existing badges remain under Seerr's control.
+
 ## Modes and evidence
 
 | Mode | Behavior |

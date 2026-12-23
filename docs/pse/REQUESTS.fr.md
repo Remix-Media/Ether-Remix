@@ -11,6 +11,29 @@ Pour une demande approuvée, Remix consulte son index puis interroge ses sources
 3. Demandez un film déjà indexé, puis un titre absent. Après approbation, vérifiez l'origine "Index Remix" du premier et le compteur de recherches du second. Les titres disponibles rejoignent la bibliothèque mixte "Demandes", créée au premier résultat. Les clients Plex distinguent films et séries. Contrôlez les utilisateurs autorisés dans les réglages de la bibliothèque, partagée par défaut.
 4. Si Remix doit gérer les statuts, assurez-vous qu'aucun autre service ne les écrit et désactivez l'import SeerrCatalog. Activez "Publier les disponibilités dans Seerr ou SeerrNG". Cette action est globale. Autorisez séparément la VOSTFR si elle suffit. Remix relit la demande avant et après écriture. Aucun déclassement distant automatique.
 
+## Disponibilité dans la recherche avant toute demande
+
+Cette option s'adresse aux instances Seerr et SeerrNG configurées avec Plex. Le scanner lit une vue technique du seul index de Remix. Les films et séries indexés peuvent alors afficher leur badge dans la recherche. Un titre absent reste demandable. La frappe dans la recherche ne sollicite jamais les indexeurs de Remix.
+
+1. Vérifiez que le compte propriétaire du scanner possède un jeton Plex valide. Calculez localement l'empreinte du jeton exact envoyé par cette instance. Voici un exemple Bash qui masque la saisie et évite de placer la valeur dans la commande.
+
+```bash
+read -rs -p "Jeton Plex du scanner " plex_token
+printf '\n'
+printf '%s' "$plex_token" | sha256sum
+unset plex_token
+```
+
+2. Dans Sources > Gestion des demandes, activez l'import et renseignez "Index Remix pour Seerr et SeerrNG" avec les 64 caractères hexadécimaux, sans le tiret final de sha256sum. Enregistrez puis actualisez le suivi jusqu'à "Prêt pour le scan Plex". Le suivi affiche le nombre de titres et de sections. Laissez le champ vide pour désactiver la vue. Une rotation du jeton impose de recalculer l'empreinte.
+3. Dans les réglages du serveur multimédia de Seerr, indiquez l'hôte et le port principal Plex de Remix, sans chemin supplémentaire. Utilisez HTTPS sur un réseau de confiance, le scanner envoie son jeton Plex dans un en-tête. Synchronisez la liste des bibliothèques, activez les sections "Index Remix" puis lancez un scan complet. Conservez les scans des ajouts récents. Vérifiez un titre connu et un titre absent dans la recherche. La 4K distincte dépend également de la configuration 4K de Seerr.
+4. Si Seerr utilise déjà Jellyfin, Emby ou un autre Plex, ne remplacez pas son serveur sans avoir testé sur une instance isolée. Cette vue ne fournit ni lecture ni authentification Plex, et le connecteur ne bascule pas le serveur à votre place.
+
+L'option est indépendante de PUBLISH. Un scan de bibliothèque peut modifier les disponibilités globales de Seerr, même pendant l'import SeerrCatalog. Activez-la seulement si tous les titres de cet index peuvent être signalés au serveur. Une seule empreinte est acceptée. Seuls les clients Seerr et SeerrNG présentant le bon jeton voient ces sections. Elles n'ajoutent aucun titre à la bibliothèque "Demandes". La variable équivalente est PSE_REQUESTS_PLEX_SHA256.
+
+Remix prépare au plus 80 clés par lot initial, puis avance dans l'index des dates de dernière observation avec un curseur persistant. Il espace les lots de 500 ms et attend 15 secondes au repos. Les mises à jour sans changement de disponibilité ni de métadonnées conservent la date précédente. Un contrôle différé par lots de 20 réévalue les suppressions et expirations à partir de 24 h. Le scan récent ne retire pas les anciens badges distants. Vérifiez les règles de réconciliation du serveur avant tout nettoyage.
+
+Une section contient au plus 50 000 titres. Si le nombre de sections augmente, resynchronisez les bibliothèques dans Seerr et activez les nouvelles. Les clients testés demandent au plus 500 ajouts récents par section. En cas de dépassement signalé dans le suivi, lancez un scan complet de rattrapage. Pour revenir en arrière, désactivez les sections dans Seerr, rétablissez sa configuration précédente puis effacez l'empreinte dans Remix. Les badges déjà enregistrés restent gérés par Seerr.
+
 ## Choisir un mode
 
 | Mode | Comportement |
