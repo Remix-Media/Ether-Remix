@@ -4,6 +4,33 @@
 
 Remix checks the index for approved requests and searches its providers for missing items. Typing in Seerr's TMDB search box does not submit a request. The connector is optional and disabled by default.
 
+## Without a Plex account, using emulated Jellyfin
+
+Start here when setting up Seerr or SeerrNG without Plex. No additional Jellyfin server is required. You can prepare the index before you have a Seerr API key.
+
+1. In **Sources > Request management**, open the **Connection guide**. Under "Availability before requests", select "Emulated Jellyfin, no Plex account". Save a separate random password of at least 32 characters. Do not reuse any connector key.
+2. Refresh the monitor and wait for "Ready for Jellyfin scan". If you already use a media server, back up your settings and test separately before changing the existing setup.
+3. In the Seerr or SeerrNG setup wizard, select **Jellyfin** and use the values below. Use HTTPS to protect the password. The service account signs in during setup and can become the Seerr administrator. Keep its credentials private.
+4. Sync libraries, enable the **Index Remix** sections, run a full scan and keep recently added scans enabled. Search for a known indexed movie without submitting a request.
+5. To process requests as well, return to Remix and follow Setup with your Seerr API key. Import and status publishing are separate settings.
+
+| Seerr or SeerrNG setting | Value |
+| --- | --- |
+| Host and port | Remix host accessible from Seerr and main port, without /ether |
+| Base URL path | `/api/integrations/seerr/jellyfin` |
+| Username | `remix-index` |
+| Password | Dedicated secret saved in step 1 |
+
+![Jellyfin connection guide in Remix](assets/seerr-guide-en.png)
+
+**Automatic catch-up.** Once the initial index is ready, Remix queues changes by section in SQLite. Each recent scan offers up to 12 items. A burst of 26 changes in one section takes three passes of 12, 12 and 2. The monitor shows the number of items waiting for the Jellyfin scanner. The queue survives restarts. A new revision of a title replaces its previous version.
+
+An item leaves the queue once its details have been served. This cannot guarantee that Seerr saved the badge. Run a full scan if remote processing failed. Recent additions do not include removals or expiry. Review stale badge reconciliation on the server. Each queue is designed for one consuming server. A full scan can request many items. Reserve it for setup and recovery.
+
+**Scope.** The service account exposes the entire video index to Seerr even with request import off. It has no access to the Remix console. This scanner interface provides no streaming or general Jellyfin player support. Remix still manages viewer profiles and playback restrictions. A scan can change global badges even if SeerrCatalog import blocks native API status writes.
+
+To stop emulation, disable the sections in Seerr, restore the previous media server if needed and choose "Disabled" in Remix. Turning off request import alone does not disable Jellyfin. Rotating the secret invalidates connector tokens and requires reconnecting the scanner. Seerr manages accounts already created there.
+
 ## Setup
 
 1. Configure Remix sources and verify they respond. In Sources > Request management, enter the Seerr or SeerrNG base URL without /api/v1 and the server API key. Use a reachable service name or HTTPS. Redirects and loopback addresses are rejected.
@@ -11,7 +38,7 @@ Remix checks the index for approved requests and searches its providers for miss
 3. Request an indexed movie and a missing title. After approval, check the index label for the first and the search count for the second. The first available result creates a shared mixed library named "Demandes". Plex clients show separate movie and TV sections. Review library access, which defaults to all users.
 4. To let Remix update global statuses, stop other writers, disable SeerrCatalog import and enable Report availability to Seerr or SeerrNG. Allow French subtitles separately if appropriate. Remix reads the request before and after each write. It never automatically downgrades a remote status.
 
-## Search badges before a request
+## With a Plex account
 
 This option is for Seerr and SeerrNG instances using Plex. The scanner reads a technical view of the Remix index. Available movies and series can then show badges in search. Missing titles remain requestable. Typing in search never calls Remix indexers.
 
@@ -24,7 +51,7 @@ printf '%s' "$plex_token" | sha256sum
 unset plex_token
 ```
 
-2. Under Sources > Request management, enable import and enter the 64 hexadecimal characters without the trailing dash in "Remix index for Seerr and SeerrNG". Save and refresh until the monitor shows "Ready for Plex scan". It shows title and section counts. Clear the field to disable the view. Update the digest after token rotation.
+2. Under Sources > Request management, enable import and enter the 64 hexadecimal characters without the trailing dash in "Plex scanner digest". Save and refresh until the monitor shows "Ready for Plex scan". It shows title and section counts. Clear the field to disable the view. Update the digest after token rotation.
 3. In the Seerr media server settings, use the main Remix Plex host and port without an extra path. Use HTTPS on a trusted network because the scanner sends its Plex token in a header. Sync libraries, enable the "Index Remix" sections and run a full scan. Keep recently added scans enabled. Verify one known and one missing title in search. Separate 4K detection also depends on Seerr's 4K configuration.
 4. If Seerr already uses Jellyfin, Emby or another Plex server, test separately before switching. The view provides neither playback nor Plex authentication. The connector does not switch your media server.
 
@@ -66,12 +93,17 @@ environment:
   PSE_REQUESTS_URL: "http://seerr:5055"
   PSE_REQUESTS_KEY: "${SEERR_API_KEY}"
   PSE_REQUESTS_PUBLISH: "off"
+  PSE_REQUESTS_SCANNER: "jellyfin"
+  PSE_REQUESTS_JELLYFIN_SECRET: "${REMIX_JELLYFIN_SECRET}"
 ```
 
 Prefix all names with PSE_REQUESTS_. Toggles default to off.
 
 | Suffixes | Effect |
 | --- | --- |
+| SCANNER | auto preserves Plex if a digest exists. off disables both scanners. plex and jellyfin select the protocol. |
+| JELLYFIN_SECRET | Dedicated service password, minimum 32 characters |
+| PLEX_SHA256 | Plex owner token digest |
 | ON, URL, KEY | Import, base address and server key |
 | MINUTES, BATCH | Poll every 5 minutes, up to 5 searches per cycle |
 | MIN, PROVIDERS, HOURS | Outside the index, 2 releases, 1 provider and a 24-hour retry interval |
@@ -88,6 +120,7 @@ To roll back, turn off publishing and select Undo migration before changing keys
 
 ## FAQ
 
+- Still seeing Request? Check the scanner mode, base path, selected sections and completion of the initial scan. Seerr 4K settings determine whether UHD availability appears separately.
 - Empty list? Check connectivity, permissions, approval and last sync. Inconsistent pagination stops a sync. HTTP 429 delays the next attempt.
 - Waiting for a search? Budgets, active playback and release dates can defer it. Manual retries still consult the index.
 - Does availability guarantee playback? No. Check source, language, playback client and rights. A standalone NZB is not a video stream.

@@ -10,7 +10,7 @@ Le [README principal](README.md) présente Ether-Remix, ses fonctionnalités et 
 
 ## Utiliser le serveur
 
-- [Connecter Seerr ou SeerrNG et réunir les résultats avec SeerrCatalog](docs/pse/REQUESTS.fr.md)
+- [Configurer Seerr et SeerrNG avec ou sans Plex, et partager la bibliothèque Demandes avec SeerrCatalog](docs/pse/REQUESTS.fr.md)
 
 - [Bibliothèques locales, collections, profils et reprise de lecture](README.md#fonctionnalites)
 - [Applications compatibles, dont Plex, Vela et Nuvio](README.md#applications)

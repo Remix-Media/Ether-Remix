@@ -1,5 +1,7 @@
 # Intégration SeerrCatalog
 
+[Connecteur Seerr et SeerrNG](REQUESTS.fr.md) · Les modes Jellyfin émulé et Plex sont facultatifs. Vous pouvez conserver cette intégration sans modifier vos réglages.
+
 Dans **Sources → Stremio → SeerrCatalog**, une seule section regroupe **Disponibilités vers Remix** (import des résultats SeerrCatalog) et **Recherche via Remix** (recherches demandées par SeerrCatalog). Les deux fonctions restent indépendantes, avec une clé et une activation chacune. Le test du partage se fait dans Remix ; le test des recherches se fait dans SeerrCatalog. Prowlarr autonome se configure séparément dans SeerrCatalog.
 
 1. Dans SeerrCatalog, ouvrez **Paramètres → Intégration Ether Remix**, générez une clé et activez l’export.

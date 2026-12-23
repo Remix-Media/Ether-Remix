@@ -2,7 +2,7 @@
 
 ## Ether-Remix - 2026-12-23
 
-- [Connecteur Seerr et SeerrNG](docs/pse/REQUESTS.fr.md) facultatif. Remix vérifie son index avant de rechercher les contenus manquants et regroupe les disponibilités avec celles de SeerrCatalog dans la bibliothèque Demandes. Le scanner Plex facultatif alimente les badges de recherche avant toute demande grâce à une synchronisation incrémentale. Le portail personnel et la publication des statuts se configurent séparément.
+- [Connecteur Seerr et SeerrNG](docs/pse/REQUESTS.fr.md) facultatif. Remix vérifie son index avant de rechercher les contenus manquants et regroupe les disponibilités avec celles de SeerrCatalog dans la bibliothèque Demandes. Dans Sources > Gestion des demandes, le guide explique comment afficher les disponibilités avant toute demande avec Plex ou Jellyfin émulé sans compte Plex. Le mode Jellyfin conserve les changements en attente au-delà des 12 fiches par scan récent. Le portail personnel et la publication des statuts se configurent séparément.
 - « Modèles » propose des « Rangées à ajouter », à commencer par l’hommage à Clint Eastwood (69 films). La rangée s’ajoute à l’accueil sans remplacer les autres ; choisissez son emplacement et son public puis enregistrez. Aucune action requise.
 
 ## Ether-Remix - 2026-12-22

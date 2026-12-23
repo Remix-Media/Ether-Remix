@@ -4,6 +4,33 @@
 
 Pour une demande approuvée, Remix consulte son index puis interroge ses sources seulement si le contenu manque. Saisir un titre dans la recherche TMDB de Seerr ne transmet aucune demande. Le connecteur est facultatif et désactivé par défaut.
 
+## Sans compte Plex, avec le mode Jellyfin émulé
+
+Utilisez ce parcours en premier pour installer Seerr ou SeerrNG sans compte Plex. Aucun serveur Jellyfin supplémentaire n'est nécessaire. Vous pouvez préparer l'index avant de connaître la clé API de Seerr.
+
+1. Dans **Sources > Gestion des demandes**, ouvrez le **Guide de connexion**. Dans "Disponibilité avant demande", choisissez "Jellyfin émulé, sans compte Plex". Enregistrez un mot de passe aléatoire dédié d'au moins 32 caractères. Ne réutilisez aucune clé du connecteur.
+2. Actualisez le suivi et attendez "Prêt pour le scan Jellyfin". Si votre instance utilise déjà un serveur multimédia, sauvegardez sa configuration et testez séparément avant de la modifier.
+3. Dans l'assistant de Seerr ou SeerrNG, sélectionnez **Jellyfin** et utilisez les valeurs du tableau. Choisissez HTTPS pour protéger le mot de passe. Le compte technique sert à la première connexion et peut devenir administrateur de Seerr. Ne partagez pas ses identifiants avec les spectateurs.
+4. Synchronisez la liste des bibliothèques. Sélectionnez les sections **Index Remix**, lancez un scan complet, puis laissez les scans des ajouts récents actifs. Testez la recherche d'un film indexé sans créer de demande.
+5. Pour traiter également les demandes, revenez dans Remix et suivez la section Démarrage avec la clé API de Seerr. L'import des demandes et la publication de statuts se règlent séparément.
+
+| Champ dans Seerr ou SeerrNG | Valeur |
+| --- | --- |
+| Hôte et port | Adresse de Remix accessible depuis Seerr et port principal, sans /ether |
+| Chemin de base | `/api/integrations/seerr/jellyfin` |
+| Utilisateur | `remix-index` |
+| Mot de passe | Secret dédié enregistré à l'étape 1 |
+
+![Guide de connexion Jellyfin dans Remix](assets/seerr-guide-fr.png)
+
+**Rattrapage automatique.** Après la préparation initiale, Remix garde les changements dans une file SQLite par section. Chaque scan récent propose jusqu'à 12 fiches. Pour 26 changements dans une même section, comptez trois passages de 12, 12 puis 2. Le compteur "Fiches en attente du scanner Jellyfin" indique le reste à transmettre. Un redémarrage conserve la file. Un nouvel état du même titre remplace le précédent.
+
+Une fiche quitte la file quand le scanner en a récupéré les détails. Cela ne garantit pas que Seerr a ensuite enregistré le badge. Si le traitement distant échoue, relancez un scan complet. Les suppressions et expirations ne sont pas des ajouts récents. Vérifiez la réconciliation des anciens badges côté serveur. Un seul serveur consommateur est prévu par file. Un scan complet peut demander un grand nombre de fiches, réservez-le à l'initialisation et au dépannage.
+
+**Périmètre.** Le compte technique expose l'index vidéo global à Seerr, y compris si l'import des demandes est coupé. Il ne donne aucun droit dans la console Remix. Ce service limité au scan ne diffuse pas les médias et ne remplace pas un serveur Jellyfin pour les lecteurs. Les profils et restrictions de lecture restent gérés par Remix. Un scan peut modifier les badges globaux même si la publication API est bloquée pendant l'import SeerrCatalog.
+
+Pour arrêter l'émulation, désactivez les scans de ces sections dans Seerr, rétablissez son serveur précédent si nécessaire, puis choisissez "Désactivée" dans Remix. Couper seulement l'import des demandes ne désactive pas Jellyfin. Un changement du secret invalide les jetons du connecteur et nécessite de reconnecter le scanner. Les comptes déjà créés dans Seerr restent sous son contrôle.
+
 ## Démarrage
 
 1. Configurez les sources de Remix et vérifiez qu'elles répondent. Dans Sources > Gestion des demandes, indiquez l'adresse de base de Seerr ou de SeerrNG, sans /api/v1, et la clé API du serveur. Utilisez un nom de service accessible depuis Remix, ou HTTPS. Les redirections et les adresses de boucle locale sont refusées.
@@ -11,7 +38,7 @@ Pour une demande approuvée, Remix consulte son index puis interroge ses sources
 3. Demandez un film déjà indexé, puis un titre absent. Après approbation, vérifiez l'origine "Index Remix" du premier et le compteur de recherches du second. Les titres disponibles rejoignent la bibliothèque mixte "Demandes", créée au premier résultat. Les clients Plex distinguent films et séries. Contrôlez les utilisateurs autorisés dans les réglages de la bibliothèque, partagée par défaut.
 4. Si Remix doit gérer les statuts, assurez-vous qu'aucun autre service ne les écrit et désactivez l'import SeerrCatalog. Activez "Publier les disponibilités dans Seerr ou SeerrNG". Cette action est globale. Autorisez séparément la VOSTFR si elle suffit. Remix relit la demande avant et après écriture. Aucun déclassement distant automatique.
 
-## Disponibilité dans la recherche avant toute demande
+## Avec un compte Plex
 
 Cette option s'adresse aux instances Seerr et SeerrNG configurées avec Plex. Le scanner lit une vue technique du seul index de Remix. Les films et séries indexés peuvent alors afficher leur badge dans la recherche. Un titre absent reste demandable. La frappe dans la recherche ne sollicite jamais les indexeurs de Remix.
 
@@ -24,7 +51,7 @@ printf '%s' "$plex_token" | sha256sum
 unset plex_token
 ```
 
-2. Dans Sources > Gestion des demandes, activez l'import et renseignez "Index Remix pour Seerr et SeerrNG" avec les 64 caractères hexadécimaux, sans le tiret final de sha256sum. Enregistrez puis actualisez le suivi jusqu'à "Prêt pour le scan Plex". Le suivi affiche le nombre de titres et de sections. Laissez le champ vide pour désactiver la vue. Une rotation du jeton impose de recalculer l'empreinte.
+2. Dans Sources > Gestion des demandes, activez l'import et renseignez "Empreinte du scanner Plex" avec les 64 caractères hexadécimaux, sans le tiret final de sha256sum. Enregistrez puis actualisez le suivi jusqu'à "Prêt pour le scan Plex". Le suivi affiche le nombre de titres et de sections. Laissez le champ vide pour désactiver la vue. Une rotation du jeton impose de recalculer l'empreinte.
 3. Dans les réglages du serveur multimédia de Seerr, indiquez l'hôte et le port principal Plex de Remix, sans chemin supplémentaire. Utilisez HTTPS sur un réseau de confiance, le scanner envoie son jeton Plex dans un en-tête. Synchronisez la liste des bibliothèques, activez les sections "Index Remix" puis lancez un scan complet. Conservez les scans des ajouts récents. Vérifiez un titre connu et un titre absent dans la recherche. La 4K distincte dépend également de la configuration 4K de Seerr.
 4. Si Seerr utilise déjà Jellyfin, Emby ou un autre Plex, ne remplacez pas son serveur sans avoir testé sur une instance isolée. Cette vue ne fournit ni lecture ni authentification Plex, et le connecteur ne bascule pas le serveur à votre place.
 
@@ -66,12 +93,17 @@ environment:
   PSE_REQUESTS_URL: "http://seerr:5055"
   PSE_REQUESTS_KEY: "${SEERR_API_KEY}"
   PSE_REQUESTS_PUBLISH: "off"
+  PSE_REQUESTS_SCANNER: "jellyfin"
+  PSE_REQUESTS_JELLYFIN_SECRET: "${REMIX_JELLYFIN_SECRET}"
 ```
 
 Toutes les variables commencent par PSE_REQUESTS_. Les interrupteurs sont désactivés par défaut.
 
 | Suffixes | Effet |
 | --- | --- |
+| SCANNER | auto conserve Plex si une empreinte existe. off désactive les deux scanners. plex et jellyfin sélectionnent le protocole. |
+| JELLYFIN_SECRET | Mot de passe technique dédié, 32 caractères minimum |
+| PLEX_SHA256 | Empreinte du jeton du propriétaire Plex |
 | ON, URL, KEY | Import, adresse de base, clé du serveur |
 | MINUTES, BATCH | Intervalle de 5 minutes, 5 recherches maximum par cycle |
 | MIN, PROVIDERS, HOURS | Hors index, 2 releases, 1 fournisseur, délai de 24 h |
@@ -88,6 +120,7 @@ Pour revenir en arrière, coupez la publication puis utilisez "Annuler la repris
 
 ## Questions fréquentes
 
+- Le bouton Demander reste visible ? Vérifiez le mode, le chemin de base, les sections sélectionnées et la fin du premier scan. Le réglage 4K de Seerr détermine si la disponibilité UHD est distinguée.
 - Rien ne remonte ? Vérifiez l'adresse, les permissions, l'approbation et le dernier contrôle. Une pagination incohérente interrompt la synchronisation. Une erreur 429 retarde le prochain essai.
 - Pourquoi une recherche attend-elle ? Les budgets, les lectures en cours et les dates de sortie peuvent la différer. Une recherche manuelle ne contourne pas l'index.
 - Une confirmation garantit-elle la lecture ? Non. Vérifiez la source, le lecteur, les langues et les droits. Un NZB seul ne constitue pas un flux vidéo.
