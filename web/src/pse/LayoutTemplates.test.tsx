@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "../lib/api";
 import { LayoutTemplates } from "./LayoutTemplates";
@@ -43,7 +44,7 @@ beforeEach(() => {
 });
 
 async function open(props: React.ComponentProps<typeof LayoutTemplates> = {}) {
-  render(<LayoutTemplates {...props} />);
+  render(<LayoutTemplates {...props} />, { wrapper: MemoryRouter });
   fireEvent.click(screen.getByRole("button", { name: "Layout templates" }));
   await screen.findByText("Family", { selector: "li > span" });
 }
@@ -120,7 +121,7 @@ it("guards host drafts and explains a conflicting undo", async () => {
     if (path === endpoint + "history/h/undo") throw new ApiError(409, "http", "Drama");
     return fallback(path);
   });
-  const result = render(<LayoutTemplates dirty />);
+  const result = render(<LayoutTemplates dirty />, { wrapper: MemoryRouter });
   fireEvent.click(screen.getByRole("button", { name: "Layout templates" }));
   expect(await screen.findByRole("button", { name: "Undo" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();

@@ -47,6 +47,7 @@ Vous préférez les films en VFF et les animés en VOSTFR ? Définissez vos pré
 
 Créez une bibliothèque de documentaires, regroupez vos concerts ou réservez les vidéos de famille à certains profils. Organisez l’accueil avec des rangées, des affiches et des collections alimentées par vos sélections, des listes JukeBox, des flux RSS ou des catalogues Stremio.
 
+- **Rangées toutes prêtes**. Dans « Modèles », « Rangées à ajouter » propose des sélections du projet, comme l’hommage à Clint Eastwood. La rangée s’ajoute à l’accueil sans remplacer les autres : vous choisissez son emplacement et son public. Pour en proposer une, complétez [la liste](web/src/pse/readyRows.json) par une pull request.
 - **Partage**. Pour chaque profil, choisissez les bibliothèques et sources accessibles, fixez les restrictions d’âge et limitez les lectures simultanées.
 - **Suivi**. Chaque spectateur retrouve son historique, ses reprises de lecture et les prochains épisodes des séries suivies.
 - **Plex**. Synchronisez vos visionnages avec votre compte Plex.tv, y compris pour les titres traduits. Vous pouvez aussi importer l’historique d’un serveur Plex Media Server.
