@@ -58,7 +58,19 @@ type Job = { Indexed?: boolean } & Pick<
       { Found: number; Releases: number; Providers: number; Language: string; Ignored: number }
     >;
   };
-type Report = { jobs: Job[]; running: boolean; last: number; error: string; blocked: boolean };
+type Report = {
+  feed?: {
+    state: "building" | "ready" | "invalid" | "error";
+    titles?: number;
+    sections?: number;
+    overflow?: number;
+  } | null;
+  jobs: Job[];
+  running: boolean;
+  last: number;
+  error: string;
+  blocked: boolean;
+};
 function Status({ value, set }: { value: string; set: (v: string) => void }) {
   return (
     <Select
@@ -457,6 +469,38 @@ export function RequestAdmin() {
       <p className="break-all" role="status">
         {message}
       </p>
+      {report?.feed && (
+        <p>
+          Index Remix ·{" "}
+          {
+            {
+              ready: L("Prêt pour le scan Plex", "Ready for Plex scan"),
+              building: L("Préparation en cours", "Building"),
+              invalid: L("Empreinte SHA-256 invalide", "Invalid SHA-256 digest"),
+              error: L(
+                "Échec du traitement local, nouvel essai automatique",
+                "Local update failed, retry scheduled",
+              ),
+            }[report.feed.state]
+          }
+          {report.feed.titles !== undefined && (
+            <>
+              {" "}
+              · {report.feed.titles} {L("titres", "titles")} · {report.feed.sections} sections
+            </>
+          )}
+          {!!report.feed.overflow && (
+            <>
+              <br />
+              {L(
+                "Limite des ajouts récents dépassée. Vérifiez le dernier scan complet depuis le",
+                "Recent items limit exceeded. Check for a full scan since",
+              )}{" "}
+              {date(report.feed.overflow)}
+            </>
+          )}
+        </p>
+      )}
       {report?.blocked && (
         <p>
           {L(

@@ -345,6 +345,7 @@ var Features = communityFields([]Feature{
 			{Key: "PSE_REQUESTS_ON", Kind: KindToggle, Label: tx("Importer les demandes", "Import requests"), Default: "off"},
 			{Key: "PSE_REQUESTS_URL", Kind: KindURL, Label: tx("Adresse du serveur", "Server address")},
 			{Key: "PSE_REQUESTS_KEY", Kind: KindSecret, Label: tx("Clé API de synchronisation", "Sync API key")},
+			{Key: "PSE_REQUESTS_PLEX_SHA256", Kind: KindSecret, Label: tx("Index Remix pour Seerr et SeerrNG", "Remix index for Seerr and SeerrNG"), Help: tx("Empreinte SHA-256 hexadécimale du jeton Plex du scanner. Laisser vide pour désactiver. Les titres indexés seront visibles dans Seerr avant toute demande.", "Hex SHA-256 digest of the scanner Plex token. Leave empty to disable. Indexed titles will appear in Seerr before a request.")},
 			{Key: "PSE_REQUESTS_NG", Kind: KindToggle, Label: tx("Exiger une clé personnelle SeerrNG", "Require personal SeerrNG key"), Default: "off"},
 			{Key: "PSE_REQUESTS_LINKS", Kind: KindSecret, Label: tx("Associations JSON par identifiant Remix", "JSON mappings by Remix ID")},
 			{Key: "PSE_REQUESTS_CREATE", Kind: KindToggle, Label: tx("Autoriser les demandes depuis le portail", "Allow requests from the portal"), Default: "off"},

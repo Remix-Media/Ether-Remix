@@ -13,7 +13,10 @@ type Coordinate struct {
 	Season, Episode int
 	UHD             bool
 }
-type Hit struct{ State, Title string }
+type Hit struct {
+	State, Title    string
+	Standard, FourK bool
+}
 type Index map[Coordinate]Hit
 type Lookup func(context.Context, []core.RatingKey) (Index, error)
 

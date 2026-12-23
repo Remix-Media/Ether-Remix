@@ -199,6 +199,9 @@ var tierUntouchedTables = []string{
 	"pse_releases_quarantine",        // Rejected automatic associations, not viewer intent.
 	"pse_book_acquisition_config",    // External connection settings, no catalogue title key.
 	"pse_book_acquisition_choices",   // Expiring external edition selections, no catalogue title key.
+	"pse_scan_sizes",                 // Scanner pagination counters.
+	"pse_scan_titles",                // Derived scanner data, not viewer intent.
+	"pse_scan_cursor",                // Position in the release index.
 	"pse_request_dispatch",           // Remote adapter receipts only. The mirror retains the catalog keys.
 	"pse_request_events",             // Audit entries contain request IDs only.
 	"pse_book_acquisition_requests",  // Remote request IDs, no film/series catalogue references.

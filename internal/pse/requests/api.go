@@ -52,7 +52,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 			reply(w, 500, nil)
 			return
 		}
-		reply(w, 200, map[string]any{"jobs": jobs, "running": s.running.Load(), "last": s.last.Load(), "error": s.failed.Load(), "blocked": seerrcatalog.Load().Enabled})
+		reply(w, 200, map[string]any{"feed": s.scanReport(ctx), "jobs": jobs, "running": s.running.Load(), "last": s.last.Load(), "error": s.failed.Load(), "blocked": seerrcatalog.Load().Enabled})
 		return
 	}
 	var cmd command

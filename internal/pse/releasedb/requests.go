@@ -73,9 +73,13 @@ func (s *Store) RequestIndex(ctx context.Context, keys []core.RatingKey) (reques
 				if key.Kind() == core.KindEpisode {
 					k.Key = core.ShowKey(key.TMDB())
 				}
-				if ranks[state] > ranks[out[k].State] {
-					out[k] = requests.Hit{State: state}
+				h := out[k]
+				if ranks[state] > ranks[h.State] {
+					h.State = state
 				}
+				h.FourK = h.FourK || height >= 2160
+				h.Standard = h.Standard || height < 2160
+				out[k] = h
 			}
 			put(false)
 			if height >= 2160 {

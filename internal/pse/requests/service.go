@@ -28,26 +28,30 @@ CREATE TABLE pse_request_events(scope TEXT,at INTEGER,id INTEGER,event TEXT);
 }
 
 type Service struct {
-	lookup  Lookup
-	notify  func(context.Context, string, string) error
-	create  sync.Mutex
-	db      *sql.DB
-	search  *seerrcatalog.Service
-	http    *http.Client
-	wake    chan struct{}
-	cancel  context.CancelFunc
-	done    chan struct{}
-	lock    sync.Mutex
-	hook    atomic.Int64
-	running atomic.Bool
-	last    atomic.Int64
-	failed  atomic.Value
-	retry   atomic.Int64
+	feedDone     chan struct{}
+	feedOverflow atomic.Int64
+	feedError    atomic.Bool
+	lookup       Lookup
+	notify       func(context.Context, string, string) error
+	create       sync.Mutex
+	db           *sql.DB
+	search       *seerrcatalog.Service
+	http         *http.Client
+	wake         chan struct{}
+	cancel       context.CancelFunc
+	done         chan struct{}
+	lock         sync.Mutex
+	hook         atomic.Int64
+	running      atomic.Bool
+	last         atomic.Int64
+	failed       atomic.Value
+	retry        atomic.Int64
 }
 
 func Start(db *sql.DB, search *seerrcatalog.Service, h *http.Client, lookup Lookup, notify func(context.Context, string, string) error) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{lookup: lookup, notify: notify, db: db, search: search, http: h, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
+	s := &Service{feedDone: make(chan struct{}), lookup: lookup, notify: notify, db: db, search: search, http: h, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
+	go s.runFeed(ctx)
 	go func() {
 		defer close(s.done)
 		timer := time.NewTimer(0)
@@ -94,7 +98,7 @@ func Start(db *sql.DB, search *seerrcatalog.Service, h *http.Client, lookup Look
 	}()
 	return s
 }
-func (s *Service) Close() { s.cancel(); <-s.done }
+func (s *Service) Close() { s.cancel(); <-s.done; <-s.feedDone }
 func (s *Service) Wake() {
 	select {
 	case s.wake <- struct{}{}:

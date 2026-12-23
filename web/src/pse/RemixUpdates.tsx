@@ -32,8 +32,8 @@ export const REMIX_UPDATES = [
     title: ["Suivi des demandes Seerr", "Seerr request tracking"],
     items: [
       [
-        "Dans Sources, ouvrez Gestion des demandes pour tester Seerr ou SeerrNG. Remix cherche uniquement ce qui manque à son index et regroupe les résultats avec SeerrCatalog dans la bibliothèque Demandes.",
-        "Open Request management in Sources to test Seerr or SeerrNG. Remix searches only for missing items and groups results with SeerrCatalog in the Demandes library.",
+        "Dans Sources, ouvrez Gestion des demandes pour tester Seerr ou SeerrNG. Le scanner Plex peut afficher les titres indexés dans Seerr avant toute demande. Remix cherche uniquement ce qui manque à son index et regroupe les résultats avec SeerrCatalog dans la bibliothèque Demandes.",
+        "Open Request management in Sources to test Seerr or SeerrNG. The Plex scanner can show indexed titles in Seerr before a request. Remix searches only for missing items and groups results with SeerrCatalog in the Demandes library.",
       ],
     ],
   },
