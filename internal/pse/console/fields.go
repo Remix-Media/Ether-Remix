@@ -341,7 +341,26 @@ var Features = communityFields([]Feature{
 	},
 
 	{
-		ID:          "seerrcatalog",
+		ID: "requests", Title: tx("Seerr / SeerrNG", "Seerr / SeerrNG"), Description: tx("Enregistrez avant de tester. La publication modifie les statuts pour tous. Laissez-la désactivée pendant la comparaison.", "Save before testing. Publishing changes status for everyone. Leave it off during comparison."), Fields: []Field{
+			{Key: "PSE_REQUESTS_ON", Kind: KindToggle, Label: tx("Importer les demandes", "Import requests"), Default: "off"},
+			{Key: "PSE_REQUESTS_URL", Kind: KindURL, Label: tx("Adresse du serveur", "Server address")},
+			{Key: "PSE_REQUESTS_KEY", Kind: KindSecret, Label: tx("Clé API de synchronisation", "Sync API key")},
+			{Key: "PSE_REQUESTS_NG", Kind: KindToggle, Label: tx("Exiger une clé personnelle SeerrNG", "Require personal SeerrNG key"), Default: "off"},
+			{Key: "PSE_REQUESTS_LINKS", Kind: KindSecret, Label: tx("Associations JSON par identifiant Remix", "JSON mappings by Remix ID")},
+			{Key: "PSE_REQUESTS_CREATE", Kind: KindToggle, Label: tx("Autoriser les demandes depuis le portail", "Allow requests from the portal"), Default: "off"},
+			{Key: "PSE_REQUESTS_ADOPT", Kind: KindToggle, Label: tx("Rechercher aussi les demandes en échec", "Also search failed requests"), Default: "off"},
+			{Key: "PSE_REQUESTS_APPROVED", Kind: KindToggle, Label: tx("Limiter aux demandes approuvées ou terminées", "Only approved or completed requests"), Default: "off"},
+			{Key: "PSE_REQUESTS_KEEP", Kind: KindToggle, Label: tx("Conserver les demandes absentes", "Keep missing requests"), Default: "off"},
+			{Key: "PSE_REQUESTS_PUBLISH", Kind: KindToggle, Label: tx("Publier les disponibilités et élargir le catalogue VF", "Report availability and expand the French catalog"), Default: "off"},
+			{Key: "PSE_REQUESTS_VOST", Kind: KindToggle, Label: tx("Accepter la VOSTFR pour le statut distant", "Accept French subtitles for remote status"), Default: "off"},
+			{Key: "PSE_REQUESTS_HOOK", Kind: KindSecret, Label: tx("Secret du webhook (32 caractères minimum)", "Webhook secret (at least 32 characters)")},
+			{Key: "PSE_REQUESTS_MINUTES", Kind: KindNumber, Label: tx("Intervalle de synchronisation (minutes)", "Sync interval (minutes)"), Default: "5", Min: ptr(1), Max: ptr(1440)},
+			{Key: "PSE_REQUESTS_MIN", Kind: KindNumber, Label: tx("Releases distinctes", "Distinct releases"), Default: "2", Min: ptr(1), Max: ptr(100)},
+			{Key: "PSE_REQUESTS_PROVIDERS", Kind: KindNumber, Label: tx("Fournisseurs distincts", "Distinct providers"), Default: "1", Min: ptr(1), Max: ptr(100)},
+			{Key: "PSE_REQUESTS_HOURS", Kind: KindNumber, Label: tx("Délai de nouvelle recherche (heures)", "Retry interval (hours)"), Default: "24", Min: ptr(1), Max: ptr(720)},
+			{Key: "PSE_REQUESTS_BATCH", Kind: KindNumber, Label: tx("Recherches maximum par cycle", "Maximum searches per cycle"), Default: "5", Min: ptr(1), Max: ptr(50)},
+		}},
+	{ID: "seerrcatalog",
 		Title:       tx("Disponibilités vers Remix", "Availability to Remix"),
 		Description: tx("Importer les disponibilités et sources déjà vérifiées par SeerrCatalog, sans relancer leur recherche.", "Import availability and sources already checked by SeerrCatalog without searching again."),
 		Fields: []Field{

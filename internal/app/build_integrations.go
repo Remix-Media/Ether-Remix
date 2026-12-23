@@ -171,6 +171,9 @@ func (a *App) buildIntegrations(ctx context.Context, cfg config.Config) error {
 		mux.Handle("/api/integrations/seerrcatalog/v1/events", s)
 		mux.Handle("/api/integrations/seerrcatalog/v1/search", s)
 	}
+	if s := pseRuntimeOf(a).requests; s != nil {
+		mux.HandleFunc("/api/integrations/seerr/v1/events", s.Webhook)
+	}
 	a.mountPSEMusic(mux) // PSE-HOOK: musique
 	a.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Roku sends an empty show ID with an explicit episode anchor. Let the

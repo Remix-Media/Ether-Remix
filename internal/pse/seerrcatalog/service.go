@@ -480,3 +480,32 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.Wake()
 	w.WriteHeader(http.StatusAccepted)
 }
+
+// ConfirmedLanguages returns only durable classifications, never stream data.
+// A conflicting fallback classification requires manual review.
+func ConfirmedLanguages(ctx context.Context, db *sql.DB) (map[core.RatingKey]string, error) {
+	c := Load()
+	out := map[core.RatingKey]string{}
+	if !c.valid() {
+		return out, nil
+	}
+	rows, e := db.QueryContext(ctx, "SELECT title_key,MIN(fallback),MAX(fallback) FROM pse_seerrcatalog WHERE signature=? AND available=1 AND confirmed=1 GROUP BY title_key", c.signature())
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key core.RatingKey
+		var lo, hi int
+		if e = rows.Scan(&key, &lo, &hi); e != nil {
+			return nil, e
+		}
+		out[key] = "VF"
+		if lo != hi {
+			out[key] = "conflict"
+		} else if hi == 1 {
+			out[key] = "VOSTFR"
+		}
+	}
+	return out, rows.Err()
+}

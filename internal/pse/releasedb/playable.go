@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/braedonsaunders/ether/internal/pse/requests"
 	"strconv"
 	"strings"
 	"sync"
@@ -204,7 +205,8 @@ func (p PlayableSettings) PlayableSQL(keyCol string, langFree bool) (string, []a
 	if langFree {
 		trusted, targs = seerrcatalog.TrustedAnySQL(keyCol)
 	}
-	return "(" + clause + " OR " + trusted + ")", append(args, targs...)
+	extra, more := requests.VisibleSQL(keyCol)
+	return "(" + clause + " OR " + trusted + extra + ")", append(append(args, targs...), more...)
 }
 
 // LangExemptSQL renvoie la condition SQL « le titre échappe au filtre de

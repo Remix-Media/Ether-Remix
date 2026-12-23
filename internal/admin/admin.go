@@ -172,6 +172,7 @@ type Deps struct {
 	StremioPortalURL   func(context.Context, *http.Request) (string, error)
 	// MyKids backs a parent's "My kids" section on /ether/me. Nil hides it.
 	ProfileDetails      ProfileDetails
+	ViewerRequests      func(http.ResponseWriter, *http.Request, int64)
 	IsKidProfile        func(int64) bool
 	ParentGroupKids     func(context.Context) (map[string][]int64, error)
 	ClearProfileHistory func(context.Context, int64) error
@@ -675,6 +676,16 @@ func (h *Handler) routes() *route.Mux {
 	mux.HandleFunc("/api/me/media/", h.portalOwnedMedia)
 	mux.HandleFunc("GET /api/me/apps/{surface}/logo", h.portalConnectAppLogo)
 	mux.HandleFunc("GET /api/me/kids", h.handleMyKids)
+	for _, method := range []string{"GET", "POST"} {
+		mux.HandleFunc(method+" /api/me/requests", func(w http.ResponseWriter, r *http.Request) {
+			v, e := h.portalViewer(r)
+			if e != nil || v == nil || v.Delegated || v.PlexRestricted || v.MaxContentRating != "" || len(v.AllowedLibraries) > 0 || h.deps.IsKidProfile != nil && h.deps.IsKidProfile(v.ID) || h.deps.ViewerRequests == nil || r.Method == "POST" && !csrfOK(r) {
+				writeError(w, 403, "forbidden", "request rejected")
+				return
+			}
+			h.deps.ViewerRequests(w, r, v.ID)
+		})
+	}
 	mux.HandleFunc("PUT /api/me/profile", h.handleOwnProfile)
 	api("GET /api/profile-photo/{id}/{tag}", h.handleProfilePhoto)
 	api("PUT /api/users/{id}/profile", h.handleOwnerProfile)

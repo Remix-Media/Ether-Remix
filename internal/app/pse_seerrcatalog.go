@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
+	"github.com/braedonsaunders/ether/internal/pse/requests"
 	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
 	"github.com/braedonsaunders/ether/internal/pse/themes"
 	"time"
@@ -49,6 +50,8 @@ func (a *App) startSeerrCatalog() {
 	}
 	s.Start()
 	a.closers = append(a.closers, s.Close)
+	rt.requests = requests.Start(a.db, s, egress.Client(egress.CapMetadata, 15*time.Second))
+	a.closers = append(a.closers, rt.requests.Close)
 }
 
 func (a *App) ensureSeerrCatalogMetadata(ctx context.Context, key core.RatingKey) error {

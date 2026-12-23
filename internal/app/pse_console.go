@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"github.com/braedonsaunders/ether/internal/pse/requests"
 	"net/http"
 	"sort"
 	"strconv"
@@ -62,6 +63,7 @@ type pseRuntime struct {
 	statistics        statistics.Service
 	once              sync.Once
 	mu                sync.Mutex
+	requests          *requests.Service
 	seerr             *seerrcatalog.Service
 	indexer           *releasedb.Service
 	music             atomic.Pointer[music.Server]
@@ -201,6 +203,9 @@ func (rt *pseRuntime) reloadMusic(a *App) {
 
 // apply rend effectifs les réglages enregistrés depuis la console.
 func (rt *pseRuntime) apply(a *App) {
+	if rt.requests != nil {
+		rt.requests.Wake()
+	}
 	if rt.seerr != nil {
 		rt.seerr.Wake()
 	}
@@ -371,6 +376,10 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 	}
 	m["libnup"] = a.libnupHandler()
 	m["pse"] = route.Opaque(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/requests" && rt.requests != nil {
+			rt.requests.Admin(w, r)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/audiobook-metadata/") {
 			a.pseAudiobookMetadataAPI(w, r)
 			return

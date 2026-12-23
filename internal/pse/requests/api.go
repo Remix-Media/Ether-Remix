@@ -1,0 +1,269 @@
+package requests
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"fmt"
+	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
+	"net/http"
+	"slices"
+	"time"
+)
+
+func reply(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
+	c := Load()
+	if r.Method != "POST" || !c.Enabled || len(c.Hook) < 32 || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+c.Hook)) != 1 {
+		http.NotFound(w, r)
+		return
+	}
+	// Untrusted body is deliberately ignored. Only a fresh API read can change state.
+	last := s.hook.Load()
+	now := time.Now().Unix()
+	if now-last >= 30 && s.hook.CompareAndSwap(last, now) {
+		s.Wake()
+	}
+	w.WriteHeader(202)
+}
+
+type command struct {
+	Action string
+	ID     int
+}
+
+func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
+	c := Load()
+	ctx := r.Context()
+	if r.Method == "GET" {
+		jobs, e := s.jobs(ctx, c, 0)
+		if e != nil {
+			reply(w, 500, nil)
+			return
+		}
+		reply(w, 200, map[string]any{"jobs": jobs, "running": s.running.Load(), "last": s.last.Load(), "error": s.failed.Load(), "blocked": seerrcatalog.Load().Enabled})
+		return
+	}
+	var cmd command
+	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&cmd) != nil {
+		reply(w, 400, nil)
+		return
+	}
+	if cmd.Action == "test" {
+		i, e := (Client{Config: c, HTTP: s.http}).probe(ctx)
+		if e != nil {
+			reply(w, 502, nil)
+			return
+		}
+		reply(w, 200, i)
+		return
+	}
+	if !c.Enabled {
+		reply(w, 409, nil)
+		return
+	}
+	if cmd.Action == "sync" {
+		s.Wake()
+		reply(w, 202, true)
+		return
+	}
+	if !s.lock.TryLock() {
+		reply(w, 409, nil)
+		return
+	}
+	defer s.lock.Unlock()
+	if Load() != c {
+		reply(w, 409, nil)
+		return
+	}
+	jobs, e := s.jobs(ctx, c, 0)
+	if e != nil {
+		reply(w, 500, nil)
+		return
+	}
+	legacy, e := seerrcatalog.ConfirmedLanguages(ctx, s.db)
+	if e != nil {
+		reply(w, 500, nil)
+		return
+	}
+	report := map[int]string{}
+	tx, e := s.db.BeginTx(ctx, nil)
+	if e != nil {
+		reply(w, 500, nil)
+		return
+	}
+	defer tx.Rollback()
+	for _, j := range jobs {
+		if !j.active(c) {
+			continue
+		}
+		lang := legacy[j.key()]
+		switch cmd.Action {
+		case "preview", "import":
+			if lang == "" {
+				continue
+			}
+			if j.Request.Type != "movie" || j.Request.Is4k || j.Manual || j.Migrated || j.Ready > 0 || lang == "conflict" {
+				report[j.Request.ID] = "review"
+				continue
+			}
+			report[j.Request.ID] = lang
+			if cmd.Action == "preview" {
+				continue
+			}
+			j.Migrated = true
+			j.State = lang
+			j.Problem = ""
+			j.Next = 0
+		case "rollback":
+			if !j.Migrated {
+				continue
+			}
+			j.Migrated = false
+			j.State = "search"
+			j.Next = 1
+		case "accept", "retry", "undo":
+			if j.Request.ID != cmd.ID || j.Migrated {
+				continue
+			}
+			if cmd.Action == "accept" {
+				if j.Request.Type != "movie" {
+					reply(w, 400, nil)
+					return
+				}
+				j.Manual = true
+				j.State = "VF"
+				j.Problem = ""
+				j.Next = 0
+			} else {
+				j.Manual = false
+				j.State = "search"
+				j.Next = 1
+				j.Checks = nil
+				j.Ready = 0
+				j.Total = 0
+				j.Original = 0
+				j.Problem = ""
+			}
+		default:
+			reply(w, 400, nil)
+			return
+		}
+		if e = save(ctx, tx, c, j); e != nil {
+			reply(w, 500, nil)
+			return
+		}
+	}
+	if cmd.Action != "preview" {
+		if _, e = tx.ExecContext(ctx, "INSERT INTO pse_request_events VALUES(?,unixepoch(),?,?)", c.scope(), cmd.ID, cmd.Action); e != nil || tx.Commit() != nil {
+			reply(w, 500, nil)
+			return
+		}
+		s.Wake()
+	}
+	reply(w, 200, report)
+}
+
+type Card struct {
+	ID                               int
+	Type, Title, Poster, State, Date string
+	TMDB                             int64
+	Four                             bool
+	Seasons                          []int
+	Ready, Total                     int
+	Last, Next                       int64
+}
+type Create struct {
+	Type    string `json:"mediaType"`
+	TMDB    int64  `json:"mediaId"`
+	Four    bool   `json:"is4k"`
+	Seasons []int  `json:"seasons,omitempty"`
+}
+
+func (s *Service) Viewer(w http.ResponseWriter, r *http.Request, id int64) {
+	c := Load()
+	l, ok := c.link(id)
+	if !c.Enabled || !ok {
+		reply(w, 404, nil)
+		return
+	}
+	ctx := r.Context()
+	if r.Method == "GET" {
+		jobs, e := s.jobs(ctx, c, l.Remote)
+		if e != nil {
+			reply(w, 500, nil)
+			return
+		}
+		cards := []Card{}
+		for _, j := range jobs {
+			v := j.Request
+			cards = append(cards, Card{v.ID, v.Type, j.Title, j.Poster, j.State, v.CreatedAt, v.Media.TMDBID, v.Is4k, j.seasons(), j.Ready, j.Total, j.Last, j.Next})
+		}
+		reply(w, 200, map[string]any{"cards": cards, "create": c.Create && (!c.NG || l.Key != "")})
+		return
+	}
+	var in Create
+	if !c.Create || r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil || in.TMDB < 1 || in.TMDB >= 1000000000 || len(in.Seasons) > 100 || !(in.Type == "movie" && len(in.Seasons) == 0 || in.Type == "tv" && len(in.Seasons) > 0) {
+		reply(w, 400, nil)
+		return
+	}
+	slices.Sort(in.Seasons)
+	in.Seasons = slices.Compact(in.Seasons)
+	for _, n := range in.Seasons {
+		if n < 1 || n > 1000 {
+			reply(w, 400, nil)
+			return
+		}
+	}
+	if !s.create.TryLock() {
+		reply(w, 409, nil)
+		return
+	}
+	defer s.create.Unlock()
+	result, e := s.submit(ctx, c, l, in)
+	if e != nil {
+		reply(w, 403, nil)
+		return
+	}
+	s.Wake()
+	reply(w, 201, result)
+}
+func (s *Service) submit(ctx context.Context, c Config, l Link, in Create) (int, error) {
+	client := Client{Config: c, HTTP: s.http, Actor: l.Remote}
+	if l.Key != "" {
+		client.Key = l.Key
+		client.Actor = 0
+	} else if c.NG || l.Remote == 1 {
+		return 0, invalid
+	}
+	a, err := client.me(ctx)
+	if err != nil || a.ID != l.Remote || Load() != c {
+		return 0, invalid
+	}
+	if client.Actor != 0 {
+		// If a server ignores X-API-User, the service actor must not pass as a viewer.
+		base := client
+		base.Actor = 0
+		account, err := base.me(ctx)
+		if err != nil || account.ID == l.Remote {
+			return 0, invalid
+		}
+	}
+	var created Request
+	if e := client.call(ctx, "request", in, &created); e != nil {
+		return 0, e
+	}
+	if created.ID <= 0 || created.RequestedBy.ID != l.Remote || created.Media.TMDBID != in.TMDB || created.Type != in.Type || created.Is4k != in.Four {
+		return 0, invalid
+	}
+	var verify Request
+	if e := (Client{Config: c, HTTP: s.http}).call(ctx, fmt.Sprintf("request/%d", created.ID), nil, &verify); e != nil || verify.RequestedBy.ID != l.Remote || verify.Media.TMDBID != in.TMDB || verify.ID != created.ID || verify.Is4k != in.Four || verify.Type != in.Type {
+		return 0, invalid
+	}
+	return created.ID, nil
+}

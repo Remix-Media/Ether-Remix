@@ -27,6 +27,7 @@ CREATE TABLE pse_request_events(scope TEXT,at INTEGER,id INTEGER,event TEXT);
 }
 
 type Service struct {
+	create  sync.Mutex
 	db      *sql.DB
 	search  *seerrcatalog.Service
 	http    *http.Client
@@ -304,4 +305,14 @@ func (c Client) publish(ctx context.Context, j *Job, status string) error {
 	}
 	j.Request = after
 	return nil
+}
+
+// VisibleSQL only extends the main library with verified primary-language
+// evidence after opt-in. It never grants access to a stream.
+func VisibleSQL(key string) (string, []any) {
+	c := Load()
+	if !c.Enabled || !c.Publish || seerrcatalog.Load().Enabled {
+		return "", nil
+	}
+	return " OR " + key + " IN (SELECT title_key FROM pse_requests WHERE scope=? AND missing=0 AND state='VF')", []any{c.scope()}
 }
