@@ -178,8 +178,9 @@ func TestSeriesPartial(t *testing.T) {
 		}
 		return response(200, map[string]any{"id": 123, "name": "Series", "externalIds": map[string]string{"imdbId": "tt1234567"}, "seasons": []any{map[string]int{"seasonNumber": 1, "episodeCount": 3}}}), nil
 	})}}, search: s.search}
-	j := Job{Request: r, Checks: map[string]Evidence{"1/1": {Language: "VF"}}}
-	if e := b.check(t.Context(), &j, time.Now().Unix()); e != nil || j.Total != 2 || j.Ready != 1 || j.State != "partial" {
+	j := Job{Request: r}
+	b.index = Index{{Key: core.ShowKey(123), Season: 1, Episode: 1}: {State: "VF"}}
+	if e := b.check(t.Context(), &j, time.Now().Unix()); e != nil || !j.Checks["1/1"].Indexed || j.Total != 2 || j.Ready != 1 || j.State != "partial" {
 		t.Fatal(j, e)
 	}
 }
@@ -312,5 +313,45 @@ func TestVerifiedCancellationAndPrivacy(t *testing.T) {
 	}
 	if removed != 1 {
 		t.Fatal(removed)
+	}
+}
+
+func TestSingleIndexedMovieSkipsSearchAndExpires(t *testing.T) {
+	s, c := fixture(t)
+	key := core.MovieKey(123)
+	idx := Index{{Key: key}: {State: "indexed", Title: "Test"}}
+	s.lookup = func(ctx context.Context, keys []core.RatingKey) (Index, error) {
+		if len(keys) != 1 || keys[0] != key {
+			t.Fatal(keys)
+		}
+		return idx, nil
+	}
+	s.http = &http.Client{Transport: round(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/request") {
+			return response(200, map[string]any{"results": []Request{movie(1)}, "pageInfo": map[string]int{"results": 1}}), nil
+		}
+		if len(idx) > 0 {
+			t.Fatal(r.URL.Path)
+		}
+		return response(200, map[string]any{"id": 123, "title": "Test", "externalIds": map[string]string{"imdbId": "tt1234567"}}), nil
+	})}
+	searches := 0
+	s.search.Search = func(context.Context, core.SearchRequest) ([]core.Release, error) { searches++; return nil, nil }
+	for range 2 {
+		if e := s.sync(t.Context(), c); e != nil {
+			t.Fatal(e)
+		}
+	}
+	main, _, e := Keys(t.Context(), s.db)
+	if e != nil || len(main) != 1 || main[0] != key || searches != 0 {
+		t.Fatal(main, e, searches)
+	}
+	clear(idx)
+	if e := s.sync(t.Context(), c); e != nil {
+		t.Fatal(e)
+	}
+	main, _, e = Keys(t.Context(), s.db)
+	if e != nil || len(main) != 0 || searches != 1 {
+		t.Fatal(main, e, searches)
 	}
 }

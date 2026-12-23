@@ -85,17 +85,17 @@ type pseRuntime struct {
 	noIndexMu     sync.Mutex
 	noIndex       pseNoIndex
 	// seerrSig résume les derniers titres SeerrCatalog rangés.
-	nativeActive atomic.Bool
-	seerrSig     atomic.Value
-	lfmOnce      sync.Once
-	lastfm       *music.Scrobbler
-	torrent      pseTorrentState // client BitTorrent (PSE_TORRENT)
-	peers        psePeerState
-	xdcc         pseXdccState // source XDCC (PSE_XDCC)
-	ftp          pseFTPState  // source FTP / SFTP (PSE_FTP)
-	alko         pseAlkoState // source Alkodiques par l'API (PSE_ALKO)
-	nuvioOnce    sync.Once
-	nuvio        *nuvio.Service // liaison Nuvio par spectateur
+
+	seerrSig  atomic.Value
+	lfmOnce   sync.Once
+	lastfm    *music.Scrobbler
+	torrent   pseTorrentState // client BitTorrent (PSE_TORRENT)
+	peers     psePeerState
+	xdcc      pseXdccState // source XDCC (PSE_XDCC)
+	ftp       pseFTPState  // source FTP / SFTP (PSE_FTP)
+	alko      pseAlkoState // source Alkodiques par l'API (PSE_ALKO)
+	nuvioOnce sync.Once
+	nuvio     *nuvio.Service // liaison Nuvio par spectateur
 }
 
 // scrobbler prépare l'envoi des écoutes à Last.fm.

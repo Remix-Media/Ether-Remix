@@ -28,6 +28,7 @@ CREATE TABLE pse_request_events(scope TEXT,at INTEGER,id INTEGER,event TEXT);
 }
 
 type Service struct {
+	lookup  Lookup
 	notify  func(context.Context, string, string) error
 	create  sync.Mutex
 	db      *sql.DB
@@ -44,9 +45,9 @@ type Service struct {
 	retry   atomic.Int64
 }
 
-func Start(db *sql.DB, search *seerrcatalog.Service, h *http.Client, notify func(context.Context, string, string) error) *Service {
+func Start(db *sql.DB, search *seerrcatalog.Service, h *http.Client, lookup Lookup, notify func(context.Context, string, string) error) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{notify: notify, db: db, search: search, http: h, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
+	s := &Service{lookup: lookup, notify: notify, db: db, search: search, http: h, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
 		timer := time.NewTimer(0)
@@ -214,6 +215,10 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 	if e != nil {
 		return e
 	}
+	b.index, e = s.observations(ctx, jobs, c)
+	if e != nil {
+		return e
+	}
 	sort.SliceStable(jobs, func(a, b int) bool { return jobs[a].Next < jobs[b].Next })
 	now := time.Now().Unix()
 	for _, j := range jobs {
@@ -221,7 +226,7 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 			continue
 		}
 		for k, ev := range j.Checks {
-			if ev.Language == "VF" && ev.Checked > 0 && len(b.cache) < 10000 {
+			if !ev.Indexed && ev.Language == "VF" && ev.Checked > 0 && len(b.cache) < 10000 {
 				b.cache[fmt.Sprintf("%d/%s/%t", j.key(), k, j.Request.Is4k)] = ev
 			}
 		}
@@ -235,15 +240,34 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 		if Load() != c {
 			return invalid
 		}
+		was, priorState, priorProblem := j.Indexed, j.State, j.Problem
+		hit := b.applyIndex(&j, now)
+		if !hit && was {
+			j.State = "search"
+			j.Indexed = false
+			j.Next = 1
+			j.Ready = 0
+			j.Original = 0
+			j.Checks = nil
+			j.Problem = ""
+		}
+		if hit != was || j.State != priorState || priorProblem != j.Problem {
+			if e = save(ctx, s.db, c, j); e != nil {
+				return e
+			}
+		}
 		if budget <= 0 {
-			break
+			continue
+		}
+		if j.Next > now && b.episodeChanged(j) {
+			j.Next = 1
 		}
 		due := j.Title == "" || j.active(c) && !j.Manual && !j.Migrated && (j.Next > 0 && j.Next <= now || j.State == "search" && j.Last == 0)
 		if j.Next > now && j.Problem != "" {
 			continue
 		}
 		changed := false
-		if due && b.remaining > 0 && (j.Next <= now || j.Title == "") {
+		if !hit && due && b.remaining > 0 && (j.Next <= now || j.Title == "") {
 			budget--
 			j.Problem = ""
 			prior := j
@@ -260,7 +284,8 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 					if e = save(ctx, s.db, c, j); e != nil {
 						return e
 					}
-					break
+					b.remaining = 0
+					continue
 				}
 				j.Problem = "metadata / sources"
 				j.Next = now + 3600
@@ -269,7 +294,7 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 		}
 		if c.Publish && !seerrcatalog.Load().Enabled && j.active(c) && !j.Migrated && j.Problem == "" && j.Request.remoteStatus() != 5 && j.Request.Status != 5 {
 			status := ""
-			if j.State == "VF" || j.State == "VOSTFR" && c.VOST {
+			if j.State == "VF" || j.State == "indexed" || j.State == "VOSTFR" && c.VOST {
 				status = "available"
 			} else if j.State == "partial" && j.Request.remoteStatus() != 4 && (j.Ready > j.Original || c.VOST) {
 				status = "partial"
@@ -286,7 +311,7 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 				changed = true
 			}
 		}
-		if c.Notify && s.notify != nil && alerts > 0 && (j.State == "VF" || j.State == "VOSTFR") && !j.Migrated && j.Notified != j.State {
+		if c.Notify && s.notify != nil && alerts > 0 && (j.State == "VF" || j.State == "VOSTFR" || j.State == "indexed") && !j.Migrated && j.Notified != j.State {
 			alerts--
 			if s.notify(ctx, fmt.Sprintf("request/%s/%d/%s", c.scope(), j.Request.ID, j.State), fmt.Sprintf("#%d · %s", j.Request.ID, j.State)) == nil {
 				j.Notified = j.State
@@ -339,24 +364,23 @@ func (c Client) publish(ctx context.Context, j *Job, status string) error {
 // evidence after opt-in. It never grants access to a stream.
 func VisibleSQL(key string, fallback bool) (string, []any) {
 	c := Load()
-	if !c.Enabled || !c.Publish || seerrcatalog.Load().Enabled {
+	if !c.Enabled {
 		return "", nil
 	}
 	states := "('VF')"
 	if fallback {
-		states = "('VF','VOSTFR')"
+		states = "('VF','VOSTFR','indexed','partial')"
 	}
 	return " OR " + key + " IN (SELECT title_key FROM pse_requests WHERE scope=? AND missing=0 AND state IN " + states + ")", []any{c.scope()}
 }
 
-// Keys only exposes catalog decisions when the operator explicitly switches
-// publishing on. French audio supersedes fallback for the same catalog key.
+// Keys feeds the shared library independently of remote write permission.
 func Keys(ctx context.Context, db *sql.DB) (vf, sub []core.RatingKey, err error) {
 	c := Load()
-	if !c.Enabled || !c.Publish || seerrcatalog.Load().Enabled {
+	if !c.Enabled {
 		return
 	}
-	rows, err := db.QueryContext(ctx, "SELECT title_key,MAX(CASE WHEN state='VF' THEN 1 ELSE 0 END) FROM pse_requests WHERE scope=? AND missing=0 AND state IN ('VF','VOSTFR') GROUP BY title_key ORDER BY MAX(id) DESC", c.scope())
+	rows, err := db.QueryContext(ctx, "SELECT title_key,MAX(CASE WHEN state='VOSTFR' THEN 0 ELSE 1 END) FROM pse_requests WHERE scope=? AND missing=0 AND state IN ('VF','VOSTFR','indexed','partial') GROUP BY title_key ORDER BY MAX(id) DESC", c.scope())
 	if err != nil {
 		return nil, nil, err
 	}

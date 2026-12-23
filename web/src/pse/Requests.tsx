@@ -4,6 +4,7 @@ import { apiFetch } from "../lib/api";
 import { getLocale } from "../i18n";
 const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
 const states = () => ({
+  indexed: L("Disponible dans l’index Remix", "Available in the Remix index"),
   VF: "VF",
   VOSTFR: "VOSTFR",
   partial: L("Partiel", "Partial"),
@@ -32,28 +33,31 @@ type Card = {
   Next: number;
 };
 type Board = { cards: Card[]; create: boolean; permissions: number; cancel: boolean };
-type Job = Pick<Card, "Title" | "State" | "Next" | "Last" | "Total" | "Ready"> & {
-  Request: {
-    ID: number;
-    Type: string;
-    CreatedAt: string;
-    Status: number;
-    RequestedBy: { ID: number };
-    Media: { TMDBID: number };
+type Job = { Indexed?: boolean } & Pick<
+  Card,
+  "Title" | "State" | "Next" | "Last" | "Total" | "Ready"
+> & {
+    Request: {
+      ID: number;
+      Type: string;
+      CreatedAt: string;
+      Status: number;
+      RequestedBy: { ID: number };
+      Media: { TMDBID: number };
+    };
+    First: number;
+    Problem: string;
+    Cached: number;
+    Searches: number;
+    Shared: number;
+    Errors: number;
+    Manual: boolean;
+    Migrated: boolean;
+    Checks: Record<
+      string,
+      { Found: number; Releases: number; Providers: number; Language: string; Ignored: number }
+    >;
   };
-  First: number;
-  Problem: string;
-  Cached: number;
-  Searches: number;
-  Shared: number;
-  Errors: number;
-  Manual: boolean;
-  Migrated: boolean;
-  Checks: Record<
-    string,
-    { Found: number; Releases: number; Providers: number; Language: string; Ignored: number }
-  >;
-};
 type Report = { jobs: Job[]; running: boolean; last: number; error: string; blocked: boolean };
 function Status({ value, set }: { value: string; set: (v: string) => void }) {
   return (
@@ -415,7 +419,7 @@ export function RequestAdmin() {
       (!user || String(j.Request.RequestedBy.ID) === user) &&
       (!kind || kind === j.Request.Type),
   );
-  const ready = jobs.filter((j) => ["VF", "VOSTFR"].includes(j.State)).length;
+  const ready = jobs.filter((j) => ["VF", "VOSTFR", "indexed"].includes(j.State)).length;
   const durations = jobs
     .map((j) => j.First - Date.parse(j.Request.CreatedAt) / 1000)
     .filter((v) => v >= 0)
@@ -517,7 +521,8 @@ export function RequestAdmin() {
       {jobs.slice(0, limit).map((j) => (
         <details key={j.Request.ID} className="border-t border-border pt-2">
           <summary className="cursor-pointer">
-            #{j.Request.ID} · {j.Title || "TMDB " + j.Request.Media.TMDBID} · {states()[j.State]}{" "}
+            #{j.Request.ID} {j.Indexed && "· Index Remix"} ·{" "}
+            {j.Title || "TMDB " + j.Request.Media.TMDBID} · {states()[j.State]}{" "}
             {j.Request.Status === 4 &&
               L(" · Transmission en échec dans Seerr", " · Dispatch failed in Seerr")}{" "}
             {j.Ready}/{j.Total} · {j.Problem}

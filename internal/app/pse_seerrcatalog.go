@@ -9,6 +9,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
 	"github.com/braedonsaunders/ether/internal/notify"
+	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 	"github.com/braedonsaunders/ether/internal/pse/requests"
 	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
 	"github.com/braedonsaunders/ether/internal/pse/themes"
@@ -74,7 +75,7 @@ func (a *App) startSeerrCatalog() {
 	}
 	s.Start()
 	a.closers = append(a.closers, s.Close)
-	rt.requests = requests.Start(a.db, s, egress.Client(egress.CapMetadata, 15*time.Second), func(ctx context.Context, key, msg string) error {
+	rt.requests = requests.Start(a.db, s, egress.Client(egress.CapMetadata, 15*time.Second), releasedb.NewStore(a.db).RequestIndex, func(ctx context.Context, key, msg string) error {
 		if a.notifications == nil {
 			return core.ErrNotFound
 		}
@@ -120,7 +121,7 @@ func (a *App) pseSeerrChanged() {
 	if e != nil {
 		return
 	}
-	if prev, _ := pseRuntimeOf(a).seerrSig.Load().(string); prev == pseSeerrSignature(vf, fallback)+pseSeerrSignature(main, sub) {
+	if prev, _ := pseRuntimeOf(a).seerrSig.Load().(string); prev == fmt.Sprint(requests.Load().Enabled)+pseSeerrSignature(vf, fallback)+pseSeerrSignature(main, sub) {
 		return
 	}
 	a.pseLangExemptChanged()
@@ -146,18 +147,20 @@ func (a *App) syncPSESeerrCollections(ctx context.Context, svc *themes.Service) 
 	if err != nil {
 		return err
 	}
-	sig := pseSeerrSignature(vf, fallback) + pseSeerrSignature(main, sub)
+	enabled := requests.Load().Enabled
+	sig := fmt.Sprint(enabled) + pseSeerrSignature(vf, fallback) + pseSeerrSignature(main, sub)
 	if prev, _ := pseRuntimeOf(a).seerrSig.Load().(string); prev == sig {
 		return nil
 	}
 	if err := svc.SyncSeerr(ctx, ed, vf, fallback); err != nil {
 		return err
 	}
-	if requests.Load().Enabled || len(main)+len(sub) > 0 || pseRuntimeOf(a).nativeActive.Load() {
-		if err = svc.SyncNative(ctx, ed, main, sub); err != nil {
-			return err
-		}
-		pseRuntimeOf(a).nativeActive.Store(len(main)+len(sub) > 0)
+	if enabled {
+		main = append(main, vf...)
+		sub = append(sub, fallback...)
+	}
+	if err = svc.SyncNative(ctx, ed, main, sub); err != nil {
+		return err
 	}
 	pseRuntimeOf(a).seerrSig.Store(sig)
 	return nil

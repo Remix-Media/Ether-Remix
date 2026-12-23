@@ -148,11 +148,13 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 					reply(w, 400, nil)
 					return
 				}
+				j.Indexed = false
 				j.Manual = true
 				j.State = "VF"
 				j.Problem = ""
 				j.Next = 0
 			} else {
+				j.Indexed = false
 				j.Manual = false
 				j.State = "search"
 				j.Next = 1

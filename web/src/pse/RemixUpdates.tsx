@@ -32,8 +32,8 @@ export const REMIX_UPDATES = [
     title: ["Suivi des demandes Seerr", "Seerr request tracking"],
     items: [
       [
-        "Dans Sources, ouvrez Gestion des demandes pour tester Seerr ou SeerrNG. La connexion est facultative et indépendante de SeerrCatalog.",
-        "Open Request management in Sources to test Seerr or SeerrNG. This optional connection is independent of SeerrCatalog.",
+        "Dans Sources, ouvrez Gestion des demandes pour tester Seerr ou SeerrNG. Remix cherche uniquement ce qui manque à son index et regroupe les résultats avec SeerrCatalog dans la bibliothèque Demandes.",
+        "Open Request management in Sources to test Seerr or SeerrNG. Remix searches only for missing items and groups results with SeerrCatalog in the Demandes library.",
       ],
     ],
   },

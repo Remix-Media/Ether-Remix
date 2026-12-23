@@ -14,6 +14,7 @@ import (
 )
 
 type Evidence struct {
+	Indexed                             bool
 	Language                            string
 	Releases, Providers, Found, Ignored int
 	Checked, Next                       int64
@@ -109,6 +110,7 @@ type Details struct {
 	}
 }
 type Job struct {
+	Indexed                                          bool
 	Cached                                           int
 	Notified                                         string
 	Request                                          Request
@@ -138,6 +140,7 @@ func (j Job) seasons() []int {
 }
 
 type cycle struct {
+	index Index
 	Client
 	search    *seerrcatalog.Service
 	remaining int
@@ -175,9 +178,7 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 	if !j.active(b.Config) || j.Manual || j.Migrated {
 		return nil
 	}
-	if !imdb.MatchString(d.ExternalIDs.IMDBID) {
-		return invalid
-	}
+
 	if b.search.Ensure != nil {
 		if err := b.search.Ensure(ctx, j.key()); err != nil {
 			return invalid
@@ -190,6 +191,7 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 	if j.Checks == nil {
 		j.Checks = map[string]Evidence{}
 	}
+	unknown := false
 	j.Total = 0
 	j.Ready = 0
 	j.Original = 0
@@ -203,7 +205,17 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 		k := fmt.Sprintf("%d/%d", sn, ep)
 		ev, ok := j.Checks[k]
 		j.Total++
-		if !ok || ev.Next > 0 && ev.Next <= now {
+		if hit, present := b.index[Coordinate{Key: j.key(), Season: sn, Episode: ep, UHD: r.Is4k}]; present {
+			ev = Evidence{Language: hit.State, Checked: now, Indexed: true}
+			j.Checks[k] = ev
+		} else if !ok || ev.Indexed || ev.Next > 0 && ev.Next <= now {
+			if ev.Indexed {
+				ev = Evidence{}
+				delete(j.Checks, k)
+			}
+			if !imdb.MatchString(d.ExternalIDs.IMDBID) {
+				return invalid
+			}
 			shared := fmt.Sprintf("%d/%s/%t", j.key(), k, r.Is4k)
 			input := seerrcatalog.SearchInput{Media: m, Season: sn, Episode: ep, ExternalSubtitles: true, SubtitleLanguage: "fr"}
 			if cached, hit := b.cache[shared]; hit {
@@ -236,6 +248,7 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 		schedule(ev.Next)
 		if ev.Language != "" {
 			j.Ready++
+			unknown = unknown || ev.Language == "indexed"
 			if ev.Language == "VOSTFR" {
 				j.Original++
 			}
@@ -288,7 +301,7 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 				}
 			}
 		}
-		if !complete {
+		if !complete || j.Total > 0 {
 			schedule(now + 86400)
 		}
 	}
@@ -300,6 +313,9 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 		j.State = "partial"
 		if j.Ready == j.Total && complete {
 			j.State = "VF"
+			if unknown {
+				j.State = "indexed"
+			}
 			if j.Original > 0 {
 				j.State = "VOSTFR"
 			}
