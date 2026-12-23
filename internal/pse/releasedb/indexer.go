@@ -707,3 +707,51 @@ func cachedHints(r core.Release) []string {
 	}
 	return []string{"direct"}
 }
+
+// RequestContext reserves the same daily counters as background indexing.
+// It covers all enabled search sources, including interactive-only providers
+// when no explicit background selection exists. Never pay for a download.
+func (s *Service) RequestContext(ctx context.Context) (context.Context, error) {
+	if s.d.Active != nil && s.d.Active() {
+		return ctx, core.ErrBudgetExhausted
+	}
+	allowed := map[string]int{}
+	skip := map[string]bool{}
+	for _, src := range s.sources() {
+		allowed[src.id] = src.limit
+	}
+	for _, ix := range s.d.Config().Indexers {
+		if len(s.d.Settings.Sources) == 0 && ix.Enabled && ix.ID != "" && s.d.Settings.Daily > 0 {
+			limit := s.d.Settings.Daily
+			if ix.Kind != config.IndexerKindStremio {
+				share := 50
+				if ix.DailyLimit > 0 {
+					share = max(1, ix.DailyLimit*5/100)
+				}
+				limit = min(limit, share)
+			}
+			allowed[ix.ID] = limit
+		}
+		if allowed[ix.ID] == 0 {
+			skip[ix.ID] = true
+		}
+	}
+	if len(allowed) == 0 {
+		return ctx, core.ErrBudgetExhausted
+	}
+	ctx = core.WithIndexerSkip(ctx, skip)
+	return core.WithQuotaBudget(ctx, func(ctx context.Context, resource, id string, n int64) error {
+		limit := allowed[id]
+		if resource != "hit" || n < 1 || n > int64(limit) {
+			return core.ErrBudgetExhausted
+		}
+		ok, err := s.st.spend(ctx, id, int(n), limit, s.d.Now())
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return core.ErrBudgetExhausted
+		}
+		return nil
+	}), nil
+}

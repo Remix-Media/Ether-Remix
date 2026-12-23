@@ -21,9 +21,9 @@ import (
 )
 
 type Config struct {
-	Enabled, Publish, Create, Approved, Keep, VOST, NG, Adopt bool
-	Base, Key, Links, Hook                                    string
-	Minutes, Minimum, Providers, Hours, Batch                 int
+	Notify, Enabled, Publish, Create, Approved, Keep, VOST, NG, Adopt bool
+	Base, Key, Links, Hook                                            string
+	Minutes, Minimum, Providers, Hours, Batch                         int
 }
 
 func Load() Config {
@@ -36,9 +36,11 @@ func Load() Config {
 		}
 		return v
 	}
-	return Config{Enabled: on("ON"), Publish: on("PUBLISH"), Create: on("CREATE"), Approved: on("APPROVED"), Keep: on("KEEP"), VOST: on("VOST"), NG: on("NG"), Adopt: on("ADOPT"), Base: strings.TrimRight(get("URL"), "/"), Key: get("KEY"), Hook: get("HOOK"), Links: get("LINKS"), Minutes: n("MINUTES", 5, 1440), Minimum: n("MIN", 2, 100), Providers: n("PROVIDERS", 1, 100), Hours: n("HOURS", 24, 720), Batch: n("BATCH", 5, 50)}
+	return Config{Notify: on("NOTIFY"), Enabled: on("ON"), Publish: on("PUBLISH"), Create: on("CREATE"), Approved: on("APPROVED"), Keep: on("KEEP"), VOST: on("VOST"), NG: on("NG"), Adopt: on("ADOPT"), Base: strings.TrimRight(get("URL"), "/"), Key: get("KEY"), Hook: get("HOOK"), Links: get("LINKS"), Minutes: n("MINUTES", 5, 1440), Minimum: n("MIN", 2, 100), Providers: n("PROVIDERS", 1, 100), Hours: n("HOURS", 24, 720), Batch: n("BATCH", 5, 50)}
 }
-func (c Config) scope() string { return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Base+"\x00"+c.Key))) }
+func (c Config) scope() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s/%d/%d/%d", c.Base, c.Key, c.Minimum, c.Providers, c.Hours))))
+}
 
 type Link struct {
 	Remote int64
@@ -87,6 +89,7 @@ type Client struct {
 	HTTP  *http.Client
 	Actor int64
 }
+type cancelPending struct{}
 type Failure struct{ Code, Retry int }
 
 func (f Failure) Error() string { return fmt.Sprintf("HTTP %d", f.Code) }
@@ -110,7 +113,9 @@ func (c Client) call(ctx context.Context, path string, body, out any) error {
 	}
 	method := "GET"
 	var data []byte
-	if body != nil {
+	if _, ok := body.(cancelPending); ok {
+		method = "DELETE"
+	} else if body != nil {
 		method = "POST"
 		data, e = json.Marshal(body)
 		if e != nil {
@@ -139,6 +144,9 @@ func (c Client) call(ctx context.Context, path string, body, out any) error {
 			retry = int(time.Until(t).Seconds()) + 1
 		}
 		return Failure{resp.StatusCode, min(max(0, retry), 86400)}
+	}
+	if method == "DELETE" && resp.StatusCode == 204 {
+		return nil
 	}
 	b, e := io.ReadAll(io.LimitReader(resp.Body, 4<<20+1))
 	if e != nil || len(b) > 4<<20 || json.Unmarshal(b, out) != nil {

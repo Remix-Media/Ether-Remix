@@ -105,6 +105,13 @@ func (s *Service) Discover(parent context.Context, in SearchInput, strict bool) 
 	ctx = context.WithValue(ctx, delegatedSearchKey{}, true)
 	ctx = core.WithRemixSourceSearch(ctx)
 	ctx = core.WithIndexerPurpose(ctx, core.IndexerPurposeAvailability)
+	if strict && s.RequestContext != nil {
+		var err error
+		ctx, err = s.RequestContext(ctx)
+		if err != nil {
+			return Result{}, 429
+		}
+	}
 	ctx, coverage := core.WithSearchCoverage(ctx)
 	req := core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{IMDB: in.Media.IMDB, TMDB: in.Media.TMDB}, Title: in.Media.Title, Year: in.Media.Year, Season: in.Season, Episode: in.Episode}
 	if in.Media.Type == "series" {
@@ -117,6 +124,23 @@ func (s *Service) Discover(parent context.Context, in SearchInput, strict bool) 
 	if err != nil {
 		return Result{}, 502
 	}
+	return s.project(ctx, in, req, releases, strict, !coverage.Incomplete())
+}
+
+// Cached performs no provider calls and never consults imported snapshots.
+func (s *Service) Cached(ctx context.Context, in SearchInput) Result {
+	if s.CachedReferences == nil {
+		return Result{}
+	}
+	req := core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{IMDB: in.Media.IMDB, TMDB: in.Media.TMDB}, Title: in.Media.Title, Year: in.Media.Year, Season: in.Season, Episode: in.Episode}
+	if in.Media.Type == "series" {
+		req.Type = core.TypeEpisode
+	}
+	in.ExternalSubtitles = false
+	out, _ := s.project(ctx, in, req, s.CachedReferences(ctx, req), true, true)
+	return out
+}
+func (s *Service) project(ctx context.Context, in SearchInput, req core.SearchRequest, releases []core.Release, strict, complete bool) (Result, int) {
 	out := []SearchStream{}
 	ignored := 0
 	pendingSubtitles := false
@@ -131,7 +155,7 @@ func (s *Service) Discover(parent context.Context, in SearchInput, strict bool) 
 		if (rel.TitleIDs.IMDB != "" && rel.TitleIDs.IMDB != in.Media.IMDB) || (rel.TitleIDs.TMDB > 0 && rel.TitleIDs.TMDB != in.Media.TMDB) {
 			continue
 		}
-		if strict && !identified {
+		if strict && (!identified || rel.TitleIDsEchoed && (req.Year == 0 || rel.Info.Year != req.Year || !releaseparse.TitleMatchesAny(rel.Info, req.Title, append(req.AlternativeTitles, req.OriginalTitle)))) {
 			continue
 		}
 		if !identified && (!releaseparse.TitleMatchesAny(rel.Info, req.Title, append(req.AlternativeTitles, req.OriginalTitle)) || !releaseparse.YearMatches(rel.Info.Year, req.Year)) {
@@ -162,5 +186,5 @@ func (s *Service) Discover(parent context.Context, in SearchInput, strict bool) 
 		}
 		out = append(out, st)
 	}
-	return Result{SearchSchema, out, !coverage.Incomplete() && ctx.Err() == nil, ignored, pendingSubtitles}, 200
+	return Result{SearchSchema, out, complete && ctx.Err() == nil, ignored, pendingSubtitles}, 200
 }

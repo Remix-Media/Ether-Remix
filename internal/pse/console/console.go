@@ -242,6 +242,50 @@ func (h *handler) put(w http.ResponseWriter, r *http.Request) {
 		v, _ := pseenv.Env(key)
 		return v
 	}
+	if effective("PSE_REQUESTS_ON") == "on" {
+		base := effective("PSE_REQUESTS_URL")
+		u, e := url.Parse(base)
+		if e != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "https" && u.Scheme != "http" {
+			errs["PSE_REQUESTS_URL"] = "Adresse HTTP(S) sans identifiant ni paramètres requise"
+		}
+		key := effective("PSE_REQUESTS_KEY")
+		if len(key) < 16 {
+			errs["PSE_REQUESTS_KEY"] = "Clé API requise"
+		}
+		if prior := pseenv.Get("PSE_REQUESTS_URL"); prior != "" && base != prior {
+			for _, k := range []string{"PSE_REQUESTS_KEY", "PSE_REQUESTS_LINKS"} {
+				if effective(k) != "" && effective(k) == pseenv.Get(k) {
+					errs[k] = "Remplacez les identifiants pour le nouveau serveur"
+				}
+			}
+		}
+		used := map[string]bool{key: true}
+		for _, k := range []string{"PSE_REQUESTS_HOOK", "PSE_REQUESTS_DISPATCH"} {
+			v := effective(k)
+			if v != "" && (len(v) < 32 || used[v]) {
+				errs[k] = "Clé distincte requise (32 caractères minimum)"
+			}
+			used[v] = true
+		}
+		if raw := effective("PSE_REQUESTS_LINKS"); raw != "" {
+			var links map[string]struct {
+				Remote int64
+				Key    string
+			}
+			if json.Unmarshal([]byte(raw), &links) != nil {
+				errs["PSE_REQUESTS_LINKS"] = "Objet JSON attendu"
+			}
+			ids := map[int64]bool{}
+			for local, l := range links {
+				id, e := strconv.ParseInt(local, 10, 64)
+				if e != nil || id <= 0 || l.Remote <= 0 || ids[l.Remote] || l.Key != "" && (!strings.HasPrefix(l.Key, "sngc_") || used[l.Key]) {
+					errs["PSE_REQUESTS_LINKS"] = "Association invalide ou en double"
+				}
+				ids[l.Remote] = true
+				used[l.Key] = true
+			}
+		}
+	}
 	switch strings.ToLower(effective("PSE_TORRENT")) {
 	case "on", "1", "true", "yes", "oui":
 		if effective("PSE_TORRENT_URL") == "" {

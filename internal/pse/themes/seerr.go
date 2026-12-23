@@ -18,6 +18,8 @@ import (
 // quand on les ouvre, mais n'apparaît jamais dans Films, Séries ou l'accueil.
 
 const (
+	NativeName      = "Remix · Seerr"
+	NativeSubName   = "Remix · Seerr · VOSTFR"
 	SeerrName       = "SeerrCatalog"
 	SeerrVostfrName = "SeerrCatalog · VOSTFR"
 	// maxSeerr suit la limite des collections de titres d'Ether.
@@ -41,6 +43,9 @@ func seerrNewSpec(name, typ string, keys []string) core.CollectionSpec {
 	if name == SeerrVostfrName {
 		sp.Description = "Titres que SeerrCatalog n'a trouvés qu'en VOSTFR (ou VO sous-titrée), gérés par Ether-Remix."
 	}
+	if name == NativeName || name == NativeSubName {
+		sp.Description = "Demandes vérifiées par Remix."
+	}
 	sp.Sources = []core.CollectionSource{{Kind: "titles", Keys: keys}}
 	sp.Refresh = "hourly"
 	return sp
@@ -60,6 +65,12 @@ func seerrKeys(keys []core.RatingKey, kind core.KeyKind) []string {
 // trouvés dans la langue principale, fallback ceux trouvés seulement en
 // version de secours. Une collection vide est désactivée, pas supprimée.
 func (s *Service) SyncSeerr(ctx context.Context, ed Editor, vf, fallback []core.RatingKey) error {
+	return s.syncRequests(ctx, ed, vf, fallback, SeerrName, SeerrVostfrName)
+}
+func (s *Service) SyncNative(ctx context.Context, ed Editor, vf, fallback []core.RatingKey) error {
+	return s.syncRequests(ctx, ed, vf, fallback, NativeName, NativeSubName)
+}
+func (s *Service) syncRequests(ctx context.Context, ed Editor, vf, fallback []core.RatingKey, mainName, subName string) error {
 	if ed == nil || s.cols == nil {
 		return nil
 	}
@@ -73,14 +84,14 @@ func (s *Service) SyncSeerr(ctx context.Context, ed Editor, vf, fallback []core.
 		name string
 		kind core.KeyKind
 	}{{TypeMovie, core.KindMovie}, {TypeShow, core.KindShow}} {
-		id, err := s.seerrSet(ctx, ed, specs, SeerrName, typ.name, seerrKeys(all, typ.kind))
+		id, err := s.seerrSet(ctx, ed, specs, mainName, typ.name, seerrKeys(all, typ.kind))
 		if err != nil {
 			return err
 		}
 		if id != "" {
 			free = append(free, id)
 		}
-		id, err = s.seerrSet(ctx, ed, specs, SeerrVostfrName, typ.name, seerrKeys(fallback, typ.kind))
+		id, err = s.seerrSet(ctx, ed, specs, subName, typ.name, seerrKeys(fallback, typ.kind))
 		if err != nil {
 			return err
 		}

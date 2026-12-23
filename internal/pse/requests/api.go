@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
 	"net/http"
+	"net/url"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -40,6 +42,10 @@ type command struct {
 func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 	c := Load()
 	ctx := r.Context()
+	if r.Method == "GET" && r.URL.Query().Has("capabilities") {
+		reply(w, 200, map[string]bool{"enabled": c.Enabled})
+		return
+	}
 	if r.Method == "GET" {
 		jobs, e := s.jobs(ctx, c, 0)
 		if e != nil {
@@ -51,6 +57,12 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 	}
 	var cmd command
 	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&cmd) != nil {
+		reply(w, 400, nil)
+		return
+	}
+	switch cmd.Action {
+	case "test", "sync", "accept", "undo", "retry", "preview", "import", "rollback":
+	default:
 		reply(w, 400, nil)
 		return
 	}
@@ -99,7 +111,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	for _, j := range jobs {
-		if !j.active(c) {
+		if !j.active(c) && !(cmd.Action == "rollback" && j.Migrated) {
 			continue
 		}
 		lang := legacy[j.key()]
@@ -132,7 +144,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if cmd.Action == "accept" {
-				if j.Request.Type != "movie" {
+				if j.Request.Type != "movie" || j.State == "future" || j.Title == "" {
 					reply(w, 400, nil)
 					return
 				}
@@ -170,6 +182,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 }
 
 type Card struct {
+	Remote                           int
 	ID                               int
 	Type, Title, Poster, State, Date string
 	TMDB                             int64
@@ -179,6 +192,8 @@ type Card struct {
 	Last, Next                       int64
 }
 type Create struct {
+	Cancel  int    `json:"cancel,omitempty"`
+	Query   string `json:"query,omitempty"`
 	Type    string `json:"mediaType"`
 	TMDB    int64  `json:"mediaId"`
 	Four    bool   `json:"is4k"`
@@ -202,13 +217,80 @@ func (s *Service) Viewer(w http.ResponseWriter, r *http.Request, id int64) {
 		cards := []Card{}
 		for _, j := range jobs {
 			v := j.Request
-			cards = append(cards, Card{v.ID, v.Type, j.Title, j.Poster, j.State, v.CreatedAt, v.Media.TMDBID, v.Is4k, j.seasons(), j.Ready, j.Total, j.Last, j.Next})
+			cards = append(cards, Card{v.Status, v.ID, v.Type, j.Title, j.Poster, j.State, v.CreatedAt, v.Media.TMDBID, v.Is4k, j.seasons(), j.Ready, j.Total, j.Last, j.Next})
 		}
-		reply(w, 200, map[string]any{"cards": cards, "create": c.Create && (!c.NG || l.Key != "")})
+		var perms int64
+		if c.Create {
+			_, a, err := s.actor(ctx, c, l)
+			if err == nil {
+				perms = a.Permissions
+			}
+		}
+		reply(w, 200, map[string]any{"cards": cards, "create": perms&(2|32|262144|524288|1024|2048|4096) != 0, "permissions": perms, "cancel": perms != 0 && perms&(2|16) == 0 && l.Key == "" && !c.NG})
 		return
 	}
 	var in Create
-	if !c.Create || r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil || in.TMDB < 1 || in.TMDB >= 1000000000 || len(in.Seasons) > 100 || !(in.Type == "movie" && len(in.Seasons) == 0 || in.Type == "tv" && len(in.Seasons) > 0) {
+	if !c.Create || r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil {
+		reply(w, 400, nil)
+		return
+	}
+	if in.Cancel > 0 || in.Query != "" {
+		client, actor, e := s.actor(ctx, c, l)
+		if e != nil {
+			reply(w, 403, nil)
+			return
+		}
+		if in.Cancel > 0 {
+			if actor.Permissions&(2|16) != 0 || l.Key != "" || c.NG {
+				reply(w, 403, nil)
+				return
+			}
+			path := fmt.Sprintf("request/%d", in.Cancel)
+			var pending Request
+			if client.call(ctx, path, nil, &pending) != nil || pending.ID != in.Cancel || pending.RequestedBy.ID != l.Remote || pending.Status != 1 || Load() != c || client.call(ctx, path, cancelPending{}, nil) != nil {
+				reply(w, 409, nil)
+				return
+			}
+			s.Wake()
+			reply(w, 200, true)
+			return
+		}
+		if len(strings.TrimSpace(in.Query)) < 2 || len(in.Query) > 150 {
+			reply(w, 400, nil)
+			return
+		}
+		var page struct {
+			Results []struct {
+				ID                                                            int64
+				Name, Title, MediaType, PosterPath, ReleaseDate, FirstAirDate string
+				Adult                                                         bool
+			}
+		}
+		if client.call(ctx, "search?query="+url.QueryEscape(in.Query), nil, &page) != nil {
+			reply(w, 403, nil)
+			return
+		}
+		cards := []Card{}
+		for _, v := range page.Results {
+			if v.Adult || v.ID < 1 || v.MediaType != "movie" && v.MediaType != "tv" {
+				continue
+			}
+			if v.MediaType == "tv" {
+				v.Title = v.Name
+				v.ReleaseDate = v.FirstAirDate
+			}
+			if !poster.MatchString(v.PosterPath) {
+				v.PosterPath = ""
+			}
+			cards = append(cards, Card{TMDB: v.ID, Title: v.Title, Type: v.MediaType, Poster: v.PosterPath, Date: v.ReleaseDate})
+			if len(cards) == 20 {
+				break
+			}
+		}
+		reply(w, 200, map[string]any{"cards": cards})
+		return
+	}
+	if in.TMDB < 1 || in.TMDB >= 1000000000 || len(in.Seasons) > 100 || !(in.Type == "movie" && len(in.Seasons) == 0 || in.Type == "tv" && len(in.Seasons) > 0) {
 		reply(w, 400, nil)
 		return
 	}
@@ -233,17 +315,20 @@ func (s *Service) Viewer(w http.ResponseWriter, r *http.Request, id int64) {
 	s.Wake()
 	reply(w, 201, result)
 }
-func (s *Service) submit(ctx context.Context, c Config, l Link, in Create) (int, error) {
+func (s *Service) actor(ctx context.Context, c Config, l Link) (Client, Account, error) {
 	client := Client{Config: c, HTTP: s.http, Actor: l.Remote}
 	if l.Key != "" {
+		if l.Key == c.Key || !strings.HasPrefix(l.Key, "sngc_") {
+			return Client{}, Account{}, invalid
+		}
 		client.Key = l.Key
 		client.Actor = 0
 	} else if c.NG || l.Remote == 1 {
-		return 0, invalid
+		return Client{}, Account{}, invalid
 	}
 	a, err := client.me(ctx)
 	if err != nil || a.ID != l.Remote || Load() != c {
-		return 0, invalid
+		return Client{}, Account{}, invalid
 	}
 	if client.Actor != 0 {
 		// If a server ignores X-API-User, the service actor must not pass as a viewer.
@@ -251,8 +336,15 @@ func (s *Service) submit(ctx context.Context, c Config, l Link, in Create) (int,
 		base.Actor = 0
 		account, err := base.me(ctx)
 		if err != nil || account.ID == l.Remote {
-			return 0, invalid
+			return Client{}, Account{}, invalid
 		}
+	}
+	return client, a, nil
+}
+func (s *Service) submit(ctx context.Context, c Config, l Link, in Create) (int, error) {
+	client, _, err := s.actor(ctx, c, l)
+	if err != nil {
+		return 0, err
 	}
 	var created Request
 	if e := client.call(ctx, "request", in, &created); e != nil {

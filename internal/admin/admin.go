@@ -676,16 +676,16 @@ func (h *Handler) routes() *route.Mux {
 	mux.HandleFunc("/api/me/media/", h.portalOwnedMedia)
 	mux.HandleFunc("GET /api/me/apps/{surface}/logo", h.portalConnectAppLogo)
 	mux.HandleFunc("GET /api/me/kids", h.handleMyKids)
-	for _, method := range []string{"GET", "POST"} {
-		mux.HandleFunc(method+" /api/me/requests", func(w http.ResponseWriter, r *http.Request) {
-			v, e := h.portalViewer(r)
-			if e != nil || v == nil || v.Delegated || v.PlexRestricted || v.MaxContentRating != "" || len(v.AllowedLibraries) > 0 || h.deps.IsKidProfile != nil && h.deps.IsKidProfile(v.ID) || h.deps.ViewerRequests == nil || r.Method == "POST" && !csrfOK(r) {
-				writeError(w, 403, "forbidden", "request rejected")
-				return
-			}
-			h.deps.ViewerRequests(w, r, v.ID)
-		})
+	viewerRequests := func(w http.ResponseWriter, r *http.Request) {
+		v, e := h.portalViewer(r)
+		if e != nil || v == nil || v.Delegated || v.PlexRestricted || v.MaxContentRating != "" || len(v.AllowedLibraries) > 0 || h.deps.IsKidProfile != nil && h.deps.IsKidProfile(v.ID) || h.deps.ViewerRequests == nil || r.Method == "POST" && !csrfOK(r) {
+			writeError(w, 403, "forbidden", "request rejected")
+			return
+		}
+		h.deps.ViewerRequests(w, r, v.ID)
 	}
+	mux.HandleFunc("GET /api/me/requests", viewerRequests)
+	mux.HandleFunc("POST /api/me/requests", viewerRequests)
 	mux.HandleFunc("PUT /api/me/profile", h.handleOwnProfile)
 	api("GET /api/profile-photo/{id}/{tag}", h.handleProfilePhoto)
 	api("PUT /api/users/{id}/profile", h.handleOwnerProfile)

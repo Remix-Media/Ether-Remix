@@ -109,6 +109,8 @@ type Details struct {
 	}
 }
 type Job struct {
+	Cached                                           int
+	Notified                                         string
 	Request                                          Request
 	Title, Poster, State, Problem                    string
 	Last, Next, First                                int64
@@ -165,7 +167,7 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 		return invalid
 	}
 	t, e := time.Parse("2006-01-02", date)
-	if e == nil && t.Unix() > now {
+	if e == nil && t.Unix() > now && j.active(b.Config) && !j.Migrated && !j.Manual {
 		j.State = "future"
 		j.Next = t.Unix()
 		return nil
@@ -203,18 +205,27 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 		j.Total++
 		if !ok || ev.Next > 0 && ev.Next <= now {
 			shared := fmt.Sprintf("%d/%s/%t", j.key(), k, r.Is4k)
+			input := seerrcatalog.SearchInput{Media: m, Season: sn, Episode: ep, ExternalSubtitles: true, SubtitleLanguage: "fr"}
 			if cached, hit := b.cache[shared]; hit {
 				ev = cached
 				j.Shared++
 			} else if b.remaining > 0 {
-				b.remaining--
-				j.Searches++
-				out, code := b.search.Discover(core.WithUnattendedSearch(ctx), seerrcatalog.SearchInput{Media: m, Season: sn, Episode: ep, ExternalSubtitles: true, SubtitleLanguage: "fr"}, true)
-				if code != 200 || !out.Conclusive {
-					j.Errors++
-					return fmt.Errorf("sources %d", code)
+				if local := assess(b.Config, ev, b.search.Cached(ctx, input), r.Is4k, now); local.Language == "VF" {
+					ev = local
+					j.Cached++
+				} else {
+					b.remaining--
+					j.Searches++
+					out, code := b.search.Discover(core.WithUnattendedSearch(ctx), input, true)
+					if code == 429 {
+						return core.ErrBudgetExhausted
+					}
+					if code != 200 || !out.Conclusive {
+						j.Errors++
+						return fmt.Errorf("sources %d", code)
+					}
+					ev = assess(b.Config, ev, out, r.Is4k, now)
 				}
-				ev = assess(b.Config, ev, out, r.Is4k, now)
 				b.cache[shared] = ev
 			} else {
 				schedule(now + 60)

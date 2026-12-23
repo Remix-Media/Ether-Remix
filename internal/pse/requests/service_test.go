@@ -1,0 +1,316 @@
+package requests
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
+	"github.com/braedonsaunders/ether/internal/store"
+)
+
+type round func(*http.Request) (*http.Response, error)
+
+func (f round) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func response(code int, v any) *http.Response {
+	b, _ := json.Marshal(v)
+	return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(string(b)))}
+}
+func fixture(t *testing.T) (*Service, Config) {
+	db, e := store.OpenMemory(t.Context())
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { db.Close() })
+	t.Cleanup(pseenv.Replace(map[string]string{"PSE_REQUESTS_ON": "on", "PSE_REQUESTS_KEY": "fixture", "PSE_REQUESTS_URL": "http://192.0.2.1", "PSE_REQUESTS_LINKS": `{"7":{"Remote":2}}`, "PSE_REQUESTS_HOOK": strings.Repeat("x", 32)}))
+	return &Service{db: db, wake: make(chan struct{}, 1), search: seerrcatalog.New(db, http.DefaultClient)}, Load()
+}
+func movie(id int) Request {
+	r := Request{ID: id, Type: "movie", Status: 2}
+	r.RequestedBy.ID = 2
+	r.Media.ID = 77
+	r.Media.TMDBID = 123
+	r.Media.MediaType = "movie"
+	r.Media.Status = 3
+	return r
+}
+func TestMirror(t *testing.T) {
+	s, c := fixture(t)
+	ctx := t.Context()
+	a, b := movie(1), movie(2)
+	b.RequestedBy.ID = 3
+	for range 2 {
+		if e := s.reconcile(ctx, c, []Request{a, b}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if jobs, e := s.jobs(ctx, c, 2); e != nil || len(jobs) != 1 || jobs[0].Request.ID != 1 {
+		t.Fatal(jobs, e)
+	}
+	w := httptest.NewRecorder()
+	s.Viewer(w, httptest.NewRequest("GET", "/", nil), 7)
+	if w.Code != 200 || strings.Contains(w.Body.String(), "RequestedBy") || strings.Contains(w.Body.String(), "fixture") {
+		t.Fatal(w.Code)
+	}
+	if e := s.reconcile(ctx, c, []Request{b}); e != nil {
+		t.Fatal(e)
+	}
+	if rows, _ := s.jobs(ctx, c, 2); len(rows) != 0 {
+		t.Fatal("missing not hidden")
+	}
+	if rows, _ := s.jobs(ctx, c, 3); len(rows) != 1 {
+		t.Fatal("other user affected")
+	}
+	c.Key = "rotated"
+	if rows, _ := s.jobs(ctx, c, 3); len(rows) != 0 {
+		t.Fatal("old data exposed")
+	}
+}
+func TestPagesAndPartialFailure(t *testing.T) {
+	s, c := fixture(t)
+	ctx := t.Context()
+	calls := 0
+	h := &http.Client{Transport: round(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Header.Get("X-Api-Key") != c.Key {
+			t.Error("missing key")
+		}
+		id := 1
+		if r.URL.Query().Get("skip") == "1" {
+			id = 2
+			if calls > 2 {
+				return response(429, nil), nil
+			}
+		}
+		return response(200, map[string]any{"results": []Request{movie(id)}, "pageInfo": map[string]int{"results": 2}}), nil
+	})}
+	cl := Client{Config: c, HTTP: h}
+	list, e := cl.list(ctx)
+	if e != nil || len(list) != 2 {
+		t.Fatal(e)
+	}
+	if e = s.reconcile(ctx, c, list); e != nil {
+		t.Fatal(e)
+	}
+	s.http = h
+	if e = s.sync(ctx, c); e == nil {
+		t.Fatal("partial success")
+	}
+	if jobs, _ := s.jobs(ctx, c, 0); len(jobs) != 2 {
+		t.Fatal("partial import")
+	}
+}
+func TestConfidence(t *testing.T) {
+	_, c := fixture(t)
+	a := seerrcatalog.SearchStream{Title: "Alpha.1080p", Source: "a", InfoHash: strings.Repeat("a", 40), Languages: []string{"fr"}}
+	b := a
+	b.Source = "b"
+	b.Title = "Beta.1080p"
+	out := seerrcatalog.Result{Streams: []seerrcatalog.SearchStream{a, b}}
+	one := assess(c, Evidence{}, out, false, 1)
+	if one.Releases != 1 || one.Language != "" || one.Next != 86401 {
+		t.Fatal(one)
+	}
+	if two := assess(c, one, out, false, one.Next); two.Next != 259201 {
+		t.Fatal(two)
+	}
+	out.Streams[1].InfoHash = strings.Repeat("b", 40)
+	if got := assess(c, one, out, false, 1); got.Language != "VF" {
+		t.Fatal(got)
+	}
+	if got := assess(c, one, out, true, 1); got.Language != "" {
+		t.Fatal("4K")
+	}
+	for i := range out.Streams {
+		out.Streams[i].Languages = []string{"en"}
+		out.Streams[i].SubtitleLanguages = []string{"fr"}
+	}
+	if got := assess(c, one, out, false, 1); got.Language != "VOSTFR" || got.Next < 86400 {
+		t.Fatal(got)
+	}
+}
+func TestSharedMovieSearchAndRestart(t *testing.T) {
+	s, c := fixture(t)
+	ctx := t.Context()
+	list := []Request{movie(1), movie(2)}
+	s.http = &http.Client{Transport: round(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, "request") {
+			return response(200, map[string]any{"results": list, "pageInfo": map[string]int{"results": 2}}), nil
+		}
+		return response(200, map[string]any{"id": 123, "title": "Film", "externalIds": map[string]string{"imdbId": "tt1234567"}, "releaseDate": "2000-01-01"}), nil
+	})}
+	searches := 0
+	s.search.Search = func(ctx context.Context, r core.SearchRequest) ([]core.Release, error) {
+		searches++
+		var out []core.Release
+		for i := range 2 {
+			out = append(out, core.Release{Name: fmt.Sprintf("Film.1080p.%d", i), TitleIDs: r.IDs, IndexerID: "index", InfoHash: fmt.Sprintf("%040x", i+1), Info: core.ReleaseInfo{Languages: []string{"fr"}}})
+		}
+		return out, nil
+	}
+	for range 2 {
+		if err := s.sync(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jobs, e := s.jobs(ctx, c, 0)
+	if e != nil || len(jobs) != 2 || jobs[0].State != "VF" || jobs[1].State != "VF" || searches != 1 {
+		t.Fatal(jobs, searches, e)
+	}
+}
+func TestSeriesPartial(t *testing.T) {
+	s, c := fixture(t)
+	r := movie(1)
+	r.Type = "tv"
+	r.Media.MediaType = "tv"
+	r.Seasons = append(r.Seasons, struct{ SeasonNumber int }{1})
+	b := cycle{Client: Client{Config: c, HTTP: &http.Client{Transport: round(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, "season") {
+			return response(200, map[string]any{"episodes": []any{map[string]any{"seasonNumber": 1, "episodeNumber": 1, "airDate": "2000-01-01"}, map[string]any{"seasonNumber": 1, "episodeNumber": 2, "airDate": "2000-01-02"}, map[string]any{"seasonNumber": 1, "episodeNumber": 3, "airDate": "2099-01-01"}}}), nil
+		}
+		return response(200, map[string]any{"id": 123, "name": "Series", "externalIds": map[string]string{"imdbId": "tt1234567"}, "seasons": []any{map[string]int{"seasonNumber": 1, "episodeCount": 3}}}), nil
+	})}}, search: s.search}
+	j := Job{Request: r, Checks: map[string]Evidence{"1/1": {Language: "VF"}}}
+	if e := b.check(t.Context(), &j, time.Now().Unix()); e != nil || j.Total != 2 || j.Ready != 1 || j.State != "partial" {
+		t.Fatal(j, e)
+	}
+}
+func TestAuthAndWebhook(t *testing.T) {
+	s, c := fixture(t)
+	for i := range 3 {
+		r := httptest.NewRequest("POST", "/", nil)
+		if i > 0 {
+			r.Header.Set("Authorization", "Bearer "+c.Hook)
+		}
+		w := httptest.NewRecorder()
+		s.Webhook(w, r)
+		if (w.Code == 202) != (i > 0) {
+			t.Fatal(w.Code)
+		}
+	}
+	if len(s.wake) != 1 {
+		t.Fatal("replay")
+	}
+	s.http = &http.Client{Transport: round(func(r *http.Request) (*http.Response, error) {
+		if r.Method == "POST" {
+			t.Fatal("wrong actor")
+		}
+		return response(200, Account{ID: 1}), nil
+	})}
+	if _, e := s.submit(t.Context(), c, Link{Remote: 2}, Create{Type: "movie", TMDB: 1}); e == nil {
+		t.Fatal("accepted admin fallback")
+	}
+	for _, base := range []string{"http://127.0.0.1", "http://169.254.169.254", "http://user@example.invalid", "file:///tmp"} {
+		c.Base = base
+		if _, e := (Client{Config: c, HTTP: s.http}).me(t.Context()); e == nil {
+			t.Fatal(base)
+		}
+	}
+}
+
+func TestMigrationPreviewImportRollback(t *testing.T) {
+	s, c := fixture(t)
+	ctx := t.Context()
+	cfg := pseenv.Snapshot()
+	cfg["PSE_SEERRCATALOG"] = "on"
+	cfg["PSE_SEERRCATALOG_URL"] = "https://catalog.example"
+	cfg["PSE_SEERRCATALOG_TOKEN"] = strings.Repeat("a", 32)
+	defer pseenv.Replace(cfg)()
+	_, args := seerrcatalog.TrustedSQL("title_key")
+	if len(args) != 1 {
+		t.Fatal("legacy configuration")
+	}
+	if _, err := s.db.Exec("INSERT INTO pse_seerrcatalog(media_id,title_key,available,expires,signature,confirmed,fallback) VALUES(1,?,1,0,?,1,1)", core.MovieKey(123), args[0]); err != nil {
+		t.Fatal(err)
+	}
+	a, b := movie(1), movie(2)
+	b.Is4k = true
+	if e := s.reconcile(ctx, c, []Request{a, b}); e != nil {
+		t.Fatal(e)
+	}
+	for _, action := range []string{"preview", "import", "rollback"} {
+		w := httptest.NewRecorder()
+		s.Admin(w, httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"action":"%s"}`, action))))
+		if w.Code != 200 {
+			t.Fatal(w.Code)
+		}
+		jobs, e := s.jobs(ctx, c, 0)
+		if e != nil || len(jobs) != 2 || jobs[0].Migrated || jobs[1].Migrated != (action == "import") {
+			t.Fatal(action, jobs, e)
+		}
+		if action == "preview" && (!strings.Contains(w.Body.String(), "VOSTFR") || !strings.Contains(w.Body.String(), "review")) {
+			t.Fatal("missing comparison")
+		}
+	}
+	entries, e := seerrcatalog.ConfirmedLanguages(ctx, s.db)
+	if e != nil || entries[core.MovieKey(123)] != "VOSTFR" {
+		t.Fatal("legacy record lost")
+	}
+}
+func TestCachedAndFuture(t *testing.T) {
+	s, c := fixture(t)
+	date := "2099-01-01"
+	b := cycle{Client: Client{Config: c, HTTP: &http.Client{Transport: round(func(r *http.Request) (*http.Response, error) {
+		return response(200, map[string]any{"id": 123, "title": "Film", "externalIds": map[string]string{"imdbId": "tt1234567"}, "releaseDate": date}), nil
+	})}}, search: s.search, remaining: 1, cache: map[string]Evidence{}}
+	s.search.CachedReferences = func(ctx context.Context, r core.SearchRequest) []core.Release {
+		var out []core.Release
+		for i := range 2 {
+			out = append(out, core.Release{Name: fmt.Sprintf("Film.1080p.%d", i), TitleIDs: r.IDs, IndexerID: "index", InfoHash: fmt.Sprintf("%040x", i+1), Info: core.ReleaseInfo{Languages: []string{"fr"}}})
+		}
+		return out
+	}
+	j := Job{Request: movie(1)}
+	now := time.Now().Unix()
+	if err := b.check(t.Context(), &j, now); err != nil || j.State != "future" || j.Next <= now {
+		t.Fatal(j, err)
+	}
+	date = "2000-01-01"
+	if err := b.check(t.Context(), &j, now); err != nil || j.State != "VF" || j.Cached != 1 || j.Searches != 0 {
+		t.Fatal(j, err)
+	}
+}
+func TestVerifiedCancellationAndPrivacy(t *testing.T) {
+	s, _ := fixture(t)
+	cfg := pseenv.Snapshot()
+	cfg["PSE_REQUESTS_CREATE"] = "on"
+	defer pseenv.Replace(cfg)()
+	r := movie(17)
+	r.Status = 1
+	removed := 0
+	s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "/auth/me") {
+			if req.Header.Get("X-Api-User") == "2" {
+				return response(200, Account{ID: 2, Permissions: 32}), nil
+			}
+			return response(200, Account{ID: 1}), nil
+		}
+		if req.Method == "DELETE" {
+			if req.Header.Get("X-Api-User") != "2" {
+				t.Fatal("wrong actor")
+			}
+			removed++
+			return response(204, nil), nil
+		}
+		return response(200, r), nil
+	})}
+	for _, user := range []int64{3, 2} {
+		r.RequestedBy.ID = user
+		w := httptest.NewRecorder()
+		s.Viewer(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"cancel":17}`)), 7)
+		if (w.Code == 200) != (user == 2) {
+			t.Fatal(w.Code)
+		}
+	}
+	if removed != 1 {
+		t.Fatal(removed)
+	}
+}

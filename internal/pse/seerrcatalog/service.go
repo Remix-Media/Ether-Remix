@@ -183,12 +183,14 @@ type Status struct {
 	Error    string     `json:"error,omitempty"`
 }
 type Service struct {
-	Submaker    *submaker.Service
-	Enrich      func(context.Context, core.SearchRequest) core.SearchRequest
-	Search      func(context.Context, core.SearchRequest) ([]core.Release, error)
-	searchSlots chan struct{}
-	DB          *sql.DB
-	HTTP        *http.Client
+	CachedReferences func(context.Context, core.SearchRequest) []core.Release
+	RequestContext   func(context.Context) (context.Context, error)
+	Submaker         *submaker.Service
+	Enrich           func(context.Context, core.SearchRequest) core.SearchRequest
+	Search           func(context.Context, core.SearchRequest) ([]core.Release, error)
+	searchSlots      chan struct{}
+	DB               *sql.DB
+	HTTP             *http.Client
 	// Ensure imports metadata, never performs a stream search.
 	Ensure    func(context.Context, core.RatingKey) error
 	Changed   func()

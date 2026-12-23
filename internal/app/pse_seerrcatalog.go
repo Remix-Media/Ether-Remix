@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
+	"github.com/braedonsaunders/ether/internal/notify"
 	"github.com/braedonsaunders/ether/internal/pse/requests"
 	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
 	"github.com/braedonsaunders/ether/internal/pse/themes"
@@ -17,6 +18,29 @@ import (
 func (a *App) startSeerrCatalog() {
 	rt := pseRuntimeOf(a)
 	s := seerrcatalog.New(a.db, egress.Client(egress.CapMetadata, 15*time.Second))
+	s.CachedReferences = func(ctx context.Context, req core.SearchRequest) []core.Release {
+		if rt.associationPending.Load() {
+			return nil
+		}
+		key := core.MovieKey(req.IDs.TMDB)
+		if req.Type == core.TypeEpisode {
+			key = core.EpisodeKey(req.IDs.TMDB, req.Season, req.Episode)
+		}
+		var out []core.Release
+		for _, rel := range a.releaseLibrary().Candidates(ctx, key) {
+			if rel.Protocol != core.ProtocolTorrent || rel.InfoHash == "" || rel.TitleIDsEchoed || strictReferenceAdmission(req, rel) != "" {
+				continue
+			}
+			for _, ix := range a.cfg.Read().Indexers {
+				if ix.Enabled && ix.ID == rel.IndexerID {
+					out = append(out, rel)
+					break
+				}
+			}
+		}
+		return out
+	}
+	s.RequestContext = func(ctx context.Context) (context.Context, error) { return a.newPSEIndexer().RequestContext(ctx) }
 	s.Submaker = a.pseSubmaker()
 	s.Ensure = a.ensureSeerrCatalogMetadata
 	s.Changed = func() {
@@ -50,7 +74,13 @@ func (a *App) startSeerrCatalog() {
 	}
 	s.Start()
 	a.closers = append(a.closers, s.Close)
-	rt.requests = requests.Start(a.db, s, egress.Client(egress.CapMetadata, 15*time.Second))
+	rt.requests = requests.Start(a.db, s, egress.Client(egress.CapMetadata, 15*time.Second), func(ctx context.Context, key, msg string) error {
+		if a.notifications == nil {
+			return core.ErrNotFound
+		}
+		_, err := a.notifications.EmitOnce(ctx, key, notify.Event{Kind: "title.available", Title: "Remix · Seerr", Message: msg})
+		return err
+	})
 	a.closers = append(a.closers, rt.requests.Close)
 }
 
@@ -86,7 +116,11 @@ func (a *App) pseSeerrChanged() {
 	if err != nil {
 		return
 	}
-	if prev, _ := pseRuntimeOf(a).seerrSig.Load().(string); prev == pseSeerrSignature(vf, fallback) {
+	main, sub, e := requests.Keys(ctx, a.db)
+	if e != nil {
+		return
+	}
+	if prev, _ := pseRuntimeOf(a).seerrSig.Load().(string); prev == pseSeerrSignature(vf, fallback)+pseSeerrSignature(main, sub) {
 		return
 	}
 	a.pseLangExemptChanged()
@@ -108,12 +142,22 @@ func (a *App) syncPSESeerrCollections(ctx context.Context, svc *themes.Service) 
 	if err != nil {
 		return err
 	}
-	sig := pseSeerrSignature(vf, fallback)
+	main, sub, err := requests.Keys(ctx, a.db)
+	if err != nil {
+		return err
+	}
+	sig := pseSeerrSignature(vf, fallback) + pseSeerrSignature(main, sub)
 	if prev, _ := pseRuntimeOf(a).seerrSig.Load().(string); prev == sig {
 		return nil
 	}
 	if err := svc.SyncSeerr(ctx, ed, vf, fallback); err != nil {
 		return err
+	}
+	if requests.Load().Enabled || len(main)+len(sub) > 0 || pseRuntimeOf(a).nativeActive.Load() {
+		if err = svc.SyncNative(ctx, ed, main, sub); err != nil {
+			return err
+		}
+		pseRuntimeOf(a).nativeActive.Store(len(main)+len(sub) > 0)
 	}
 	pseRuntimeOf(a).seerrSig.Store(sig)
 	return nil

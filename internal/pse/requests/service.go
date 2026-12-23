@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/braedonsaunders/ether/internal/core"
 	"net/http"
 	"reflect"
 	"sort"
@@ -27,6 +28,7 @@ CREATE TABLE pse_request_events(scope TEXT,at INTEGER,id INTEGER,event TEXT);
 }
 
 type Service struct {
+	notify  func(context.Context, string, string) error
 	create  sync.Mutex
 	db      *sql.DB
 	search  *seerrcatalog.Service
@@ -42,9 +44,9 @@ type Service struct {
 	retry   atomic.Int64
 }
 
-func Start(db *sql.DB, search *seerrcatalog.Service, h *http.Client) *Service {
+func Start(db *sql.DB, search *seerrcatalog.Service, h *http.Client, notify func(context.Context, string, string) error) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{db: db, search: search, http: h, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
+	s := &Service{notify: notify, db: db, search: search, http: h, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
 		timer := time.NewTimer(0)
@@ -183,7 +185,7 @@ func (s *Service) reconcile(ctx context.Context, c Config, list []Request) error
 		}
 	}
 	// Quarantine absent rows. Never erase a title, file or other association.
-	if !c.Keep {
+	if !c.Keep || c.Approved {
 		for id := range old {
 			if missing[id] == 0 {
 				if _, e = tx.ExecContext(ctx, "UPDATE pse_requests SET missing=1 WHERE scope=? AND id=?", c.scope(), id); e != nil {
@@ -214,7 +216,18 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 	}
 	sort.SliceStable(jobs, func(a, b int) bool { return jobs[a].Next < jobs[b].Next })
 	now := time.Now().Unix()
+	for _, j := range jobs {
+		if !j.active(c) || j.Manual || j.Migrated || j.Problem != "" {
+			continue
+		}
+		for k, ev := range j.Checks {
+			if ev.Language == "VF" && ev.Checked > 0 && len(b.cache) < 10000 {
+				b.cache[fmt.Sprintf("%d/%s/%t", j.key(), k, j.Request.Is4k)] = ev
+			}
+		}
+	}
 	budget := c.Batch * 3
+	alerts := 5
 	for _, j := range jobs {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -230,7 +243,7 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 			continue
 		}
 		changed := false
-		if due && b.remaining > 0 {
+		if due && b.remaining > 0 && (j.Next <= now || j.Title == "") {
 			budget--
 			j.Problem = ""
 			prior := j
@@ -241,6 +254,14 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 				j.Total = prior.Total
 				j.Ready = prior.Ready
 				j.Original = prior.Original
+				if errors.Is(err, core.ErrBudgetExhausted) {
+					j.Problem = "budget / playback"
+					j.Next = now + int64(c.Minutes)*60
+					if e = save(ctx, s.db, c, j); e != nil {
+						return e
+					}
+					break
+				}
 				j.Problem = "metadata / sources"
 				j.Next = now + 3600
 			}
@@ -262,6 +283,13 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 					j.Problem = "status"
 					j.Next = now + 3600
 				}
+				changed = true
+			}
+		}
+		if c.Notify && s.notify != nil && alerts > 0 && (j.State == "VF" || j.State == "VOSTFR") && !j.Migrated && j.Notified != j.State {
+			alerts--
+			if s.notify(ctx, fmt.Sprintf("request/%s/%d/%s", c.scope(), j.Request.ID, j.State), fmt.Sprintf("#%d · %s", j.Request.ID, j.State)) == nil {
+				j.Notified = j.State
 				changed = true
 			}
 		}
@@ -309,10 +337,41 @@ func (c Client) publish(ctx context.Context, j *Job, status string) error {
 
 // VisibleSQL only extends the main library with verified primary-language
 // evidence after opt-in. It never grants access to a stream.
-func VisibleSQL(key string) (string, []any) {
+func VisibleSQL(key string, fallback bool) (string, []any) {
 	c := Load()
 	if !c.Enabled || !c.Publish || seerrcatalog.Load().Enabled {
 		return "", nil
 	}
-	return " OR " + key + " IN (SELECT title_key FROM pse_requests WHERE scope=? AND missing=0 AND state='VF')", []any{c.scope()}
+	states := "('VF')"
+	if fallback {
+		states = "('VF','VOSTFR')"
+	}
+	return " OR " + key + " IN (SELECT title_key FROM pse_requests WHERE scope=? AND missing=0 AND state IN " + states + ")", []any{c.scope()}
+}
+
+// Keys only exposes catalog decisions when the operator explicitly switches
+// publishing on. French audio supersedes fallback for the same catalog key.
+func Keys(ctx context.Context, db *sql.DB) (vf, sub []core.RatingKey, err error) {
+	c := Load()
+	if !c.Enabled || !c.Publish || seerrcatalog.Load().Enabled {
+		return
+	}
+	rows, err := db.QueryContext(ctx, "SELECT title_key,MAX(CASE WHEN state='VF' THEN 1 ELSE 0 END) FROM pse_requests WHERE scope=? AND missing=0 AND state IN ('VF','VOSTFR') GROUP BY title_key ORDER BY MAX(id) DESC", c.scope())
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key core.RatingKey
+		var french bool
+		if err = rows.Scan(&key, &french); err != nil {
+			return nil, nil, err
+		}
+		if french {
+			vf = append(vf, key)
+		} else {
+			sub = append(sub, key)
+		}
+	}
+	return vf, sub, rows.Err()
 }

@@ -205,7 +205,7 @@ func (p PlayableSettings) PlayableSQL(keyCol string, langFree bool) (string, []a
 	if langFree {
 		trusted, targs = seerrcatalog.TrustedAnySQL(keyCol)
 	}
-	extra, more := requests.VisibleSQL(keyCol)
+	extra, more := requests.VisibleSQL(keyCol, langFree)
 	return "(" + clause + " OR " + trusted + extra + ")", append(append(args, targs...), more...)
 }
 
