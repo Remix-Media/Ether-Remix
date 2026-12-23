@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix - 2026-12-23
+
+- « Modèles » propose des « Rangées à ajouter », à commencer par l’hommage à Clint Eastwood (69 films). La rangée s’ajoute à l’accueil sans remplacer les autres ; choisissez son emplacement et son public puis enregistrez. Aucune action requise.
+
 ## Ether-Remix - 2026-12-22
 
 - Si TMDB refuse une page au-delà de sa limite, Remix conserve les résultats accessibles et poursuit la synchronisation des jours suivants. Les reprises bloquées à la page 1001 repartent automatiquement. Les modifications inaccessibles peuvent laisser certaines fiches obsolètes.

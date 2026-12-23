@@ -5,6 +5,7 @@ import { getLocale } from "../i18n";
 import { ApiError, apiFetch } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { useAsync } from "../lib/hooks";
+import { ReadyRows } from "./ReadyRows";
 
 type Part = "home" | "rows" | "libraries" | "collections";
 type Template = { id: string; name: string; createdAt: number; parts: Part[] };
@@ -172,13 +173,21 @@ export function LayoutTemplates({ dirty = false, profile }: { dirty?: boolean; p
         {title}
       </Button>
       <Drawer open={open} title={title} onClose={() => setOpen(false)}>
-        {open && <TemplatePanel dirty={dirty} profile={profile} />}
+        {open && <TemplatePanel dirty={dirty} profile={profile} onClose={() => setOpen(false)} />}
       </Drawer>
     </>
   );
 }
 
-function TemplatePanel({ dirty, profile }: { dirty: boolean; profile?: Target }) {
+function TemplatePanel({
+  dirty,
+  profile,
+  onClose,
+}: {
+  dirty: boolean;
+  profile?: Target;
+  onClose: () => void;
+}) {
   const entries = useAsync(() => apiFetch<Template[]>(endpoint), []);
   const history = useAsync(() => apiFetch<Application[]>(endpoint + "history"), []);
   const viewers = useAsync(() => apiFetch<Target[]>("/pse/owned/viewers"), []);
@@ -434,6 +443,7 @@ function TemplatePanel({ dirty, profile }: { dirty: boolean; profile?: Target })
           </li>
         ))}
       </ul>
+      {!profile && <ReadyRows disabled={busy || dirty} onDone={onClose} />}
       {Boolean(gallery.data?.length) && (
         <section className="space-y-2">
           <h3 className="font-semibold">{L("Modèles prêts à l’emploi", "Ready-made templates")}</h3>
