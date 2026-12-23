@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix - 2026-12-23
+
+- [Connecteur Seerr et SeerrNG](docs/pse/REQUESTS.fr.md) facultatif. Remix vérifie son index avant de rechercher les contenus manquants et regroupe les disponibilités avec celles de SeerrCatalog dans la bibliothèque Demandes. Le portail personnel et la publication des statuts se configurent séparément.
+
 ## Ether-Remix - 2026-12-22
 
 - Si TMDB refuse une page au-delà de sa limite, Remix conserve les résultats accessibles et poursuit la synchronisation des jours suivants. Les reprises bloquées à la page 1001 repartent automatiquement. Les modifications inaccessibles peuvent laisser certaines fiches obsolètes.

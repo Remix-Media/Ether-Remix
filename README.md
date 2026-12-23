@@ -96,6 +96,7 @@ Dans **Sources**, choisissez où chercher les fichiers et quel service peut les 
 | Vous souhaitez… | Solutions disponibles |
 | --- | --- |
 | Lire vos propres fichiers | Dossiers locaux, montages réseau, FTP, SFTP et iBroadcast pour la musique |
+| [Demandes Seerr et SeerrNG](docs/pse/REQUESTS.fr.md) | Remix vérifie son index, recherche les titres manquants et réunit les disponibilités avec celles de SeerrCatalog dans la bibliothèque Demandes. |
 | Alimenter le catalogue | Listes MDBList, flux RSS, SeerrCatalog, Pre et catalogues Stremio |
 | Rechercher des fichiers | Prowlarr, Jackett, NZBHydra2, StreamFusion Reborn et extensions Stremio |
 | Lire à la demande | Débrideurs, Usenet ou extensions fournissant un flux. Les Alkodiques nécessitent AllDebrid et une clé de lecture StreamFusion. |
