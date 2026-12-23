@@ -798,7 +798,8 @@ function PageEditor({
   );
   const sources = useAsync(
     (signal) => (pageKey ? api.pageSources(pageKey, signal) : Promise.resolve(null)),
-    [pageKey],
+    // PSE-HOOK: idem pour les sources de rangées (collection créée sur cette page) — voir docs/pse/FORK.fr.md
+    [pageKey, params.get("add")],
   );
 
   // ---- the draft ------------------------------------------------------------
@@ -1073,7 +1074,8 @@ function PageEditor({
   const isLibraryPage = Boolean(pageLibrary) || (pageKey ?? "").startsWith("library:");
   const collectionSpecs = useAsync(
     () => (pageKey ? api.collections() : Promise.resolve([])),
-    [pageKey],
+    // PSE-HOOK: collection créée depuis « Modèles » sur cette page (?add=) — voir docs/pse/FORK.fr.md
+    [pageKey, addParam],
   );
   const collectionById = useMemo(
     () => new Map(collectionSpecs.data?.map((spec) => [spec.id, spec])),

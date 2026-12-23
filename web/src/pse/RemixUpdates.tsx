@@ -38,6 +38,18 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-23-ready-rows",
+    version: "0.2.37-remix.264.1",
+    date: "2026-12-23",
+    title: ["Des rangées toutes prêtes à ajouter", "Ready-made rows to add"],
+    items: [
+      [
+        "Dans « Modèles » (depuis Collections ou Écrans d’accueil), la section « Rangées à ajouter » propose un hommage à Clint Eastwood (69 films). La rangée s’ajoute à l’accueil sans remplacer les autres : choisissez son emplacement et son public, puis enregistrez.",
+        "In “Layout templates” (from Collections or Home Screens), “Rows to add” offers a Clint Eastwood tribute (69 films). The row is added to the home screen without replacing the others: choose its position and audience, then save.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-22-tmdb-changes-pagination",
     version: "0.2.37-remix.263.1",
     date: "2026-12-22",

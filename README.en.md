@@ -47,6 +47,7 @@ Prefer French dubbing for movies and original audio with French subtitles for an
 
 Build a documentary library, group your concerts or share family videos with selected profiles. Arrange rows, artwork and collections using your own selections, JukeBox lists, RSS feeds or Stremio catalogues.
 
+- **Ready-made rows**. In “Layout templates” (from Collections or Home Screens), “Rows to add” offers selections from the project, such as a Clint Eastwood tribute. The row is added to the home screen without replacing the others: you choose its position and audience. To suggest one, add it to [the list](web/src/pse/readyRows.json) in a pull request.
 - **Sharing**. Choose which libraries and sources each profile can access, set age restrictions and limit simultaneous streams.
 - **Watch history**. Each viewer can resume playback, browse their history and find the next episode of a show they follow.
 - **Plex**. Sync watch history with your Plex.tv account, including titles with translated names. You can also import history from a Plex Media Server.
