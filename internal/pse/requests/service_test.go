@@ -30,7 +30,7 @@ func fixture(t *testing.T) (*Service, Config) {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { db.Close() })
-	t.Cleanup(pseenv.Replace(map[string]string{"PSE_REQUESTS_ON": "on", "PSE_REQUESTS_KEY": "fixture", "PSE_REQUESTS_URL": "http://192.0.2.1", "PSE_REQUESTS_LINKS": `{"7":{"Remote":2}}`, "PSE_REQUESTS_HOOK": strings.Repeat("x", 32)}))
+	t.Cleanup(pseenv.Replace(map[string]string{"PSE_REQUESTS_ON": "on", "PSE_REQUESTS_KEY": "fixture", "PSE_REQUESTS_URL": "https://192.0.2.1", "PSE_REQUESTS_LINKS": `{"7":{"Remote":2}}`, "PSE_REQUESTS_HOOK": strings.Repeat("x", 32)}))
 	return &Service{db: db, wake: make(chan struct{}, 1), search: seerrcatalog.New(db, http.DefaultClient)}, Load()
 }
 func movie(id int) Request {
@@ -209,7 +209,7 @@ func TestAuthAndWebhook(t *testing.T) {
 	if _, e := s.submit(t.Context(), c, Link{Remote: 2}, Create{Type: "movie", TMDB: 1}); e == nil {
 		t.Fatal("accepted admin fallback")
 	}
-	for _, base := range []string{"http://127.0.0.1", "http://169.254.169.254", "http://user@example.invalid", "file:///tmp"} {
+	for _, base := range []string{"http://192.0.2.1", "http://127.0.0.1", "http://169.254.169.254", "http://user@example.invalid", "file:///tmp"} {
 		c.Base = base
 		if _, e := (Client{Config: c, HTTP: s.http}).me(t.Context()); e == nil {
 			t.Fatal(base)
@@ -286,6 +286,7 @@ func TestVerifiedCancellationAndPrivacy(t *testing.T) {
 	defer pseenv.Replace(cfg)()
 	r := movie(17)
 	r.Status = 1
+	target := Load().target(7, Link{Remote: 2}, r)
 	removed := 0
 	s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(req.URL.Path, "/auth/me") {
@@ -303,11 +304,11 @@ func TestVerifiedCancellationAndPrivacy(t *testing.T) {
 		}
 		return response(200, r), nil
 	})}
-	for _, user := range []int64{3, 2} {
-		r.RequestedBy.ID = user
+	for _, tc := range []struct{ owner, tmdb int64 }{{2, 124}, {3, 123}, {2, 123}} {
+		r.RequestedBy.ID, r.Media.TMDBID = tc.owner, tc.tmdb
 		w := httptest.NewRecorder()
-		s.Viewer(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"cancel":17}`)), 7)
-		if (w.Code == 200) != (user == 2) {
+		s.Viewer(w, httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"cancel":17,"target":"%s"}`, target))), 7)
+		if (w.Code == 200) != (tc.owner == 2 && tc.tmdb == 123) {
 			t.Fatal(w.Code)
 		}
 	}
@@ -353,5 +354,101 @@ func TestSingleIndexedMovieSkipsSearchAndExpires(t *testing.T) {
 	main, _, e = Keys(t.Context(), s.db)
 	if e != nil || len(main) != 0 || searches != 1 {
 		t.Fatal(main, e, searches)
+	}
+}
+
+func TestDispatchClientsAndSettings(t *testing.T) {
+	s, _ := fixture(t)
+	cfg := pseenv.Snapshot()
+	key := strings.Repeat("d", 32)
+	cfg["PSE_REQUESTS_DISPATCH"] = key
+	defer pseenv.Replace(cfg)()
+	h := s.Dispatch(nil)
+	call := func(method, path, header, body string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, DispatchPath+path, strings.NewReader(body))
+		if header != "" {
+			r.Header.Set("X-Api-Key", header)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("status %d, want %d", w.Code, want)
+		}
+		return w.Body.String()
+	}
+	for _, kind := range []string{"radarr", "sonarr"} {
+		path := kind + "/api/v3/queue"
+		for _, body := range []string{call("GET", path, key, "", 200), call("GET", path+"?apikey="+key, "", "", 200)} {
+			if !strings.Contains(body, `"records":[]`) || !strings.Contains(body, `"totalRecords":0`) {
+				t.Fatal(body)
+			}
+		}
+		call("GET", path+"?apikey=invalid", key, "", 404)
+		call("GET", path+"?apikey=invalid", "", "", 404)
+	}
+	path := "radarr/api/v3/movie"
+	call("POST", path+"?apikey="+key, "", `{"title":"Test","tmdbId":123,"qualityProfileId":1}`, 200)
+	cfg["PSE_REQUESTS_MIN"] = "4"
+	cfg["PSE_REQUESTS_KEY"] = "new-key"
+	defer pseenv.Replace(cfg)()
+	call("GET", path+"/123", key, "", 200)
+	cfg["PSE_REQUESTS_URL"] = "https://192.0.2.2"
+	defer pseenv.Replace(cfg)()
+	call("GET", path+"/123", key, "", 404)
+}
+
+func TestPortalOnlyAndChangedTargets(t *testing.T) {
+	s, c := fixture(t)
+	r := movie(19)
+	if err := s.reconcile(t.Context(), c, []Request{r}); err != nil {
+		t.Fatal(err)
+	}
+	old := c
+	old.Base = "https://192.0.2.2"
+	other := r
+	other.Media.TMDBID++
+	for _, target := range []string{"", old.target(0, Link{}, r), c.target(0, Link{}, other), c.target(0, Link{}, r)} {
+		w := httptest.NewRecorder()
+		s.Admin(w, httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"action":"retry","id":19,"target":"%s"}`, target))))
+		if (w.Code == 200) != (target == c.target(0, Link{}, r)) {
+			t.Fatal(w.Code)
+		}
+	}
+	cfg := pseenv.Snapshot()
+	cfg["PSE_REQUESTS_ON"] = "off"
+	cfg["PSE_REQUESTS_CREATE"] = "on"
+	defer pseenv.Replace(cfg)()
+	s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+		if req.Header.Get("X-API-User") == "2" {
+			return response(200, Account{ID: 2, Permissions: 32}), nil
+		}
+		return response(200, Account{ID: 1}), nil
+	})}
+	w := httptest.NewRecorder()
+	s.Viewer(w, httptest.NewRequest("GET", "/", nil), 7)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"create":true`) || Load().Enabled {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	s.Viewer(w, httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"mediaType":"movie","mediaId":123,"target":"%s"}`, c.target(7, Link{Remote: 3}, Request{})))), 7)
+	if w.Code != 409 {
+		t.Fatal(w.Code)
+	}
+}
+
+func TestUHDAndDuplicateSources(t *testing.T) {
+	a := seerrcatalog.SearchStream{Title: "Alpha.2160p", Source: "a", InfoHash: "1", Languages: []string{"fr"}}
+	b, d := a, a
+	b.Source = "b"
+	d.InfoHash = "2"
+	d.Title = "Beta.4K"
+	for _, streams := range [][]seerrcatalog.SearchStream{{a, b, d}, {b, a, d}} {
+		for _, four := range []bool{false, true} {
+			got := assess(Config{Minimum: 2, Providers: 2}, Evidence{}, seerrcatalog.Result{Streams: streams}, four, 1)
+			if got.Language != "VF" || got.Releases != 2 || got.Providers != 2 {
+				t.Fatal(got)
+			}
+		}
 	}
 }

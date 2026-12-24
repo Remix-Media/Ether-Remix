@@ -18,6 +18,7 @@ const states = () => ({
 const date = (v: number) => (v ? new Date(v * 1000).toLocaleString(getLocale()) : "–");
 const input = "min-w-0 max-w-full rounded-md border border-border bg-bg p-2 text-sm text-fg";
 type Card = {
+  Target: string;
   ID: number;
   Title: string;
   Poster: string;
@@ -33,8 +34,14 @@ type Card = {
   Last: number;
   Next: number;
 };
-type Board = { cards: Card[]; create: boolean; permissions: number; cancel: boolean };
-type Job = { Indexed?: boolean } & Pick<
+type Board = {
+  target: string;
+  cards: Card[];
+  create: boolean;
+  permissions: number;
+  cancel: boolean;
+};
+type Job = { Target: string; Indexed?: boolean } & Pick<
   Card,
   "Title" | "State" | "Next" | "Last" | "Total" | "Ready"
 > & {
@@ -117,6 +124,7 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
     [state, select] = useState(""),
     [tv, series] = useState(params.get("kind") === "tv"),
     [busy, wait] = useState(false),
+    [readError, failRead] = useState(""),
     [msg, say] = useState(""),
     [sort, order] = useState(false);
   useEffect(() => {
@@ -168,11 +176,20 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
         </Button>
         <Button
           size="sm"
+          disabled={busy}
           variant="outline"
           onClick={() =>
             void call()
-              .then(set)
-              .catch(() => say(L("Indisponible", "Unavailable")))
+              .then((next) => {
+                if (next.target !== data.target) {
+                  results([]);
+                  choose("");
+                  say("");
+                }
+                set(next);
+                failRead("");
+              })
+              .catch(() => failRead(L("Indisponible", "Unavailable")))
           }
         >
           {L("Actualiser", "Refresh")}
@@ -188,7 +205,7 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
               wait(true);
               say("");
               try {
-                const response = await call({ query });
+                const response = await call({ query, target: data.target });
                 results(response.cards);
                 if (!response.cards.length) say(L("Aucun résultat", "No matches"));
               } catch {
@@ -247,13 +264,17 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
             say("");
             try {
               await call({
+                target: data.target,
                 mediaType: tv ? "tv" : "movie",
                 mediaId: Number(f.get("tmdb")),
                 is4k: high,
                 seasons: tv ? String(f.get("seasons")).split(",").map(Number) : undefined,
               });
               say(
-                L("Envoyée. Actualisez après synchronisation.", "Submitted. Refresh after sync."),
+                L(
+                  "Demande envoyée. Consultez son suivi dans Seerr.",
+                  "Request submitted. Track it in Seerr.",
+                ),
               );
             } catch {
               say(
@@ -312,6 +333,7 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
           </Button>
         </form>
       )}
+      {readError && <p role="alert">{readError}</p>}
       <div role="status">{msg}</div>
       <div className="max-h-96 space-y-3 overflow-auto">
         {cards.map((c) => (
@@ -359,7 +381,7 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
                       return;
                     wait(true);
                     try {
-                      await call({ cancel: c.ID });
+                      await call({ cancel: c.ID, target: c.Target });
                       say(L("Annulation envoyée", "Cancellation submitted"));
                     } catch {
                       say(L("Annulation refusée", "Cancellation denied"));
@@ -531,6 +553,7 @@ export function RequestAdmin() {
   const [report, set] = useState<Report>(),
     [message, say] = useState(""),
     [busy, wait] = useState(false),
+    [readError, failRead] = useState(""),
     [state, select] = useState(""),
     [user, owner] = useState(""),
     [kind, type] = useState(""),
@@ -538,8 +561,11 @@ export function RequestAdmin() {
   const url = "/pse/requests";
   const refresh = () =>
     apiFetch<Report>(url)
-      .then(set)
-      .catch(() => say(L("Lecture impossible", "Read failed")));
+      .then((next) => {
+        set(next);
+        failRead("");
+      })
+      .catch(() => failRead(L("Lecture impossible", "Read failed")));
   useEffect(() => {
     void refresh();
   }, []);
@@ -549,7 +575,12 @@ export function RequestAdmin() {
     try {
       const result = await apiFetch<{ Server?: string; Version: string; Users: number[] }>(url, {
         method: "POST",
-        body: JSON.stringify({ action, id }),
+        body: JSON.stringify({
+          action,
+          id,
+          target:
+            id === undefined ? undefined : report?.jobs.find((j) => j.Request.ID === id)?.Target,
+        }),
       });
       if (action === "preview") show(true);
       say(
@@ -620,6 +651,7 @@ export function RequestAdmin() {
           )}
         {button("rollback", L("Annuler la reprise", "Undo migration"))}
       </div>
+      {readError && <p role="alert">{readError}</p>}
       <p className="break-all" role="status">
         {message}
       </p>

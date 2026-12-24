@@ -42,7 +42,7 @@ func assess(c Config, prior Evidence, result seerrcatalog.Result, four bool, now
 		providers := map[string]bool{}
 		count := 0
 		for _, st := range result.Streams {
-			if uhd.MatchString(st.Title) != four || (!four && !hd.MatchString(st.Title)) {
+			if !uhd.MatchString(st.Title) && (four || !hd.MatchString(st.Title)) {
 				continue
 			}
 			vf := french(st.Languages)
@@ -62,6 +62,7 @@ func assess(c Config, prior Evidence, result seerrcatalog.Result, four bool, now
 			if name := separator.ReplaceAllString(strings.ToLower(st.Title), ""); name != "" {
 				keys = append(keys, "n"+name)
 			}
+			providers[st.Source] = true
 			dup := false
 			for _, k := range keys {
 				dup = dup || seen[k]
@@ -71,7 +72,6 @@ func assess(c Config, prior Evidence, result seerrcatalog.Result, four bool, now
 				continue
 			}
 			count++
-			providers[st.Source] = true
 		}
 		if count > e.Releases {
 			e.Releases = count

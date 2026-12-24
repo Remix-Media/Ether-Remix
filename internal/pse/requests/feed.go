@@ -165,7 +165,14 @@ func (s *Service) advance(ctx context.Context, now int64) (int, error) {
 		return 0, err
 	}
 	dirty := map[int]bool{}
-	queue := jellySecret() != "" && wasReady
+	// Both scanners advance the same cursor. Keep changes for a previously
+	// paired Jellyfin scanner even while Plex consumes the projection.
+	queue := wasReady && jellySecret() != ""
+	if wasReady && !queue {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pse_jf_identity WHERE id=1)").Scan(&queue); err != nil {
+			return 0, err
+		}
+	}
 
 	for _, key := range ids {
 		var section int

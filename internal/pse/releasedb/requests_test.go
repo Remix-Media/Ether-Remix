@@ -28,7 +28,18 @@ func TestRequestIndex(t *testing.T) {
 	if err = s.Save(ctx, []Release{{ID: "expired", TitleKey: c, SourceID: "idx"}}, time.Now().Add(-MaxAge-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = db.Exec("CREATE TABLE IF NOT EXISTS catalog_titles(key INTEGER PRIMARY KEY,title TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO catalog_titles(key,title) VALUES(?, 'Series'), (?, 'Movie')", b, a); err != nil {
+		t.Fatal(err)
+	}
 	idx, err := s.RequestIndex(ctx, []core.RatingKey{a, b, c})
+	for coord, hit := range idx {
+		if coord.Key == b && hit.Title != "Series" || coord.Key == a && hit.Title != "Movie" {
+			t.Fatal(coord, hit)
+		}
+	}
 	if err != nil || len(idx) != 4 || idx[requests.Coordinate{Key: b, Season: 1, Episode: 7}].State != "indexed" || idx[requests.Coordinate{Key: a}].State != "VF" || idx[requests.Coordinate{Key: b, Season: 2, Episode: 3, UHD: true}].State != "indexed" {
 		t.Fatal(idx, err)
 	}

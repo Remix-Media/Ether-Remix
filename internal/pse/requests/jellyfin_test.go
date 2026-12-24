@@ -77,9 +77,11 @@ func TestJellyfinBootstrapAndCatchup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	restore := pseenv.Replace(map[string]string{"PSE_REQUESTS_SCANNER": "plex"})
 	if _, err := s.advance(ctx, 12); err != nil {
 		t.Fatal(err)
 	}
+	restore()
 	path := "/Items/Latest?ParentId=" + jellyID(1) + "&Limit=12"
 	type item struct{ Id string }
 	var batch []item

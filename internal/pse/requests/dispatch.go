@@ -2,8 +2,9 @@ package requests
 
 import (
 	"context"
-	"crypto/subtle"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -40,6 +41,11 @@ type record struct {
 	HasFile   bool     `json:"hasFile"`
 }
 
+// Monitoring belongs to the configured endpoint across policy and API key changes.
+func (c Config) dispatchScope() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Base)))
+}
+
 const DispatchPath = "/api/integrations/seerr/dispatch/"
 
 // Dispatch acknowledges monitoring only. Neither a POST nor a monitored season
@@ -49,7 +55,10 @@ func (s *Service) Dispatch(cat Catalog) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := Load()
 		key := pseenv.Get("PSE_REQUESTS_DISPATCH")
-		if !c.Enabled || len(key) < 32 || key == c.Key || key == c.Hook || subtle.ConstantTimeCompare([]byte(key), []byte(r.Header.Get("X-Api-Key"))) != 1 {
+		// Seerr uses a query parameter and SeerrNG can use a header.
+		headers, params := r.Header.Values("X-Api-Key"), r.URL.Query()["apikey"]
+		credentials := append(headers, params...)
+		if !c.Enabled || len(key) < 32 || key == c.Key || key == c.Hook || len(credentials) != 1 || !same(key, credentials[0]) {
 			http.NotFound(w, r)
 			return
 		}
@@ -83,11 +92,14 @@ func (s *Service) Dispatch(cat Catalog) http.Handler {
 			case "qualityprofile":
 				reply(w, 200, []any{map[string]any{"id": 1, "name": "Remix", "items": []any{}}})
 				return
-			case "tag", "queue", "history", "episode", "languageprofile":
+			case "queue":
+				reply(w, 200, map[string]any{"records": []any{}, "totalRecords": 0, "page": 1, "pageSize": 10})
+				return
+			case "tag", "history", "episode", "languageprofile":
 				reply(w, 200, []any{})
 				return
 			case root:
-				rows, e := s.db.QueryContext(ctx, "SELECT data FROM pse_request_dispatch WHERE scope=? AND kind=? LIMIT 5000", c.scope(), kind)
+				rows, e := s.db.QueryContext(ctx, "SELECT data FROM pse_request_dispatch WHERE scope=? AND kind=? LIMIT 5000", c.dispatchScope(), kind)
 				if e != nil {
 					reply(w, 500, nil)
 					return
@@ -152,7 +164,7 @@ func (s *Service) Dispatch(cat Catalog) http.Handler {
 					}
 				}
 			}
-			err := s.db.QueryRowContext(ctx, "SELECT data FROM pse_request_dispatch WHERE scope=? AND kind=? AND external_id=?", c.scope(), kind, id).Scan(&data)
+			err := s.db.QueryRowContext(ctx, "SELECT data FROM pse_request_dispatch WHERE scope=? AND kind=? AND external_id=?", c.dispatchScope(), kind, id).Scan(&data)
 			if err == nil {
 				var prev record
 				if json.Unmarshal([]byte(data), &prev) != nil || lookup && prev.TMDB != item.TMDB {
@@ -215,7 +227,7 @@ func (s *Service) Dispatch(cat Catalog) http.Handler {
 		item.HasFile = false
 		item.Tags = []int{}
 		data, _ := json.Marshal(item)
-		_, err := s.db.ExecContext(ctx, "INSERT INTO pse_request_dispatch(scope,kind,external_id,data) VALUES(?,?,?,?) ON CONFLICT(scope,kind,external_id) DO UPDATE SET data=excluded.data", c.scope(), kind, id, string(data))
+		_, err := s.db.ExecContext(ctx, "INSERT INTO pse_request_dispatch(scope,kind,external_id,data) VALUES(?,?,?,?) ON CONFLICT(scope,kind,external_id) DO UPDATE SET data=excluded.data", c.dispatchScope(), kind, id, string(data))
 		if err != nil {
 			reply(w, 500, nil)
 			return

@@ -57,7 +57,7 @@ func jellySecret() string {
 	}
 	return v
 }
-func jellyToken(secret, kind string) string {
+func signedToken(secret, kind string) string {
 	h := hmac.New(sha256.New, []byte(secret))
 	h.Write([]byte("remix-index/v1/" + kind))
 	return hex.EncodeToString(h.Sum(nil))
@@ -119,11 +119,11 @@ func (s *Service) Jellyfin(w http.ResponseWriter, r *http.Request) {
 		reply(w, 503, nil)
 		return
 	}
-	server := jellyToken(seed, "server")[:32]
-	uid := jellyToken(seed, "user")[:32]
+	server := signedToken(seed, "server")[:32]
+	uid := signedToken(seed, "user")[:32]
 	info := object{"Id": server, "ServerName": "Remix Index", "Version": "10.10.7", "ProductName": "Jellyfin", "StartupWizardCompleted": true}
 	user := object{"Id": uid, "ServerId": server, "Name": jellyUser, "ServerName": "Remix Index", "Configuration": object{"GroupedFolders": []string{}}, "Policy": object{"IsAdministrator": true, "IsDisabled": false, "EnableMediaPlayback": false}}
-	login, api := jellyToken(secret, "session/"+seed), jellyToken(secret, "scanner/"+seed)
+	login, api := signedToken(secret, "session/"+seed), signedToken(secret, "scanner/"+seed)
 	if r.Method == "GET" && path == "/System/Info/Public" {
 		reply(w, 200, info)
 		return

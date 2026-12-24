@@ -742,16 +742,27 @@ func (s *Service) RequestContext(ctx context.Context) (context.Context, error) {
 	ctx = core.WithIndexerSkip(ctx, skip)
 	return core.WithQuotaBudget(ctx, func(ctx context.Context, resource, id string, n int64) error {
 		limit := allowed[id]
-		if resource != "hit" || n < 1 || n > int64(limit) {
+		if resource != "hit" || limit <= 0 || n == 0 || n > int64(limit) || n < -int64(limit) {
 			return core.ErrBudgetExhausted
 		}
-		ok, err := s.st.spend(ctx, id, int(n), limit, s.d.Now())
+		receipt := core.BackgroundReceiptFrom(ctx)
+		if n < 0 {
+			day, units, ok := receipt.Refund(id, -n)
+			if !ok || units == 0 {
+				return core.ErrBudgetExhausted
+			}
+			_, err := s.st.db.ExecContext(ctx, "UPDATE pse_index_budget SET hits=hits-? WHERE day=? AND source_id=? AND hits>=?", units, day, id, units)
+			return err
+		}
+		now := s.d.Now()
+		ok, err := s.st.spend(ctx, id, int(n), limit, now)
 		if err != nil {
 			return err
 		}
 		if !ok {
 			return core.ErrBudgetExhausted
 		}
+		receipt.Charged(now.UTC().Format(time.DateOnly), id, n)
 		return nil
 	}), nil
 }

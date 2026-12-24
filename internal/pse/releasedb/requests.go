@@ -15,6 +15,7 @@ import (
 // entry or an imported SeerrCatalog status cannot prove that a release exists.
 func (s *Store) RequestIndex(ctx context.Context, keys []core.RatingKey) (requests.Index, error) {
 	out := requests.Index{}
+	names := make(map[core.RatingKey]string)
 	now := s.now()
 	ranks := map[string]int{"VF": 3, "VOSTFR": 2, "indexed": 1}
 	for len(keys) > 0 {
@@ -106,18 +107,16 @@ func (s *Store) RequestIndex(ctx context.Context, keys []core.RatingKey) (reques
 				titles.Close()
 				return nil, err
 			}
-			for _, uhd := range []bool{false, true} {
-				coord := requests.Coordinate{Key: key, UHD: uhd}
-				if h, ok := out[coord]; ok {
-					h.Title = name
-					out[coord] = h
-				}
-			}
+			names[key] = name
 		}
 		titles.Close()
 		if err := titles.Err(); err != nil {
 			return nil, err
 		}
+	}
+	for coord, hit := range out {
+		hit.Title = names[coord.Key]
+		out[coord] = hit
 	}
 	return out, nil
 }

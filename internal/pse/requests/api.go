@@ -34,7 +34,15 @@ func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(202)
 }
 
+// Numeric IDs can be reused across servers. Bind a displayed action to the
+// connector, mapped account and request identity without exposing credentials.
+func (c Config) target(viewer int64, link Link, r Request) string {
+	data, _ := json.Marshal([]any{c.scope(), c.NG, viewer, link, r.ID, r.RequestedBy.ID, r.CreatedAt, r.Type, r.Media.ID, r.Media.TMDBID, r.Is4k, (Job{Request: r}).seasons()})
+	return signedToken(c.Key, "request/"+string(data))
+}
+
 type command struct {
+	Target string
 	Action string
 	ID     int
 }
@@ -43,7 +51,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 	c := Load()
 	ctx := r.Context()
 	if r.Method == "GET" && r.URL.Query().Has("capabilities") {
-		reply(w, 200, map[string]bool{"enabled": c.Enabled})
+		reply(w, 200, map[string]bool{"enabled": c.Enabled || c.Create})
 		return
 	}
 	if r.Method == "GET" {
@@ -52,7 +60,15 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 			reply(w, 500, nil)
 			return
 		}
-		reply(w, 200, map[string]any{"feed": s.scanReport(ctx), "jobs": jobs, "running": s.running.Load(), "last": s.last.Load(), "error": s.failed.Load(), "blocked": seerrcatalog.Load().Enabled})
+		type entry struct {
+			Job
+			Target string
+		}
+		entries := make([]entry, 0, len(jobs))
+		for _, j := range jobs {
+			entries = append(entries, entry{j, c.target(0, Link{}, j.Request)})
+		}
+		reply(w, 200, map[string]any{"feed": s.scanReport(ctx), "jobs": entries, "running": s.running.Load(), "last": s.last.Load(), "error": s.failed.Load(), "blocked": seerrcatalog.Load().Enabled})
 		return
 	}
 	var cmd command
@@ -98,6 +114,14 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 		reply(w, 500, nil)
 		return
 	}
+	if cmd.Action == "accept" || cmd.Action == "undo" || cmd.Action == "retry" {
+		i := slices.IndexFunc(jobs, func(j Job) bool { return j.Request.ID == cmd.ID })
+		if i < 0 || jobs[i].Migrated || !jobs[i].active(c) || !same(cmd.Target, c.target(0, Link{}, jobs[i].Request)) {
+			reply(w, 409, nil)
+			return
+		}
+		jobs = jobs[i : i+1]
+	}
 	legacy, e := seerrcatalog.ConfirmedLanguages(ctx, s.db)
 	if e != nil {
 		reply(w, 500, nil)
@@ -140,9 +164,6 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 			j.State = "search"
 			j.Next = 1
 		case "accept", "retry", "undo":
-			if j.Request.ID != cmd.ID || j.Migrated {
-				continue
-			}
 			if cmd.Action == "accept" {
 				if j.Request.Type != "movie" || j.State == "future" || j.Title == "" {
 					reply(w, 400, nil)
@@ -174,7 +195,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if cmd.Action != "preview" {
-		if _, e = tx.ExecContext(ctx, "INSERT INTO pse_request_events VALUES(?,unixepoch(),?,?)", c.scope(), cmd.ID, cmd.Action); e != nil || tx.Commit() != nil {
+		if _, e = tx.ExecContext(ctx, "INSERT INTO pse_request_events VALUES(?,unixepoch(),?,?)", c.scope(), cmd.ID, cmd.Action); e != nil || Load() != c || tx.Commit() != nil {
 			reply(w, 500, nil)
 			return
 		}
@@ -184,6 +205,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 }
 
 type Card struct {
+	Target                           string
 	Remote                           int
 	ID                               int
 	Type, Title, Poster, State, Date string
@@ -205,7 +227,7 @@ type Create struct {
 func (s *Service) Viewer(w http.ResponseWriter, r *http.Request, id int64) {
 	c := Load()
 	l, ok := c.link(id)
-	if !c.Enabled || !ok {
+	if (!c.Enabled && !c.Create) || !ok {
 		reply(w, 404, nil)
 		return
 	}
@@ -219,7 +241,7 @@ func (s *Service) Viewer(w http.ResponseWriter, r *http.Request, id int64) {
 		cards := []Card{}
 		for _, j := range jobs {
 			v := j.Request
-			cards = append(cards, Card{v.Status, v.ID, v.Type, j.Title, j.Poster, j.State, v.CreatedAt, v.Media.TMDBID, v.Is4k, j.seasons(), j.Ready, j.Total, j.Last, j.Next})
+			cards = append(cards, Card{c.target(id, l, v), v.Status, v.ID, v.Type, j.Title, j.Poster, j.State, v.CreatedAt, v.Media.TMDBID, v.Is4k, j.seasons(), j.Ready, j.Total, j.Last, j.Next})
 		}
 		var perms int64
 		if c.Create {
@@ -228,11 +250,22 @@ func (s *Service) Viewer(w http.ResponseWriter, r *http.Request, id int64) {
 				perms = a.Permissions
 			}
 		}
-		reply(w, 200, map[string]any{"cards": cards, "create": perms&(2|32|262144|524288|1024|2048|4096) != 0, "permissions": perms, "cancel": perms != 0 && perms&(2|16) == 0 && l.Key == "" && !c.NG})
+		reply(w, 200, map[string]any{"target": c.target(id, l, Request{}), "cards": cards, "create": perms&(2|32|262144|524288|1024|2048|4096) != 0, "permissions": perms, "cancel": perms != 0 && perms&(2|16) == 0 && l.Key == "" && !c.NG})
 		return
 	}
-	var in Create
+	var in struct {
+		Create
+		Target string
+	}
 	if !c.Create || r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil {
+		reply(w, 400, nil)
+		return
+	}
+	if in.Cancel == 0 && !same(in.Target, c.target(id, l, Request{})) {
+		reply(w, 409, nil)
+		return
+	}
+	if in.Cancel < 0 {
 		reply(w, 400, nil)
 		return
 	}
@@ -249,7 +282,7 @@ func (s *Service) Viewer(w http.ResponseWriter, r *http.Request, id int64) {
 			}
 			path := fmt.Sprintf("request/%d", in.Cancel)
 			var pending Request
-			if client.call(ctx, path, nil, &pending) != nil || pending.ID != in.Cancel || pending.RequestedBy.ID != l.Remote || pending.Status != 1 || Load() != c || client.call(ctx, path, cancelPending{}, nil) != nil {
+			if client.call(ctx, path, nil, &pending) != nil || pending.ID != in.Cancel || pending.RequestedBy.ID != l.Remote || pending.Status != 1 || !same(in.Target, c.target(id, l, pending)) || Load() != c || client.call(ctx, path, cancelPending{}, nil) != nil {
 				reply(w, 409, nil)
 				return
 			}
@@ -309,7 +342,7 @@ func (s *Service) Viewer(w http.ResponseWriter, r *http.Request, id int64) {
 		return
 	}
 	defer s.create.Unlock()
-	result, e := s.submit(ctx, c, l, in)
+	result, e := s.submit(ctx, c, l, in.Create)
 	if e != nil {
 		reply(w, 403, nil)
 		return
@@ -349,6 +382,9 @@ func (s *Service) submit(ctx context.Context, c Config, l Link, in Create) (int,
 		return 0, err
 	}
 	var created Request
+	if Load() != c {
+		return 0, invalid
+	}
 	if e := client.call(ctx, "request", in, &created); e != nil {
 		return 0, e
 	}

@@ -27,7 +27,9 @@ it("masque les actions sans autorisation et filtre mes demandes", async () => {
   expect(screen.queryByText(movie.Title)).toBeNull();
 });
 it("transmet le TMDB choisi et cache la 4K sans permission", async () => {
-  const call = vi.fn().mockResolvedValue({ cards: [], create: true, permissions: 32 });
+  const call = vi
+    .fn()
+    .mockResolvedValue({ cards: [], target: "account", create: true, permissions: 32 });
   render(<MyRequests call={call} />);
   fireEvent.click(await screen.findByText(/Mes demandes/));
   expect(screen.queryByText("4K")).toBeNull();
@@ -35,6 +37,7 @@ it("transmet le TMDB choisi et cache la 4K sans permission", async () => {
   fireEvent.click(screen.getByText("Demander"));
   await waitFor(() =>
     expect(call).toHaveBeenCalledWith({
+      target: "account",
       mediaType: "movie",
       mediaId: 123,
       is4k: false,
@@ -80,4 +83,26 @@ it("explique la connexion sans Plex et distingue le rattrapage des demandes", as
     if (original) Object.defineProperty(HTMLDialogElement.prototype, "showModal", original);
     else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
   }
+});
+
+it("retire l'erreur de lecture après une actualisation réussie sans effacer le résultat", async () => {
+  apiFetch
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce({ Server: "Seerr", Version: "1", Users: [2] })
+    .mockResolvedValue({ jobs: [] });
+  render(<RequestAdmin />);
+  await screen.findByText("Lecture impossible");
+  fireEvent.click(screen.getByText("Tester"));
+  await screen.findByText(/Seerr · 1/);
+  await waitFor(() => expect(screen.queryByText("Lecture impossible")).toBeNull());
+});
+it("actualise le portail après une indisponibilité", async () => {
+  const call = vi.fn().mockResolvedValue({ cards: [], create: false });
+  render(<MyRequests call={call} />);
+  fireEvent.click(await screen.findByText(/Mes demandes/));
+  call.mockRejectedValueOnce(new Error());
+  fireEvent.click(screen.getByText("Actualiser"));
+  await screen.findByText("Indisponible");
+  fireEvent.click(screen.getByText("Actualiser"));
+  await waitFor(() => expect(screen.queryByText("Indisponible")).toBeNull());
 });

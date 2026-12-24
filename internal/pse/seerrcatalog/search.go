@@ -146,12 +146,12 @@ func (s *Service) project(ctx context.Context, in SearchInput, req core.SearchRe
 	pendingSubtitles := false
 	subtitleAttempts := 0
 	for _, rel := range releases {
-		if len(out) >= 100 {
+		if !strict && len(out) >= 100 {
 			break
 		}
 		// Search APIs may include loosely matched results. Require identity evidence,
 		// or a matching parsed title/year, and always scope series to the episode.
-		identified := rel.TitleIDs.IMDB == in.Media.IMDB || rel.TitleIDs.TMDB == in.Media.TMDB
+		identified := rel.TitleIDs.IMDB != "" && rel.TitleIDs.IMDB == in.Media.IMDB || rel.TitleIDs.TMDB > 0 && rel.TitleIDs.TMDB == in.Media.TMDB
 		if (rel.TitleIDs.IMDB != "" && rel.TitleIDs.IMDB != in.Media.IMDB) || (rel.TitleIDs.TMDB > 0 && rel.TitleIDs.TMDB != in.Media.TMDB) {
 			continue
 		}

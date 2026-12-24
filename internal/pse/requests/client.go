@@ -107,7 +107,7 @@ func (c Client) call(ctx context.Context, path string, body, out any) error {
 		return unsafe
 	}
 	for _, a := range ips {
-		if !a.IP.IsGlobalUnicast() || a.IP.IsLoopback() || a.IP.IsLinkLocalUnicast() || a.IP.Equal(net.ParseIP("100.100.100.200")) {
+		if u.Scheme == "http" && !a.IP.IsPrivate() || !a.IP.IsGlobalUnicast() || a.IP.IsLoopback() || a.IP.IsLinkLocalUnicast() || a.IP.Equal(net.ParseIP("100.100.100.200")) {
 			return unsafe
 		}
 	}
