@@ -2,6 +2,7 @@ package langtag
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -427,6 +428,14 @@ const (
 	RoleDescription = "description"
 )
 
+// PSE-HOOK: libellés que les listes anglaises de TrackRole ne couvrent pas — voir docs/pse/FORK.fr.md. « AD » compte
+// seulement en majuscules et en mot entier : « AD (French) », « Français AD »,
+// jamais « Adaptation » ni « HEAD ».
+var (
+	descriptionTitle = regexp.MustCompile(`(?:^|[^\pL\pN])AD(?:$|[^\pL\pN])|(?i:audio[ ._-]?d[eé]scri|malvoyant)`)
+	commentaryTitle  = regexp.MustCompile(`(?i)(?:^|[^\pL\pN])commentaires?(?:$|[^\pL\pN])`)
+)
+
 // TrackRole classifies an audio stream's role ("main", "commentary", or
 // "description") using both container disposition flags and stream title cues.
 func TrackRole(title string, commentary, visualImpaired *bool) string {
@@ -444,7 +453,8 @@ func TrackRole(title string, commentary, visualImpaired *bool) string {
 		strings.Contains(lower, "director's comment") ||
 		strings.Contains(lower, "directors comment") ||
 		strings.Contains(lower, "cast comment") ||
-		strings.Contains(lower, "audio comment") {
+		strings.Contains(lower, "audio comment") ||
+		commentaryTitle.MatchString(title) {
 		return RoleCommentary
 	}
 	if strings.Contains(lower, "audio description") ||
@@ -452,7 +462,8 @@ func TrackRole(title string, commentary, visualImpaired *bool) string {
 		strings.Contains(lower, "visually impaired") ||
 		strings.Contains(lower, "visual impaired") ||
 		strings.Contains(lower, "[ad]") ||
-		strings.Contains(lower, "(ad)") {
+		strings.Contains(lower, "(ad)") ||
+		descriptionTitle.MatchString(title) {
 		return RoleDescription
 	}
 	return RoleMain

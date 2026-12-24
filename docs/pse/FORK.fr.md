@@ -342,3 +342,5 @@ Les tâches de musique personnelle, playlists, statistiques, reprise, Scrob, Nuv
 Le repère `ddf83ae468f903b9718dbe13e9e266211cb5fca2` est enregistré dans `.github/pse/upstream-base`. Les migrations des extensions 14 et 15 d'Ether passent en 16 et 17 dans Remix, où la version 15 conserve `manifest_refresh_hours`. Pour Plex, la migration 11 réconcilie les colonnes de suivi avec les bases Remix existantes. Conserver ces numéros lors des prochaines synchronisations.
 
 Les recherches explicites de l'index Remix et de SeerrCatalog utilisent `WithRemixSourceSearch` avant de sélectionner la classe de quota de disponibilité. Un contexte limité au cache reste limité au cache.
+
+Pistes d'audiodescription et de commentaires : `langtag.TrackRole` reconnaît aussi « AD » en majuscules et en mot entier (« AD (French) », « Français AD »), « audiodescription », « malvoyant » et « commentaire(s) ». C'est la seule règle : le choix de la piste, sa reprise et le classement des versions passent tous par elle.
