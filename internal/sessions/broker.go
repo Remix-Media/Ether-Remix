@@ -134,6 +134,8 @@ type BrokerDeps struct {
 	// OnProfileDiagnostic is an optional fixture hook. Values are closed enums
 	// only; the callback receives no media, identity or client-supplied data.
 	OnProfileDiagnostic func(ProfileDiagnostic)
+	// CreditsMarkers lists the locally known markers of a playing source.
+	CreditsMarkers func(context.Context, core.RatingKey, core.MediaInfo) []frontend.Marker // PSE-HOOK: épisode quitté au générique — voir docs/pse/FORK.fr.md
 	// SourceMarkers returns a complete marker set for the exact source revision.
 	SourceMarkers       func(context.Context, *core.Viewer, core.RatingKey, string, core.MediaInfo) ([]frontend.Marker, bool, error)
 	OpenSubtitle        func(string, string) (io.ReadCloser, string, error)
@@ -2273,6 +2275,7 @@ func (b *Broker) Report(ctx context.Context, a frontend.SessionAccess, id string
 	if s.discAuthored {
 		ctx = core.WithDiscNavigation(ctx)
 	}
+	watched := b.watchedPosition(ctx, s, t) // PSE-HOOK: épisode quitté au générique — voir docs/pse/FORK.fr.md
 	var notify func()
 	reserved := false
 	if s.public.Protocol == "vela" {
@@ -2294,13 +2297,13 @@ func (b *Broker) Report(ctx context.Context, a frontend.SessionAccess, id string
 		}()
 	}
 	if sequenced {
-		err = b.deps.Progress.(receiptProgress).ProgressWithReceipt(ctx, s.public.ViewerID, s.public.Item, t.Position, t.Duration, t.State, b.sampleReceipt(ctx, s, report))
+		err = b.deps.Progress.(receiptProgress).ProgressWithReceipt(ctx, s.public.ViewerID, s.public.Item, watched, t.Duration, t.State, b.sampleReceipt(ctx, s, report))
 	} else if progress, ok := b.deps.Progress.(interface {
 		AcceptProgress(context.Context, int64, core.RatingKey, time.Duration, time.Duration, string) (func(), error)
 	}); ok && s.public.Protocol == "vela" && s.public.Item.Kind() != core.KindExtra {
 		notify, err = progress.AcceptProgress(ctx, s.public.ViewerID, s.public.Item, t.Position, t.Duration, t.State)
 	} else if !mediaBrowserStartAtZero(s.public.Protocol, t) {
-		err = RecordProgress(ctx, b.deps.Progress, s.public.ViewerID, s.public.Item, t.Position, t.Duration, t.State)
+		err = RecordProgress(ctx, b.deps.Progress, s.public.ViewerID, s.public.Item, watched, t.Duration, t.State)
 	}
 	if err != nil {
 		rollbackSequence()
