@@ -12,7 +12,9 @@ import (
 
 func init() {
 	store.Register("pse_releases", 14, `CREATE TABLE IF NOT EXISTS pse_releases_quarantine AS SELECT *, '' AS association_reason FROM pse_releases WHERE 0;`)
+	store.RegisterDialect("pse_releases", 14, store.Postgres, `CREATE TABLE IF NOT EXISTS pse_releases_quarantine AS SELECT *, '' AS association_reason FROM pse_releases WHERE FALSE;`)
 	store.Register("pse_release_library", 5, `CREATE TABLE IF NOT EXISTS pse_release_library_quarantine AS SELECT *, '' AS association_reason FROM pse_release_library WHERE 0;`)
+	store.RegisterDialect("pse_release_library", 5, store.Postgres, `CREATE TABLE IF NOT EXISTS pse_release_library_quarantine AS SELECT *, '' AS association_reason FROM pse_release_library WHERE FALSE;`)
 	store.Register("pse_association_audit", 1, `CREATE TABLE IF NOT EXISTS pse_association_audit(version INTEGER PRIMARY KEY,checked INTEGER NOT NULL,quarantined INTEGER NOT NULL);`)
 }
 

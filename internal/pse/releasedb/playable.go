@@ -63,11 +63,24 @@ WHERE ','||languages||',' NOT LIKE '%,french,%' AND (
   ' '||UPPER(name)||' ' GLOB '*[^A-Z0-9]VOF[^A-Z0-9]*');
 DELETE FROM pse_state WHERE k='playable_signature';
 `)
+	store.RegisterDialect("pse_releases", 5, store.Postgres, `
+UPDATE pse_releases SET languages = CASE WHEN languages='' THEN 'french' ELSE languages||',french' END
+WHERE ','||languages||',' NOT LIKE '%,french,%' AND (
+  ' '||UPPER(name)||' ' ~ '[^A-Z0-9]VF[^A-Z0-9]' OR
+  ' '||UPPER(name)||' ' ~ '[^A-Z0-9]VFI[^A-Z0-9]' OR
+  ' '||UPPER(name)||' ' ~ '[^A-Z0-9]VOF[^A-Z0-9]');
+DELETE FROM pse_state WHERE k='playable_signature';
+`)
 	// Marqueur "vfi" (version française internationale), sélectionnable
 	// seul comme VFF et VFQ.
 	store.Register("pse_releases", 6, `
 UPDATE pse_releases SET languages = CASE WHEN languages='' THEN 'vfi' ELSE languages||',vfi' END
 WHERE ','||languages||',' NOT LIKE '%,vfi,%' AND ' '||UPPER(name)||' ' GLOB '*[^A-Z0-9]VFI[^A-Z0-9]*';
+DELETE FROM pse_state WHERE k='playable_signature';
+`)
+	store.RegisterDialect("pse_releases", 6, store.Postgres, `
+UPDATE pse_releases SET languages = CASE WHEN languages='' THEN 'vfi' ELSE languages||',vfi' END
+WHERE ','||languages||',' NOT LIKE '%,vfi,%' AND ' '||UPPER(name)||' ' ~ '[^A-Z0-9]VFI[^A-Z0-9]';
 DELETE FROM pse_state WHERE k='playable_signature';
 `)
 }

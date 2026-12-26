@@ -115,14 +115,14 @@ Prefix all names with PSE_REQUESTS_. Toggles default to off.
 | ON, URL, KEY | Import, base address and server key |
 | MINUTES, BATCH | Poll every 5 minutes, up to 5 searches per cycle |
 | MIN, PROVIDERS, HOURS | Outside the index, 2 releases, 1 provider and a 24-hour retry interval |
-| APPROVED, ADOPT, KEEP | Active only, include failed, keep missing requests. After sync, removed pending requests remain in history without a cancel button |
+| APPROVED, ADOPT, KEEP | Active only, include failed, keep missing requests. After sync, removed pending requests remain visible without a cancel button only when KEEP is on and APPROVED is off. The portal hides them by default |
 | PUBLISH, VOST, NOTIFY | Write statuses, accept French subtitles, notify through title.available |
 | NG, LINKS, CREATE | Require personal key, map accounts, allow submissions |
 | HOOK, DISPATCH | Separate secrets of at least 32 characters, distinct from the server key |
 
 ## Migration and rollback
 
-Back up settings and use a SQLite-aware backup tool. Leave publishing off, enable both imports and compare results. Run Preview migration, review exceptions and select Import compatible confirmations. If the affected requests or classifications change between steps, Remix rejects the entire import. Run the preview again and check the results. Only unambiguous standard movies without native confirmation qualify. Review series and 4K separately. Streams are not transferred. Verify playback independently of imported sources before switching.
+Back up settings and use a SQLite-aware backup tool. Leave publishing off, enable both imports and compare results. Run Preview migration, review exceptions and select Import compatible confirmations. If the SeerrCatalog source, affected requests or classifications change between steps, Remix rejects the entire import. Run the preview again and check the results. Only unambiguous standard movies without native confirmation qualify. Review series and 4K separately. Streams are not transferred. Verify playback independently of imported sources before switching.
 
 To roll back, turn off publishing and select Undo migration before changing keys or thresholds. Disable the connector, remove optional dispatch settings and re-enable historical import. Existing data remains. Managed collections are disabled and the library may remain empty. Review already published statuses in Seerr.
 

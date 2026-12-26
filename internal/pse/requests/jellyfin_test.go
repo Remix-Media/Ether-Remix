@@ -60,7 +60,7 @@ func TestJellyfinBootstrapAndCatchup(t *testing.T) {
 	call("GET", "/Auth/Keys", api, "", 404, nil)
 	call("GET", "/Items?ids=1", api, "", 503, nil)
 	ctx := t.Context()
-	if _, err := s.db.Exec("CREATE TABLE IF NOT EXISTS pse_releases(title_key INTEGER,last_seen INTEGER,id TEXT,media_type TEXT,source_id TEXT,source_name TEXT,name TEXT,first_seen INTEGER)"); err != nil {
+	if _, err := s.db.Exec("CREATE TABLE IF NOT EXISTS pse_releases(title_key BIGINT,last_seen BIGINT,id TEXT,media_type TEXT,source_id TEXT,source_name TEXT,name TEXT,first_seen INTEGER)"); err != nil {
 		t.Fatal(err)
 	}
 	s.lookup = func(_ context.Context, ks []core.RatingKey) (Index, error) {
@@ -74,7 +74,7 @@ func TestJellyfinBootstrapAndCatchup(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range 26 {
-		if _, err := s.db.Exec("INSERT INTO pse_releases(title_key,last_seen,id,media_type,source_id,source_name,name,first_seen) VALUES(?,11,?,'movie','test','test','test',11)", int64(core.MovieKey(int64(i+1))), i); err != nil {
+		if _, err := s.db.Exec("INSERT INTO pse_releases(title_key,last_seen,id,media_type,source_id,source_name,name,first_seen) VALUES(?,11,?,'movie','test','test','test',11)", int64(core.MovieKey(int64(i+1))), fmt.Sprint(i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -120,7 +120,7 @@ func TestJellyfinBootstrapAndCatchup(t *testing.T) {
 			{Key: show, Season: 2, Episode: 1}: {State: "VF", Standard: true},
 		}, nil
 	}
-	if _, err := s.db.Exec("INSERT INTO pse_releases(title_key,last_seen,id,media_type,source_id,source_name,name,first_seen) VALUES(?,13,55,'show','test','test','test',13)", int64(show)); err != nil {
+	if _, err := s.db.Exec("INSERT INTO pse_releases(title_key,last_seen,id,media_type,source_id,source_name,name,first_seen) VALUES(?,13,'55','show','test','test','test',13)", int64(show)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.advance(ctx, 14); err != nil {

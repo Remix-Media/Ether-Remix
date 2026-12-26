@@ -229,7 +229,7 @@ func TestMigrationPreviewImportRollback(t *testing.T) {
 	cfg["PSE_SEERRCATALOG_TOKEN"] = strings.Repeat("a", 32)
 	defer pseenv.Replace(cfg)()
 	_, args := seerrcatalog.TrustedSQL("title_key")
-	if len(args) != 1 {
+	if len(args) != 2 {
 		t.Fatal("legacy configuration")
 	}
 	if _, err := s.db.Exec("INSERT INTO pse_seerrcatalog(media_id,title_key,available,expires,signature,confirmed,fallback) VALUES(1,?,1,0,?,1,1)", core.MovieKey(123), args[0]); err != nil {
@@ -268,6 +268,18 @@ func TestMigrationPreviewImportRollback(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &preview); err != nil || preview.Snapshot == "" {
 				t.Fatal("preview not bound")
 			}
+			// A withdrawn legacy confirmation must invalidate the whole preview.
+			if _, err := s.db.Exec("UPDATE pse_seerrcatalog SET confirmed=0 WHERE media_id=1"); err != nil {
+				t.Fatal(err)
+			}
+			refused := httptest.NewRecorder()
+			s.Admin(refused, httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"action":"import","target":"%s"}`, preview.Snapshot))))
+			if refused.Code != 409 {
+				t.Fatal("withdrawn confirmation imported", refused.Code)
+			}
+			if _, err := s.db.Exec("UPDATE pse_seerrcatalog SET confirmed=1 WHERE media_id=1"); err != nil {
+				t.Fatal(err)
+			}
 			// The import must atomically reject newly eligible confirmations.
 			if err := s.reconcile(ctx, c, []Request{a, b, movie(3)}); err != nil {
 				t.Fatal(err)
@@ -291,7 +303,7 @@ func TestMigrationPreviewImportRollback(t *testing.T) {
 			t.Fatal("missing comparison")
 		}
 	}
-	entries, e := seerrcatalog.ConfirmedLanguages(ctx, s.db)
+	entries, e := seerrcatalog.Load().ConfirmedLanguages(ctx, s.db)
 	if e != nil || entries[core.MovieKey(123)] != "VOSTFR" {
 		t.Fatal("legacy record lost")
 	}

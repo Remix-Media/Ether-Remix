@@ -10,12 +10,21 @@ import (
 func init() {
 	store.Register("pse_release_library", 2, `ALTER TABLE pse_release_library ADD COLUMN browse TEXT NOT NULL DEFAULT '';
  CREATE INDEX pse_release_library_browse_match ON pse_release_library(title_key,json_extract(browse,'$.name'),json_extract(browse,'$.source')) WHERE browse<>'' AND browse<>'{}';`)
+	store.RegisterDialect("pse_release_library", 2, store.Postgres, `ALTER TABLE pse_release_library ADD COLUMN browse TEXT NOT NULL DEFAULT '';
+ CREATE INDEX pse_release_library_browse_match ON pse_release_library(title_key,((browse::jsonb)->>'name'),((browse::jsonb)->>'source')) WHERE browse<>'' AND browse<>'{}';`)
 	const mediaKey = `CASE WHEN title_key/1000000000000000=4 THEN 2000000000000000+(title_key%1000000000000000)/10000000 ELSE title_key END`
 	store.Register("pse_release_library", 3, `CREATE INDEX pse_release_library_media_dates ON pse_release_library (`+mediaKey+`,first_seen,last_seen);
  CREATE INDEX pse_release_library_pending ON pse_release_library(title_key) WHERE browse='';
  CREATE INDEX pse_release_library_browse_first ON pse_release_library(first_seen,title_key);
  CREATE INDEX pse_release_library_browse_last ON pse_release_library(last_seen,title_key);`)
+	store.RegisterDialect("pse_release_library", 3, store.Postgres, `CREATE INDEX pse_release_library_media_dates ON pse_release_library ((`+mediaKey+`),first_seen,last_seen);
+ CREATE INDEX pse_release_library_pending ON pse_release_library(title_key) WHERE browse='';
+ CREATE INDEX pse_release_library_browse_first ON pse_release_library(first_seen,title_key);
+ CREATE INDEX pse_release_library_browse_last ON pse_release_library(last_seen,title_key);`)
 	store.Register("pse_releases", 11, `CREATE INDEX pse_releases_media_dates ON pse_releases (`+mediaKey+`,first_seen,last_seen);
+ CREATE INDEX pse_releases_browse_first ON pse_releases(first_seen,title_key);
+ CREATE INDEX pse_releases_browse_last ON pse_releases(last_seen,title_key);`)
+	store.RegisterDialect("pse_releases", 11, store.Postgres, `CREATE INDEX pse_releases_media_dates ON pse_releases ((`+mediaKey+`),first_seen,last_seen);
  CREATE INDEX pse_releases_browse_first ON pse_releases(first_seen,title_key);
  CREATE INDEX pse_releases_browse_last ON pse_releases(last_seen,title_key);`)
 

@@ -47,8 +47,9 @@ type Settings struct {
 }
 
 func Load() Settings {
-	v := strings.ToLower(pseenv.Get("PSE_SEERRCATALOG"))
-	return Settings{Enabled: v == "on" || v == "true" || v == "1", URL: strings.TrimRight(pseenv.Get("PSE_SEERRCATALOG_URL"), "/"), Token: pseenv.Get("PSE_SEERRCATALOG_TOKEN")}
+	get := pseenv.Reader()
+	v := strings.ToLower(get("PSE_SEERRCATALOG"))
+	return Settings{Enabled: v == "on" || v == "true" || v == "1", URL: strings.TrimRight(get("PSE_SEERRCATALOG_URL"), "/"), Token: get("PSE_SEERRCATALOG_TOKEN")}
 }
 func (c Settings) signature() string {
 	h := sha256.Sum256([]byte(c.URL + "\x00" + c.Token))
@@ -72,13 +73,13 @@ func TrustedAnySQL(key string) (string, []any) { return trustedSQL(key, true) }
 func trustedSQL(key string, fallback bool) (string, []any) {
 	c := Load()
 	if !c.valid() {
-		return "0", nil
+		return "FALSE", nil
 	}
 	q := " AND fallback=0"
 	if fallback {
 		q = ""
 	}
-	return key + " IN (SELECT title_key FROM pse_seerrcatalog WHERE available=1 AND (confirmed=1 OR expires>unixepoch()) AND signature=?" + q + ")", []any{c.signature()}
+	return key + " IN (SELECT title_key FROM pse_seerrcatalog WHERE available=1 AND signature=? AND (confirmed=1 OR expires>?)" + q + ")", []any{c.signature(), time.Now().Unix()}
 }
 
 // Fallback indique si SeerrCatalog n'a trouvé qu'une version de secours :
@@ -98,7 +99,7 @@ func Keys(ctx context.Context, db *sql.DB) (vf, fallback []core.RatingKey, err e
 		return nil, nil, nil
 	}
 	rows, err := db.QueryContext(ctx, `SELECT title_key, MIN(fallback) FROM pse_seerrcatalog
-WHERE available=1 AND (confirmed=1 OR expires>unixepoch()) AND signature=? GROUP BY title_key ORDER BY MAX(media_id) DESC`, c.signature())
+WHERE available=1 AND signature=? AND (confirmed=1 OR expires>?) GROUP BY title_key ORDER BY MAX(media_id) DESC`, c.signature(), time.Now().Unix())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -121,7 +122,7 @@ WHERE available=1 AND (confirmed=1 OR expires>unixepoch()) AND signature=? GROUP
 func Trusted(ctx context.Context, db *sql.DB, key core.RatingKey) bool {
 	q, args := TrustedSQL("?")
 	args = append([]any{int64(key)}, args...)
-	if q == "0" {
+	if q == "FALSE" {
 		return false
 	}
 	var yes bool
@@ -485,8 +486,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // ConfirmedLanguages returns only durable classifications, never stream data.
 // A conflicting fallback classification requires manual review.
-func ConfirmedLanguages(ctx context.Context, db *sql.DB) (map[core.RatingKey]string, error) {
-	c := Load()
+func (c Settings) ConfirmedLanguages(ctx context.Context, db store.Querier) (map[core.RatingKey]string, error) {
 	out := map[core.RatingKey]string{}
 	if !c.valid() {
 		return out, nil

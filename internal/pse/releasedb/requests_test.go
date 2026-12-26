@@ -32,7 +32,7 @@ func TestRequestIndex(t *testing.T) {
 	if err = s.Save(ctx, []Release{{ID: "expired", TitleKey: c, SourceID: "idx"}}, time.Now().Add(-MaxAge-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("CREATE TABLE IF NOT EXISTS catalog_titles(key INTEGER PRIMARY KEY,title TEXT)"); err != nil {
+	if _, err = db.Exec("CREATE TABLE IF NOT EXISTS catalog_titles(key BIGINT PRIMARY KEY,title TEXT)"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO catalog_titles(key,title) VALUES(?, 'Series'), (?, 'Movie')", b, a); err != nil {

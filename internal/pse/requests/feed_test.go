@@ -41,13 +41,13 @@ func TestScannerDelta(t *testing.T) {
 		return w.Body.String()
 	}
 	ctx := t.Context()
-	_, err := s.db.Exec("CREATE TABLE IF NOT EXISTS pse_releases(title_key INTEGER,last_seen INTEGER,id TEXT,media_type TEXT,source_id TEXT,source_name TEXT,name TEXT,first_seen INTEGER)")
+	_, err := s.db.Exec("CREATE TABLE IF NOT EXISTS pse_releases(title_key BIGINT,last_seen BIGINT,id TEXT,media_type TEXT,source_id TEXT,source_name TEXT,name TEXT,first_seen INTEGER)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	a, b := core.MovieKey(1), core.ShowKey(2)
 	insert := func(k core.RatingKey, stamp int) {
-		if _, err := s.db.Exec("INSERT INTO pse_releases(title_key,last_seen,id,media_type,source_id,source_name,name,first_seen) VALUES(?,?,hex(randomblob(8)),'movie','test','test','test',1)", int64(k), stamp); err != nil {
+		if _, err := s.db.Exec("INSERT INTO pse_releases(title_key,last_seen,id,media_type,source_id,source_name,name,first_seen) VALUES(?,?,?,'movie','test','test','test',1)", int64(k), stamp, fmt.Sprintf("%d-%d", k, stamp)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -120,14 +120,14 @@ func TestScannerRecentLimitAndSectionRollover(t *testing.T) {
 	ctx := t.Context()
 	// A nearly full section should retain its members as new sections appear.
 	_, err := s.db.Exec(`WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<50000)
- INSERT INTO pse_scan_titles(k,section,changed,recheck,data) SELECT ?+i,1,1,100000,'{"Mask":1}' FROM seq`, int64(core.MovieKey(0)))
+ INSERT INTO pse_scan_titles(k,section,changed,recheck,data) SELECT CAST(? AS BIGINT)+i,1,1,100000,'{"Mask":1}' FROM seq`, int64(core.MovieKey(0)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.db.Exec("UPDATE pse_scan_sizes SET n=50000 WHERE section=1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.Exec("CREATE TABLE IF NOT EXISTS pse_releases(title_key INTEGER,last_seen INTEGER,id TEXT,media_type TEXT,source_id TEXT,source_name TEXT,name TEXT,first_seen INTEGER)"); err != nil {
+	if _, err = s.db.Exec("CREATE TABLE IF NOT EXISTS pse_releases(title_key BIGINT,last_seen BIGINT,id TEXT,media_type TEXT,source_id TEXT,source_name TEXT,name TEXT,first_seen INTEGER)"); err != nil {
 		t.Fatal(err)
 	}
 	k := core.MovieKey(50001)
@@ -156,7 +156,7 @@ func TestScannerRecentLimitAndSectionRollover(t *testing.T) {
 func TestSourceReactivationWithoutNewSightings(t *testing.T) {
 	s, _ := fixture(t)
 	ctx := t.Context()
-	if _, err := s.db.Exec("CREATE TABLE IF NOT EXISTS pse_releases(title_key INTEGER,last_seen INTEGER,id TEXT,media_type TEXT,source_id TEXT,source_name TEXT,name TEXT,first_seen INTEGER)"); err != nil {
+	if _, err := s.db.Exec("CREATE TABLE IF NOT EXISTS pse_releases(title_key BIGINT,last_seen BIGINT,id TEXT,media_type TEXT,source_id TEXT,source_name TEXT,name TEXT,first_seen INTEGER)"); err != nil {
 		t.Fatal(err)
 	}
 	k := core.MovieKey(123)
@@ -192,11 +192,11 @@ func TestRescanResumesAndQueuesOnlyChangedTitles(t *testing.T) {
 	s, _ := fixture(t)
 	ctx := t.Context()
 	defer pseenv.Replace(map[string]string{"PSE_REQUESTS_SCANNER": "jellyfin", "PSE_REQUESTS_JELLYFIN_SECRET": strings.Repeat("x", 40)})()
-	if _, err := s.db.Exec("CREATE TABLE IF NOT EXISTS pse_releases(title_key INTEGER,last_seen INTEGER,id TEXT,media_type TEXT,source_id TEXT,source_name TEXT,name TEXT,first_seen INTEGER)"); err != nil {
+	if _, err := s.db.Exec("CREATE TABLE IF NOT EXISTS pse_releases(title_key BIGINT,last_seen BIGINT,id TEXT,media_type TEXT,source_id TEXT,source_name TEXT,name TEXT,first_seen INTEGER)"); err != nil {
 		t.Fatal(err)
 	}
 	for i := 1; i <= 81; i++ {
-		if _, err := s.db.Exec("INSERT INTO pse_releases(title_key,last_seen,id,media_type,source_id,source_name,name,first_seen) VALUES(?,2,?,'movie','idx','idx','title',1)", int64(core.MovieKey(int64(i))), i); err != nil {
+		if _, err := s.db.Exec("INSERT INTO pse_releases(title_key,last_seen,id,media_type,source_id,source_name,name,first_seen) VALUES(?,2,?,'movie','idx','idx','title',1)", int64(core.MovieKey(int64(i))), fmt.Sprint(i)); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -24,6 +24,9 @@ func TestJellyfinRechecksReactivatedReleaseSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS catalog_titles(key BIGINT PRIMARY KEY,title TEXT)"); err != nil {
+		t.Fatal(err)
+	}
 	secret := strings.Repeat("x", 40)
 	defer pseenv.Replace(map[string]string{"PSE_REQUESTS_ON": "off", "PSE_REQUESTS_SCANNER": "jellyfin", "PSE_REQUESTS_JELLYFIN_SECRET": secret})()
 	cfg := config.Config{Indexers: []config.Indexer{{ID: "source"}}}

@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
+	"github.com/braedonsaunders/ether/internal/store"
 	"net/http"
 	"net/url"
 	"slices"
@@ -124,11 +126,6 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 		}
 		jobs = jobs[i : i+1]
 	}
-	legacy, e := seerrcatalog.ConfirmedLanguages(ctx, s.db)
-	if e != nil {
-		reply(w, 500, nil)
-		return
-	}
 	report := map[int]string{}
 	identities := map[int]string{}
 	tx, e := s.db.BeginTx(ctx, nil)
@@ -137,6 +134,24 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	var legacy map[core.RatingKey]string
+	migration := cmd.Action == "preview" || cmd.Action == "import"
+	source := seerrcatalog.Load()
+	if migration {
+		// SQLite keeps the read snapshot until commit. On PostgreSQL prevent
+		// concurrent feed replacement between reading and copying confirmations.
+		if cmd.Action == "import" && store.DialectOf(s.db) == store.Postgres {
+			if _, err := tx.ExecContext(ctx, "LOCK TABLE pse_seerrcatalog IN SHARE MODE"); err != nil {
+				reply(w, 500, nil)
+				return
+			}
+		}
+		legacy, e = source.ConfirmedLanguages(ctx, tx)
+		if e != nil {
+			reply(w, 500, nil)
+			return
+		}
+	}
 	for _, j := range jobs {
 		if !j.active(c) && !(cmd.Action == "rollback" && j.Migrated) {
 			continue
@@ -205,10 +220,14 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if cmd.Action == "preview" || cmd.Action == "import" {
+	if migration {
+		if source != seerrcatalog.Load() {
+			reply(w, 409, nil)
+			return
+		}
 		// Both commands use the same deterministic plan. Reject every staged
 		// change if even one reviewed identity or classification has changed.
-		plan, err := json.Marshal([]any{c.scope(), identities, report})
+		plan, err := json.Marshal([]any{c.scope(), source.URL, source.Token, identities, report})
 		if err != nil {
 			reply(w, 500, nil)
 			return
@@ -224,7 +243,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if _, e = tx.ExecContext(ctx, "INSERT INTO pse_request_events VALUES(?,unixepoch(),?,?)", c.scope(), cmd.ID, cmd.Action); e != nil || Load() != c || tx.Commit() != nil {
+	if _, e = tx.ExecContext(ctx, "INSERT INTO pse_request_events VALUES(?,?,?,?)", c.scope(), time.Now().Unix(), cmd.ID, cmd.Action); e != nil || Load() != c || migration && source != seerrcatalog.Load() || tx.Commit() != nil {
 		reply(w, 500, nil)
 		return
 	}

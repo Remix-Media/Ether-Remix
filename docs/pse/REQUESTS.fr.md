@@ -115,14 +115,14 @@ Toutes les variables commencent par PSE_REQUESTS_. Les interrupteurs sont désac
 | ON, URL, KEY | Import, adresse de base, clé du serveur |
 | MINUTES, BATCH | Intervalle de 5 minutes, 5 recherches maximum par cycle |
 | MIN, PROVIDERS, HOURS | Hors index, 2 releases, 1 fournisseur, délai de 24 h |
-| APPROVED, ADOPT, KEEP | Limiter aux demandes actives, inclure les échecs, conserver les absentes. Une demande en attente disparue de Seerr reste dans l’historique sans bouton d’annulation après synchronisation |
+| APPROVED, ADOPT, KEEP | Limiter aux demandes actives, inclure les échecs, conserver les absentes. Après synchronisation, une demande en attente retirée de Seerr reste visible sans bouton d’annulation uniquement si KEEP est activé et APPROVED désactivé. Par défaut, le portail la masque |
 | PUBLISH, VOST, NOTIFY | Écrire les statuts, accepter la VOSTFR, notifier via title.available |
 | NG, LINKS, CREATE | Exiger la clé personnelle, associer les comptes, autoriser la création |
 | HOOK, DISPATCH | Secrets distincts d'au moins 32 caractères, différents de la clé API |
 
 ## Migration et retour arrière
 
-Sauvegardez la configuration et la base avec un outil compatible SQLite. Laissez la publication coupée. Activez les deux imports, comparez les titres et cliquez sur "Simuler la reprise". Examinez les cas signalés puis utilisez "Importer les confirmations compatibles". Si les demandes concernées ou leur classement changent entre les deux étapes, Remix refuse la reprise entière. Relancez la simulation et vérifiez les résultats. Seuls les films standard confirmés sans ambiguïté et sans validation native sont repris. Les séries et la 4K demandent une vérification. La reprise ne transfère aucun flux. Testez la lecture sans dépendre des sources importées avant de changer de mode.
+Sauvegardez la configuration et la base avec un outil compatible SQLite. Laissez la publication coupée. Activez les deux imports, comparez les titres et cliquez sur "Simuler la reprise". Examinez les cas signalés puis utilisez "Importer les confirmations compatibles". Si la source SeerrCatalog, les demandes concernées ou leur classement changent entre les deux étapes, Remix refuse la reprise entière. Relancez la simulation et vérifiez les résultats. Seuls les films standard confirmés sans ambiguïté et sans validation native sont repris. Les séries et la 4K demandent une vérification. La reprise ne transfère aucun flux. Testez la lecture sans dépendre des sources importées avant de changer de mode.
 
 Pour revenir en arrière, coupez la publication puis utilisez "Annuler la reprise" avant de changer de clé ou de seuil. Désactivez le connecteur, retirez les éventuels envois configurés et réactivez l'import historique. Les anciennes données restent présentes. Les collections gérées sont désactivées, la bibliothèque peut rester vide. Les statuts déjà publiés doivent être revus dans Seerr.
 

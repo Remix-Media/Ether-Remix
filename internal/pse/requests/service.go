@@ -151,7 +151,7 @@ func save(ctx context.Context, db executor, c Config, j Job) error {
 	if e != nil {
 		return e
 	}
-	_, e = db.ExecContext(ctx, `INSERT INTO pse_requests(scope,id,owner,title_key,state,data) VALUES(?,?,?,?,?,?) ON CONFLICT(scope,id) DO UPDATE SET owner=excluded.owner,title_key=excluded.title_key,state=excluded.state,data=excluded.data,missing=0 WHERE data!=excluded.data OR missing!=0`, c.scope(), j.Request.ID, j.Request.RequestedBy.ID, j.key(), j.State, string(data))
+	_, e = db.ExecContext(ctx, `INSERT INTO pse_requests(scope,id,owner,title_key,state,data) VALUES(?,?,?,?,?,?) ON CONFLICT(scope,id) DO UPDATE SET owner=excluded.owner,title_key=excluded.title_key,state=excluded.state,data=excluded.data,missing=0 WHERE pse_requests.data!=excluded.data OR pse_requests.missing!=0`, c.scope(), j.Request.ID, j.Request.RequestedBy.ID, j.key(), j.State, string(data))
 	return e
 }
 func (r Request) sameIdentity(other Request) bool {
