@@ -240,6 +240,7 @@ func TestMigrationPreviewImportRollback(t *testing.T) {
 	if e := s.reconcile(ctx, c, []Request{a, b}); e != nil {
 		t.Fatal(e)
 	}
+	var preview struct{ Snapshot string }
 	for _, action := range []string{"preview", "import", "rollback"} {
 		if action == "rollback" {
 			if err := s.reconcile(ctx, c, []Request{b}); err != nil {
@@ -247,7 +248,7 @@ func TestMigrationPreviewImportRollback(t *testing.T) {
 			}
 		}
 		w := httptest.NewRecorder()
-		s.Admin(w, httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"action":"%s"}`, action))))
+		s.Admin(w, httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"action":"%s","target":"%s"}`, action, preview.Snapshot))))
 		if w.Code != 200 {
 			t.Fatal(w.Code)
 		}
@@ -262,6 +263,29 @@ func TestMigrationPreviewImportRollback(t *testing.T) {
 		jobs, e := s.jobs(ctx, c, 0)
 		if e != nil || len(jobs) != 2 || jobs[0].Migrated || jobs[1].Migrated != (action == "import") {
 			t.Fatal(action, jobs, e)
+		}
+		if action == "preview" {
+			if err := json.Unmarshal(w.Body.Bytes(), &preview); err != nil || preview.Snapshot == "" {
+				t.Fatal("preview not bound")
+			}
+			// The import must atomically reject newly eligible confirmations.
+			if err := s.reconcile(ctx, c, []Request{a, b, movie(3)}); err != nil {
+				t.Fatal(err)
+			}
+			for _, token := range []string{"", preview.Snapshot} {
+				refused := httptest.NewRecorder()
+				s.Admin(refused, httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"action":"import","target":"%s"}`, token))))
+				if refused.Code != 409 {
+					t.Fatal(refused.Code)
+				}
+				current, err := s.jobs(ctx, c, 0)
+				if err != nil || len(current) != 3 || current[0].Migrated || current[2].Migrated {
+					t.Fatal("partial import", err)
+				}
+			}
+			if err := s.reconcile(ctx, c, []Request{a, b}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if action == "preview" && (!strings.Contains(w.Body.String(), "VOSTFR") || !strings.Contains(w.Body.String(), "review")) {
 			t.Fatal("missing comparison")
@@ -291,6 +315,18 @@ func TestCachedAndFuture(t *testing.T) {
 		t.Fatal(j, err)
 	}
 	date = "2000-01-01"
+	cached := s.search.CachedReferences
+	s.search.CachedReferences = nil
+	s.search.RequestContext = func(ctx context.Context) (context.Context, error) { return ctx, core.ErrBudgetExhausted }
+	s.search.Search = func(context.Context, core.SearchRequest) ([]core.Release, error) {
+		t.Fatal("disabled provider called")
+		return nil, nil
+	}
+	miss := Job{Request: movie(2)}
+	if err := b.check(t.Context(), &miss, now); err != core.ErrBudgetExhausted || !b.cacheOnly || miss.Searches != 0 {
+		t.Fatal(err, miss)
+	}
+	s.search.CachedReferences = cached
 	if err := b.check(t.Context(), &j, now); err != nil || j.State != "VF" || j.Cached != 1 || j.Searches != 0 {
 		t.Fatal(j, err)
 	}
@@ -316,6 +352,9 @@ func TestVerifiedCancellationAndPrivacy(t *testing.T) {
 				t.Fatal("wrong actor")
 			}
 			removed++
+			if removed == 2 {
+				return nil, io.ErrUnexpectedEOF
+			}
 			return response(204, nil), nil
 		}
 		return response(200, r), nil
@@ -330,6 +369,16 @@ func TestVerifiedCancellationAndPrivacy(t *testing.T) {
 	}
 	if removed != 1 {
 		t.Fatal(removed)
+	}
+	select {
+	case <-s.wake:
+	default:
+		t.Fatal("no wake after confirmed cancellation")
+	}
+	w := httptest.NewRecorder()
+	s.Viewer(w, httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"cancel":17,"target":"%s"}`, target))), 7)
+	if w.Code != 202 || !strings.Contains(w.Body.String(), "unconfirmed") || removed != 2 || len(s.wake) != 1 {
+		t.Fatal(w.Code, removed, len(s.wake))
 	}
 }
 
@@ -569,5 +618,30 @@ func TestPortalWriteWithFailedVerification(t *testing.T) {
 				t.Fatal(w.Code, writes, len(s.wake))
 			}
 		})
+	}
+}
+
+func TestPinnedDialReservesTimeForFallback(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	var calls []string
+	client, peer := net.Pipe()
+	defer client.Close()
+	defer peer.Close()
+	h := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		calls = append(calls, addr)
+		if len(calls) == 1 {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return client, ctx.Err()
+	}}}
+	r, _ := http.NewRequest("GET", "https://seerr.test", nil)
+	if err := pinEndpoint(h, r, []net.IPAddr{{IP: net.ParseIP("2001:db8::1")}, {IP: net.ParseIP("192.0.2.1")}}); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := h.Transport.(*http.Transport).DialContext(ctx, "tcp", "seerr.test:443")
+	if err != nil || conn != client || len(calls) != 2 || calls[0] != "[2001:db8::1]:443" || calls[1] != "192.0.2.1:443" {
+		t.Fatal(calls, err)
 	}
 }

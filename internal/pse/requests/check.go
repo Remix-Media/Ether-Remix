@@ -144,6 +144,7 @@ type cycle struct {
 	Client
 	search    *seerrcatalog.Service
 	remaining int
+	cacheOnly bool
 	cache     map[string]Evidence
 }
 
@@ -226,12 +227,17 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 					ev = local
 					j.Cached++
 				} else {
-					b.remaining--
-					j.Searches++
-					out, code := b.search.Discover(core.WithUnattendedSearch(ctx), input, true)
-					if code == 429 {
+					if b.cacheOnly {
 						return core.ErrBudgetExhausted
 					}
+					out, code := b.search.Discover(core.WithUnattendedSearch(ctx), input, true)
+					if code == 429 {
+						// Keep checking local references for other requests in this batch.
+						b.cacheOnly = true
+						return core.ErrBudgetExhausted
+					}
+					b.remaining--
+					j.Searches++
 					if code != 200 || !out.Conclusive {
 						j.Errors++
 						return fmt.Errorf("sources %d", code)

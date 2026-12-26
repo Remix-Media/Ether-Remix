@@ -112,6 +112,34 @@ func TestJellyfinBootstrapAndCatchup(t *testing.T) {
 	if len(seen) != 26 || s.scanReport(ctx)["pending"] != 0 {
 		t.Fatal("incomplete catch-up")
 	}
+	show := core.ShowKey(55)
+	s.lookup = func(context.Context, []core.RatingKey) (Index, error) {
+		return Index{
+			{Key: show, Season: 1, Episode: 1}: {State: "VF", Standard: true},
+			{Key: show, Season: 2, Episode: 1}: {State: "VF", Standard: true},
+		}, nil
+	}
+	if _, err := s.db.Exec("INSERT INTO pse_releases(title_key,last_seen,id,media_type,source_id,source_name,name,first_seen) VALUES(?,13,55,'show','test','test','test',13)", int64(show)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.advance(ctx, 14); err != nil {
+		t.Fatal(err)
+	}
+	recent := "/Items/Latest?ParentId=" + jellyID(2) + "&Limit=12"
+	series := "/Shows/" + jellyID(show)
+	first := series + "/Episodes?seasonId=" + jellyID(core.SeasonKey(55, 1))
+	for _, step := range []string{"/Items?ids=" + jellyID(show), "/Users/" + a.User.Id + "/Items/" + jellyID(show), series + "/Seasons", first, first} {
+		call("GET", step, api, "", 200, nil)
+		s = &Service{db: s.db, lookup: s.lookup}
+		call("GET", recent, api, "", 200, &batch)
+		if len(batch) != 1 || batch[0].Id != jellyID(show) {
+			t.Fatal("unfinished series lost", step)
+		}
+	}
+	call("GET", series+"/Episodes?seasonId="+jellyID(core.SeasonKey(55, 2)), api, "", 200, nil)
+	if s.scanReport(ctx)["pending"] != 0 {
+		t.Fatal("completed series not retired")
+	}
 	defer pseenv.Replace(settings(strings.Repeat("y", 40)))()
 	call("GET", "/Library/MediaFolders", api, "", 401, nil)
 	if rotated := login(strings.Repeat("y", 40), 200); rotated.User.Id != a.User.Id || rotated.AccessToken == a.AccessToken {

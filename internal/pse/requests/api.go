@@ -129,6 +129,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	report := map[int]string{}
+	identities := map[int]string{}
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
 		reply(w, 500, nil)
@@ -145,6 +146,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 			if lang == "" {
 				continue
 			}
+			identities[j.Request.ID] = c.target(0, Link{}, j.Request)
 			if j.Request.Type != "movie" || j.Request.Is4k || j.Manual || j.Migrated || j.Ready > 0 || lang == "conflict" {
 				report[j.Request.ID] = "review"
 				continue
@@ -202,13 +204,30 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if cmd.Action != "preview" {
-		if _, e = tx.ExecContext(ctx, "INSERT INTO pse_request_events VALUES(?,unixepoch(),?,?)", c.scope(), cmd.ID, cmd.Action); e != nil || Load() != c || tx.Commit() != nil {
+	if cmd.Action == "preview" || cmd.Action == "import" {
+		// Both commands use the same deterministic plan. Reject every staged
+		// change if even one reviewed identity or classification has changed.
+		plan, err := json.Marshal([]any{c.scope(), identities, report})
+		if err != nil {
 			reply(w, 500, nil)
 			return
 		}
-		s.Wake()
+		token := signedToken(c.Key, "migration/"+string(plan))
+		if cmd.Action == "preview" {
+			reply(w, 200, map[string]any{"snapshot": token, "report": report})
+			return
+		}
+		if !same(cmd.Target, token) {
+			reply(w, 409, nil)
+			return
+		}
 	}
+
+	if _, e = tx.ExecContext(ctx, "INSERT INTO pse_request_events VALUES(?,unixepoch(),?,?)", c.scope(), cmd.ID, cmd.Action); e != nil || Load() != c || tx.Commit() != nil {
+		reply(w, 500, nil)
+		return
+	}
+	s.Wake()
 	reply(w, 200, report)
 }
 
@@ -290,8 +309,16 @@ func (s *Service) Viewer(w http.ResponseWriter, r *http.Request, id int64) {
 			}
 			path := fmt.Sprintf("request/%d", in.Cancel)
 			var pending Request
-			if client.call(ctx, path, nil, &pending) != nil || pending.ID != in.Cancel || pending.RequestedBy.ID != l.Remote || pending.Status != 1 || !same(in.Target, c.target(id, l, pending)) || Load() != c || client.call(ctx, path, cancelPending{}, nil) != nil {
+			if client.call(ctx, path, nil, &pending) != nil || pending.ID != in.Cancel || pending.RequestedBy.ID != l.Remote || pending.Status != 1 || !same(in.Target, c.target(id, l, pending)) || Load() != c {
 				reply(w, 409, nil)
+				return
+			}
+			if err := client.call(ctx, path, cancelPending{}, nil); err != nil {
+				if rejected(err) {
+					reply(w, 409, nil)
+					return
+				}
+				s.uncertain(w, c)
 				return
 			}
 			s.Wake()
@@ -352,10 +379,7 @@ func (s *Service) Viewer(w http.ResponseWriter, r *http.Request, id int64) {
 	defer s.create.Unlock()
 	result, e := s.submit(ctx, c, l, in.Create)
 	if errors.Is(e, unconfirmed) {
-		if c.Enabled {
-			s.Wake()
-		}
-		reply(w, http.StatusAccepted, map[string]bool{"unconfirmed": true})
+		s.uncertain(w, c)
 		return
 	}
 	if e != nil {
@@ -392,6 +416,17 @@ func (s *Service) actor(ctx context.Context, c Config, l Link) (Client, Account,
 	return client, a, nil
 }
 
+func rejected(err error) bool {
+	var failure Failure
+	return errors.As(err, &failure) && failure.Code >= 400 && failure.Code < 500
+}
+func (s *Service) uncertain(w http.ResponseWriter, c Config) {
+	if c.Enabled {
+		s.Wake()
+	}
+	reply(w, http.StatusAccepted, map[string]bool{"unconfirmed": true})
+}
+
 var unconfirmed = errors.New("remote creation unconfirmed")
 
 func (s *Service) submit(ctx context.Context, c Config, l Link, in Create) (int, error) {
@@ -404,8 +439,7 @@ func (s *Service) submit(ctx context.Context, c Config, l Link, in Create) (int,
 		return 0, invalid
 	}
 	if e := client.call(ctx, "request", in, &created); e != nil {
-		var failure Failure
-		if errors.As(e, &failure) && failure.Code >= 400 && failure.Code < 500 {
+		if rejected(e) {
 			return 0, e
 		}
 		return 0, unconfirmed

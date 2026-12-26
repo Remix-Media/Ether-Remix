@@ -47,6 +47,9 @@ it("transmet le TMDB choisi et cache la 4K sans permission", async () => {
 });
 it("propose l'import après simulation et affiche le verrou de coexistence", async () => {
   apiFetch.mockResolvedValue({ jobs: [], blocked: true, running: false, last: 0 });
+  apiFetch
+    .mockResolvedValueOnce({ jobs: [], blocked: true })
+    .mockResolvedValueOnce({ snapshot: "checked", report: { 1: "VF" } });
   render(<RequestAdmin />);
   await screen.findByText(/Publication bloquée/);
   expect(screen.queryByText("Importer les confirmations compatibles")).toBeNull();
@@ -56,6 +59,14 @@ it("propose l'import après simulation et affiche le verrou de coexistence", asy
     method: "POST",
     body: JSON.stringify({ action: "preview" }),
   });
+  expect(screen.getByText("#1 · VF")).toBeTruthy();
+  fireEvent.click(screen.getByText("Importer les confirmations compatibles"));
+  await waitFor(() =>
+    expect(apiFetch).toHaveBeenCalledWith("/pse/requests", {
+      method: "POST",
+      body: JSON.stringify({ action: "import", target: "checked" }),
+    }),
+  );
 });
 
 it("explique la connexion sans Plex et distingue le rattrapage des demandes", async () => {
@@ -134,4 +145,21 @@ it("invite à vérifier Seerr si la relecture échoue après création", async (
   fireEvent.click(screen.getByText("Demander"));
   await screen.findByText(/avant de réessayer/);
   expect(call).toHaveBeenCalledTimes(2);
+});
+
+it("signale une annulation incertaine sans la répéter", async () => {
+  const call = vi
+    .fn()
+    .mockResolvedValueOnce({ cards: [{ ...movie, Remote: 1, Target: "request" }], cancel: true })
+    .mockResolvedValueOnce({ unconfirmed: true });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  try {
+    render(<MyRequests call={call} />);
+    fireEvent.click(await screen.findByText(/Mes demandes/));
+    fireEvent.click(screen.getByText("Annuler ma demande"));
+    await screen.findByText(/Annulation non confirmée/);
+    expect(call).toHaveBeenCalledTimes(2);
+  } finally {
+    confirm.mockRestore();
+  }
 });

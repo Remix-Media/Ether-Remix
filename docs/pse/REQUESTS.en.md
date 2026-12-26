@@ -25,7 +25,7 @@ Start here when setting up Seerr or SeerrNG without Plex. No additional Jellyfin
 
 **Automatic catch-up.** Once the initial index is ready, Remix queues changes by section in SQLite. Each recent scan offers up to 12 items. A burst of 26 changes in one section takes three passes of 12, 12 and 2. The monitor shows the number of items waiting for the Jellyfin scanner. After the first Jellyfin connection, the queue survives restarts and continues to record changes while Plex is selected only if import is enabled and the Plex digest is valid. A new revision of a title replaces its previous version.
 
-An item leaves the queue once its details have been served. This cannot guarantee that Seerr saved the badge. Run a full scan if remote processing failed. Recent additions do not include removals or expiry. Review stale badge reconciliation on the server. Each queue is designed for one consuming server. A full scan can request many items. Reserve it for setup and recovery.
+Movies leave the queue after their details are served. A series stays queued until Remix serves the episodes of every indexed season. If the scanner skips a season, the series remains pending. This cannot guarantee that Seerr saved the badge. Run a full scan if remote processing failed. Recent additions do not include removals or expiry. Review stale badge reconciliation on the server. Each queue is designed for one consuming server. A full scan can request many items. Reserve it for setup and recovery.
 
 **Scope.** The service account exposes the entire video index to Seerr even with request import off. It has no access to the Remix console. This scanner interface provides no streaming or general Jellyfin player support. Remix still manages viewer profiles and playback restrictions. A scan can change global badges even if SeerrCatalog import blocks native API status writes.
 
@@ -71,7 +71,9 @@ Sections hold at most 50,000 titles. Sync libraries and enable new sections when
 
 One recent positive record from an active source in pse_releases is enough. An empty scan, metadata or an imported status cannot confirm availability. UHD requires 4K evidence. Remix checks aired episodes of requested seasons separately. Ongoing or incomplete shows may stay partial. Unknown or future air dates cannot confirm an episode.
 
-Outside the index, Remix checks cached references and uses its existing indexers. Defaults require two distinct releases of known quality with French audio or subtitles. One result triggers checks on days 1 and 3, then daily if still unique. French subtitles found by search keep audio checks active. Subtitle-only titles also appear in VOSTFR. An unknown indexed language does not count as French audio. Viewer playback policies still apply.
+Outside the index, Remix checks cached references. For further searches, enable "Automatically search for releases" and disable passive mode. Under "Sources used for indexing", automatic mode uses enabled Stremio addons. Custom mode searches only selected sources. The index and cache remain available with automatic searches off.
+
+Defaults require two distinct releases of known quality with French audio or subtitles. One result triggers checks on days 1 and 3, then daily if still unique. French subtitles found by search keep audio checks active. Subtitle-only titles also appear in VOSTFR. An unknown indexed language does not count as French audio. Viewer playback policies still apply.
 
 ## Seerr and SeerrNG settings
 
@@ -79,11 +81,11 @@ Polling is sufficient. For faster updates, send POST /api/integrations/seerr/v1/
 
 SeerrNG can mark requests failed if dispatch has no receiver. Optionally set a dedicated DISPATCH key and configure the Remix host in Radarr and Sonarr settings with base paths /api/integrations/seerr/dispatch/radarr and /api/integrations/seerr/dispatch/sonarr respectively. Use the dedicated key, Remix profile and virtual root /requests. The client adds /api/v3. Seerr sends the key in the apikey parameter and SeerrNG uses the X-Api-Key header. Use HTTPS and redact query parameters in proxy logs. Monitoring stays linked to the server URL across API key and threshold changes. Test in isolation before changing any existing setup. The limited receiver records standard monitoring and seasons. It provides no files or Jellyfin scans. Sonarr needs a TVDB mapping. Review past failures before enabling ADOPT.
 
-When replacing the server, rotate the configured API, DISPATCH and HOOK keys and recreate the account mappings. Once used, a DISPATCH key is bound to one server URL, even across restarts. This also applies to environment settings.
+When replacing the server, rotate the configured API, DISPATCH and HOOK keys and clear account mappings when saving the new URL. Verify the accounts on the new server before restoring the mappings, even if the IDs are identical. Once used, a DISPATCH key is bound to one server URL, even across restarts. This also applies to environment settings.
 
 ## Optional portal
 
-Map each Remix ID to a unique remote ID using JSON such as {"7":{"Remote":12}} for Seerr. For SeerrNG, enable NG and use {"7":{"Remote":12,"Key":"sngc_EXAMPLE"}} with a private personal key scoped for request and discover. Enable CREATE for submissions from /ether/me even when ON is disabled. Without import, check Seerr for current status. Refresh the portal after changing servers or accounts. If submission is unconfirmed, check your Seerr requests before trying again to avoid duplicates. Check permissions, quotas and 4K rights on the remote server. Personal tracking is owner-filtered. Restricted profiles cannot access this workflow.
+Map each Remix ID to a unique remote ID using JSON such as {"7":{"Remote":12}} for Seerr. For SeerrNG, enable NG and use {"7":{"Remote":12,"Key":"sngc_EXAMPLE"}} with a private personal key scoped for request and discover. Enable CREATE for submissions from /ether/me even when ON is disabled. Without import, check Seerr for current status. Refresh the portal after changing servers or accounts. If submission or cancellation is unconfirmed, check your Seerr requests before trying again to avoid duplicates. Check permissions, quotas and 4K rights on the remote server. Personal tracking is owner-filtered. Restricted profiles cannot access this workflow.
 
 ## Docker Compose
 
@@ -116,7 +118,7 @@ Prefix all names with PSE_REQUESTS_. Toggles default to off.
 
 ## Migration and rollback
 
-Back up settings and use a SQLite-aware backup tool. Leave publishing off, enable both imports and compare results. Run Preview migration, review exceptions and select Import compatible confirmations. Only unambiguous standard movies without native confirmation qualify. Review series and 4K separately. Streams are not transferred. Verify playback independently of imported sources before switching.
+Back up settings and use a SQLite-aware backup tool. Leave publishing off, enable both imports and compare results. Run Preview migration, review exceptions and select Import compatible confirmations. If the affected requests or classifications change between steps, Remix rejects the entire import. Run the preview again and check the results. Only unambiguous standard movies without native confirmation qualify. Review series and 4K separately. Streams are not transferred. Verify playback independently of imported sources before switching.
 
 To roll back, turn off publishing and select Undo migration before changing keys or thresholds. Disable the connector, remove optional dispatch settings and re-enable historical import. Existing data remains. Managed collections are disabled and the library may remain empty. Review already published statuses in Seerr.
 

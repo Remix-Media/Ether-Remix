@@ -2,7 +2,7 @@
 
 ## Ether-Remix - 2026-12-26
 
-- [Connecteur Seerr et SeerrNG](docs/pse/REQUESTS.fr.md) facultatif. Remix vérifie son index avant de rechercher les contenus manquants et regroupe les disponibilités avec celles de SeerrCatalog dans la bibliothèque Demandes. Dans Sources > Gestion des demandes, le guide explique comment afficher les disponibilités avant toute demande avec Plex ou Jellyfin émulé sans compte Plex. Le mode Jellyfin conserve les changements en attente au-delà des 12 fiches par scan récent, même après un passage par Plex avec import actif et empreinte valide. Utilisez HTTPS hors réseau privé et renouvelez les clés lors d’un changement de serveur. Le portail indique quand vérifier une demande avant de la renvoyer. Le portail personnel et la publication des statuts se configurent séparément.
+- [Connecteur Seerr et SeerrNG](docs/pse/REQUESTS.fr.md) facultatif. Remix vérifie son index et son cache, puis utilise les sources sélectionnées si la recherche automatique est active. La bibliothèque Demandes regroupe les résultats avec ceux de SeerrCatalog. Dans Sources > Gestion des demandes, le guide explique comment afficher les disponibilités avant toute demande avec Plex ou Jellyfin émulé sans compte Plex. Le mode Jellyfin conserve les changements en attente au-delà des 12 fiches par scan récent, même après un passage par Plex avec import actif et empreinte valide. Utilisez HTTPS hors réseau privé et renouvelez les clés lors d’un changement de serveur. Le portail signale les envois et annulations sans confirmation. Une reprise modifiée après simulation doit être vérifiée à nouveau. Le portail personnel et la publication des statuts se configurent séparément.
 
 ## Ether-Remix - 2026-12-23
 

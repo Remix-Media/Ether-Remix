@@ -31,6 +31,7 @@ func init() {
  CREATE TABLE pse_jf_identity(id INTEGER PRIMARY KEY,seed TEXT NOT NULL);
  CREATE TABLE pse_jf_pending(seq INTEGER PRIMARY KEY AUTOINCREMENT,k INTEGER NOT NULL UNIQUE,section INTEGER NOT NULL,offered INTEGER NOT NULL DEFAULT 0);
  CREATE INDEX pse_jf_order ON pse_jf_pending(section,offered,seq);`)
+	store.Register("pse_requests", 6, `ALTER TABLE pse_jf_pending ADD COLUMN delivered TEXT NOT NULL DEFAULT '{}';`)
 }
 
 // Empty preserves the existing digest-based configuration on upgrade.
@@ -211,7 +212,7 @@ func (s *Service) Jellyfin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var result any
-	var ack int64
+	var ack jellyAck
 	switch {
 	case strings.HasPrefix(path, "/Users/"+uid+"/Items/"):
 		id := strings.TrimPrefix(path, "/Users/"+uid+"/Items/")
@@ -225,7 +226,7 @@ func (s *Service) Jellyfin(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	case path == "/Items" && strings.EqualFold(q.Get("includeitemtypes"), "Episode"):
-		result, _, e = s.jellyDetail(r.Context(), q.Get("parentid"), "Episodes", q)
+		result, ack, e = s.jellyDetail(r.Context(), q.Get("parentid"), "Episodes", q)
 	case path == "/Items" && q.Get("ids") == "" || path == "/Items/Latest":
 		result, e = s.jellyPage(r.Context(), q, path == "/Items/Latest")
 	case path == "/Items":
@@ -235,7 +236,7 @@ func (s *Service) Jellyfin(w http.ResponseWriter, r *http.Request) {
 		if kind != "Seasons" && kind != "Episodes" {
 			e = invalid
 		} else {
-			result, _, e = s.jellyDetail(r.Context(), id, kind, q)
+			result, ack, e = s.jellyDetail(r.Context(), id, kind, q)
 		}
 	default:
 		e = invalid
@@ -250,10 +251,45 @@ func (s *Service) Jellyfin(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	// The scanner does not acknowledge a scan. Only retire this specific
-	// revision after serving its detail. A concurrent change gets another seq.
-	if err := json.NewEncoder(w).Encode(result); err == nil && ack > 0 {
-		_, _ = s.db.ExecContext(r.Context(), "DELETE FROM pse_jf_pending WHERE seq=?", ack)
+	// A series detail has no episode data. Keep its revision pending until
+	// all season responses have been written successfully.
+	if err := json.NewEncoder(w).Encode(result); err == nil && ack.seq > 0 {
+		s.delivered(r.Context(), ack)
+	}
+}
+
+type jellyAck struct {
+	seq    int64
+	season string
+	total  int
+}
+
+// Failed writes leave the revision eligible for a later scan. Sequence numbers
+// prevent a late response from acknowledging a newer revision of the same title.
+func (s *Service) delivered(ctx context.Context, a jellyAck) {
+	if a.season == "" || a.total == 1 {
+		_, _ = s.db.ExecContext(ctx, "DELETE FROM pse_jf_pending WHERE seq=?", a.seq)
+		return
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	var raw string
+	var seen map[string]bool
+	if tx.QueryRowContext(ctx, "SELECT delivered FROM pse_jf_pending WHERE seq=?", a.seq).Scan(&raw) != nil || json.Unmarshal([]byte(raw), &seen) != nil || seen == nil || seen[a.season] {
+		return
+	}
+	seen[a.season] = true
+	if len(seen) == a.total {
+		_, err = tx.ExecContext(ctx, "DELETE FROM pse_jf_pending WHERE seq=?", a.seq)
+	} else {
+		data, _ := json.Marshal(seen)
+		_, err = tx.ExecContext(ctx, "UPDATE pse_jf_pending SET delivered=? WHERE seq=?", string(data), a.seq)
+	}
+	if err == nil {
+		_ = tx.Commit()
 	}
 }
 
@@ -280,43 +316,47 @@ func jellyQuality(m object, mask int) {
 	m["MediaSources"] = streams
 }
 
-func (s *Service) jellyDetail(ctx context.Context, id, kind string, q url.Values) (any, int64, error) {
+func (s *Service) jellyDetail(ctx context.Context, id, kind string, q url.Values) (any, jellyAck, error) {
 	k, e := jellyKey(id)
 	if e != nil {
-		return nil, 0, e
+		return nil, jellyAck{}, e
 	}
 	var data string
 	var stamp, seq int64
 	e = s.db.QueryRowContext(ctx, `SELECT t.data,t.changed,COALESCE(p.seq,0) FROM pse_scan_titles t LEFT JOIN pse_jf_pending p ON t.k=p.k WHERE t.k=?`, int64(k)).Scan(&data, &stamp, &seq)
 	if errors.Is(e, sql.ErrNoRows) && kind == "" {
-		return jellyList([]object{}, 0, 0), 0, nil
+		return jellyList([]object{}, 0, 0), jellyAck{}, nil
 	}
 	if e != nil {
-		return nil, 0, e
+		return nil, jellyAck{}, e
 	}
 	var v entry
 	if e = json.Unmarshal([]byte(data), &v); e != nil {
-		return nil, 0, e
+		return nil, jellyAck{}, e
 	}
 	if kind == "" {
 		m := jellyBasic(k, v.Title, stamp)
 		if v.Mask != 0 {
 			jellyQuality(m, v.Mask)
 		}
-		return jellyList([]object{m}, 1, 0), seq, nil
+		if k.Kind() != core.KindMovie {
+			seq = 0
+		}
+		return jellyList([]object{m}, 1, 0), jellyAck{seq: seq}, nil
 	}
 	if k.Kind() != core.KindShow {
-		return nil, 0, invalid
+		return nil, jellyAck{}, invalid
 	}
 	list := []object{}
-	last := -1
+	seasons := map[string]bool{}
 	for _, ep := range v.Episodes {
 		season := jellyID(core.SeasonKey(k.TMDB(), ep.S))
+		first := !seasons[season]
+		seasons[season] = true
 		if kind == "Seasons" {
-			if last == ep.S {
+			if !first {
 				continue
 			}
-			last = ep.S
 			list = append(list, object{"Name": fmt.Sprintf("Season %d", ep.S), "Id": season, "SeriesId": id, "Type": "Season", "IndexNumber": ep.S})
 		} else if q.Get("seasonid") == "" || q.Get("seasonid") == season {
 			m := object{"Id": jellyID(core.EpisodeKey(k.TMDB(), ep.S, ep.E)), "Name": fmt.Sprintf("S%02dE%02d", ep.S, ep.E), "Type": "Episode", "SeriesId": id, "SeasonId": season, "ParentIndexNumber": ep.S, "IndexNumber": ep.E}
@@ -324,7 +364,11 @@ func (s *Service) jellyDetail(ctx context.Context, id, kind string, q url.Values
 			list = append(list, m)
 		}
 	}
-	return jellyList(list, len(list), 0), 0, nil
+	ack := jellyAck{}
+	if kind == "Episodes" && len(list) > 0 {
+		ack = jellyAck{seq, q.Get("seasonid"), len(seasons)}
+	}
+	return jellyList(list, len(list), 0), ack, nil
 }
 
 func (s *Service) jellyPage(ctx context.Context, q url.Values, recent bool) (any, error) {

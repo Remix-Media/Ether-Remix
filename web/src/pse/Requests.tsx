@@ -420,7 +420,16 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
                       return;
                     wait(true);
                     try {
-                      await call({ cancel: c.ID, target: c.Target });
+                      const response = await call({ cancel: c.ID, target: c.Target });
+                      if (response?.unconfirmed) {
+                        say(
+                          L(
+                            "Annulation non confirmée. Vérifiez la demande dans Seerr avant de réessayer.",
+                            "Cancellation unconfirmed. Check the request in Seerr before trying again.",
+                          ),
+                        );
+                        return;
+                      }
                       say(L("Annulation envoyée", "Cancellation submitted"));
                     } catch {
                       say(L("Annulation refusée", "Cancellation denied"));
@@ -596,7 +605,7 @@ export function RequestAdmin() {
     [state, select] = useState(""),
     [user, owner] = useState(""),
     [kind, type] = useState(""),
-    [preview, show] = useState(false);
+    [preview, show] = useState("");
   const url = "/pse/requests";
   const refresh = () =>
     apiFetch<Report>(url)
@@ -609,19 +618,30 @@ export function RequestAdmin() {
     void refresh();
   }, []);
   async function run(action: string, id?: number) {
+    show("");
     wait(true);
     say("");
     try {
-      const result = await apiFetch<{ Server?: string; Version: string; Users: number[] }>(url, {
+      const result = await apiFetch<{
+        Server?: string;
+        Version: string;
+        Users: number[];
+        snapshot?: string;
+        report?: Record<string, string>;
+      }>(url, {
         method: "POST",
         body: JSON.stringify({
           action,
           id,
           target:
-            id === undefined ? undefined : report?.jobs.find((j) => j.Request.ID === id)?.Target,
+            action === "import"
+              ? preview
+              : id === undefined
+                ? undefined
+                : report?.jobs.find((j) => j.Request.ID === id)?.Target,
         }),
       });
-      if (action === "preview") show(true);
+      if (action === "preview" && result.snapshot) show(result.snapshot);
       say(
         result?.Server
           ? [
@@ -632,10 +652,26 @@ export function RequestAdmin() {
             ].join(" · ")
           : action === "sync"
             ? L("Synchronisation demandée", "Sync requested")
-            : JSON.stringify(result),
+            : action === "preview"
+              ? Object.entries(result.report ?? {})
+                  .map(
+                    ([id, lang]) =>
+                      "#" + id + " · " + (lang === "review" ? L("À vérifier", "Review") : lang),
+                  )
+                  .join(" / ") || L("Aucune confirmation à reprendre", "No confirmations to import")
+              : JSON.stringify(result),
       );
       await refresh();
     } catch {
+      if (action === "import") {
+        say(
+          L(
+            "Reprise impossible. Actualisez les données et refaites la simulation avant d’importer.",
+            "Import failed. Refresh the data and preview the migration again before importing.",
+          ),
+        );
+        return;
+      }
       say(
         L(
           "Opération impossible. Vérifiez la connexion et les réglages enregistrés ou attendez la fin du cycle.",

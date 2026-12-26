@@ -40,8 +40,8 @@ export const REMIX_UPDATES = [
         "Enable the Index Remix libraries in Seerr and run a full scan. Recent Jellyfin scans then pick up 12 changes at a time even after switching back from Plex with import enabled and a valid digest.",
       ],
       [
-        "Pour chaque demande approuvée, Remix vérifie son index avant de chercher les titres manquants. La bibliothèque Demandes réunit les résultats avec ceux de SeerrCatalog. Votre configuration existante reste active.",
-        "Remix checks the index for approved requests before searching for missing titles. The Demandes library combines results with SeerrCatalog. Your existing setup stays active.",
+        "Remix vérifie son index et son cache. Pour chercher les titres manquants, activez les recherches automatiques et choisissez les sources d’indexation. La bibliothèque Demandes réunit les résultats avec ceux de SeerrCatalog. Votre configuration existante reste active.",
+        "Remix checks its index and cache. To find missing titles, enable automatic searches and select indexing sources. The Demandes library combines results with SeerrCatalog. Your existing setup stays active.",
       ],
     ],
   },

@@ -234,9 +234,25 @@ func pinEndpoint(h *http.Client, req *http.Request, ips []net.IPAddr) error {
 		if err != nil {
 			return nil, err
 		}
-		for _, ip := range ips {
+		for i, ip := range ips {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			// A stalled address must not consume the whole connection budget.
+			attempt := ctx
+			var cancel context.CancelFunc
+			if left := len(ips) - i; left > 1 {
+				budget := 2 * time.Second
+				if deadline, ok := ctx.Deadline(); ok {
+					budget = min(budget, time.Until(deadline)/time.Duration(left))
+				}
+				attempt, cancel = context.WithTimeout(ctx, budget)
+			}
 			var conn net.Conn
-			conn, err = dial(ctx, network, net.JoinHostPort(ip.IP.String(), port))
+			conn, err = dial(attempt, network, net.JoinHostPort(ip.IP.String(), port))
+			if cancel != nil {
+				cancel()
+			}
 			if err == nil {
 				return conn, nil
 			}

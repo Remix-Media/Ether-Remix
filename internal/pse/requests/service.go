@@ -295,7 +295,6 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 					if e = save(ctx, s.db, c, j); e != nil {
 						return e
 					}
-					b.remaining = 0
 					continue
 				}
 				j.Problem = "metadata / sources"
