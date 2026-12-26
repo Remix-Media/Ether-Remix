@@ -28,12 +28,12 @@ export const REMIX_UPDATES = [
   {
     id: "2026-12-23-seerr-native",
     version: "current",
-    date: "2026-12-23",
+    date: "2026-12-26",
     title: ["Seerr et SeerrNG avec ou sans Plex", "Seerr and SeerrNG with or without Plex"],
     items: [
       [
-        "Dans Sources > Gestion des demandes, ouvrez le guide de connexion. Choisissez Jellyfin émulé sans compte Plex ou utilisez votre compte Plex pour afficher les disponibilités avant toute demande.",
-        "Open the connection guide in Sources > Request management. Use emulated Jellyfin without a Plex account or connect Plex to show availability before a request.",
+        "Dans Sources > Gestion des demandes, ouvrez le guide de connexion. Choisissez Jellyfin émulé sans compte Plex ou utilisez votre compte Plex pour afficher les disponibilités avant toute demande. Remix vérifie le jeton auprès de Plex.tv et conserve cette validation pendant une minute au maximum.",
+        "Open the connection guide in Sources > Request management. Use emulated Jellyfin without a Plex account or connect Plex to show availability before a request. Remix verifies the token with Plex.tv and caches validation for up to one minute.",
       ],
       [
         "Activez les bibliothèques Index Remix dans Seerr puis lancez un scan complet. Les scans récents de Jellyfin récupèrent ensuite les changements par lots de 12, même après un passage par Plex avec import actif et empreinte valide.",

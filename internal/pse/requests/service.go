@@ -28,6 +28,11 @@ CREATE TABLE pse_request_events(scope TEXT,at INTEGER,id INTEGER,event TEXT);
 }
 
 type Service struct {
+	verifyPlex   func(context.Context, string) bool
+	plexLock     sync.Mutex
+	plexDigest   [32]byte
+	plexExpiry   time.Time
+	plexAllowed  bool
 	jfSeed       atomic.Value
 	feedDone     chan struct{}
 	feedOverflow atomic.Int64
@@ -49,9 +54,9 @@ type Service struct {
 	retry        atomic.Int64
 }
 
-func Start(db *sql.DB, search *seerrcatalog.Service, h *http.Client, lookup Lookup, notify func(context.Context, string, string) error) *Service {
+func Start(db *sql.DB, search *seerrcatalog.Service, h *http.Client, lookup Lookup, verifyPlex func(context.Context, string) bool, notify func(context.Context, string, string) error) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{feedDone: make(chan struct{}), lookup: lookup, notify: notify, db: db, search: search, http: h, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
+	s := &Service{verifyPlex: verifyPlex, feedDone: make(chan struct{}), lookup: lookup, notify: notify, db: db, search: search, http: h, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
 	go s.runFeed(ctx)
 	go func() {
 		defer close(s.done)
@@ -202,6 +207,17 @@ func (s *Service) reconcile(ctx context.Context, c Config, list []Request) error
 			if missing[id] == 0 {
 				if _, e = tx.ExecContext(ctx, "UPDATE pse_requests SET missing=1 WHERE scope=? AND id=?", c.scope(), id); e != nil {
 					return e
+				}
+			}
+		}
+	} else {
+		// Retain history without offering actions on vanished pending requests.
+		for id, j := range old {
+			if missing[id] == 0 && j.Request.Status == 1 {
+				j.State = "removed"
+				j.Request.Status = 0
+				if err := save(ctx, tx, c, j); err != nil {
+					return err
 				}
 			}
 		}

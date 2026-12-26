@@ -55,6 +55,8 @@ unset plex_token
 3. Dans les réglages du serveur multimédia de Seerr, indiquez l'hôte et le port principal Plex de Remix, sans chemin supplémentaire. Utilisez HTTPS sur un réseau de confiance, le scanner envoie son jeton Plex dans un en-tête. Synchronisez la liste des bibliothèques, activez les sections "Index Remix" puis lancez un scan complet. Conservez les scans des ajouts récents. Vérifiez un titre connu et un titre absent dans la recherche. La 4K distincte dépend également de la configuration 4K de Seerr.
 4. Si Seerr utilise déjà Jellyfin, Emby ou un autre Plex, ne remplacez pas son serveur sans avoir testé sur une instance isolée. Cette vue ne fournit ni lecture ni authentification Plex, et le connecteur ne bascule pas le serveur à votre place.
 
+Remix vérifie le jeton auprès de Plex.tv et conserve cette validation pendant une minute au maximum. Si Plex.tv refuse le jeton ou reste inaccessible après expiration, le scanner ne peut plus lire l’index. Pour couper immédiatement cet accès, désactivez le scanner dans Remix. Jellyfin reste indépendant de Plex.tv.
+
 L'option est indépendante de PUBLISH. Un scan de bibliothèque peut modifier les disponibilités globales de Seerr, même pendant l'import SeerrCatalog. Activez-la seulement si tous les titres de cet index peuvent être signalés au serveur. Une seule empreinte est acceptée. Seuls les clients Seerr et SeerrNG présentant le bon jeton voient ces sections. Elles n'ajoutent aucun titre à la bibliothèque "Demandes". La variable équivalente est PSE_REQUESTS_PLEX_SHA256.
 
 Remix prépare au plus 80 clés par lot initial, puis avance dans l'index des dates de dernière observation avec un curseur persistant. Il espace les lots de 500 ms et attend 15 secondes au repos. Les mises à jour sans changement de disponibilité ni de métadonnées conservent la date précédente. Un contrôle différé par lots de 20 réévalue les suppressions et expirations à partir de 24 h. Le scan récent ne retire pas les anciens badges distants. Vérifiez les règles de réconciliation du serveur avant tout nettoyage.
@@ -111,7 +113,7 @@ Toutes les variables commencent par PSE_REQUESTS_. Les interrupteurs sont désac
 | ON, URL, KEY | Import, adresse de base, clé du serveur |
 | MINUTES, BATCH | Intervalle de 5 minutes, 5 recherches maximum par cycle |
 | MIN, PROVIDERS, HOURS | Hors index, 2 releases, 1 fournisseur, délai de 24 h |
-| APPROVED, ADOPT, KEEP | Limiter aux demandes actives, inclure les échecs, conserver les absentes |
+| APPROVED, ADOPT, KEEP | Limiter aux demandes actives, inclure les échecs, conserver les absentes. Une demande en attente disparue de Seerr reste dans l’historique sans bouton d’annulation après synchronisation |
 | PUBLISH, VOST, NOTIFY | Écrire les statuts, accepter la VOSTFR, notifier via title.available |
 | NG, LINKS, CREATE | Exiger la clé personnelle, associer les comptes, autoriser la création |
 | HOOK, DISPATCH | Secrets distincts d'au moins 32 caractères, différents de la clé API |

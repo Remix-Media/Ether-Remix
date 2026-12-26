@@ -331,6 +331,26 @@ func TestCachedAndFuture(t *testing.T) {
 		t.Fatal(j, err)
 	}
 }
+func TestRetainedPendingRequestLosesActionsAfterRemoval(t *testing.T) {
+	s, c := fixture(t)
+	c.Keep = true
+	r := movie(17)
+	r.Status = 1
+	for i, list := range [][]Request{{r}, nil, nil, {r}} {
+		if err := s.reconcile(t.Context(), c, list); err != nil {
+			t.Fatal(err)
+		}
+		jobs, err := s.jobs(t.Context(), c, 2)
+		if err != nil || len(jobs) != 1 {
+			t.Fatal(err, len(jobs))
+		}
+		removed := i == 1 || i == 2
+		if (jobs[0].State == "removed") != removed || (jobs[0].Request.Status == 1) == removed {
+			t.Fatal(i, jobs)
+		}
+	}
+}
+
 func TestVerifiedCancellationAndPrivacy(t *testing.T) {
 	s, _ := fixture(t)
 	cfg := pseenv.Snapshot()

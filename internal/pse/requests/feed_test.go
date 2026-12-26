@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
@@ -70,7 +71,8 @@ func TestScannerDelta(t *testing.T) {
 	}
 	insert(a, 10)
 	run(20)
-	s = &Service{db: s.db, lookup: s.lookup}
+	checks := 0
+	s = &Service{db: s.db, lookup: s.lookup, verifyPlex: func(_ context.Context, key string) bool { checks++; return checks == 1 && key == token }}
 	run(21)
 	if calls != 1 {
 		t.Fatal(calls)
@@ -79,6 +81,20 @@ func TestScannerDelta(t *testing.T) {
 	if !strings.Contains(read("/library/sections/1/all", token), "tmdb://1") {
 		t.Fatal("missing")
 	}
+	read("/library/sections", token)
+	if checks != 1 {
+		t.Fatal(checks)
+	}
+	s.plexExpiry = time.Time{}
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/library/sections", nil)
+	req.Header.Set("X-Plex-Product", "Seerr")
+	req.Header.Set("X-Plex-Token", token)
+	if !s.ServeScanner(w, req) || w.Code != 404 || checks != 2 {
+		t.Fatal(w.Code, checks)
+	}
+	s.plexExpiry = time.Time{}
+	checks = 0
 	insert(a, 25)
 	insert(b, 25)
 	run(30)

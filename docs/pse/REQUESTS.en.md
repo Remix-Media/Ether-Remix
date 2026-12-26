@@ -55,6 +55,8 @@ unset plex_token
 3. In the Seerr media server settings, use the main Remix Plex host and port without an extra path. Use HTTPS on a trusted network because the scanner sends its Plex token in a header. Sync libraries, enable the "Index Remix" sections and run a full scan. Keep recently added scans enabled. Verify one known and one missing title in search. Separate 4K detection also depends on Seerr's 4K configuration.
 4. If Seerr already uses Jellyfin, Emby or another Plex server, test separately before switching. The view provides neither playback nor Plex authentication. The connector does not switch your media server.
 
+Remix verifies the token with Plex.tv and caches validation for up to one minute. If Plex.tv rejects the token or is unreachable after expiry, the scanner loses access to the index. Disable the scanner in Remix to cut off access immediately. Jellyfin remains independent of Plex.tv.
+
 This option operates independently of PUBLISH. A library scan can change global availability even during SeerrCatalog import. Enable only if the entire index may be disclosed to that server. One digest is supported. Only Seerr and SeerrNG presenting the paired token see these sections. Scanning does not add titles to "Demandes". The equivalent variable is PSE_REQUESTS_PLEX_SHA256.
 
 Remix initially processes up to 80 keys per batch, then follows the last observation index using a persistent cursor. Batches are separated by 500 ms, with a 15-second idle wait. Unchanged availability and metadata keep their original timestamp. Deferred checks revisit removals and expiry in batches of 20 starting after 24 hours. Recent scans do not clear stale remote badges. Review server reconciliation settings before cleanup.
@@ -111,7 +113,7 @@ Prefix all names with PSE_REQUESTS_. Toggles default to off.
 | ON, URL, KEY | Import, base address and server key |
 | MINUTES, BATCH | Poll every 5 minutes, up to 5 searches per cycle |
 | MIN, PROVIDERS, HOURS | Outside the index, 2 releases, 1 provider and a 24-hour retry interval |
-| APPROVED, ADOPT, KEEP | Active only, include failed, keep missing requests |
+| APPROVED, ADOPT, KEEP | Active only, include failed, keep missing requests. After sync, removed pending requests remain in history without a cancel button |
 | PUBLISH, VOST, NOTIFY | Write statuses, accept French subtitles, notify through title.available |
 | NG, LINKS, CREATE | Require personal key, map accounts, allow submissions |
 | HOOK, DISPATCH | Separate secrets of at least 32 characters, distinct from the server key |

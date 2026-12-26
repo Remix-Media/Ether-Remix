@@ -15,6 +15,13 @@ import (
 	"time"
 )
 
+func (a *App) seerrRequestIndex(ctx context.Context, keys []core.RatingKey) (requests.Index, error) {
+	if pseRuntimeOf(a).associationPending.Load() {
+		return nil, errors.New("release association audit pending")
+	}
+	return a.newPSEIndexer().RequestIndex(ctx, keys)
+}
+
 func (a *App) startSeerrCatalog() {
 	rt := pseRuntimeOf(a)
 	s := seerrcatalog.New(a.db, egress.Client(egress.CapMetadata, 15*time.Second))
@@ -74,8 +81,12 @@ func (a *App) startSeerrCatalog() {
 	}
 	s.Start()
 	a.closers = append(a.closers, s.Close)
-	rt.requests = requests.Start(a.db, s, egress.Client(egress.CapMetadata, 15*time.Second), func(ctx context.Context, keys []core.RatingKey) (requests.Index, error) {
-		return a.newPSEIndexer().RequestIndex(ctx, keys)
+	rt.requests = requests.Start(a.db, s, egress.Client(egress.CapMetadata, 15*time.Second), a.seerrRequestIndex, func(ctx context.Context, token string) bool {
+		if a.plextv == nil {
+			return false
+		}
+		account, err := a.plextv.User(ctx, token)
+		return err == nil && account != nil && account.ID > 0
 	}, func(ctx context.Context, key, msg string) error {
 		if a.notifications == nil {
 			return core.ErrNotFound

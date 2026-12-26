@@ -9,6 +9,7 @@ const states = () => ({
   VF: "VF",
   VOSTFR: "VOSTFR",
   partial: L("Partiel", "Partial"),
+  removed: L("Retirée de Seerr", "Removed from Seerr"),
   pending: L("En attente", "Pending"),
   declined: L("Refusé", "Declined"),
   failed: L("Échec", "Failed"),
@@ -425,11 +426,22 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
                     );
                     try {
                       const response = await call({ cancel: c.ID, target: c.Target });
-                      say(
-                        response?.unconfirmed
-                          ? uncertain
-                          : L("Annulation envoyée", "Cancellation submitted"),
-                      );
+                      if (response?.unconfirmed) {
+                        say(uncertain);
+                      } else {
+                        set(
+                          (current) =>
+                            current && {
+                              ...current,
+                              cards: current.cards.map((item) =>
+                                item.Target === c.Target && item.Remote === 1
+                                  ? { ...item, Remote: 0, State: "removed" as const }
+                                  : item,
+                              ),
+                            },
+                        );
+                        say(L("Annulation confirmée", "Cancellation confirmed"));
+                      }
                     } catch (error) {
                       const refused =
                         error &&
@@ -474,8 +486,8 @@ export function ScannerGuide({ plex = false }: { plex?: boolean }) {
       ]
     : [
         L(
-          "Dans Remix, activez l’import des demandes, choisissez Plex et enregistrez l’empreinte SHA-256 du jeton Plex du propriétaire de Seerr.",
-          "In Remix, enable request import, choose Plex and save the SHA-256 digest of the Seerr owner’s Plex token.",
+          "Dans Remix, activez l’import des demandes, choisissez Plex et enregistrez l’empreinte SHA-256 du jeton Plex du propriétaire de Seerr. Remix vérifie le jeton auprès de Plex.tv et conserve cette validation pendant une minute au maximum.",
+          "In Remix, enable request import, choose Plex and save the SHA-256 digest of the Seerr owner’s Plex token. Remix verifies the token with Plex.tv and caches validation for up to one minute.",
         ),
         L(
           "Configurez le serveur Plex dans Seerr ou SeerrNG avec l’hôte et le port principal de Remix. Laissez le chemin de base vide.",

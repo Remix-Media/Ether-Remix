@@ -442,7 +442,7 @@ func (s *Service) ServeScanner(w http.ResponseWriter, r *http.Request) bool {
 	}
 	token := r.Header.Get("X-Plex-Token")
 	sum := sha256.Sum256([]byte(token))
-	if token == "" || subtle.ConstantTimeCompare(digest, sum[:]) != 1 {
+	if token == "" || subtle.ConstantTimeCompare(digest, sum[:]) != 1 || !s.plexValid(r.Context(), token, sum) {
 		http.NotFound(w, r)
 		return true
 	}
@@ -501,6 +501,25 @@ func (s *Service) ServeScanner(w http.ResponseWriter, r *http.Request) bool {
 		reply(w, 200, object{"MediaContainer": out})
 	}
 	return true
+}
+
+// Serialize refreshes across scanner pages and retain only the paired digest.
+func (s *Service) plexValid(ctx context.Context, token string, sum [32]byte) bool {
+	s.plexLock.Lock()
+	defer s.plexLock.Unlock()
+	if s.plexDigest == sum && time.Now().Before(s.plexExpiry) {
+		return s.plexAllowed
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	s.plexDigest = sum
+	s.plexAllowed = s.verifyPlex != nil && s.verifyPlex(ctx, token) && ctx.Err() == nil
+	ttl := time.Minute
+	if !s.plexAllowed {
+		ttl = 5 * time.Second
+	}
+	s.plexExpiry = time.Now().Add(ttl)
+	return s.plexAllowed
 }
 
 func (s *Service) scanReport(ctx context.Context) object {

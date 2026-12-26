@@ -147,6 +147,24 @@ it("invite à vérifier Seerr si la relecture échoue après création", async (
   expect(call).toHaveBeenCalledTimes(2);
 });
 
+it("retire le bouton dès la confirmation de Seerr", async () => {
+  const call = vi
+    .fn()
+    .mockResolvedValueOnce({ cards: [{ ...movie, Remote: 1, Target: "request" }], cancel: true })
+    .mockResolvedValueOnce(true);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  try {
+    render(<MyRequests call={call} />);
+    fireEvent.click(await screen.findByText(/Mes demandes/));
+    fireEvent.click(screen.getByText("Annuler ma demande"));
+    await screen.findByText(/Annulation confirmée/);
+    expect(screen.queryByText("Annuler ma demande")).toBeNull();
+    expect(call).toHaveBeenCalledTimes(2);
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
 it("signale une annulation incertaine sans la répéter", async () => {
   const call = vi
     .fn()
