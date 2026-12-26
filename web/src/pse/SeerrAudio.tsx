@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Button } from "@braedonsaunders/appkit-ui";
 import { apiFetch } from "../lib/api";
 import { getLocale } from "../i18n";
@@ -211,6 +211,52 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
   );
 }
 
+function Destination({ name, label }: { name: string; label: string }) {
+  const ref = useRef<HTMLElement>(null);
+  const [message, set] = useState("");
+  const path = "/api/integrations/seerr/dispatch/" + name.toLowerCase();
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(path);
+      set(L("Copié", "Copied"));
+    } catch {
+      const text = ref.current;
+      if (text) {
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(range);
+        set(L("Copiez le texte sélectionné", "Copy the selected text"));
+      }
+    }
+  }
+  return (
+    <div className="space-y-1 rounded-md border border-border p-2">
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <b>
+          {name} · {label}
+        </b>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-label={L("Copier le chemin de ", "Copy path for ") + name}
+          onClick={() => void copy()}
+        >
+          {L("Copier", "Copy")}
+        </Button>
+      </div>
+      <code className="break-all text-xs" ref={ref}>
+        {path}
+      </code>
+      {message && (
+        <p role="status" className="text-xs">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function SeerrAudio({ enabled }: { enabled: boolean }) {
   const [rows, set] = useState<Entry[]>([]);
   const [failed, fail] = useState(false);
@@ -249,16 +295,11 @@ export function SeerrAudio({ enabled }: { enabled: boolean }) {
             "Remix emulates both services. Enable request imports and save a separate audio key using bok_ followed by 49 random letters or digits. In SeerrNG use the Remix host, main port, audio key and matching base path.",
           )}
         </p>
-        <p>
-          <b>DroppedNeedle · {L("albums", "albums")}</b>
-          <br />
-          <code className="break-all">/api/integrations/seerr/dispatch/droppedneedle</code>
-        </p>
-        <p>
-          <b>BookOrbit · {L("ebooks et livres audio", "ebooks and audiobooks")}</b>
-          <br />
-          <code className="break-all">/api/integrations/seerr/dispatch/bookorbit</code>
-        </p>
+        <Destination name="DroppedNeedle" label="albums" />
+        <Destination
+          name="BookOrbit"
+          label={L("ebooks et livres audio", "ebooks and audiobooks")}
+        />
         <p>
           {L(
             "Laissez le nom de compte BookOrbit vide. Sélectionnez les formats voulus, testez chaque service et définissez-le par défaut. BookOrbit ne prend pas en charge les restrictions de langue de SeerrNG. Après approbation dans SeerrNG, confirmez ici chaque édition ou destinataire. Les demandes vidéo et SeerrCatalog restent indépendants.",

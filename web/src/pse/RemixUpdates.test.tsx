@@ -152,3 +152,12 @@ it("treats a legacy newest-note marker as acknowledging its entire previous hist
   render(<RemixUpdates version="0.9.0-mock" />);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+it("shows the SeerrNG audio guide after the original video notice was read", async () => {
+  localStorage.setItem(readKey, JSON.stringify({ version, ids: ["2026-12-23-seerr-native"] }));
+  render(<RemixUpdates version={newerVersion} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("DroppedNeedle");
+  expect(dialog).toHaveTextContent("BookOrbit");
+  expect(dialog).toHaveTextContent("Piper");
+});
