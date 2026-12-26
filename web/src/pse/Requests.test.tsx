@@ -275,3 +275,44 @@ it("précise le rôle de Piper avant de confirmer l’EPUB", async () => {
   expect(screen.getByText("Demander et convertir")).toBeTruthy();
   expect(apiFetch).toHaveBeenCalledTimes(3);
 });
+
+it("ajoute le demandeur de l’album uniquement sur choix explicite", async () => {
+  const entry = {
+    ID: 26,
+    Source: "mbid/",
+    Title: "Venelle",
+    State: "review",
+    Kind: "music",
+    Creator: "Test",
+  };
+  apiFetch
+    .mockReset()
+    .mockResolvedValueOnce({ jobs: [], audio: true })
+    .mockResolvedValueOnce([entry])
+    .mockResolvedValueOnce({
+      choices: [{ Label: "Venelle", Token: "selection" }],
+      viewers: [{ ID: 5, Name: "Salon" }],
+      requester: "Mika #7",
+    })
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce([{ ...entry, State: "playlist" }]);
+  render(<RequestAdmin />);
+  fireEvent.click(await screen.findByText("Rechercher les éditions"));
+  const label = await screen.findByRole("checkbox", { name: /Mika #7/ });
+  expect(label).not.toBeChecked();
+  fireEvent.click(label);
+  fireEvent.click(screen.getByLabelText("Destinataire"));
+  fireEvent.click(screen.getByRole("option", { name: "Salon" }));
+  fireEvent.click(screen.getByRole("button", { name: "Créer la playlist" }));
+  await screen.findByText("Playlist personnelle créée");
+  expect(apiFetch).toHaveBeenCalledWith("/pse/requests/audio", {
+    method: "POST",
+    body: JSON.stringify({
+      action: "confirm",
+      id: 26,
+      token: "selection",
+      viewer: 5,
+      labelRequester: true,
+    }),
+  });
+});

@@ -9,6 +9,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/libraryfilter"
 	"github.com/braedonsaunders/ether/internal/pse/alko"
+	"github.com/braedonsaunders/ether/internal/pse/requests"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -19,6 +20,7 @@ func init() {
 // VisibilityPolicy is local to a Remix library. It never changes catalogue metadata,
 // the source collections, another library, or the viewer's parental controls.
 type VisibilityPolicy struct {
+	Requester    *requests.Requester     `json:"requester,omitempty"`
 	Availability string                  `json:"availability,omitempty"`
 	Rules        []core.LibraryExclusion `json:"rules"`
 	Default      string                  `json:"default"`
@@ -37,6 +39,9 @@ func compileVisibility(p *VisibilityPolicy) (*libraryfilter.Filter, error) {
 	if p == nil {
 		return libraryfilter.CompilePolicy(nil, "show")
 	}
+	if r := p.Requester; r != nil && (r.ID < 1 || len(r.Server) != 64) {
+		return nil, fmt.Errorf("demandeur Seerr invalide")
+	}
 	if p.Availability != "" && p.Availability != "alko" {
 		return nil, fmt.Errorf("disponibilité inconnue")
 	}
@@ -54,6 +59,12 @@ func (s *Service) filterKeys(ctx context.Context, keys []core.RatingKey, p *Visi
 	f, err := compileVisibility(p)
 	if err != nil {
 		return nil, err
+	}
+	if p != nil && p.Requester != nil && len(keys) > 0 {
+		keys, err = p.Requester.Filter(ctx, s.db, keys)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if (f.Passive() && (p == nil || p.Availability == "")) || len(keys) == 0 {
 		return keys, nil
@@ -119,7 +130,7 @@ func (s *Service) visibilityPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Preview must never attach/create sources or write a draft library.
-	if !validContentMode(l.ContentMode) || len(l.Collections) > 60 || (l.Type != TypeMovie && l.Type != TypeShow && l.Type != TypeMixed) {
+	if !validContentMode(l.ContentMode) || len(l.Collections) > maxLibraryCollections || (l.Type != TypeMovie && l.Type != TypeShow && l.Type != TypeMixed) {
 		apiJSON(w, http.StatusBadRequest, map[string]string{"error": "bibliothèque invalide"})
 		return
 	}

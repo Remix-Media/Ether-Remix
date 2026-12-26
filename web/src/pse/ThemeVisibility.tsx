@@ -7,7 +7,10 @@ import { fieldMeta, type FieldMeta, isRuleComplete } from "../lib/rules";
 import { RuleRow } from "../pages/collections/RuleRow";
 import type { VisibilityRule } from "../pages/libraries/browser/LibraryVisibility";
 
+import { RequesterSelect, type Requester } from "./RequesterSelect";
+
 export interface ThemeVisibilityPolicy {
+  requester?: Requester;
   availability?: "" | "alko";
   rules: VisibilityRule[];
   default: string;
@@ -89,6 +92,10 @@ export function ThemeVisibility({
             "These rules filter only this library and its rows. The first matching rule applies. Source collections, other libraries and parental controls are preserved.",
           )}
         </p>
+        <RequesterSelect
+          value={p.requester}
+          onChange={(requester) => onChange({ ...p, requester })}
+        />
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"

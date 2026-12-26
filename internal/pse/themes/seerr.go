@@ -2,6 +2,7 @@ package themes
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 
@@ -142,26 +143,58 @@ func (s *Service) syncRequests(ctx context.Context, ed Editor, vf, fallback []co
 		}
 	}
 	if mainName == NativeName && len(main) > 0 {
+		found := false
 		for _, l := range s.Libraries() {
-			if !slices.ContainsFunc(main, func(id string) bool { return slices.Contains(l.Collections, id) }) || !strings.EqualFold(l.Name, RequestsLibrary) {
+			if !slices.ContainsFunc(main, func(id string) bool { return slices.Contains(l.Collections, id) }) {
 				continue
 			}
-			old := len(l.Collections)
-			for _, id := range main {
-				if !slices.Contains(l.Collections, id) {
-					l.Collections = append(l.Collections, id)
-				}
+			// A second media type can appear months after the first. Keep
+			// mixed requester libraries in sync without changing single-type
+			// libraries or unrelated custom collections.
+			if strings.EqualFold(l.Name, RequestsLibrary) {
+				found = true
+			} else if l.Type != TypeMixed || l.Visibility == nil || l.Visibility.Requester == nil || l.ContentMode != ContentCollections {
+				continue
 			}
-			if len(l.Collections) == old {
-				return nil
+			if err := s.appendNative(ctx, l, main); err != nil {
+				return err
 			}
-			_, err = s.Update(ctx, l)
-			return err
+		}
+		if found {
+			return nil
 		}
 		_, err = s.Create(ctx, Library{Name: RequestsLibrary, Type: TypeMixed, Collections: main, AllLanguages: true})
 		return err
 	}
 	return nil
+}
+
+// appendNative only extends the same collection list. A concurrent console
+// edit wins, and a full library does not block the rest of the sync.
+func (s *Service) appendNative(ctx context.Context, l Library, main []string) error {
+	next := slices.Clone(l.Collections)
+	for _, id := range main {
+		if !slices.Contains(next, id) {
+			next = append(next, id)
+		}
+	}
+	if len(next) == len(l.Collections) || len(next) > maxLibraryCollections {
+		return nil
+	}
+	before, _ := json.Marshal(l.Collections)
+	after, _ := json.Marshal(next)
+	res, err := s.db.ExecContext(ctx, `UPDATE pse_theme_libraries SET collections=?
+		WHERE id=? AND name=? AND type=? AND content_mode=? AND collections=?
+		AND (? OR visibility_json=?)`, string(after), l.ID, l.Name, l.Type, l.ContentMode, string(before),
+		strings.EqualFold(l.Name, RequestsLibrary), visibilityJSON(l.Visibility))
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return err
+	}
+	return s.Reload(ctx)
 }
 
 // seerrSet crée ou met à jour une collection et renvoie son identifiant ;

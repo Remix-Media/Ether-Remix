@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-26-assistant-accueil",
+    id: "2026-12-26-requester-libraries",
     version: "current",
+    date: "2026-12-26",
+    title: ["Une bibliothèque par demandeur Seerr", "A library for each Seerr requester"],
+    items: [
+      [
+        "Dans Contenus visibles, chargez les demandeurs Seerr ou SeerrNG. Choisissez un compte par bibliothèque pour séparer les films, séries et anime sur un même profil Remix.",
+        "Under Visible content, load Seerr or SeerrNG requesters. Choose one account per library to separate movies, shows and anime on a shared Remix profile.",
+      ],
+      [
+        "Lors de la création d’une playlist, vous pouvez ajouter le nom du demandeur de l’album.",
+        "When creating a playlist, you can include the album requester’s name.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-26-assistant-accueil",
+    version: "0.2.37-remix.267.1",
     date: "2026-12-26",
     title: [
       "Essayez l’assistant en bêta sur l’accueil Remix",

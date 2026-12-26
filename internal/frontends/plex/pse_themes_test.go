@@ -336,3 +336,28 @@ func TestPSEThemeCollectionsTabIsPagedToo(t *testing.T) {
 		t.Fatal("la bibliothèque ordinaire ne liste plus ses collections")
 	}
 }
+
+type pseRequesterThemes struct{ pseKeyedThemes }
+
+func (pseRequesterThemes) Themes() []frontend.PSETheme {
+	parts := pseKeyedThemes{}.Themes()
+	parts[0].HideSourceCollections = true
+	parts[0].Rows[0].Key = core.CollectionKey(8091)
+	return parts
+}
+
+func TestPSEThemeRequesterHasNoGlobalCollectionLinks(t *testing.T) {
+	frontend.SetPSEThemes(pseRequesterThemes{})
+	t.Cleanup(func() { frontend.SetPSEThemes(nil) })
+	f := newFixture()
+	defer f.srv.Close()
+	for _, suffix := range []string{"", "?sort=titleSort&X-Plex-Container-Size=10"} {
+		mc := decodeJSON(t, f.get(t, "/library/sections/5101/collections"+suffix, jsonAccept...))
+		if mc["size"] != float64(0) {
+			t.Fatal(mc)
+		}
+	}
+	if !strings.Contains(f.get(t, "/library/sections/1/collections", jsonAccept...).Body.String(), "Alien Collection") {
+		t.Fatal("ordinary library lost collections")
+	}
+}

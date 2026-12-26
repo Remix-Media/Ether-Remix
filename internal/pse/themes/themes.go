@@ -109,6 +109,8 @@ type Collections interface {
 	PSEKeys(ctx context.Context, id string, user *core.User) []core.RatingKey
 }
 
+const maxLibraryCollections = 60
+
 // Service garde les bibliothèques en mémoire et sert le serveur Plex.
 type Service struct {
 	sourceChoices func(context.Context) ([]SourceChoice, error)
@@ -285,6 +287,8 @@ func (s *Service) theme(l Library, section int, title string, typ core.MediaType
 	}
 	if l.Visibility != nil {
 		policy := cloneVisibility(l.Visibility)
+		th.HideSourceCollections = policy.Requester != nil
+		th.DynamicGrants = policy.Requester != nil
 		th.FilterKeys = func(ctx context.Context, keys []core.RatingKey) []core.RatingKey {
 			out, err := s.filterKeys(ctx, keys, policy)
 			if err != nil {
@@ -415,7 +419,7 @@ func (s *Service) clean(ctx context.Context, l Library) (Library, error) {
 	if len(cols) == 0 && l.ContentMode != ContentAlko {
 		return l, invalid("choisissez au moins une collection")
 	}
-	if len(cols) > 60 {
+	if len(cols) > maxLibraryCollections {
 		return l, invalid("60 collections au plus par bibliothèque")
 	}
 	if s.cols != nil {

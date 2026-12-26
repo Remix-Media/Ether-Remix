@@ -53,6 +53,19 @@ type command struct {
 func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 	c := Load()
 	ctx := r.Context()
+	if r.Method == "GET" && r.URL.Query().Has("requesters") {
+		if !c.Enabled {
+			reply(w, 409, nil)
+			return
+		}
+		users, err := (Client{Config: c, HTTP: s.http}).requesters(ctx)
+		if err != nil || c != Load() {
+			reply(w, 502, nil)
+			return
+		}
+		reply(w, 200, users)
+		return
+	}
 	if r.Method == "GET" && r.URL.Query().Has("capabilities") {
 		reply(w, 200, map[string]bool{"enabled": c.Enabled || c.Create})
 		return

@@ -22,6 +22,7 @@ import (
 // Only the owner can select an edition, a personal playlist destination or a
 // local voice. No incoming SeerrNG credential can perform those operations.
 type audioChoice struct {
+	Requester               string
 	Album                   int64
 	Ticket, Revision, Voice string
 	Expires                 int64
@@ -74,8 +75,9 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 		return
 	}
 	var cmd struct {
-		Action, Token string
-		ID, Viewer    int64
+		Action, Token  string
+		LabelRequester bool
+		ID, Viewer     int64
 	}
 	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&cmd) != nil || cmd.ID <= 0 {
 		http.Error(w, "requête invalide", 400)
@@ -101,6 +103,7 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 		type choice struct{ Label, Token string }
 		options := []choice{}
 		var viewers []music.Viewer
+		var requester string
 		add := func(label string, v audioChoice) error {
 			v.Expires = time.Now().Add(10 * time.Minute).Unix()
 			raw, _ := json.Marshal(v)
@@ -123,9 +126,12 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 				fail()
 				return
 			}
+			lookup, stop := context.WithTimeout(ctx, 5*time.Second)
+			requester = s.AlbumRequester(lookup, c, item)
+			stop()
 			for _, al := range list {
 				if al.ID > 0 && audioName(al.Title, item.Title) && audioName(al.Artist.Name, item.Creator) {
-					if add(fmt.Sprintf("%s · %s · #%d", al.Title, al.ReleaseDate, al.ID), audioChoice{Album: al.ID}) != nil {
+					if add(fmt.Sprintf("%s · %s · #%d", al.Title, al.ReleaseDate, al.ID), audioChoice{Album: al.ID, Requester: requester}) != nil {
 						fail()
 						return
 					}
@@ -153,7 +159,7 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 				return
 			}
 		}
-		send(map[string]any{"choices": options, "viewers": viewers})
+		send(map[string]any{"choices": options, "viewers": viewers, "requester": requester})
 		return
 	}
 	if cmd.Action == "dismiss" {
@@ -194,7 +200,7 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 				known = true
 			}
 		}
-		if err != nil || !known || opt.Album <= 0 {
+		if err != nil || !known || opt.Album <= 0 || (cmd.LabelRequester && (opt.Requester == "" || s.AlbumRequester(ctx, c, item) != opt.Requester)) {
 			fail()
 			return
 		}
@@ -214,7 +220,11 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 			fail()
 			return
 		}
-		p, err := sync.Store.CreatePersonal(ctx, cmd.Viewer, "SeerrNG · "+item.Creator+" - "+item.Title, tracks)
+		prefix := "SeerrNG · "
+		if cmd.LabelRequester {
+			prefix += opt.Requester + " · "
+		}
+		p, err := sync.Store.CreatePersonal(ctx, cmd.Viewer, prefix+item.Creator+" - "+item.Title, tracks)
 		if err != nil {
 			fail()
 			return
