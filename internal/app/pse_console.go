@@ -378,6 +378,10 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 	}
 	m["libnup"] = a.libnupHandler()
 	m["pse"] = route.Opaque(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/requests/audio" && rt.requests != nil {
+			a.seerrAudioAdmin(w, r, rt.requests)
+			return
+		}
 		if r.URL.Path == "/requests" && rt.requests != nil {
 			rt.requests.Admin(w, r)
 			return

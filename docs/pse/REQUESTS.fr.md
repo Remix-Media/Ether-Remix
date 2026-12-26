@@ -85,7 +85,27 @@ Le contrôle périodique suffit. Pour le déclencher plus tôt, envoyer un POST 
 
 SeerrNG peut classer une demande en échec si aucun service ne reçoit son envoi. Pour conserver ce circuit, définir une clé dédiée DISPATCH puis déclarer le serveur Remix dans les réglages Radarr et Sonarr. Utiliser respectivement les chemins de base /api/integrations/seerr/dispatch/radarr et /api/integrations/seerr/dispatch/sonarr, la même clé dédiée pour les deux, le profil Remix et la racine virtuelle /requests. Le client ajoute /api/v3. Seerr envoie la clé dans le paramètre apikey et SeerrNG dans l’en-tête X-Api-Key. Utilisez HTTPS et masquez les paramètres dans les journaux du proxy. Le suivi reste lié à l’URL du serveur lorsque la clé API ou les seuils changent. Commencer par une instance de test, sans remplacer de serveur existant. Ce récepteur limité enregistre le suivi standard et les saisons. Il ne simule ni fichiers ni scan Jellyfin. Sonarr suppose une correspondance TVDB. Pour retraiter un ancien échec, vérifier sa cause avant d'activer ADOPT.
 
-Si vous remplacez le serveur, renouvelez les clés API, DISPATCH et HOOK configurées et effacez les associations de comptes lors de l’enregistrement de la nouvelle adresse. Vérifiez les comptes sur le nouveau serveur avant de restaurer les associations, même si les identifiants sont identiques. Pour SeerrNG, obtenez une nouvelle clé personnelle sur le serveur de destination pour chaque compte et remplacez le champ Key avant de restaurer les associations. Une clé DISPATCH déjà utilisée est liée à une seule adresse de serveur, même après redémarrage. Cette règle vaut aussi pour les variables d’environnement.
+Si vous remplacez le serveur, renouvelez les clés API, AUDIO_KEY, DISPATCH et HOOK configurées et effacez les associations de comptes lors de l’enregistrement de la nouvelle adresse. Vérifiez les comptes sur le nouveau serveur avant de restaurer les associations, même si les identifiants sont identiques. Pour SeerrNG, obtenez une nouvelle clé personnelle sur le serveur de destination pour chaque compte et remplacez le champ Key avant de restaurer les associations. Une clé DISPATCH déjà utilisée est liée à une seule adresse de serveur, même après redémarrage. Cette règle vaut aussi pour les variables d’environnement.
+
+## Albums et livres dans SeerrNG
+
+SeerrNG peut envoyer les demandes approuvées directement à Remix. Seerr classique conserve le parcours films et séries. Aucune installation de DroppedNeedle ou de BookOrbit n’est nécessaire. Remix émule les fonctions de réception de ces deux services. Les demandes audio restent dans une file privée, indépendante de la bibliothèque vidéo Demandes, de Plex, de Jellyfin et de SeerrCatalog.
+
+1. Dans **Sources > Gestion des demandes**, activez l’import et renseignez le serveur et sa clé API. Enregistrez une clé distincte dans **SeerrNG : clé dédiée aux albums et aux livres**. Utilisez `bok_` suivi de 49 lettres ou chiffres aléatoires. Par exemple, la commande `python3 -c 'import secrets, string; print("bok_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(49)))'` génère une clé à garder privée.
+2. Dans les services de SeerrNG, ajoutez les destinations souhaitées. Utilisez l’hôte et le port principal de Remix, sans `/ether`, la clé audio et les chemins de base ci-dessous. Laissez le compte BookOrbit vide pour utiliser la clé. Testez et enregistrez chaque destination, puis sélectionnez-la par défaut pour les formats voulus. Conservez vos réglages Radarr et Sonarr.
+
+| Demande SeerrNG | Destination | Chemin de base |
+| --- | --- | --- |
+| Album | DroppedNeedle | `/api/integrations/seerr/dispatch/droppedneedle` |
+| Ebook, livre audio ou les deux | BookOrbit | `/api/integrations/seerr/dispatch/bookorbit` |
+
+3. Après l’approbation dans SeerrNG, ouvrez **Albums et livres · SeerrNG** dans Remix et actualisez la file. Seuls les nouveaux envois à ces destinations arrivent ici. La réception ne déclenche aucun achat ni téléchargement. Le propriétaire confirme chaque action. Une demande des deux formats crée deux entrées indépendantes.
+
+- **Album**. Recherchez les éditions, choisissez un profil Remix puis créez une playlist personnelle à partir du catalogue Deezer. L’artiste et le titre doivent correspondre. La lecture dépend des sources musicales configurées. Les pistes isolées et le téléchargement d’albums ne sont pas pris en charge.
+- **Livre audio**. Configurez [ReadMeABook ou Shelfmark](AUDIOBOOKS.fr.md) et autorisez les téléchargements. Choisissez une édition française et vérifiez le narrateur. Retrouvez le suivi dans Livres audio.
+- **Ebook à convertir**. Configurez [EbookRequest et Piper local](AUDIOBOOKS.fr.md), autorisez les téléchargements, vérifiez la voix puis cliquez sur **Demander et convertir**. EbookRequest utilise le titre et l’auteur, sans garantie d’ISBN. Remix reprend aussi une demande EPUB identique déjà présente. Tant qu’un EPUB est attendu, Remix vérifie les livres terminés à l’intervalle de synchronisation et lance au plus une conversion par passage. Après redémarrage, la même connexion et la même voix sont requises. Vous pouvez arrêter l’attente dans Remix sans annuler la demande externe. Suivez la conversion et exportez le M4B dans Livres audio. Aucun texte n’est envoyé à un moteur vocal distant.
+
+SeerrNG peut refuser l’envoi à BookOrbit si une restriction de langue est active. Un titre sans auteur ou artiste identifiable ne peut pas être traité. Vérifiez la source si aucune édition exacte ne correspond. En cas d’envoi incertain, consultez le service cible avant toute intervention. Remix ne renouvelle pas automatiquement cet envoi. Une playlist ou une conversion lancée ne prouve pas qu’un fichier est disponible dans SeerrNG. Pour suspendre les destinations et le suivi des EPUB, effacez la clé audio dans Remix. Les opérations déjà transmises continuent dans leurs services respectifs.
 
 ## Portail facultatif
 
@@ -118,6 +138,7 @@ Toutes les variables commencent par PSE_REQUESTS_. Les interrupteurs sont désac
 | APPROVED, ADOPT, KEEP | Limiter aux demandes actives, inclure les échecs, conserver les absentes. Après synchronisation, une demande en attente retirée de Seerr reste visible sans bouton d’annulation uniquement si KEEP est activé et APPROVED désactivé. Par défaut, le portail la masque |
 | PUBLISH, VOST, NOTIFY | Écrire les statuts, accepter la VOSTFR, notifier via title.available |
 | NG, LINKS, CREATE | Exiger la clé personnelle, associer les comptes, autoriser la création |
+| AUDIO_KEY | Clé dédiée à DroppedNeedle et BookOrbit. Vide par défaut |
 | HOOK, DISPATCH | Secrets distincts d'au moins 32 caractères, différents de la clé API |
 
 ## Migration et retour arrière

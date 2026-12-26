@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-23-seerr-native",
+    id: "2026-12-26-seerrng-audio",
     version: "current",
+    date: "2026-12-26",
+    title: ["Albums et livres avec SeerrNG", "Albums and books with SeerrNG"],
+    items: [
+      [
+        "SeerrNG peut envoyer vos albums et livres à Remix. Dans Sources > Gestion des demandes, ouvrez le guide des destinations audio. Remix émule DroppedNeedle et BookOrbit. Vous n’avez rien à installer pour recevoir les demandes.",
+        "SeerrNG can send albums and books to Remix. Open the audio destinations guide in Sources > Request management. Remix emulates DroppedNeedle and BookOrbit, so no additional software is needed to receive requests.",
+      ],
+      [
+        "Choisissez le profil qui recevra la playlist ou confirmez une édition audio française. Pour un ebook, vérifiez la voix et cliquez sur Demander et convertir. Piper local démarre à la réception de l’EPUB dans EbookRequest.",
+        "Choose a playlist recipient or confirm a French audiobook edition. For ebooks, check the voice and choose Request and convert. Local Piper starts when EbookRequest delivers the EPUB.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-23-seerr-native",
+    version: "0.2.37-remix.265.1",
     date: "2026-12-26",
     title: ["Seerr et SeerrNG avec ou sans Plex", "Seerr and SeerrNG with or without Plex"],
     items: [

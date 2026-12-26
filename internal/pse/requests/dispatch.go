@@ -69,6 +69,10 @@ func (s *Service) Dispatch(cat Catalog) http.Handler {
 	slots := make(chan struct{}, 2)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := Load()
+		if strings.HasPrefix(r.URL.Path, DispatchPath+"droppedneedle/") || strings.HasPrefix(r.URL.Path, DispatchPath+"bookorbit/") {
+			s.audioDispatch(w, r, c, slots)
+			return
+		}
 		key := pseenv.Get("PSE_REQUESTS_DISPATCH")
 		// Seerr uses a query parameter and SeerrNG can use a header.
 		headers, params := r.Header.Values("X-Api-Key"), r.URL.Query()["apikey"]

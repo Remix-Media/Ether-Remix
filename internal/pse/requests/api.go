@@ -72,7 +72,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 		for _, j := range jobs {
 			entries = append(entries, entry{j, c.target(0, Link{}, j.Request), c.Enabled && j.active(c) && !j.Migrated})
 		}
-		reply(w, 200, map[string]any{"feed": s.scanReport(ctx), "jobs": entries, "running": s.running.Load(), "last": s.last.Load(), "error": s.failed.Load(), "blocked": seerrcatalog.Load().Enabled})
+		reply(w, 200, map[string]any{"audio": c.AudioEnabled(), "feed": s.scanReport(ctx), "jobs": entries, "running": s.running.Load(), "last": s.last.Load(), "error": s.failed.Load(), "blocked": seerrcatalog.Load().Enabled})
 		return
 	}
 	var cmd command

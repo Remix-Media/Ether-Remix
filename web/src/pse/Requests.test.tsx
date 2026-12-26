@@ -204,11 +204,9 @@ it.each([
 });
 
 it("affiche les épisodes sélectionnés dans SeerrNG", async () => {
-  const call = vi
-    .fn()
-    .mockResolvedValue({
-      cards: [{ ...movie, Type: "tv", Seasons: [1, 2], Episodes: { 1: [2, 4], 2: null } }],
-    });
+  const call = vi.fn().mockResolvedValue({
+    cards: [{ ...movie, Type: "tv", Seasons: [1, 2], Episodes: { 1: [2, 4], 2: null } }],
+  });
   render(<MyRequests call={call} />);
   fireEvent.click(await screen.findByText(/Mes demandes/));
   expect(screen.getByText(/S1 E2, 4 · S2/)).toBeTruthy();
@@ -228,4 +226,52 @@ it("masque les actions administratives sur les demandes retirées", async () => 
   await screen.findByText(/Ancien film/);
   expect(screen.queryByText("Valider en VF")).toBeNull();
   expect(screen.queryByText("Relancer")).toBeNull();
+});
+
+it("attend le choix du profil avant de créer une playlist SeerrNG", async () => {
+  const entry = {
+    ID: 20,
+    Title: "Venelle",
+    Creator: "Améthyste",
+    Source: "mbid/",
+    State: "review",
+    Kind: "music",
+  };
+  apiFetch
+    .mockReset()
+    .mockResolvedValueOnce({ jobs: [], audio: true })
+    .mockResolvedValueOnce([entry])
+    .mockResolvedValueOnce({
+      choices: [{ Label: "Venelle 2026", Token: "selection" }],
+      viewers: [{ ID: 5, Name: "Profil test" }],
+    })
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce([{ ...entry, State: "playlist" }]);
+  render(<RequestAdmin />);
+  fireEvent.click(await screen.findByText("Rechercher les éditions"));
+  const button = await screen.findByRole("button", { name: "Créer la playlist" });
+  expect(button).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("Destinataire"));
+  fireEvent.click(screen.getByRole("option", { name: "Profil test" }));
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  expect(await screen.findByText("Playlist personnelle créée")).toBeTruthy();
+  expect(apiFetch).toHaveBeenCalledWith("/pse/requests/audio", {
+    method: "POST",
+    body: JSON.stringify({ action: "confirm", id: 20, token: "selection", viewer: 5 }),
+  });
+});
+it("précise le rôle de Piper avant de confirmer l’EPUB", async () => {
+  apiFetch
+    .mockReset()
+    .mockResolvedValueOnce({ jobs: [], audio: true })
+    .mockResolvedValueOnce([
+      { ID: 21, Title: "Essai", Creator: "Lou", Source: "//", State: "review", Kind: "ebook" },
+    ])
+    .mockResolvedValueOnce({ choices: [{ Label: "Piper · voix", Token: "revision" }] });
+  render(<RequestAdmin />);
+  fireEvent.click(await screen.findByText("Vérifier la voix"));
+  expect(await screen.findByText(/Piper le convertira automatiquement/)).toBeTruthy();
+  expect(screen.getByText("Demander et convertir")).toBeTruthy();
+  expect(apiFetch).toHaveBeenCalledTimes(3);
 });
