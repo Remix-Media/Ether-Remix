@@ -43,6 +43,10 @@ export const REMIX_UPDATES = [
         "Remix réévalue l’index par lots après un changement de sources et conserve la VOSTFR en cache en attendant la VF. SeerrNG peut limiter la demande à certains épisodes. Pour chercher les titres manquants, activez les recherches automatiques et choisissez les sources d’indexation. La bibliothèque Demandes réunit les résultats avec ceux de SeerrCatalog. Votre configuration existante reste active.",
         "Remix rechecks the index in batches after source changes and keeps cached French-subtitled results while looking for French audio. SeerrNG can request individual episodes. To find missing titles, enable automatic searches and select indexing sources. The Demandes library combines results with SeerrCatalog. Your existing setup stays active.",
       ],
+      [
+        "SeerrNG peut envoyer des albums et des livres directement à Remix. Dans Sources > Gestion des demandes, ouvrez le guide des destinations audio. Après confirmation, créez une playlist personnelle, demandez une édition audio française ou faites convertir un EPUB par Piper local.",
+        "SeerrNG can send albums and books directly to Remix. Open the audio destinations guide in Sources > Request management. Confirm a personal playlist, request a French audiobook or have local Piper convert an EPUB.",
+      ],
     ],
   },
   {

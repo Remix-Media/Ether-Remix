@@ -205,6 +205,7 @@ var tierUntouchedTables = []string{
 	"pse_scan_sizes",                 // Scanner pagination counters.
 	"pse_scan_titles",                // Derived scanner data, not viewer intent.
 	"pse_scan_cursor",                // Position in the release index.
+	"pse_request_audio",              // SeerrNG audio receipts do not contain catalog keys.
 	"pse_request_dispatch",           // Remote adapter receipts only. The mirror retains the catalog keys.
 	"pse_request_events",             // Audit entries contain request IDs only.
 	"pse_book_acquisition_requests",  // Remote request IDs, no film/series catalogue references.

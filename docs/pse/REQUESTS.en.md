@@ -85,7 +85,27 @@ Polling is sufficient. For faster updates, send POST /api/integrations/seerr/v1/
 
 SeerrNG can mark requests failed if dispatch has no receiver. Optionally set a dedicated DISPATCH key and configure the Remix host in Radarr and Sonarr settings with base paths /api/integrations/seerr/dispatch/radarr and /api/integrations/seerr/dispatch/sonarr respectively. Use the dedicated key, Remix profile and virtual root /requests. The client adds /api/v3. Seerr sends the key in the apikey parameter and SeerrNG uses the X-Api-Key header. Use HTTPS and redact query parameters in proxy logs. Monitoring stays linked to the server URL across API key and threshold changes. Test in isolation before changing any existing setup. The limited receiver records standard monitoring and seasons. It provides no files or Jellyfin scans. Sonarr needs a TVDB mapping. Review past failures before enabling ADOPT.
 
-When replacing the server, rotate the configured API, DISPATCH and HOOK keys and clear account mappings when saving the new URL. Verify the accounts on the new server before restoring the mappings, even if the IDs are identical. For SeerrNG, obtain a new personal key on the destination server for each account and replace its Key field before restoring the mappings. Once used, a DISPATCH key is bound to one server URL, even across restarts. This also applies to environment settings.
+When replacing the server, rotate the configured API, AUDIO_KEY, DISPATCH and HOOK keys and clear account mappings when saving the new URL. Verify the accounts on the new server before restoring the mappings, even if the IDs are identical. For SeerrNG, obtain a new personal key on the destination server for each account and replace its Key field before restoring the mappings. Once used, a DISPATCH key is bound to one server URL, even across restarts. This also applies to environment settings.
+
+## Albums and books in SeerrNG
+
+SeerrNG can send approved requests directly to Remix. Classic Seerr keeps its movie and TV workflow. Remix emulates the request endpoints of DroppedNeedle and BookOrbit, so neither service needs to be installed. The private audio queue is independent of the Demandes video library, Plex, Jellyfin and SeerrCatalog.
+
+1. In **Sources > Request management**, enable imports and enter the server address and API key. Save a separate key under **SeerrNG: dedicated album and book key**. Use `bok_` followed by 49 random letters or digits. You can generate a private key with `python3 -c 'import secrets, string; print("bok_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(49)))'`.
+2. Add the desired services in SeerrNG. Use the Remix host and main port without `/ether`, the audio key and the base paths below. Leave the BookOrbit username blank for key authentication. Test and save each destination, then set it as default for the desired formats. Keep your Radarr and Sonarr settings.
+
+| SeerrNG request | Destination | Base path |
+| --- | --- | --- |
+| Album | DroppedNeedle | `/api/integrations/seerr/dispatch/droppedneedle` |
+| Ebook, audiobook or both | BookOrbit | `/api/integrations/seerr/dispatch/bookorbit` |
+
+3. After approval in SeerrNG, open **Albums and books · SeerrNG** in Remix and refresh the queue. Only new submissions to these destinations appear here. Receiving a request triggers no purchase or download. The owner confirms each action. Requesting both formats creates two independent entries.
+
+- **Album**. Find editions, choose a Remix profile and create a personal playlist using the Deezer catalogue. Artist and title must match. Playback depends on your configured music sources. Individual tracks and album downloads are unsupported.
+- **Audiobook**. Configure [ReadMeABook or Shelfmark](AUDIOBOOKS.en.md) and enable downloads. Choose a French edition and check the narrator. Track the request in Audiobooks.
+- **Ebook conversion**. Configure [EbookRequest and local Piper](AUDIOBOOKS.en.md), enable downloads, check the voice and select **Request and convert**. EbookRequest uses title and author and cannot guarantee an ISBN. Remix reuses an existing matching EPUB request. While waiting, Remix checks completed books at the sync interval and starts at most one conversion per cycle. The original connection and voice are required after a restart. You can stop waiting in Remix while keeping the external request. Track conversion and export the M4B in Audiobooks. No text goes to a remote speech engine.
+
+SeerrNG may refuse BookOrbit dispatch when a language restriction is active. A title needs an identifiable author or artist. Check the source if no edition matches. For an uncertain submission, inspect the destination before taking action. Remix will not resend automatically. Creating a playlist or starting a conversion does not establish file availability in SeerrNG. Clear the audio key in Remix to suspend these endpoints and EPUB polling. Work already sent to other services continues there.
 
 ## Optional portal
 
@@ -118,6 +138,7 @@ Prefix all names with PSE_REQUESTS_. Toggles default to off.
 | APPROVED, ADOPT, KEEP | Active only, include failed, keep missing requests. After sync, removed pending requests remain visible without a cancel button only when KEEP is on and APPROVED is off. The portal hides them by default |
 | PUBLISH, VOST, NOTIFY | Write statuses, accept French subtitles, notify through title.available |
 | NG, LINKS, CREATE | Require personal key, map accounts, allow submissions |
+| AUDIO_KEY | Dedicated key for DroppedNeedle and BookOrbit. Empty by default |
 | HOOK, DISPATCH | Separate secrets of at least 32 characters, distinct from the server key |
 
 ## Migration and rollback

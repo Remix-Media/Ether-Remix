@@ -1,3 +1,4 @@
+import { SeerrAudio } from "./SeerrAudio";
 import { X } from "lucide-react";
 import { useRef, useEffect, useState } from "react";
 import { Button, Select } from "@braedonsaunders/appkit-ui";
@@ -70,6 +71,7 @@ type Job = { Editable: boolean; Target: string; Indexed?: boolean } & Pick<
     >;
   };
 type Report = {
+  audio?: boolean;
   feed?: {
     state: "building" | "ready" | "invalid" | "error";
     titles?: number;
@@ -749,6 +751,7 @@ export function RequestAdmin() {
           )}
         {button("rollback", L("Annuler la reprise", "Undo migration"))}
       </div>
+      {report && <SeerrAudio enabled={!!report.audio} />}
       {readError && <p role="alert">{readError}</p>}
       <p className="break-all" role="status">
         {message}

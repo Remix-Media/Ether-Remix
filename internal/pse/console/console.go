@@ -250,7 +250,7 @@ func (h *handler) put(w http.ResponseWriter, r *http.Request) {
 		if effective("PSE_REQUESTS_LINKS") != "" {
 			errs["PSE_REQUESTS_LINKS"] = "Effacez les associations avant de changer de serveur"
 		}
-		for _, k := range []string{"PSE_REQUESTS_KEY", "PSE_REQUESTS_DISPATCH", "PSE_REQUESTS_HOOK"} {
+		for _, k := range []string{"PSE_REQUESTS_KEY", "PSE_REQUESTS_DISPATCH", "PSE_REQUESTS_HOOK", "PSE_REQUESTS_AUDIO_KEY"} {
 			if effective(k) != "" && effective(k) == pseenv.Get(k) {
 				errs[k] = "Remplacez les identifiants pour le nouveau serveur"
 			}
@@ -268,12 +268,15 @@ func (h *handler) put(w http.ResponseWriter, r *http.Request) {
 			errs["PSE_REQUESTS_KEY"] = "Clé API requise"
 		}
 		used := map[string]bool{key: true}
-		for _, k := range []string{"PSE_REQUESTS_HOOK", "PSE_REQUESTS_DISPATCH"} {
+		for _, k := range []string{"PSE_REQUESTS_HOOK", "PSE_REQUESTS_DISPATCH", "PSE_REQUESTS_AUDIO_KEY"} {
 			v := effective(k)
 			if v != "" && (len(v) < 32 || used[v]) {
 				errs[k] = "Clé distincte requise (32 caractères minimum)"
 			}
 			used[v] = true
+		}
+		if v := effective("PSE_REQUESTS_AUDIO_KEY"); v != "" && !regexp.MustCompile("^bok_[a-zA-Z0-9]{49}$").MatchString(v) {
+			errs["PSE_REQUESTS_AUDIO_KEY"] = "Format requis : bok_ suivi de 49 lettres ou chiffres"
 		}
 		if raw := effective("PSE_REQUESTS_LINKS"); raw != "" {
 			var links map[string]struct {
