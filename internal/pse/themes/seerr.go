@@ -18,8 +18,12 @@ import (
 // quand on les ouvre, mais n'apparaît jamais dans Films, Séries ou l'accueil.
 
 const (
-	SeerrName       = "SeerrCatalog"
-	SeerrVostfrName = "SeerrCatalog · VOSTFR"
+	nativeDescription = "Demandes disponibles dans Remix ou SeerrCatalog."
+	RequestsLibrary   = "Demandes"
+	NativeName        = "Demandes · Seerr et SeerrCatalog"
+	NativeSubName     = "Demandes · Seerr et SeerrCatalog · VOSTFR"
+	SeerrName         = "SeerrCatalog"
+	SeerrVostfrName   = "SeerrCatalog · VOSTFR"
 	// maxSeerr suit la limite des collections de titres d'Ether.
 	maxSeerr = 5000
 )
@@ -27,6 +31,9 @@ const (
 func seerrSpec(specs []core.CollectionSpec, name, typ string) *core.CollectionSpec {
 	for i := range specs {
 		sp := &specs[i]
+		if (name == NativeName || name == NativeSubName) && sp.Description != nativeDescription {
+			continue
+		}
 		if sp.OwnerUserID == 0 && sp.MediaType == typ && strings.EqualFold(sp.Name, name) &&
 			len(sp.Sources) == 1 && sp.Sources[0].Kind == "titles" {
 			return sp
@@ -40,6 +47,9 @@ func seerrNewSpec(name, typ string, keys []string) core.CollectionSpec {
 	sp.Description = "Titres disponibles d'après SeerrCatalog, gérés par Ether-Remix."
 	if name == SeerrVostfrName {
 		sp.Description = "Titres que SeerrCatalog n'a trouvés qu'en VOSTFR (ou VO sous-titrée), gérés par Ether-Remix."
+	}
+	if name == NativeName || name == NativeSubName {
+		sp.Description = nativeDescription
 	}
 	sp.Sources = []core.CollectionSource{{Kind: "titles", Keys: keys}}
 	sp.Refresh = "hourly"
@@ -60,6 +70,24 @@ func seerrKeys(keys []core.RatingKey, kind core.KeyKind) []string {
 // trouvés dans la langue principale, fallback ceux trouvés seulement en
 // version de secours. Une collection vide est désactivée, pas supprimée.
 func (s *Service) SyncSeerr(ctx context.Context, ed Editor, vf, fallback []core.RatingKey) error {
+	return s.syncRequests(ctx, ed, vf, fallback, SeerrName, SeerrVostfrName)
+}
+func (s *Service) SyncNative(ctx context.Context, ed Editor, vf, fallback []core.RatingKey) error {
+	seen := map[core.RatingKey]bool{}
+	unique := func(keys []core.RatingKey) []core.RatingKey {
+		var out []core.RatingKey
+		for _, k := range keys {
+			if !seen[k] {
+				out = append(out, k)
+				seen[k] = true
+			}
+		}
+		return out
+	}
+	main := unique(vf)
+	return s.syncRequests(ctx, ed, main, unique(fallback), NativeName, NativeSubName)
+}
+func (s *Service) syncRequests(ctx context.Context, ed Editor, vf, fallback []core.RatingKey, mainName, subName string) error {
 	if ed == nil || s.cols == nil {
 		return nil
 	}
@@ -67,20 +95,33 @@ func (s *Service) SyncSeerr(ctx context.Context, ed Editor, vf, fallback []core.
 	if err != nil {
 		return err
 	}
+	if mainName == NativeName && len(vf)+len(fallback) == 0 {
+		// Disable only collections created by this connector, including after a restart.
+		for _, sp := range specs {
+			if sp.OwnerUserID == 0 && sp.Description == nativeDescription && (sp.Name == NativeName || sp.Name == NativeSubName) && !bool(sp.Disabled) {
+				sp.Disabled = true
+				if _, err := ed.UpdateSpec(ctx, sp.ID, sp); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
 	all := append(append([]core.RatingKey{}, fallback...), vf...)
-	var free, vostfr []string
+	var free, vostfr, main []string
 	for _, typ := range []struct {
 		name string
 		kind core.KeyKind
 	}{{TypeMovie, core.KindMovie}, {TypeShow, core.KindShow}} {
-		id, err := s.seerrSet(ctx, ed, specs, SeerrName, typ.name, seerrKeys(all, typ.kind))
+		id, err := s.seerrSet(ctx, ed, specs, mainName, typ.name, seerrKeys(all, typ.kind))
 		if err != nil {
 			return err
 		}
 		if id != "" {
 			free = append(free, id)
+			main = append(main, id)
 		}
-		id, err = s.seerrSet(ctx, ed, specs, SeerrVostfrName, typ.name, seerrKeys(fallback, typ.kind))
+		id, err = s.seerrSet(ctx, ed, specs, subName, typ.name, seerrKeys(fallback, typ.kind))
 		if err != nil {
 			return err
 		}
@@ -99,6 +140,26 @@ func (s *Service) SyncSeerr(ctx context.Context, ed Editor, vf, fallback []core.
 		if err := s.vostfrWire(ctx, id); err != nil {
 			return err
 		}
+	}
+	if mainName == NativeName && len(main) > 0 {
+		for _, l := range s.Libraries() {
+			if !slices.ContainsFunc(main, func(id string) bool { return slices.Contains(l.Collections, id) }) || !strings.EqualFold(l.Name, RequestsLibrary) {
+				continue
+			}
+			old := len(l.Collections)
+			for _, id := range main {
+				if !slices.Contains(l.Collections, id) {
+					l.Collections = append(l.Collections, id)
+				}
+			}
+			if len(l.Collections) == old {
+				return nil
+			}
+			_, err = s.Update(ctx, l)
+			return err
+		}
+		_, err = s.Create(ctx, Library{Name: RequestsLibrary, Type: TypeMixed, Collections: main, AllLanguages: true})
+		return err
 	}
 	return nil
 }

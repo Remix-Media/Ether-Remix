@@ -1,0 +1,135 @@
+# Connect Seerr or SeerrNG to Remix
+
+[Français](REQUESTS.fr.md) · [Existing SeerrCatalog integration](SEERRCATALOG.en.md)
+
+Remix checks the index for approved requests and searches its providers for missing items. Typing in Seerr's TMDB search box does not submit a request. The connector is optional and disabled by default.
+
+## Without a Plex account, using emulated Jellyfin
+
+Start here when setting up Seerr or SeerrNG without Plex. No additional Jellyfin server is required. You can prepare the index before you have a Seerr API key.
+
+1. In **Sources > Request management**, open the **Connection guide**. Under "Availability before requests", select "Emulated Jellyfin, no Plex account". Save a separate random password of at least 32 characters. Do not reuse any connector key.
+2. Refresh the monitor and wait for "Ready for Jellyfin scan". If you already use a media server, back up your settings and test separately before changing the existing setup.
+3. In the Seerr or SeerrNG setup wizard, select **Jellyfin** and use the values below. Use HTTPS to protect the password. The service account signs in during setup and can become the Seerr administrator. Keep its credentials private.
+4. Sync libraries, enable the **Index Remix** sections, run a full scan and keep recently added scans enabled. Search for a known indexed movie without submitting a request.
+5. To process requests as well, return to Remix and follow Setup with your Seerr API key. Import and status publishing are separate settings.
+
+| Seerr or SeerrNG setting | Value |
+| --- | --- |
+| Host and port | Remix host accessible from Seerr and main port, without /ether |
+| Base URL path | `/api/integrations/seerr/jellyfin` |
+| Username | `remix-index` |
+| Password | Dedicated secret saved in step 1 |
+
+![Jellyfin connection guide in Remix](assets/seerr-guide-en.png)
+
+**Automatic catch-up.** Once the initial index is ready, Remix queues changes by section in SQLite. Each recent scan offers up to 12 items. A burst of 26 changes in one section takes three passes of 12, 12 and 2. The monitor shows the number of items waiting for the Jellyfin scanner. After the first Jellyfin connection, the queue survives restarts and continues to record changes while Plex is selected only if import is enabled and the Plex digest is valid. A new revision of a title replaces its previous version.
+
+Movies leave the queue after their details are served. A series stays queued until Remix serves the episodes of every indexed regular season. Specials (S00) remain accessible without blocking regular seasons. If only specials are indexed, enable special episode tracking in Seerr or SeerrNG so the scanner can retrieve them and clear the queue. This cannot guarantee that Seerr saved the badge. Run a full scan if remote processing failed. Recent additions do not include removals or expiry. Review stale badge reconciliation on the server. Each queue is designed for one consuming server. A full scan can request many items. Reserve it for setup and recovery.
+
+**Scope.** The service account exposes the entire video index to Seerr even with request import off. It has no access to the Remix console. This scanner interface provides no streaming or general Jellyfin player support. Remix still manages viewer profiles and playback restrictions. A scan can change global badges even if SeerrCatalog import blocks native API status writes.
+
+To stop emulation, disable the sections in Seerr, restore the previous media server if needed and choose "Disabled" in Remix. Turning off request import alone does not disable Jellyfin. Rotating the secret invalidates connector tokens and requires reconnecting the scanner. Seerr manages accounts already created there.
+
+## Setup
+
+1. Configure Remix sources and verify they respond. In Sources > Request management, enter the Seerr or SeerrNG base URL without /api/v1 and the server API key. Use HTTPS. HTTP is accepted only if all resolved addresses are private, for example for a Docker service on a trusted network. When using a hostname through an outbound proxy, use HTTPS so the connection targets an address verified by Remix. Redirects and loopback addresses are rejected.
+2. Save and select Test. The key must allow reading users and requests. Enable Import requests, select Sync and refresh the monitor. Requests submitted in Seerr require no account mapping.
+3. Request an indexed movie and a missing title. After approval, check the index label for the first and the search count for the second. The first available result creates a shared mixed library named "Demandes". Plex clients show separate movie and TV sections. Review library access, which defaults to all users.
+4. To let Remix update global statuses, stop other writers, disable SeerrCatalog import and enable Report availability to Seerr or SeerrNG. Allow French subtitles separately if appropriate. Remix reads the request before and after each write. It never automatically downgrades a remote status.
+
+Both scanners track new observations incrementally. Enabling or disabling a source makes Remix revisit index keys in batches of 80, even without new additions. Processing resumes after a restart. Unchanged items keep their timestamps and stay out of the Jellyfin queue. Wait for preparation to finish before starting a full scan.
+
+## With a Plex account
+
+This option is for Seerr and SeerrNG instances using Plex. The scanner reads a technical view of the Remix index. Available movies and series can then show badges in search. Missing titles remain requestable. Typing in search never calls Remix indexers.
+
+1. Verify that the scanner owner has a valid Plex token. Calculate the digest of the exact token sent by this instance locally. This Bash example hides input and keeps the value out of the command.
+
+```bash
+read -rs -p "Scanner Plex token " plex_token
+printf '\n'
+printf '%s' "$plex_token" | sha256sum
+unset plex_token
+```
+
+2. Under Sources > Request management, enable import, select "Plex" or "Plex if a digest is configured" (auto) under "Availability before requests", then enter the 64 hexadecimal characters without the trailing dash in "Plex scanner digest". Save and refresh until the monitor shows "Ready for Plex scan". It shows title and section counts. Clear the field to disable the view. Update the digest after token rotation.
+3. In the Seerr media server settings, use the main Remix Plex host and port without an extra path. Use HTTPS on a trusted network because the scanner sends its Plex token in a header. Sync libraries, enable the "Index Remix" sections and run a full scan. Keep recently added scans enabled. Verify one known and one missing title in search. Separate 4K detection also depends on Seerr's 4K configuration.
+4. If Seerr already uses Jellyfin, Emby or another Plex server, test separately before switching. The view provides neither playback nor Plex authentication. The connector does not switch your media server.
+
+Remix verifies the token with Plex.tv and caches validation for up to one minute. If Plex.tv rejects the token or is unreachable after expiry, the scanner loses access to the index. Disable the scanner in Remix to cut off access immediately. Jellyfin remains independent of Plex.tv.
+
+This option operates independently of PUBLISH. A library scan can change global availability even during SeerrCatalog import. Enable only if the entire index may be disclosed to that server. One digest is supported. Only Seerr and SeerrNG presenting the paired token see these sections. Scanning does not add titles to "Demandes". The equivalent variable is PSE_REQUESTS_PLEX_SHA256.
+
+Remix initially processes up to 80 keys per batch, then follows the last observation index using a persistent cursor. Batches are separated by 500 ms, with a 15-second idle wait. Unchanged availability and metadata keep their original timestamp. Deferred checks revisit removals and expiry in batches of 20 starting after 24 hours. Recent scans do not clear stale remote badges. Review server reconciliation settings before cleanup.
+
+Sections hold at most 50,000 titles. Sync libraries and enable new sections when the count increases. Both tested clients request at most 500 recent additions per section. Run a full catch-up scan if the monitor reports overflow. To roll back, disable the sections in Seerr, restore the previous server settings and clear the digest in Remix. Existing badges remain under Seerr's control.
+
+## Modes and evidence
+
+| Mode | Behavior |
+| --- | --- |
+| Remix alone or with SeerrCatalog | Leave the connector off. Existing collections remain independent. |
+| Connector alone | Read requests, verify availability, populate the library and optionally publish. |
+| Both | Merge by media type and TMDB ID in "Demandes". Existing collections remain accessible. SeerrCatalog import blocks native status writes. |
+
+One recent positive record from an active source in pse_releases is enough. An empty scan, metadata or an imported status cannot confirm availability. UHD requires 4K evidence. Remix checks aired episodes of requested seasons separately. When SeerrNG specifies individual episodes, Remix checks only that selection and never marks the entire show as available on that basis. Declined seasons are ignored. Ongoing or incomplete shows may stay partial. Unknown or future air dates cannot confirm an episode.
+
+Outside the index, Remix checks cached references. For further searches, enable "Automatically search for releases" and disable passive mode. Under "Sources used for indexing", automatic mode uses enabled Stremio addons. Custom mode searches only selected sources. The index and cache remain available with automatic searches off.
+
+Defaults require two distinct releases of known quality with French audio or subtitles. One result triggers checks on days 1 and 3, then daily if still unique. Qualifying cached French-subtitled results remain available when search is blocked. Remix continues checking for French audio when searches are allowed again. Subtitle-only titles also appear in VOSTFR. An unknown indexed language does not count as French audio. Viewer playback policies still apply.
+
+## Seerr and SeerrNG settings
+
+Polling is sufficient. For faster updates, send POST /api/integrations/seerr/v1/events with Authorization: Bearer followed by the secret. Use polling if custom authorization is unavailable. The body is ignored and triggers are limited to one every 30 seconds.
+
+SeerrNG can mark requests failed if dispatch has no receiver. Optionally set a dedicated DISPATCH key and configure the Remix host in Radarr and Sonarr settings with base paths /api/integrations/seerr/dispatch/radarr and /api/integrations/seerr/dispatch/sonarr respectively. Use the dedicated key, Remix profile and virtual root /requests. The client adds /api/v3. Seerr sends the key in the apikey parameter and SeerrNG uses the X-Api-Key header. Use HTTPS and redact query parameters in proxy logs. Monitoring stays linked to the server URL across API key and threshold changes. Test in isolation before changing any existing setup. The limited receiver records standard monitoring and seasons. It provides no files or Jellyfin scans. Sonarr needs a TVDB mapping. Review past failures before enabling ADOPT.
+
+When replacing the server, rotate the configured API, DISPATCH and HOOK keys and clear account mappings when saving the new URL. Verify the accounts on the new server before restoring the mappings, even if the IDs are identical. For SeerrNG, obtain a new personal key on the destination server for each account and replace its Key field before restoring the mappings. Once used, a DISPATCH key is bound to one server URL, even across restarts. This also applies to environment settings.
+
+## Optional portal
+
+Map each Remix ID to a unique remote ID using JSON such as {"7":{"Remote":12}} for Seerr. For SeerrNG, enable NG and use {"7":{"Remote":12,"Key":"sngc_EXAMPLE"}} with a private personal key scoped for request and discover. Enable CREATE for submissions from /ether/me even when ON is disabled. With import off, the portal hides previous history. Check Seerr for current status. Show submissions remain unconfirmed if the server returns a different season selection. Refresh the portal after changing servers or accounts. If submission or cancellation is unconfirmed, check your Seerr requests before trying again to avoid duplicates. Check permissions, quotas and 4K rights on the remote server. Personal tracking is owner-filtered. Restricted profiles cannot access this workflow.
+
+## Docker Compose
+
+Merge into the existing service. Console overrides take precedence. Keep secrets outside version control.
+
+```yaml
+environment:
+  PSE_REQUESTS_ON: "on"
+  PSE_REQUESTS_URL: "http://seerr:5055"
+  PSE_REQUESTS_KEY: "${SEERR_API_KEY}"
+  PSE_REQUESTS_PUBLISH: "off"
+  PSE_REQUESTS_SCANNER: "jellyfin"
+  PSE_REQUESTS_JELLYFIN_SECRET: "${REMIX_JELLYFIN_SECRET}"
+```
+
+Prefix all names with PSE_REQUESTS_. Toggles default to off.
+
+| Suffixes | Effect |
+| --- | --- |
+| SCANNER | auto preserves Plex if a digest exists. off disables both scanners. plex and jellyfin select the protocol. |
+| JELLYFIN_SECRET | Dedicated service password, minimum 32 characters |
+| PLEX_SHA256 | Plex owner token digest |
+| ON, URL, KEY | Import, base address and server key |
+| MINUTES, BATCH | Poll every 5 minutes, up to 5 searches per cycle |
+| MIN, PROVIDERS, HOURS | Outside the index, 2 releases, 1 provider and a 24-hour retry interval |
+| APPROVED, ADOPT, KEEP | Active only, include failed, keep missing requests. After sync, removed pending requests remain visible without a cancel button only when KEEP is on and APPROVED is off. The portal hides them by default |
+| PUBLISH, VOST, NOTIFY | Write statuses, accept French subtitles, notify through title.available |
+| NG, LINKS, CREATE | Require personal key, map accounts, allow submissions |
+| HOOK, DISPATCH | Separate secrets of at least 32 characters, distinct from the server key |
+
+## Migration and rollback
+
+Back up settings and use a SQLite-aware backup tool. Leave publishing off, enable both imports and compare results. Run Preview migration, review exceptions and select Import compatible confirmations. If the SeerrCatalog source, affected requests or classifications change between steps, Remix rejects the entire import. Run the preview again and check the results. Only unambiguous standard movies without native confirmation qualify. Review series and 4K separately. Streams are not transferred. Verify playback independently of imported sources before switching.
+
+To roll back, turn off publishing and select Undo migration before changing keys or thresholds. Disable the connector, remove optional dispatch settings and re-enable historical import. Existing data remains. Managed collections are disabled and the library may remain empty. Review already published statuses in Seerr.
+
+## FAQ
+
+- Still seeing Request? Check the scanner mode, base path, selected sections and completion of the initial scan. Seerr 4K settings determine whether UHD availability appears separately.
+- Empty list? Check connectivity, permissions, approval and last sync. Inconsistent pagination stops a sync. HTTP 429 delays the next attempt.
+- Waiting for a search? Budgets, active playback and release dates can defer it. Manual retries still consult the index.
+- Does availability guarantee playback? No. Check source, language, playback client and rights. A standalone NZB is not a video stream.
+- Why did my list change after key rotation? URL, key and confidence settings scope the history. Resync the requests. Each collection holds up to 5,000 titles.

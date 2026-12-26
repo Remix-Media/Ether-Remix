@@ -8,14 +8,46 @@ import (
 	"fmt"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
+	"github.com/braedonsaunders/ether/internal/notify"
+	"github.com/braedonsaunders/ether/internal/pse/requests"
 	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
 	"github.com/braedonsaunders/ether/internal/pse/themes"
 	"time"
 )
 
+func (a *App) seerrRequestIndex(ctx context.Context, keys []core.RatingKey) (requests.Index, error) {
+	if pseRuntimeOf(a).associationPending.Load() {
+		return nil, errors.New("release association audit pending")
+	}
+	return a.newPSEIndexer().RequestIndex(ctx, keys)
+}
+
 func (a *App) startSeerrCatalog() {
 	rt := pseRuntimeOf(a)
 	s := seerrcatalog.New(a.db, egress.Client(egress.CapMetadata, 15*time.Second))
+	s.CachedReferences = func(ctx context.Context, req core.SearchRequest) []core.Release {
+		if rt.associationPending.Load() {
+			return nil
+		}
+		key := core.MovieKey(req.IDs.TMDB)
+		if req.Type == core.TypeEpisode {
+			key = core.EpisodeKey(req.IDs.TMDB, req.Season, req.Episode)
+		}
+		var out []core.Release
+		for _, rel := range a.releaseLibrary().Candidates(ctx, key) {
+			if rel.Protocol != core.ProtocolTorrent || rel.InfoHash == "" || rel.TitleIDsEchoed || strictReferenceAdmission(req, rel) != "" {
+				continue
+			}
+			for _, ix := range a.cfg.Read().Indexers {
+				if ix.Enabled && ix.ID == rel.IndexerID {
+					out = append(out, rel)
+					break
+				}
+			}
+		}
+		return out
+	}
+	s.RequestContext = func(ctx context.Context) (context.Context, error) { return a.newPSEIndexer().RequestContext(ctx) }
 	s.Submaker = a.pseSubmaker()
 	s.Ensure = a.ensureSeerrCatalogMetadata
 	s.Changed = func() {
@@ -49,6 +81,20 @@ func (a *App) startSeerrCatalog() {
 	}
 	s.Start()
 	a.closers = append(a.closers, s.Close)
+	rt.requests = requests.Start(a.db, s, egress.Client(egress.CapMetadata, 15*time.Second), a.seerrRequestIndex, func() string { return a.newPSEIndexer().RequestSources() }, func(ctx context.Context, token string) bool {
+		if a.plextv == nil {
+			return false
+		}
+		account, err := a.plextv.User(ctx, token)
+		return err == nil && account != nil && account.ID > 0
+	}, func(ctx context.Context, key, msg string) error {
+		if a.notifications == nil {
+			return core.ErrNotFound
+		}
+		_, err := a.notifications.EmitOnce(ctx, key, notify.Event{Kind: "title.available", Title: "Remix · Seerr", Message: msg})
+		return err
+	})
+	a.closers = append(a.closers, rt.requests.Close)
 }
 
 func (a *App) ensureSeerrCatalogMetadata(ctx context.Context, key core.RatingKey) error {
@@ -83,7 +129,11 @@ func (a *App) pseSeerrChanged() {
 	if err != nil {
 		return
 	}
-	if prev, _ := pseRuntimeOf(a).seerrSig.Load().(string); prev == pseSeerrSignature(vf, fallback) {
+	main, sub, e := requests.Keys(ctx, a.db)
+	if e != nil {
+		return
+	}
+	if prev, _ := pseRuntimeOf(a).seerrSig.Load().(string); prev == fmt.Sprint(requests.Load().Enabled)+pseSeerrSignature(vf, fallback)+pseSeerrSignature(main, sub) {
 		return
 	}
 	a.pseLangExemptChanged()
@@ -105,11 +155,23 @@ func (a *App) syncPSESeerrCollections(ctx context.Context, svc *themes.Service) 
 	if err != nil {
 		return err
 	}
-	sig := pseSeerrSignature(vf, fallback)
+	main, sub, err := requests.Keys(ctx, a.db)
+	if err != nil {
+		return err
+	}
+	enabled := requests.Load().Enabled
+	sig := fmt.Sprint(enabled) + pseSeerrSignature(vf, fallback) + pseSeerrSignature(main, sub)
 	if prev, _ := pseRuntimeOf(a).seerrSig.Load().(string); prev == sig {
 		return nil
 	}
 	if err := svc.SyncSeerr(ctx, ed, vf, fallback); err != nil {
+		return err
+	}
+	if enabled {
+		main = append(main, vf...)
+		sub = append(sub, fallback...)
+	}
+	if err = svc.SyncNative(ctx, ed, main, sub); err != nil {
 		return err
 	}
 	pseRuntimeOf(a).seerrSig.Store(sig)

@@ -171,8 +171,17 @@ func (a *App) buildIntegrations(ctx context.Context, cfg config.Config) error {
 		mux.Handle("/api/integrations/seerrcatalog/v1/events", s)
 		mux.Handle("/api/integrations/seerrcatalog/v1/search", s)
 	}
+	if s := pseRuntimeOf(a).requests; s != nil {
+		mux.HandleFunc("/api/integrations/seerr/v1/events", s.Webhook)
+		mux.HandleFunc("/api/integrations/seerr/jellyfin/", s.Jellyfin)
+		mux.Handle("/api/integrations/seerr/dispatch/", s.Dispatch(a.catalog))
+	}
 	a.mountPSEMusic(mux) // PSE-HOOK: musique
+	scanner := pseRuntimeOf(a).requests
 	a.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if scanner != nil && scanner.ServeScanner(w, r) {
+			return
+		}
 		// Roku sends an empty show ID with an explicit episode anchor. Let the
 		// MediaBrowser router handle that registered path before ServeMux cleans it.
 		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "//") &&

@@ -1,5 +1,7 @@
 # SeerrCatalog integration
 
+[Seerr and SeerrNG connector](REQUESTS.en.md) · Emulated Jellyfin and Plex scanning are optional. You can keep this integration and its existing settings.
+
 Under **Sources → Stremio → SeerrCatalog**, one section groups **Availability to Remix** (import SeerrCatalog results) and **Search via Remix** (searches requested by SeerrCatalog). Each feature keeps its own switch and token. Test availability sharing in Remix and searches in SeerrCatalog. Standalone Prowlarr has separate settings in SeerrCatalog.
 
 1. In SeerrCatalog, open **Settings → Ether Remix integration**, generate a token and enable export.

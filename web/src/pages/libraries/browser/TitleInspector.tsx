@@ -23,6 +23,7 @@ import { TitleEpisodeOrder } from "./TitleEpisodeOrder";
 import { EditTitleDetails } from "./EditTitleDetails";
 import type { ManualTitleSeed } from "./CreateTitleDrawer";
 import { ArrTitleFacts, useArrTitle, type ArrTitle } from "./arrTitle";
+import { RequestLink } from "../../../pse/Requests";
 import { TitleMetadataActions } from "./TitleMetadataActions";
 import { TitleCalendar } from "./TitleCalendar";
 import { NextEpisodeCard, TitleEpisodes } from "./TitleEpisodes";
@@ -38,7 +39,8 @@ import {
 } from "./titleSchedule";
 import "./catalog.css";
 
-type InspectorTab = "indexed" | "overview" | "episodes" | "calendar" | "releases" | "availability" | "spending";
+type InspectorTab =
+  "indexed" | "overview" | "episodes" | "calendar" | "releases" | "availability" | "spending";
 
 /** The selected season and episode, with a separate flag for showing its details. */
 export interface EpisodeFocus {
@@ -593,6 +595,9 @@ function Overview({
         {watchlistAction || isShow || title.type === "movie" ? (
           <div className="flex flex-wrap items-center gap-2">
             {watchlistAction}
+            {title.tmdbId && (isShow || title.type === "movie") ? (
+              <RequestLink id={Number(title.tmdbId)} show={isShow} />
+            ) : null}
             {isShow || title.type === "movie" ? <WarmingControls titleKey={title.key} /> : null}
             {watchlistViewers}
           </div>

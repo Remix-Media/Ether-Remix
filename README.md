@@ -97,6 +97,7 @@ Dans **Sources**, choisissez où chercher les fichiers et quel service peut les 
 | Vous souhaitez… | Solutions disponibles |
 | --- | --- |
 | Lire vos propres fichiers | Dossiers locaux, montages réseau, FTP, SFTP et iBroadcast pour la musique |
+| [Demandes Seerr et SeerrNG](docs/pse/REQUESTS.fr.md) | Affichez les disponibilités avant toute demande avec Jellyfin émulé sans compte Plex, ou avec Plex et un jeton vérifié par Plex.tv. Remix vérifie son index et regroupe les disponibilités avec celles de SeerrCatalog dans la bibliothèque Demandes. Pour chercher les titres manquants, activez les recherches automatiques et choisissez vos sources. |
 | Alimenter le catalogue | Listes MDBList, flux RSS, SeerrCatalog, Pre et catalogues Stremio |
 | Rechercher des fichiers | Prowlarr, Jackett, NZBHydra2, StreamFusion Reborn et extensions Stremio |
 | Lire à la demande | Débrideurs, Usenet ou extensions fournissant un flux. Les Alkodiques nécessitent AllDebrid et une clé de lecture StreamFusion. |

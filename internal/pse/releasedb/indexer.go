@@ -707,3 +707,50 @@ func cachedHints(r core.Release) []string {
 	}
 	return []string{"direct"}
 }
+
+// RequestContext shares the opt-in, source selection and daily counters
+// of unattended indexing. Local index and cache reads do not need admission.
+func (s *Service) RequestContext(ctx context.Context) (context.Context, error) {
+	if !s.d.Settings.Enabled || s.d.Active != nil && s.d.Active() {
+		return ctx, core.ErrBudgetExhausted
+	}
+	allowed := map[string]int{}
+	skip := map[string]bool{}
+	for _, src := range s.sources() {
+		allowed[src.id] = src.limit
+	}
+	for _, ix := range s.d.Config().Indexers {
+		if allowed[ix.ID] == 0 {
+			skip[ix.ID] = true
+		}
+	}
+	if len(allowed) == 0 {
+		return ctx, core.ErrBudgetExhausted
+	}
+	ctx = core.WithIndexerSkip(ctx, skip)
+	return core.WithQuotaBudget(ctx, func(ctx context.Context, resource, id string, n int64) error {
+		limit := allowed[id]
+		if resource != "hit" || limit <= 0 || n == 0 || n > int64(limit) || n < -int64(limit) {
+			return core.ErrBudgetExhausted
+		}
+		receipt := core.BackgroundReceiptFrom(ctx)
+		if n < 0 {
+			day, units, ok := receipt.Refund(id, -n)
+			if !ok || units == 0 {
+				return core.ErrBudgetExhausted
+			}
+			_, err := s.st.db.ExecContext(ctx, "UPDATE pse_index_budget SET hits=hits-? WHERE day=? AND source_id=? AND hits>=?", units, day, id, units)
+			return err
+		}
+		now := s.d.Now()
+		ok, err := s.st.spend(ctx, id, int(n), limit, now)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return core.ErrBudgetExhausted
+		}
+		receipt.Charged(now.UTC().Format(time.DateOnly), id, n)
+		return nil
+	}), nil
+}

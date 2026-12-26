@@ -117,6 +117,38 @@ func TestLocalOwnerAndPortalIsolation(t *testing.T) {
 	if res := serve(h, r); res.Code != 200 {
 		t.Fatalf("portal rejected: %d", res.Code)
 	}
+	t.Run("requests", func(t *testing.T) {
+		kid := false
+		called := 0
+		portal := admin.NewHandler(admin.Deps{Config: cfg, LocalIdentity: local, IdentityGrants: grants, IsKidProfile: func(int64) bool { return kid }, ViewerRequests: func(w http.ResponseWriter, _ *http.Request, id int64) {
+			if id != owner.ID {
+				t.Fatal("wrong portal user")
+			}
+			called++
+			w.WriteHeader(204)
+		}})
+		for _, tc := range []struct {
+			token, method string
+			child, csrf   bool
+			status        int
+		}{
+			{ownerGrant, "GET", false, false, 403}, {v.Token, "GET", true, false, 403}, {v.Token, "GET", false, false, 204}, {v.Token, "POST", false, false, 403}, {v.Token, "POST", false, true, 204},
+		} {
+			kid = tc.child
+			request := req(tc.method, "/ether/api/me/requests", "")
+			request.Header.Set("Authorization", "Bearer "+tc.token)
+			request.Header.Del("X-Ether-Request")
+			if tc.csrf {
+				request.Header.Set("X-Ether-Request", "1")
+			}
+			if res := serve(portal, request); res.Code != tc.status {
+				t.Fatalf("%s child=%t csrf=%t got %d", tc.method, tc.child, tc.csrf, res.Code)
+			}
+		}
+		if called != 2 {
+			t.Fatal(called)
+		}
+	})
 	r = req("GET", "/ether/api/me/devices", "")
 	r.Header.Set("Authorization", "Bearer "+v.Token)
 	if res := serve(h, r); res.Code != 200 {

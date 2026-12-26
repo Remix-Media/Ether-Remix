@@ -11,6 +11,7 @@ func (a *App) startAssociationAudit() {
 	rt := pseRuntimeOf(a)
 	var version int
 	if a.db.QueryRow(`SELECT version FROM pse_association_audit WHERE version=?`, releasedb.AssociationAuditVersion).Scan(&version) == nil {
+		rt.associationPending.Store(false)
 		rt.restartIndexer(a)
 		return
 	}

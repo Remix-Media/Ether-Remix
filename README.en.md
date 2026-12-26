@@ -96,6 +96,7 @@ Under **Sources**, choose where to look for files and which service can play the
 | Goal | Options |
 | --- | --- |
 | Play your files | Local folders, network mounts, FTP, SFTP and iBroadcast for music |
+| [Seerr and SeerrNG requests](docs/pse/REQUESTS.en.md) | Show availability before requests using emulated Jellyfin without a Plex account, or use Plex with a token verified by Plex.tv. Remix checks its index and groups available items with SeerrCatalog in the Demandes library. To find missing titles, enable automatic searches and select your sources. |
 | Populate the catalogue | MDBList lists, RSS feeds, SeerrCatalog, Pre and Stremio catalogues |
 | Find files | Prowlarr, Jackett, NZBHydra2, StreamFusion Reborn and Stremio addons |
 | Stream on demand | Debrid services, Usenet or addons that provide streams. Alkodiques requires AllDebrid and a StreamFusion read key. |

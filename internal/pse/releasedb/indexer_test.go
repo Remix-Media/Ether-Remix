@@ -225,3 +225,52 @@ func TestExplicitEmptySourcesDoesNotRestoreAutomaticAddons(t *testing.T) {
 		t.Fatalf("explicit source lost: %v", got)
 	}
 }
+
+func TestRequestReservationAcrossMidnight(t *testing.T) {
+	now := time.Date(2026, 1, 1, 23, 59, 0, 0, time.UTC)
+	cfg := config.Config{Indexers: []config.Indexer{{ID: "addon", Enabled: true, Kind: config.IndexerKindStremio}}}
+	s := New(Deps{DB: store.OpenTest(t), Config: func() config.Config { return cfg }, Settings: Settings{Enabled: true, Daily: 1}, Now: func() time.Time { return now }})
+	ctx, err := s.RequestContext(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settle, err := core.ReserveBackground(ctx, "hit", "addon", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	if err := core.SpendBackground(ctx, "hit", "addon", 1); err != nil {
+		t.Fatal(err)
+	}
+	settle(0)
+	settle(0)
+	if core.SpendBackground(ctx, "hit", "addon", -1) == nil || core.SpendBackground(ctx, "hit", "addon", 1) == nil {
+		t.Fatal("wrong day refunded")
+	}
+	now = now.Add(-time.Hour)
+	if err := core.SpendBackground(ctx, "hit", "addon", 1); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRequestSearchUsesBackgroundSelection(t *testing.T) {
+	cfg := config.Config{Indexers: []config.Indexer{{ID: "addon", Enabled: true, Kind: config.IndexerKindStremio}, {ID: "interactive", Enabled: true}}}
+	s := New(Deps{DB: store.OpenTest(t), Config: func() config.Config { return cfg }, Settings: Settings{Daily: 1}})
+	if _, err := s.RequestContext(t.Context()); err != core.ErrBudgetExhausted {
+		t.Fatal("disabled", err)
+	}
+	s.d.Settings.Enabled = true
+	ctx, err := s.RequestContext(t.Context())
+	if err != nil || !core.IndexerSkipped(ctx, "interactive") || core.IndexerSkipped(ctx, "addon") || core.SpendBackground(ctx, "hit", "interactive", 1) == nil {
+		t.Fatal("automatic", err)
+	}
+	s.d.Settings.Sources = []string{"interactive"}
+	ctx, err = s.RequestContext(t.Context())
+	if err != nil || core.IndexerSkipped(ctx, "interactive") || !core.IndexerSkipped(ctx, "addon") || core.SpendBackground(ctx, "hit", "interactive", 1) != nil {
+		t.Fatal("explicit", err)
+	}
+	s.d.Settings.Sources = []string{"__none__"}
+	if _, err = s.RequestContext(t.Context()); err != core.ErrBudgetExhausted {
+		t.Fatal("explicit empty", err)
+	}
+}

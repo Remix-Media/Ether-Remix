@@ -23,6 +23,7 @@ import type { Bootstrap } from "../../lib/types";
 import { useVelaSkinTheme } from "../../lib/vela-skin-theme";
 import { ConnectApps } from "./ConnectApps";
 import { ReportProblem } from "./ReportProblem";
+import { MyRequests } from "../../pse/Requests";
 import { ProfileEditor } from "../viewers/ProfileEditor";
 import { MyKids } from "./MyKids";
 import { PortalTrakt } from "./PortalTrakt";
@@ -57,6 +58,7 @@ class PortalError extends Error {
     code: string,
     message: string,
     readonly fields?: { field: string }[],
+    readonly status?: number,
   ) {
     super(message);
     this.code = code;
@@ -79,15 +81,18 @@ async function request<T>(
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+  if (path === "/requests" && body === undefined && (res.status === 404 || res.status === 403))
+    throw new PortalError("requests_hidden", "");
   const text = await res.text();
   const data = text
     ? (JSON.parse(text) as { error?: { code?: string; fields?: { field: string }[] } })
     : {};
   if (!res.ok) {
     throw new PortalError(
-      data.error?.code ?? "",
-      failureMessage(res.status, data.error?.code),
-      data.error?.fields,
+      data?.error?.code ?? "",
+      failureMessage(res.status, data?.error?.code),
+      data?.error?.fields,
+      res.status,
     );
   }
   return (text ? JSON.parse(text) : undefined) as T;
@@ -640,6 +645,9 @@ export default function Me() {
         {signedIn ? (
           <>
             <ServerOwnerCard contact={ownerContact} />
+            {signedIn && (
+              <MyRequests key={token} call={(body) => request("/requests", token, body)} />
+            )}
             {viewer && !viewer.isOwner ? <YourContactInfo key={token} token={token} /> : null}
             <ReportProblem token={token} />
             {viewer && (

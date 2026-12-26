@@ -81,7 +81,14 @@ func (a *App) buildAdmin() http.Handler {
 		WatchTogether:    a.frontends.watchTogether,
 		MyKids:           myKidsPortal{a},
 		ProfileDetails:   a.users,
-		IsKidProfile:     func(id int64) bool { return a.safety != nil && a.safety.Get(id).KidProfile },
+		ViewerRequests: func(w http.ResponseWriter, r *http.Request, id int64) {
+			if s := pseRuntimeOf(a).requests; s != nil {
+				s.Viewer(w, r, id)
+			} else {
+				http.NotFound(w, r)
+			}
+		},
+		IsKidProfile: func(id int64) bool { return a.safety != nil && a.safety.Get(id).KidProfile },
 		ParentGroupKids: func(ctx context.Context) (map[string][]int64, error) {
 			if a.safety == nil {
 				return nil, nil

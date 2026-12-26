@@ -66,3 +66,67 @@ func TestSyncSeerrRoutesFallbackToVostfrLibrary(t *testing.T) {
 		}
 	}
 }
+
+func TestCommonRequestsLibrary(t *testing.T) {
+	ctx := t.Context()
+	s, cols := newTest(t)
+	a, b, c := core.MovieKey(1), core.MovieKey(2), core.ShowKey(3)
+	if err := s.SyncSeerr(ctx, cols, []core.RatingKey{a}, []core.RatingKey{b}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range [][]core.RatingKey{{a, b}, {a, b, c}, {a, b, c}} {
+		if err := s.SyncNative(ctx, cols, []core.RatingKey{a, a}, sub); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := 0
+	for _, l := range s.Libraries() {
+		if l.Name != RequestsLibrary {
+			continue
+		}
+		count++
+		if !l.AllLanguages || len(l.Collections) != 2 || l.Type != TypeMixed {
+			t.Fatal(l)
+		}
+	}
+	sections := 0
+	for _, th := range s.Themes() {
+		if th.LibraryTitle == RequestsLibrary {
+			sections++
+			if len(th.Rows) != 1 || !th.AllLanguages {
+				t.Fatal(th)
+			}
+		}
+	}
+	if sections != 2 {
+		t.Fatal(sections)
+	}
+	if count != 1 {
+		t.Fatal(s.Libraries())
+	}
+	for _, sp := range cols.specs {
+		if sp.MediaType != TypeMovie {
+			continue
+		}
+		n := len(sp.Sources[0].Keys)
+		switch sp.Name {
+		case NativeName, SeerrName:
+			if n != 2 {
+				t.Fatal(sp)
+			}
+		case NativeSubName, SeerrVostfrName:
+			if n != 1 || sp.Sources[0].Keys[0] != b.String() {
+				t.Fatal(sp)
+			}
+		}
+	}
+
+	if err := s.SyncNative(ctx, cols, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, sp := range cols.specs {
+		if (sp.Name == NativeName || sp.Name == NativeSubName) != bool(sp.Disabled) {
+			t.Fatal(sp)
+		}
+	}
+}

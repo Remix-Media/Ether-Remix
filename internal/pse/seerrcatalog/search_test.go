@@ -134,3 +134,20 @@ func TestSearchAuthorizationIndependentOfAvailability(t *testing.T) {
 		t.Fatal("feed authorization changed")
 	}
 }
+
+func TestNativeProjectionBeyondHTTPPage(t *testing.T) {
+	s, _, _ := fixture(t)
+	in := SearchInput{Media: Media{TMDB: 123}}
+	releases := make([]core.Release, 101)
+	for i := range releases {
+		releases[i].TitleIDs.TMDB = 123
+		releases[i].InfoHash = strings.Repeat("a", 40)
+	}
+	releases[100].Info.Languages = []string{"fr"}
+	for strict, want := range map[bool]int{true: 101, false: 100} {
+		got, status := s.project(t.Context(), in, core.SearchRequest{}, releases, strict, true)
+		if status != 200 || len(got.Streams) != want {
+			t.Fatal(status, len(got.Streams))
+		}
+	}
+}

@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix - 2026-12-26
+
+- [Connecteur Seerr et SeerrNG](docs/pse/REQUESTS.fr.md) facultatif. Remix vérifie le jeton auprès de Plex.tv et conserve cette validation pendant une minute au maximum. Le portail retire le bouton d’annulation dès confirmation. Après l’audit des associations, le scanner suit les changements de sources par lots. Les demandes SeerrNG limitées à certains épisodes respectent la sélection. Remix contrôle aussi les saisons après envoi et masque l’historique quand l’import est coupé. Remix vérifie les sources actives dès le démarrage et conserve les résultats VOSTFR du cache quand la recherche est indisponible. La bibliothèque Demandes regroupe les résultats avec ceux de SeerrCatalog. Dans Sources > Gestion des demandes, le guide explique comment afficher les disponibilités avant toute demande avec Plex ou Jellyfin émulé sans compte Plex. Le mode Jellyfin conserve les changements en attente au-delà des 12 fiches par scan récent, même après un passage par Plex avec import actif et empreinte valide. Les épisodes spéciaux ne bloquent pas le suivi des saisons ordinaires. Utilisez HTTPS hors réseau privé et renouvelez toutes les clés, y compris les clés personnelles SeerrNG, lors d’un changement de serveur. Le portail signale les envois et annulations sans confirmation. Une reprise modifiée après simulation doit être vérifiée à nouveau. Le portail personnel et la publication des statuts se configurent séparément.
+
 ## Ether-Remix - 2026-12-23
 
 - « Modèles » propose des « Rangées à ajouter », à commencer par l’hommage à Clint Eastwood (69 films). La rangée s’ajoute à l’accueil sans remplacer les autres ; choisissez son emplacement et son public puis enregistrez. Aucune action requise.

@@ -23,6 +23,8 @@ func (a *App) buildPSEIndexer() {
 	a.buildPSEScrob()
 	a.startPSEScrobPush()
 	a.startPSENuvio()
+	// The scanner can start reading immediately, before the audit starts.
+	rt.associationPending.Store(true)
 	a.startSeerrCatalog()
 	a.startPSETorrent()
 	a.startPSEXdcc()

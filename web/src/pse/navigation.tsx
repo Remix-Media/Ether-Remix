@@ -9,6 +9,7 @@ export const REMIX_TABS = [
     en: "Sources",
     features: [
       "sfr",
+      "requests",
       "seerrcatalog",
       "seerrcatalog_search",
       "torrent",
@@ -275,6 +276,7 @@ export function visibleRemixViews(
 
 export const CATEGORIES = [
   ["stremio", "Stremio", "Stremio"],
+  ["requests", "Gestion des demandes", "Request management"],
   ["indexeurs", "Indexeurs", "Indexers"],
   ["usenet", "Fournisseurs Usenet", "Usenet providers"],
   ["debrid", "Débrideurs", "Debrid"],

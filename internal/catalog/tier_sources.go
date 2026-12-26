@@ -51,6 +51,7 @@ type touchSource struct {
 var tierTouchSources = []touchSource{
 	// Tier A: viewer or owner intent.
 	{table: "pse_seerrcatalog", column: "title_key", tierA: true},
+	{table: "pse_requests", column: "title_key", tierA: true},
 	{table: "remix_submaker_jobs", column: "title_key", tierA: true},
 	{table: "catalog_identity", column: "key", tierA: true, where: "provider='manual'"},
 	{table: "catalog_title_overrides", column: "key", tierA: true},
@@ -198,6 +199,14 @@ var tierUntouchedTables = []string{
 	"pse_releases_quarantine",        // Rejected automatic associations, not viewer intent.
 	"pse_book_acquisition_config",    // External connection settings, no catalogue title key.
 	"pse_book_acquisition_choices",   // Expiring external edition selections, no catalogue title key.
+	"pse_dispatch_keys",              // Credential bindings have no catalog references.
+	"pse_jf_identity",                // Local service identity, unrelated to viewers.
+	"pse_jf_pending",                 // Pending scanner updates.
+	"pse_scan_sizes",                 // Scanner pagination counters.
+	"pse_scan_titles",                // Derived scanner data, not viewer intent.
+	"pse_scan_cursor",                // Position in the release index.
+	"pse_request_dispatch",           // Remote adapter receipts only. The mirror retains the catalog keys.
+	"pse_request_events",             // Audit entries contain request IDs only.
 	"pse_book_acquisition_requests",  // Remote request IDs, no film/series catalogue references.
 	"pse_alko_titles",                // Derived availability snapshot, not viewer intent.
 	"pse_music_flows",                // Musical schedules reference tracks, not film/series catalogue titles.

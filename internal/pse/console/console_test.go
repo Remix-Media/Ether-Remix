@@ -308,3 +308,30 @@ func TestIndexerSettingsApplyWithoutReloadingSources(t *testing.T) {
 		t.Fatalf("mixed update: full=%d indexer=%d", full, indexer)
 	}
 }
+
+func TestDispatchKeyCannotFollowServerChange(t *testing.T) {
+	h, _, _ := newHandler(t)
+	t.Setenv("PSE_REQUESTS_DISPATCH", strings.Repeat("x", 32))
+	t.Setenv("PSE_REQUESTS_URL", "https://seerr.example")
+	for _, on := range []string{"off", "on"} {
+		code, out := do(t, h, "PUT", "/", `{"values":{"PSE_REQUESTS_URL":"https://other.example","PSE_REQUESTS_ON":"`+on+`","PSE_REQUESTS_KEY":"new-key-for-service"}}`)
+		data, _ := json.Marshal(out)
+		if code != http.StatusUnprocessableEntity || !strings.Contains(string(data), "PSE_REQUESTS_DISPATCH") {
+			t.Fatal(code)
+		}
+	}
+	code, _ := do(t, h, "PUT", "/", `{"values":{"PSE_REQUESTS_URL":"https://other.example","PSE_REQUESTS_DISPATCH":"`+strings.Repeat("y", 32)+`"}}`)
+	if code != 200 {
+		t.Fatal(code)
+	}
+}
+
+func TestServerChangeRejectsReusedPersonalKey(t *testing.T) {
+	h, _, _ := newHandler(t)
+	t.Setenv("PSE_REQUESTS_URL", "https://seerr.example")
+	t.Setenv("PSE_REQUESTS_LINKS", `{"7":{"Remote":2,"Key":"sngc_previous"}}`)
+	code, _ := do(t, h, "PUT", "/", `{"values":{"PSE_REQUESTS_URL":"https://other.example","PSE_REQUESTS_LINKS":"{\"8\":{\"Remote\":3,\"Key\":\"sngc_previous\"}}"}}`)
+	if code != 422 {
+		t.Fatal(code)
+	}
+}
