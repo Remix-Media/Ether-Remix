@@ -160,4 +160,7 @@ it("shows the SeerrNG audio guide after the original video notice was read", asy
   expect(dialog).toHaveTextContent("DroppedNeedle");
   expect(dialog).toHaveTextContent("BookOrbit");
   expect(dialog).toHaveTextContent("Piper");
+  expect(dialog).not.toHaveTextContent("Seerr and SeerrNG with or without Plex");
+  fireEvent.click(screen.getByRole("button", { name: /Full history|Historique complet/ }));
+  expect(dialog).toHaveTextContent("Seerr and SeerrNG with or without Plex");
 });

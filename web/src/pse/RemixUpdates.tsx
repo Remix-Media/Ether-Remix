@@ -29,10 +29,7 @@ export const REMIX_UPDATES = [
     id: "2026-12-26-seerrng-audio",
     version: "current",
     date: "2026-12-26",
-    title: [
-      "Seerr et SeerrNG · vidéo, albums et livres",
-      "Seerr and SeerrNG · video, albums and books",
-    ],
+    title: ["Albums et livres avec SeerrNG", "Albums and books with SeerrNG"],
     items: [
       [
         "SeerrNG peut envoyer vos albums et livres à Remix. Dans Sources > Gestion des demandes, ouvrez le guide des destinations audio. Remix émule DroppedNeedle et BookOrbit. Vous n’avez rien à installer pour recevoir les demandes.",
@@ -42,13 +39,25 @@ export const REMIX_UPDATES = [
         "Choisissez le profil qui recevra la playlist ou confirmez une édition audio française. Pour un ebook, vérifiez la voix et cliquez sur Demander et convertir. Piper local démarre à la réception de l’EPUB dans EbookRequest.",
         "Choose a playlist recipient or confirm a French audiobook edition. For ebooks, check the voice and choose Request and convert. Local Piper starts when EbookRequest delivers the EPUB.",
       ],
+    ],
+  },
+  {
+    id: "2026-12-23-seerr-native",
+    version: "0.2.37-remix.265.1",
+    date: "2026-12-26",
+    title: ["Seerr et SeerrNG avec ou sans Plex", "Seerr and SeerrNG with or without Plex"],
+    items: [
       [
-        "Pour les films et séries dans Seerr et SeerrNG, choisissez Jellyfin émulé sans compte Plex ou connectez Plex. Activez les bibliothèques Index Remix et lancez un scan complet. Les scans récents de Jellyfin rattrapent ensuite les ajouts par lots de 12.",
-        "For movies and TV shows in Seerr and SeerrNG, use emulated Jellyfin without a Plex account or connect Plex. Enable the Index Remix libraries and run a full scan. Recent Jellyfin scans then catch up in batches of 12.",
+        "Dans Sources > Gestion des demandes, ouvrez le guide de connexion. Choisissez Jellyfin émulé sans compte Plex ou utilisez votre compte Plex pour afficher les disponibilités avant toute demande. Remix vérifie le jeton auprès de Plex.tv et conserve cette validation pendant une minute au maximum.",
+        "Open the connection guide in Sources > Request management. Use emulated Jellyfin without a Plex account or connect Plex to show availability before a request. Remix verifies the token with Plex.tv and caches validation for up to one minute.",
       ],
       [
-        "Pour les titres manquants, activez les recherches automatiques et choisissez vos sources. La bibliothèque Demandes regroupe les résultats avec ceux de SeerrCatalog. Votre configuration existante reste active.",
-        "Enable automatic searches and select your sources to look for missing titles. The Demandes library also includes SeerrCatalog results. Your existing setup stays active.",
+        "Activez les bibliothèques Index Remix dans Seerr puis lancez un scan complet. Les scans récents de Jellyfin récupèrent ensuite les changements par lots de 12, même après un passage par Plex avec import actif et empreinte valide.",
+        "Enable the Index Remix libraries in Seerr and run a full scan. Recent Jellyfin scans then pick up 12 changes at a time even after switching back from Plex with import enabled and a valid digest.",
+      ],
+      [
+        "Remix réévalue l’index par lots après un changement de sources et conserve la VOSTFR en cache en attendant la VF. SeerrNG peut limiter la demande à certains épisodes. Pour chercher les titres manquants, activez les recherches automatiques et choisissez les sources d’indexation. La bibliothèque Demandes réunit les résultats avec ceux de SeerrCatalog. Votre configuration existante reste active.",
+        "Remix rechecks the index in batches after source changes and keeps cached French-subtitled results while looking for French audio. SeerrNG can request individual episodes. To find missing titles, enable automatic searches and select indexing sources. The Demandes library combines results with SeerrCatalog. Your existing setup stays active.",
       ],
     ],
   },
