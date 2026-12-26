@@ -1,0 +1,214 @@
+.remix-assistant {
+  --ra-accent: var(--color-primary);
+  --ra-surface: var(--color-surface);
+  --ra-border: var(--color-border);
+  --ra-soft: color-mix(in srgb, var(--ra-accent) 9%, var(--ra-surface));
+  max-width: 68rem;
+  scroll-margin-top: 8rem;
+  font-size: 0.925rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.remix-assistant :is(button, .ra-button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: left;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  font-weight: 550;
+  padding: 0.48rem 0.75rem;
+  min-height: 2.25rem;
+  max-width: 100%;
+  gap: 0.5rem;
+  border: 1px solid var(--ra-border);
+  background: var(--ra-surface);
+  border-radius: 0.6rem;
+  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
+}
+.remix-assistant :is(.ra-row, .ra-between) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+.remix-assistant .ra-between {
+  justify-content: space-between;
+}
+.remix-assistant .ra-row:empty {
+  display: none;
+}
+.remix-assistant :is(button, .ra-button):hover:not(:disabled) {
+  border-color: var(--ra-accent);
+}
+.remix-assistant button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.remix-assistant button:is([aria-pressed="true"], [aria-current="step"]) {
+  background: var(--ra-soft);
+  border-color: var(--ra-accent);
+}
+.remix-assistant button.ra-primary,
+.remix-assistant button[aria-pressed="true"] .ra-tick {
+  background: var(--ra-accent);
+  color: var(--color-primary-fg);
+  border-color: transparent;
+}
+.remix-assistant :is(button, .ra-button, summary, input):focus-visible {
+  outline: 2px solid var(--ra-accent);
+  outline-offset: 3px;
+}
+.remix-assistant :is(svg, .ra-tick) {
+  flex-shrink: 0;
+}
+.remix-assistant .ra-tick {
+  display: grid;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 0.26rem;
+  border: 1px solid var(--color-fg-muted);
+}
+.remix-assistant .ra-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.remix-assistant .ra-tiles button {
+  padding: 1rem;
+  justify-content: flex-start;
+  font-size: 1rem;
+}
+.remix-assistant .ra-tiles button > svg {
+  color: var(--ra-accent);
+}
+.remix-assistant h2 {
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  font-weight: 680;
+  line-height: 1.25;
+  scroll-margin-top: 6rem;
+  outline: none;
+}
+.remix-assistant :is(h3, legend, h4) {
+  font-weight: 620;
+  font-size: 1rem;
+}
+.remix-assistant :is(fieldset, section, details, .ra-feedback, .ra-warning, .ra-entry) {
+  min-width: 0;
+}
+.remix-assistant legend {
+  margin-bottom: 0.55rem;
+}
+.remix-assistant :is(p, small) {
+  color: var(--color-fg-muted);
+}
+.remix-assistant small {
+  font-size: 0.815rem;
+}
+.remix-assistant .ra-badge {
+  display: inline-block;
+  background: var(--ra-soft);
+  border: 1px solid var(--ra-accent);
+  padding: 0.1rem 0.5rem;
+  border-radius: 0.45rem;
+  font-size: 0.81rem;
+  margin-left: 0.4rem;
+}
+.remix-assistant :is(.ra-panel, .ra-feedback, .ra-coach, details, .ra-warning) {
+  border-radius: 0.85rem;
+  border: 1px solid var(--ra-border);
+  background: var(--ra-surface);
+  padding: 1rem;
+}
+.remix-assistant :is(.ra-feedback, .ra-coach) {
+  background: linear-gradient(115deg, var(--ra-soft), var(--ra-surface));
+  border-color: color-mix(in srgb, var(--ra-accent) 42%, var(--ra-border));
+}
+.remix-assistant .ra-feedback > div {
+  flex: 1 1 24rem;
+}
+.remix-assistant .ra-feedback p {
+  font-size: 0.84rem;
+  margin-top: 0.3rem;
+}
+.remix-assistant .ra-coach h3 {
+  font-size: 1.22rem;
+}
+.remix-assistant .ra-warning {
+  border-inline-start: 4px solid #d69536;
+}
+.remix-assistant .ra-entry {
+  border-top: 1px solid var(--ra-border);
+  padding: 0.75rem 0;
+}
+.remix-assistant :is(section, .ra-entry, .ra-guide, details, .ra-warning) > * + *,
+.remix-assistant :is(fieldset, details, .ra-coach) + :is(fieldset, details, .ra-coach) {
+  margin-top: 0.75rem;
+}
+.remix-assistant details {
+  padding: 0.75rem 1rem;
+}
+.remix-assistant summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 580;
+}
+.remix-assistant summary::marker {
+  color: var(--ra-accent);
+}
+.remix-assistant pre,
+.remix-assistant code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--ra-soft);
+  padding: 0.45rem;
+  border-radius: 0.5rem;
+}
+.remix-assistant ol {
+  padding-left: 1.35rem;
+  list-style: decimal;
+}
+.remix-assistant li + li {
+  margin-top: 0.55rem;
+}
+.remix-assistant input {
+  border: 1px solid var(--ra-border);
+  border-radius: 0.5rem;
+  padding: 0.65rem;
+  width: 100%;
+  background: var(--ra-surface);
+}
+.remix-assistant footer {
+  border-top: 1px solid var(--ra-border);
+  padding-top: 1rem;
+}
+@media (max-width: 600px) {
+  .remix-assistant nav.ra-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .remix-assistant :is(button, .ra-button) {
+    font-size: 0.81rem;
+    padding: 0.5rem 0.6rem;
+  }
+  .remix-assistant .ra-tiles {
+    grid-template-columns: 1fr 1fr;
+  }
+  .remix-assistant .ra-tiles button {
+    padding: 0.75rem;
+    font-size: 0.88rem;
+    flex-wrap: wrap;
+  }
+}
+@media print {
+  .remix-assistant :is(nav, button, .ra-button, footer, .ra-feedback, details) {
+    display: none;
+  }
+}

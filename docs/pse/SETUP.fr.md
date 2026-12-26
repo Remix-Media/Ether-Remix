@@ -1,8 +1,23 @@
 # Assistant de configuration Remix
 
-L’assistant fait partie de `main` et de l’image stable `ghcr.io/remix-media/ether-remix:latest`. Ouvrez `/ether/remix/assistant` pour commencer. Les anciennes images `beta` restent des instantanés : la branche et le workflow BETA sont retirés après intégration. Pour poursuivre les mises à jour d’une ancienne instance BETA, remplacez son tag par `latest` dans Dockge-Enhanced en conservant ses volumes, après sauvegarde à froid de `/config`. Deux instances ne doivent jamais écrire dans la même base.
+## Accueil de Remix
 
-L’assistant remplace le démarrage rapide en quatre étapes. Ouvrez **Remix → Accueil → Relancer l’assistant**. Il reste accessible aux utilisateurs avancés et ne crée pas une seconde configuration effective.
+Ouvrez **Remix → Accueil** à l’adresse `/ether/remix/accueil`. L’assistant est en **bêta** dans l’image habituelle. [Donnez votre avis sur GitHub](https://github.com/Remix-Media/Ether-Remix/issues/new) en précisant l’usage, l’étape, le résultat attendu et ce que vous voyez. Retirez les clés, adresses privées, identifiants et liens de manifestes des messages et captures.
+
+1. **Mes contenus**. Choisissez films, séries, animés, musique, livres audio ou télévision. Remix ne fournit pas d’abonnement ni de catalogue de fichiers prêt à lire.
+2. **Mes habitudes**. Combinez streaming, téléchargement et fichiers existants pour chaque contenu. Par exemple, regardez vos films à la demande et conservez vos albums sur le NAS. "Je ne sais pas quoi choisir" complète les lignes encore vides. La TV utilise un parcours dédié.
+3. **Mes accès**. En mode guidé, examinez les conseils de chaque usage. Sélectionnez les accès reconnus à réutiliser. La détection couvre une partie des fournisseurs et réglages activés. Avec TorBox seul, choisissez aussi une source de recherche. Pour un dossier partagé, vérifiez le chemin sur l’hôte et le volume Docker. Si vous utilisez [Seerr ou SeerrNG](REQUESTS.fr.md), ouvrez "Gérer les demandes". Le mode expert donne accès au catalogue complet. Les choix hors usage sont conservés et exclus du plan guidé.
+4. **Mes réglages**. Choisissez vos lecteurs, vérifiez la langue audio et les sous-titres séparément et gardez les bibliothèques actuelles ou examinez les modèles.
+5. **Mes connexions**. Ouvrez les étapes de la fiche puis "Configurer". Chaque éditeur enregistre ses propres changements dans un nouvel onglet. De retour dans l’assistant, marquez vos vérifications manuellement. Un fournisseur activé peut encore rencontrer une erreur de lecture. Le mode expert du parcours et les options avancées d’un éditeur ouvert depuis ce parcours ne changent pas le menu général.
+6. **Premier essai**. Testez les usages avec votre appareil, revenez aux points à corriger et imprimez le bilan si nécessaire. Le questionnaire ne change aucun droit et ne lance pas de transfert.
+
+Les réponses et vérifications restent dans ce navigateur pour le nom de serveur et le compte d’administration. Sans stockage local, gardez la page ouverte. Modifier les réponses peut nécessiter de revérifier les fiches. "Recommencer" efface le parcours local et laisse les réglages enregistrés dans leurs éditeurs en place.
+
+## Assistant classique
+
+Dans **Autres options**, ouvrez l’assistant classique pour les réglages groupés avec aperçu et confirmation. Les liens `/ether/remix/assistant?step=…` restent valables. Les sections suivantes décrivent ce parcours et son API.
+
+Les anciennes images Docker `beta` restent des instantanés. Pour poursuivre les mises à jour d’une ancienne instance BETA, utilisez `ghcr.io/remix-media/ether-remix:latest` dans Dockge-Enhanced en conservant les volumes après sauvegarde à froid de `/config`. Deux instances ne doivent jamais écrire dans la même base.
 
 ## Le parcours
 

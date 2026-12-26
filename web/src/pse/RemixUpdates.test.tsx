@@ -154,7 +154,10 @@ it("treats a legacy newest-note marker as acknowledging its entire previous hist
 });
 
 it("shows the SeerrNG audio guide after the original video notice was read", async () => {
-  localStorage.setItem(readKey, JSON.stringify({ version, ids: ["2026-12-23-seerr-native"] }));
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.265.1", ids: ["2026-12-23-seerr-native"] }),
+  );
   render(<RemixUpdates version={newerVersion} />);
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent("DroppedNeedle");
@@ -163,4 +166,20 @@ it("shows the SeerrNG audio guide after the original video notice was read", asy
   expect(dialog).not.toHaveTextContent("Seerr and SeerrNG with or without Plex");
   fireEvent.click(screen.getByRole("button", { name: /Full history|Historique complet/ }));
   expect(dialog).toHaveTextContent("Seerr and SeerrNG with or without Plex");
+});
+
+it("annonce la bêta après la lecture de la note audio et conserve le repère", async () => {
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.266.1", ids: ["2026-12-26-seerrng-audio"] }),
+  );
+  const first = render(<RemixUpdates version={version} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent(/beta assistant|assistant en bêta/i);
+  expect(dialog).toHaveTextContent(/feedback on GitHub|avis sur GitHub/i);
+  expect(dialog).not.toHaveTextContent("DroppedNeedle");
+  dismiss();
+  first.unmount();
+  render(<RemixUpdates version={version} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

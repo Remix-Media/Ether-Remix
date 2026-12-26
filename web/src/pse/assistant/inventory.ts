@@ -1,0 +1,99 @@
+import { useEffect, useState } from "react";
+import { api, apiFetch } from "../../lib/api";
+import type { EtherConfig } from "../../lib/types";
+import type { Tool } from "./guides";
+import { unique } from "./model";
+
+const kinds = new Map<string, Tool>([
+  ["torbox", "db-tb"],
+  ["realdebrid", "db-rd"],
+  ["alldebrid", "db-ad"],
+  ["premiumize", "db-premium"],
+  ["debridlink", "db-dl"],
+  ["offcloud", "db-oc"],
+  ["torrin", "db-tr"],
+  ["debridge", "db-bridge"],
+  ["libnup", "lib"],
+]);
+const flags = new Map<string, Tool>([
+  ["PSE_SFR", "sf"],
+  ["PSE_ALKO", "alk"],
+  ["PSE_FTP", "ftp"],
+  ["PSE_XDCC", "xd"],
+  ["PSE_AMULE", "am"],
+  ["PSE_SLSKD", "sl"],
+  ["PSE_SEERRCATALOG", "seerr"],
+  ["PSE_SEERRCATALOG_SEARCH", "scsearch"],
+  ["PSE_REQUESTS_PUBLISH", "publish"],
+  ["PSE_REQUESTS_CREATE", "portal"],
+  ["PSE_INDEXER_PASSIVE", "passive"],
+  ["PSE_MUSIC_DMM", "mu_2"],
+  ["PSE_MUSIC_OPENDEEZER", "mu_3"],
+]);
+interface Fields {
+  features: { fields: { key: string; value: string }[] }[];
+}
+export function installed(config?: EtherConfig, settings?: Fields): Tool[] {
+  const ids: Tool[] = [];
+  for (const provider of config?.debrid?.providers ?? []) {
+    const k = kinds.get(provider.kind);
+    if (provider.enabled && k) ids.push(k);
+  }
+  if (config?.usenet?.providers?.some((p) => p.enabled)) ids.push("nn");
+  for (const src of config?.indexers ?? []) {
+    if (!src.enabled) continue;
+    if (src.kind === "stremio") ids.push("st");
+    else if (src.aioSources) ids.push("aio");
+    else if (src.kind === "zilean") ids.push("zilean");
+    else ids.push(src.protocol === "torrent" ? "torz" : "newz");
+  }
+  const fields = settings?.features?.flatMap((f) => f.fields ?? []) ?? [];
+  const get = (key: string) => fields.find((f) => f.key === key)?.value;
+  for (const [key, id] of flags) if (get(key) === "on") ids.push(id);
+  if (get("PSE_REQUESTS_ON") === "on") ids.push(get("PSE_REQUESTS_NG") === "on" ? "ng" : "native");
+  if (get("PSE_REQUESTS_SCANNER") === "jellyfin") ids.push("jscan");
+  if (get("PSE_REQUESTS_SCANNER") === "plex") ids.push("pscan");
+  if (["first", "last"].includes(get("PSE_MUSIC_AUDIUS") ?? "")) ids.push("mu_0");
+  for (const prefix of ["PSE_TORRENT", "PSE_TORRENT2", "PSE_TORRENT3"]) {
+    if (get(prefix) !== "on") continue;
+    const client = get(prefix + "_CLIENT");
+    ids.push(client === "hydranos" ? "bt_1" : client === "rtorrent" ? "bt_2" : "bt_0");
+  }
+  return unique(ids);
+}
+
+// Project the configuration to public identifiers only. No account data, URLs or
+// keys in the draft. A configured source is not proof of successful playback.
+export function useInventory() {
+  const [snapshot, setSnapshot] = useState<{ ids: Tool[]; partial: boolean }>();
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let stale = false;
+    const refresh = async () => {
+      const [config, settings] = await Promise.allSettled([
+        api.getConfig(),
+        apiFetch<Fields>("/pse/"),
+      ]);
+      if (stale) return;
+      setSnapshot({
+        ids: installed(
+          config.status === "fulfilled" ? config.value : undefined,
+          settings.status === "fulfilled" ? settings.value : undefined,
+        ),
+        partial: config.status === "rejected" || settings.status === "rejected",
+      });
+    };
+    void refresh();
+    const reload = () => setTick((t) => t + 1);
+    window.addEventListener("focus", reload);
+    return () => {
+      stale = true;
+      window.removeEventListener("focus", reload);
+    };
+  }, [tick]);
+  return {
+    ids: snapshot?.ids ?? [],
+    partial: snapshot?.partial,
+    refresh: () => setTick((t) => t + 1),
+  };
+}

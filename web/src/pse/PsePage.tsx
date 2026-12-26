@@ -25,7 +25,7 @@ import {
 import { SourceHosting } from "./SourceHosting";
 import { Badge, Button, Checkbox, Input, Select, Switch, toast } from "@braedonsaunders/appkit-ui";
 import { RotateCcw } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { ErrorPanel, LoadingRows } from "../components/feedback";
 import { DomainPage, useRouteTab } from "../components/layout";
 import { SaveBar, useDraft, useUnsavedGuard } from "../components/SaveBar";
@@ -53,7 +53,6 @@ import { SearchPriority } from "./SearchPriority";
 import { RemixSources } from "./RemixSources";
 import { CONTENT_TYPES, REMIX_TABS, visibleRemixViews, legacyRemixRoute } from "./navigation";
 import { RemixFrame } from "./RemixFrame";
-import { SimpleHome } from "./SimpleHome";
 import { RemixWizard } from "./RemixWizard";
 import { RemixDiagnostic } from "./RemixDiagnostic";
 import { getRemixMode, useRemixMode } from "./remixMode";
@@ -145,6 +144,10 @@ export function featuresOfTab(tab: TabKey, features: Feature[]): Feature[] {
   return [...def.features].flatMap((id) => features.filter((f) => f.id === id));
 }
 
+const SimpleHome = lazy(() =>
+  import("./SimpleHome").then(({ SimpleHome }) => ({ default: SimpleHome })),
+);
+
 function valuesOf(data: PseData | null): Record<string, string> | null {
   if (!data) return null;
   const out: Record<string, string> = {};
@@ -176,7 +179,9 @@ export default function PsePage() {
   if (tab === "accueil")
     return (
       <RemixFrame tab={tab}>
-        <SimpleHome />
+        <Suspense fallback={<LoadingRows rows={3} />}>
+          <SimpleHome />
+        </Suspense>
       </RemixFrame>
     );
   if (tab === "assistant")
@@ -292,7 +297,8 @@ function PseSettings() {
   // « Langues et qualité » : la page Qualité de Lecture, sous sa propre adresse.
   const isLangues = routeTab === "langues";
   const tab = isLangues ? "lecture" : routed;
-  const [mode] = useRemixMode();
+  const [menuMode] = useRemixMode();
+  const mode = params.get("from") === "assistant" ? "expert" : menuMode;
   const doc = useAsync(() => apiFetch<PseData>("/pse/"), []);
   const [data, setData] = useState<PseData | null>(null);
   const current = data ?? doc.data ?? null;

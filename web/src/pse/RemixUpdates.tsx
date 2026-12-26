@@ -26,8 +26,27 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-26-seerrng-audio",
+    id: "2026-12-26-assistant-accueil",
     version: "current",
+    date: "2026-12-26",
+    title: [
+      "Essayez l’assistant en bêta sur l’accueil Remix",
+      "Try the beta assistant on the Remix start page",
+    ],
+    items: [
+      [
+        "Dans Remix → Accueil, choisissez vos contenus et vos usages. Le parcours guidé vous aide à compléter les accès manquants. Le mode expert présente tous les outils.",
+        "In Remix → Start, select your content and goals. Guided mode helps you find missing connections. Expert mode lists all tools.",
+      ],
+      [
+        "Les éditeurs s’ouvrent dans un autre onglet. Revenez dans l’assistant pour noter vos vérifications et utilisez Donner mon avis sur GitHub pour signaler une étape confuse, sans joindre de données privées.",
+        "Editors open in another tab. Return to the assistant to record your checks and use Send feedback on GitHub to report confusing steps without sharing private data.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-26-seerrng-audio",
+    version: "0.2.37-remix.266.1",
     date: "2026-12-26",
     title: ["Albums et livres avec SeerrNG", "Albums and books with SeerrNG"],
     items: [

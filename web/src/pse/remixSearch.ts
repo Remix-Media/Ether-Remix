@@ -105,9 +105,15 @@ export function remixSearch(query: string, fr: boolean, routes: ReadonlySet<stri
       "Bibliothèques",
       "Libraries",
     );
-  add("/remix/assistant", "Assistant de configuration", "Setup wizard");
+  add(
+    "/remix/accueil",
+    "Assistant de configuration (bêta)",
+    "Setup wizard (beta)",
+    "Accueil Start",
+  );
+  add("/remix/assistant", "Assistant classique", "Classic wizard");
   for (const tab of REMIX_NAV) {
-    if (tab.tab === "expert") continue;
+    if (tab.tab === "expert" || tab.tab === "accueil") continue;
     add("/remix/" + tab.tab, tab.fr, tab.en, aliases[tab.tab]);
     if (tab.tab in REMIX_VIEWS) {
       for (const v of REMIX_VIEWS[tab.tab as keyof typeof REMIX_VIEWS])
