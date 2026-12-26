@@ -16,6 +16,8 @@ The filter keeps titles available to that requester in the selected collections.
 
 Music uses playlists. When confirming an album, Remix compares its MusicBrainz ID and edition against approved or completed SeerrNG requests. If the requester is unambiguous, you can select **Include the requester in the playlist name**. Choose the Remix recipient separately. Existing playlists stay unchanged.
 
+Sync leaves libraries with 60 collections untouched. Free a slot to add the second request collection. Before reverting to a version without requester filtering, remove the filtered libraries from affected profiles. Older versions display the shared collection. Restart any pending album confirmation after a version change.
+
 ## Without a Plex account, using emulated Jellyfin
 
 Start here when setting up Seerr or SeerrNG without Plex. No additional Jellyfin server is required. You can prepare the index before you have a Seerr API key.

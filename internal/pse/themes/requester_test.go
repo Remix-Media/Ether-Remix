@@ -59,8 +59,18 @@ func TestSharedProfileSeparateRequests(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"visible":3`) {
 		t.Fatal(w.Code, w.Body.String())
 	}
+	previous := frontend.CurrentPSEThemes()
+	frontend.SetPSEThemes(s)
+	defer frontend.SetPSEThemes(previous)
+	limited := &core.User{ID: 100, AllowedLibraries: []core.LibraryID{core.LibraryID(parts[2].Section)}}
+	if !frontend.PSEThemeGrant(limited, &core.Title{Key: b}) {
+		t.Fatal("missing requester grant")
+	}
 	if _, err = s.db.Exec("UPDATE pse_requests SET owner=1 WHERE id=2"); err != nil {
 		t.Fatal(err)
+	}
+	if frontend.PSEThemeGrant(limited, &core.Title{Key: b}) {
+		t.Fatal("stale requester grant")
 	}
 	if got := frontend.PSEThemeKeys(ctx, s, parts[2], viewer); !slices.Equal(got, []core.RatingKey{both}) {
 		t.Fatal(got)
@@ -92,6 +102,51 @@ func TestRequesterMixedLibraryFollowsFirstShow(t *testing.T) {
 	}
 	libs := s.Libraries()
 	if len(libs) != 4 || len(libs[0].Collections) != 2 || !slices.Equal(libs[0].Collections, libs[1].Collections) || len(libs[2].Collections) != 1 || libs[1].Visibility.Requester.ID != 2 {
+		t.Fatal(libs)
+	}
+}
+
+func TestRequesterSyncPreservesEditsAndSkipsFullLibrary(t *testing.T) {
+	ctx := t.Context()
+	s, cols := newTest(t)
+	movies := []core.RatingKey{core.MovieKey(1)}
+	if err := s.SyncNative(ctx, cols, movies, nil); err != nil {
+		t.Fatal(err)
+	}
+	main := s.Libraries()[0]
+	full := slices.Clone(main.Collections)
+	for len(full) < maxLibraryCollections {
+		id := fmt.Sprintf("extra%d", len(full))
+		full = append(full, id)
+		cols.specs = append(cols.specs, core.CollectionSpec{ID: id, MediaType: TypeMovie})
+	}
+	policy := &VisibilityPolicy{Default: "show", Requester: &requests.Requester{ID: 2, Server: strings.Repeat("a", 64)}}
+	for i, ids := range [][]string{full, main.Collections} {
+		if _, err := s.Create(ctx, Library{Name: fmt.Sprintf("Test %d", i), Type: TypeMixed, Visibility: policy, Collections: ids}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := s.Libraries()[2]
+	edited := s.Libraries()[2]
+	edited.Visibility.Requester.ID = 3
+	edited.Collections = append(edited.Collections, "1")
+	if _, err := s.Update(ctx, edited); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.appendNative(ctx, old, []string{"2"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Libraries()[2]; got.Visibility.Requester.ID != 3 || !slices.Equal(got.Collections, edited.Collections) {
+		t.Fatal(got)
+	}
+	if err := s.SyncNative(ctx, cols, movies, []core.RatingKey{core.ShowKey(4)}); err != nil {
+		t.Fatal(err)
+	}
+	libs := s.Libraries()
+	if !slices.Equal(libs[1].Collections, full) || len(libs[2].Collections) != 3 || !slices.Contains(libs[2].Collections, libs[0].Collections[1]) {
 		t.Fatal(libs)
 	}
 }

@@ -130,7 +130,7 @@ func (s *Service) visibilityPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Preview must never attach/create sources or write a draft library.
-	if !validContentMode(l.ContentMode) || len(l.Collections) > 60 || (l.Type != TypeMovie && l.Type != TypeShow && l.Type != TypeMixed) {
+	if !validContentMode(l.ContentMode) || len(l.Collections) > maxLibraryCollections || (l.Type != TypeMovie && l.Type != TypeShow && l.Type != TypeMixed) {
 		apiJSON(w, http.StatusBadRequest, map[string]string{"error": "bibliothèque invalide"})
 		return
 	}

@@ -57,6 +57,9 @@ type PSETheme struct {
 	// through a global collection link that carries no library identifier.
 	HideSourceCollections bool
 
+	// DynamicGrants marks membership that can change without a collection refresh.
+	DynamicGrants bool
+
 	// LibraryKeys supplies independent library membership; Rows remain recommendations.
 	LibraryKeys func(context.Context) []core.RatingKey
 
@@ -291,11 +294,12 @@ func themeGrantKeys(viewer *core.User) map[core.RatingKey]bool {
 	ctx := context.Background()
 	reader := ThemeKeyViewer(viewer)
 	union := map[core.RatingKey]bool{}
-	complete := true
+	complete, dynamic := true, false
 	for _, th := range t.Themes() {
 		if !ThemeAllowed(viewer, th.Section) || (th.VisibleTo != nil && !th.VisibleTo(viewer)) {
 			continue
 		}
+		dynamic = dynamic || th.DynamicGrants
 		for _, r := range PSEThemeLibraryRows(th) {
 			keys := PSEThemeRowKeys(ctx, t, th, r.ID, reader)
 			if keys == nil {
@@ -308,6 +312,9 @@ func themeGrantKeys(viewer *core.User) map[core.RatingKey]bool {
 				}
 			}
 		}
+	}
+	if dynamic {
+		return union
 	}
 	if !complete {
 		// Collections pas encore construites : jamais de résultat vide mis en cache.

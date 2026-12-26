@@ -16,6 +16,8 @@ Le filtre conserve les titres disponibles pour ce demandeur dans les collections
 
 La musique reste dans les playlists. À la confirmation d’un album, Remix rapproche son identifiant MusicBrainz et son édition des demandes SeerrNG approuvées ou terminées. Si le demandeur est identifiable sans ambiguïté, cochez **Inclure le demandeur dans le nom de la playlist**. Le destinataire Remix reste à votre choix. Les playlists existantes restent inchangées.
 
+La synchronisation laisse intacte une bibliothèque qui a déjà 60 collections. Libérez une place pour y ajouter la seconde collection de demandes. Avant de revenir à une version sans filtre par demandeur, retirez les bibliothèques filtrées des profils concernés. Les anciennes versions affichent la collection commune. Recommencez aussi toute confirmation d’album en cours après un changement de version.
+
 ## Sans compte Plex, avec le mode Jellyfin émulé
 
 Utilisez ce parcours en premier pour installer Seerr ou SeerrNG sans compte Plex. Aucun serveur Jellyfin supplémentaire n'est nécessaire. Vous pouvez préparer l'index avant de connaître la clé API de Seerr.
