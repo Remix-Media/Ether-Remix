@@ -251,7 +251,8 @@ it("attend le choix du profil avant de créer une playlist SeerrNG", async () =>
   fireEvent.click(await screen.findByText("Rechercher les éditions"));
   const button = await screen.findByRole("button", { name: "Créer la playlist" });
   expect(button).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Destinataire"), { target: { value: "5" } });
+  fireEvent.click(screen.getByLabelText("Destinataire"));
+  fireEvent.click(screen.getByRole("option", { name: "Profil test" }));
   expect(button).toBeEnabled();
   fireEvent.click(button);
   expect(await screen.findByText("Playlist personnelle créée")).toBeTruthy();

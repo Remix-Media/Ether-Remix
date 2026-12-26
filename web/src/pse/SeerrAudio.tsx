@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { Button } from "@braedonsaunders/appkit-ui";
+import { Button, Select } from "@braedonsaunders/appkit-ui";
 import { apiFetch } from "../lib/api";
 import { getLocale } from "../i18n";
 
@@ -170,7 +170,7 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
                         )}
                 </p>
                 {music && (
-                  <select
+                  <Select
                     className="rounded-md border border-border bg-bg p-2 text-sm text-fg"
                     aria-label={L("Destinataire", "Recipient")}
                     value={viewer}
@@ -184,7 +184,7 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
                         {v.Name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 )}
                 {options.choices.map((ch) => (
                   <div key={ch.Token} className="flex flex-wrap items-center gap-2">
