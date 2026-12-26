@@ -961,7 +961,7 @@ export const guides = {
   Jellyfin: {
     group: "servers",
     name: ["Jellyfin existant", "Existing Jellyfin"],
-    to: "/services/plexservers",
+    to: "/services/plexservers?type=jellyfin",
     steps: [
       "Ajoutez un nom, une adresse joignable et une clé API du serveur.",
       "Enregistrez puis lancez une vérification. Vérifiez un film et une série incomplète avant d’activer le masquage des doublons.",
@@ -973,7 +973,7 @@ export const guides = {
   Emby: {
     group: "servers",
     name: ["Emby existant", "Existing Emby"],
-    to: "/services/plexservers",
+    to: "/services/plexservers?type=emby",
     steps: [
       "Ajoutez un nom, une adresse joignable et une clé API du serveur.",
       "Enregistrez puis lancez une vérification. Vérifiez un film et une série incomplète avant d’activer le masquage des doublons.",
@@ -985,7 +985,7 @@ export const guides = {
   Silo: {
     group: "servers",
     name: ["Silo existant", "Existing Silo"],
-    to: "/services/plexservers",
+    to: "/services/plexservers?type=silo",
     steps: [
       "Ajoutez un nom, une adresse joignable et un compte ou un jeton.",
       "Enregistrez puis lancez une vérification. Vérifiez un film et une série incomplète avant d’activer le masquage des doublons.",

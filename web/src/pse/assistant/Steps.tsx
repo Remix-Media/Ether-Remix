@@ -25,6 +25,7 @@ import {
   Mounts,
   name,
   NewTab,
+  Editor,
   Pick,
   Question,
   Tools,
@@ -406,12 +407,12 @@ export function Connections({
       <p>
         {review
           ? L(
-              "Testez chaque usage sur votre appareil. Ce bilan reprend vos vérifications manuelles. Les réglages sont enregistrés dans leurs éditeurs.",
-              "Try each use on your device. This report reflects manual checks. Changes are saved in their editors.",
+              "Testez chaque usage sur votre appareil. Les coches rappellent vos essais précédents. Si vous avez remplacé un compte ou un serveur, vérifiez-le à nouveau.",
+              "Test each use on your device. Checkmarks record previous tests. If you have replaced an account or server, check it again.",
             )
           : L(
-              "Ouvrez un réglage, enregistrez-le dans son onglet et testez-le. De retour ici, indiquez le résultat. Cocher une case ne modifie aucun service.",
-              "Open each setting, save and test it in its own tab. Return here and record the result. Checking a box never modifies a service.",
+              'Ouvrez un réglage, enregistrez-le dans son onglet et testez-le. De retour ici, indiquez le résultat. Rouvrir la fiche avec "Configurer" remet sa vérification en attente.',
+              "Open each setting, save and test it in its own tab. Return here and record the result. Reopening the editor resets this check.",
             )}
       </p>
       {result.paths.map((r) => {
@@ -469,6 +470,29 @@ export function Connections({
           </div>
         )}
       </div>
+      {review && list.length > pending.length && (
+        <details>
+          <summary>
+            {L(
+              "Essais déjà notés à revérifier en cas de changement",
+              "Past checks to repeat after changes",
+            )}
+          </summary>
+          {list
+            .filter((t) => s.checks[t.key] === "checked")
+            .map(({ k, i, key }) => (
+              <div className="ra-between" key={key}>
+                <span>
+                  {name(k)}
+                  {(s.counts[k] ?? 1) > 1 ? " · " + i : ""}
+                </span>
+                <button type="button" onClick={() => change(key, "checked")}>
+                  {L("À revérifier", "Check again")}
+                </button>
+              </div>
+            ))}
+        </details>
+      )}
       {selected.map(({ k, i, key }) => {
         const n = s.counts[k] ?? 1;
         const setCount = (v: number) => c.update({ counts: { ...s.counts, [k]: v } });
@@ -480,7 +504,7 @@ export function Connections({
                 {n > 1 ? " · " + i : ""}{" "}
                 {c.enabled.includes(k) && <small>{L("Activé", "Enabled")}</small>}
               </h3>
-              <NewTab to={guides[k].to}>{L("Configurer", "Configure")}</NewTab>
+              <Editor c={c} id={k} index={i} />
             </div>
             {k === "lang" && <p>{videoIntent}</p>}
             {k === "disk" && <Mounts s={s} ids={result.local} />}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { SimpleHome } from "../SimpleHome";
@@ -8,6 +8,7 @@ import {
   blank,
   choose,
   mediaIds,
+  keyFor,
   restore,
   usages,
   type Medium,
@@ -20,7 +21,15 @@ import { groups } from "./controls";
 
 const { apiFetch, getConfig } = vi.hoisted(() => ({ apiFetch: vi.fn(), getConfig: vi.fn() }));
 vi.mock("../../lib/api", () => ({ apiFetch, api: { getConfig } }));
-vi.mock("../../app-context", () => ({ useApp: () => ({ boot: { serverName: "test" } }) }));
+const session = vi.hoisted(() => ({
+  boot: {
+    serverName: "test",
+    authRequired: true,
+    authenticated: true,
+    admins: undefined as { id: number } | undefined,
+  },
+}));
+vi.mock("../../app-context", () => ({ useApp: () => session }));
 vi.mock("../../i18n", async (original) => ({
   ...(await original<typeof import("../../i18n")>()),
   getLocale: () => "fr",
@@ -33,6 +42,8 @@ const wizard = () =>
   );
 const click = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 beforeEach(() => {
+  session.boot.authenticated = true;
+  session.boot.admins = undefined;
   localStorage.clear();
   vi.clearAllMocks();
   getConfig.mockResolvedValue({});
@@ -43,6 +54,9 @@ function plan(m: Medium, u: Usage[], selected: Tool[] = [], answers: Plan["answe
   return { ...s, media: [m], uses: { [m]: u }, selected, answers: { ...s.answers, ...answers } };
 }
 it("covers every source category and routes every guide to a console editor", () => {
+  for (const id of ["Jellyfin", "Emby", "Silo"] as const) {
+    expect(guides[id].to).toBe("/services/plexservers?type=" + id.toLowerCase());
+  }
   for (const [id] of CATEGORIES) expect(group(id).length).toBeGreaterThan(0);
   expect(groups.flatMap(([id]) => group(id)).sort()).toEqual([...tools].sort());
   for (const k of tools) {
@@ -149,6 +163,58 @@ it("checks native request prerequisites, legacy publication and audio destinatio
   book.selected.push("piper");
   expect(build(book).paths.at(-1)?.missing).toBe(false);
 });
+it("uses the global torrent switch, runtime toggle values and configured client addresses", () => {
+  const read = (enabled: string, url: string) =>
+    installed(undefined, {
+      features: [
+        {
+          fields: [
+            { key: "PSE_TORRENT", value: enabled },
+            { key: "PSE_TORRENT_URL", value: url },
+            { key: "PSE_TORRENT2", value: " OUI " },
+            { key: "PSE_TORRENT2_CLIENT", value: " Hydranos " },
+            { key: "PSE_TORRENT2_URL", value: "http://client2" },
+            { key: "PSE_TORRENT3", value: "true" },
+            { key: "PSE_TORRENT3_CLIENT", value: "rtorrent" },
+            { key: "PSE_TORRENT3_URL", value: "  " },
+          ],
+        },
+      ],
+    });
+  expect(read("off", "http://client")).toEqual([]);
+  expect(read("1", "")).toEqual(["bt_1"]);
+  for (const on of ["on", "True", "yes", "oui", "1"])
+    expect(read(on, "http://client")).toEqual(["bt_0", "bt_1"]);
+});
+it("does not read the owner's draft during sign-in", async () => {
+  const key = keyFor("test");
+  const owner = JSON.stringify(plan("movie", ["stream"]));
+  localStorage.setItem(key, owner);
+  session.boot.authenticated = false;
+  const paused = wizard();
+  expect(screen.queryByText("Films")).toBeNull();
+  expect(getConfig).not.toHaveBeenCalled();
+  paused.unmount();
+  session.boot.authenticated = true;
+  session.boot.admins = { id: 4 };
+  wizard();
+  expect(screen.getByRole("button", { name: "Films" })).toHaveAttribute("aria-pressed", "false");
+  click(/^Musique$/);
+  expect(localStorage.getItem(key)).toBe(owner);
+  expect(restore(localStorage.getItem(keyFor("test", 4))).media).toEqual(["music"]);
+});
+it("syncs a reset across tabs and refuses a stale change before its storage event", () => {
+  const key = keyFor("test");
+  wizard();
+  click(/^Films$/);
+  localStorage.setItem(key, JSON.stringify(blank()));
+  click(/^Musique$/);
+  expect(restore(localStorage.getItem(key)).media).toEqual([]);
+  click(/^Films$/);
+  localStorage.setItem(key, JSON.stringify(blank()));
+  fireEvent(window, new StorageEvent("storage", { key }));
+  expect(screen.getByRole("button", { name: "Films" })).toHaveAttribute("aria-pressed", "false");
+});
 it("reads recognised flags without importing secrets", () => {
   expect(
     installed(undefined, {
@@ -191,10 +257,19 @@ it("keeps the home tab, revisits a draft, refreshes access without writing, and 
   await screen.findByText("Activé");
   expect(screen.getByText(/^0 \/ /)).toBeTruthy();
   expect(JSON.stringify(localStorage)).not.toContain("private");
-  fireEvent.click(screen.getAllByRole("button", { name: /J’ai vérifié/ })[0]!);
+  fireEvent.click(within(editor.closest("section")!).getByRole("button", { name: /J’ai vérifié/ }));
   app.unmount();
   wizard();
   await waitFor(() => expect(screen.getByText(/^1 \/ /)).toBeTruthy());
   expect(apiFetch.mock.calls.every((args) => args.length === 1 && args[0] === "/pse/")).toBe(true);
   expect(localStorage.getItem("remix.mode")).toBeNull();
+  click(/Continuer/);
+  expect(screen.getByText(/Essais déjà notés/)).toBeTruthy();
+  click(/5. Mes connexions/);
+  const reopened = screen
+    .getAllByRole("link", { name: /Configurer/ })
+    .find((el) => el.getAttribute("href")?.includes("source=debrid"))!;
+  reopened.addEventListener("click", (e) => e.preventDefault());
+  fireEvent.click(reopened);
+  expect(screen.getByText(/^0 \/ /)).toBeTruthy();
 });

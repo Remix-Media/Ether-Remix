@@ -27,7 +27,12 @@ vi.mock("../lib/api", async (original) => ({
 }));
 vi.mock("../app-context", () => ({
   useAppOptional: () => undefined,
-  useApp: () => ({ dashboard: app.dashboard, health: app.health, refreshDashboard: vi.fn() }),
+  useApp: () => ({
+    boot: { serverName: "test" },
+    dashboard: app.dashboard,
+    health: app.health,
+    refreshDashboard: vi.fn(),
+  }),
 }));
 vi.mock("../i18n", async (original) => ({
   ...(await original<typeof import("../i18n")>()),

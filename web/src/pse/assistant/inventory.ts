@@ -54,10 +54,17 @@ export function installed(config?: EtherConfig, settings?: Fields): Tool[] {
   if (get("PSE_REQUESTS_SCANNER") === "jellyfin") ids.push("jscan");
   if (get("PSE_REQUESTS_SCANNER") === "plex") ids.push("pscan");
   if (["first", "last"].includes(get("PSE_MUSIC_AUDIUS") ?? "")) ids.push("mu_0");
-  for (const prefix of ["PSE_TORRENT", "PSE_TORRENT2", "PSE_TORRENT3"]) {
-    if (get(prefix) !== "on") continue;
-    const client = get(prefix + "_CLIENT");
-    ids.push(client === "hydranos" ? "bt_1" : client === "rtorrent" ? "bt_2" : "bt_0");
+  // Mirror torrentclient.LoadSettings. A secondary client also needs the global switch.
+  const enabled = (key: string) =>
+    ["on", "1", "true", "yes", "oui"].includes(get(key)?.trim().toLowerCase() ?? "");
+  if (enabled("PSE_TORRENT")) {
+    for (const prefix of ["PSE_TORRENT", "PSE_TORRENT2", "PSE_TORRENT3"]) {
+      if (!enabled(prefix) || !get(prefix + "_URL")?.trim()) continue;
+      const client = get(prefix + "_CLIENT")
+        ?.trim()
+        .toLowerCase();
+      ids.push(client === "hydranos" ? "bt_1" : client === "rtorrent" ? "bt_2" : "bt_0");
+    }
   }
   return unique(ids);
 }

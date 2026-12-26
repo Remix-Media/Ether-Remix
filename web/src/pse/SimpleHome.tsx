@@ -1,5 +1,6 @@
 import { isTool } from "./assistant/guides";
 import { useEffect, useRef, useState } from "react";
+import { LoadingRows } from "../components/feedback";
 import { useApp } from "../app-context";
 import { setSetupFlag } from "./remixMode";
 import { Access } from "./assistant/Access";
@@ -31,20 +32,65 @@ const steps = [
 
 export function SimpleHome() {
   const { boot } = useApp();
-  const storage = keyFor(boot?.serverName ?? "", boot?.admins?.id);
+  // The shell can mount between login and the authenticated bootstrap.
+  if (!boot || (boot.authRequired && !boot.authenticated)) return <LoadingRows rows={3} />;
+  const storage = keyFor(boot.serverName ?? "", boot.admins?.id);
   return <Assistant key={storage} storage={storage} />;
+}
+function readPlan(storage: string) {
+  try {
+    const raw = localStorage.getItem(storage);
+    return { raw, plan: restore(raw), temporary: false };
+  } catch {
+    return { raw: null, plan: blank(), temporary: true };
+  }
+}
+
+// Never write on mount or replay a stale tab over a newer plan or a reset.
+function useLocalPlan(storage: string) {
+  const [draft, setDraft] = useState(() => readPlan(storage));
+  useEffect(() => {
+    if (draft.temporary) return;
+    function sync() {
+      const current = readPlan(storage);
+      if (!current.temporary && current.raw !== draft.raw) setDraft(current);
+    }
+    const changed = (event: StorageEvent) => {
+      if (event.key === storage || event.key === null) sync();
+    };
+    window.addEventListener("storage", changed);
+    window.addEventListener("pageshow", sync);
+    sync();
+    return () => {
+      window.removeEventListener("storage", changed);
+      window.removeEventListener("pageshow", sync);
+    };
+  }, [storage, draft.raw, draft.temporary]);
+  function setPlan(update: Plan | ((old: Plan) => Plan)) {
+    const plan = typeof update === "function" ? update(draft.plan) : update;
+    if (!draft.temporary) {
+      try {
+        const previous = localStorage.getItem(storage);
+        if (previous !== draft.raw) {
+          setDraft({ raw: previous, plan: restore(previous), temporary: false });
+          return;
+        }
+        const raw = JSON.stringify(plan);
+        localStorage.setItem(storage, raw);
+        setDraft({ raw, plan, temporary: false });
+        return;
+      } catch {
+        // Retain the current choices in memory when storage is blocked.
+      }
+    }
+    setDraft({ raw: null, plan, temporary: true });
+  }
+  return { plan: draft.plan, temporary: draft.temporary, setPlan };
 }
 function Assistant({ storage }: { storage: string }) {
   const top = useRef<HTMLHeadingElement>(null);
-  const [plan, setPlan] = useState(() => {
-    try {
-      return restore(localStorage.getItem(storage));
-    } catch {
-      return blank();
-    }
-  });
+  const { plan, setPlan, temporary } = useLocalPlan(storage);
   const [current, setCurrent] = useState<PathId>();
-  const [temporary, setTemporary] = useState(false);
   const [reset, setReset] = useState(false);
   const inventory = useInventory();
   const legacy = inventory.ids.includes("seerr");
@@ -55,13 +101,6 @@ function Assistant({ storage }: { storage: string }) {
   useEffect(() => {
     setSetupFlag("wizard");
   }, []);
-  useEffect(() => {
-    try {
-      localStorage.setItem(storage, JSON.stringify(plan));
-    } catch {
-      setTemporary(true);
-    }
-  }, [plan, storage]);
   const previous = useRef(step);
   useEffect(() => {
     if (previous.current !== step) {

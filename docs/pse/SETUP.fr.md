@@ -11,7 +11,7 @@ Ouvrez **Remix → Accueil** à l’adresse `/ether/remix/accueil`. L’assistan
 5. **Mes connexions**. Ouvrez les étapes de la fiche puis "Configurer". Chaque éditeur enregistre ses propres changements dans un nouvel onglet. De retour dans l’assistant, marquez vos vérifications manuellement. Un fournisseur activé peut encore rencontrer une erreur de lecture. Le mode expert du parcours et les options avancées d’un éditeur ouvert depuis ce parcours ne changent pas le menu général.
 6. **Premier essai**. Testez les usages avec votre appareil, revenez aux points à corriger et imprimez le bilan si nécessaire. Le questionnaire ne change aucun droit et ne lance pas de transfert.
 
-Les réponses et vérifications restent dans ce navigateur pour le nom de serveur et le compte d’administration. Sans stockage local, gardez la page ouverte. Modifier les réponses peut nécessiter de revérifier les fiches. "Recommencer" efface le parcours local et laisse les réglages enregistrés dans leurs éditeurs en place.
+Les réponses et vérifications restent dans ce navigateur pour le nom de serveur et le compte d’administration. Sans stockage local, gardez la page ouverte. Les coches sont un historique personnel. Rouvrir un éditeur via "Configurer" remet la vérification correspondante en attente. Après un changement effectué ailleurs, reprenez la fiche depuis "Premier essai". "Recommencer" efface le parcours local et laisse les réglages enregistrés dans leurs éditeurs en place.
 
 ## Assistant classique
 

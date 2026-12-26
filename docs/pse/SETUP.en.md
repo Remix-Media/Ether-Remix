@@ -11,7 +11,7 @@ Open **Remix → Start** at `/ether/remix/accueil`. This assistant is in **beta*
 5. **Connections**. Read the guide and choose "Configure". Save each change in its separate editor tab. Return to the assistant and mark your checks manually. An enabled source may still fail during playback. Expert guidance and advanced options in editors opened from the assistant leave the main menu mode unchanged.
 6. **First test**. Try playback on your device, revisit unresolved items and print the report if needed. The questionnaire grants no permissions and starts no transfers.
 
-Answers and checks are saved in this browser by server name and administrator account. Keep the tab open if storage is unavailable. Editing answers may require checking connections again. "Start over" clears the local plan and leaves settings saved in other editors intact.
+Answers and checks are saved in this browser by server name and administrator account. Keep the tab open if storage is unavailable. Checkmarks record past tests. Using "Configure" to reopen an editor resets the corresponding check. After a change elsewhere, revisit that item from "First test". "Start over" clears the local plan and leaves settings saved in other editors intact.
 
 ## Classic assistant
 

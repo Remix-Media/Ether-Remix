@@ -22,8 +22,24 @@ export const groups: [string, string, string][] = [
   ["admin", "Administration", "Administration"],
   ["ai", "Modèles de langage", "Language models"],
 ];
-export function NewTab({ to, children }: { to: string; children: ReactNode }) {
-  const props = { className: "ra-button", target: "_blank", rel: "noopener noreferrer" };
+export function NewTab({
+  to,
+  children,
+  onOpen,
+}: {
+  to: string;
+  children: ReactNode;
+  onOpen?: () => void;
+}) {
+  const props = {
+    onClick: onOpen,
+    onAuxClick: (event: { button: number }) => {
+      if (event.button === 1) onOpen?.();
+    },
+    className: "ra-button",
+    target: "_blank",
+    rel: "noopener noreferrer",
+  };
   const content = (
     <>
       {children}
@@ -62,6 +78,29 @@ export interface Choices {
   update: (patch: Partial<Plan>) => void;
   toggleTool: (id: Tool) => void;
   enabled: Tool[];
+}
+// These are personal notes, not an API test. Reopening an editor can replace
+// the account behind the same tool. Never carry its old success into the report.
+export function Editor({ c, id, index }: { c: Choices; id: Tool; index?: number }) {
+  const reopen = () => {
+    const checks = { ...c.plan.checks };
+    let changed = false;
+    for (const [key, status] of Object.entries(checks)) {
+      if (
+        status !== "checked" ||
+        !(index === undefined ? key.startsWith(id + ".") : key === id + "." + index)
+      )
+        continue;
+      delete checks[key];
+      changed = true;
+    }
+    if (changed) c.update({ checks });
+  };
+  return (
+    <NewTab to={guides[id].to} onOpen={reopen}>
+      {L("Configurer", "Configure")}
+    </NewTab>
+  );
 }
 export function Tools({
   ids,

@@ -4,7 +4,7 @@ import { translate, addons, L } from "./model";
 import { titles, type Path, type PathId, type Result } from "./paths";
 import {
   groups,
-  NewTab,
+  Editor,
   Pick,
   Question,
   Tools,
@@ -65,7 +65,7 @@ function Catalogue({ c }: { c: Choices }) {
                 <Pick on={c.plan.selected.includes(k)} click={() => c.toggleTool(k)}>
                   {name(k)}
                 </Pick>
-                <NewTab to={guides[k].to}>{L("Configurer", "Configure")}</NewTab>
+                <Editor c={c} id={k} />
               </div>
               <details>
                 <summary>{L("Comment ça marche ?", "How does it work?")}</summary>
