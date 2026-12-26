@@ -26,6 +26,20 @@ func Get(name string) string {
 	return v
 }
 
+// Reader captures one immutable version of all console overrides so callers
+// cannot combine a new server URL with credentials from another revision.
+func Reader() func(string) string {
+	m := overrides.Load()
+	return func(name string) string {
+		if m != nil {
+			if v, ok := (*m)[name]; ok {
+				return v
+			}
+		}
+		return os.Getenv(name)
+	}
+}
+
 // Source indique d'où vient la valeur : "console", "env" ou "".
 func Source(name string) string {
 	if m := overrides.Load(); m != nil {

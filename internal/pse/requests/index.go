@@ -73,20 +73,32 @@ func (b *cycle) applyIndex(j *Job, now int64) bool {
 	return true
 }
 
-// A new observation can complete a season before the scheduled retry.
-func (b *cycle) episodeChanged(j Job) bool {
-	if j.Request.Type != "tv" || j.Manual || j.Migrated || !j.active(b.Config) || j.Problem != "" {
+// Recalculate only when an episode proof changed. Never leave a stale
+// aggregate visible if the next metadata lookup or search has to wait.
+func (b *cycle) updateEpisodeProofs(j *Job, now int64) bool {
+	if j.Request.Type != "tv" || !j.active(b.Config) || j.Migrated || j.Manual {
 		return false
 	}
+	lost, added := false, false
 	for k, ev := range j.Checks {
 		var sn, ep int
-		if _, e := fmt.Sscanf(k, "%d/%d", &sn, &ep); e != nil {
+		if _, err := fmt.Sscanf(k, "%d/%d", &sn, &ep); err != nil {
 			continue
 		}
-		h, ok := b.index[Coordinate{Key: j.key(), Season: sn, Episode: ep, UHD: j.Request.Is4k}]
-		if ok != ev.Indexed || ok && h.State != ev.Language {
-			return true
+		hit, ok := b.index[Coordinate{Key: j.key(), Season: sn, Episode: ep, UHD: j.Request.Is4k}]
+		if ev.Indexed && (!ok || hit.State != ev.Language) {
+			delete(j.Checks, k)
+			lost = true
+		} else if ok && !ev.Indexed {
+			added = true
 		}
 	}
-	return false
+	if lost {
+		j.State = "search"
+		j.Ready, j.Original = 0, 0
+		j.Next = 1
+	} else if added && j.Problem == "" && j.Next > now {
+		j.Next = 1
+	}
+	return lost
 }

@@ -81,7 +81,7 @@ func (a *App) startSeerrCatalog() {
 	}
 	s.Start()
 	a.closers = append(a.closers, s.Close)
-	rt.requests = requests.Start(a.db, s, egress.Client(egress.CapMetadata, 15*time.Second), a.seerrRequestIndex, func(ctx context.Context, token string) bool {
+	rt.requests = requests.Start(a.db, s, egress.Client(egress.CapMetadata, 15*time.Second), a.seerrRequestIndex, func() string { return a.newPSEIndexer().RequestSources() }, func(ctx context.Context, token string) bool {
 		if a.plextv == nil {
 			return false
 		}

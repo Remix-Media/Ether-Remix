@@ -29,6 +29,9 @@ CREATE INDEX pse_scan_updates ON pse_scan_titles(section,changed,k);
 CREATE INDEX pse_scan_due ON pse_scan_titles(recheck,k);
 CREATE TABLE pse_scan_cursor(id INTEGER PRIMARY KEY,stamp INTEGER NOT NULL,k INTEGER NOT NULL,ready INTEGER NOT NULL);
 `)
+	store.Register("pse_requests", 7, `
+ALTER TABLE pse_scan_cursor ADD COLUMN sources TEXT NOT NULL DEFAULT '';
+ALTER TABLE pse_scan_cursor ADD COLUMN rescan INTEGER NOT NULL DEFAULT 0;`)
 }
 
 type episode struct{ S, E, Mask int }
@@ -40,11 +43,13 @@ type entry struct {
 type cursor struct {
 	Stamp, Key int64
 	Ready      int
+	Sources    string
+	Rescan     bool
 }
 
 func (s *Service) scanCursor(ctx context.Context) (cursor, error) {
 	var c cursor
-	err := s.db.QueryRowContext(ctx, "SELECT stamp,k,ready FROM pse_scan_cursor WHERE id=1").Scan(&c.Stamp, &c.Key, &c.Ready)
+	err := s.db.QueryRowContext(ctx, "SELECT stamp,k,ready,sources,rescan FROM pse_scan_cursor WHERE id=1").Scan(&c.Stamp, &c.Key, &c.Ready, &c.Sources, &c.Rescan)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
@@ -61,7 +66,18 @@ func (s *Service) advance(ctx context.Context, now int64) (int, error) {
 	}
 	const batch = 80
 	var rows *sql.Rows
-	if c.Ready == 0 {
+	// Source selection can change without any new sightings. Revisit keys
+	// in bounded batches, preserving the existing view and the Jellyfin queue.
+	if s.sourceSignature != nil {
+		if signature := s.sourceSignature(); signature != c.Sources {
+			c.Sources = signature
+			c.Rescan = wasReady
+			c.Key = 0
+			c.Stamp = now - 1
+		}
+	}
+	bootstrap := !wasReady || c.Rescan
+	if bootstrap {
 		// Bootstrap once per title, even when it has thousands of sightings.
 		if c.Stamp == 0 {
 			c.Stamp = now - 1
@@ -76,7 +92,7 @@ func (s *Service) advance(ctx context.Context, now int64) (int, error) {
 	keys := map[core.RatingKey]bool{}
 	n := 0
 	for rows.Next() {
-		if c.Ready == 0 {
+		if bootstrap {
 			err = rows.Scan(&c.Key)
 		} else {
 			err = rows.Scan(&c.Stamp, &c.Key)
@@ -115,10 +131,11 @@ func (s *Service) advance(ctx context.Context, now int64) (int, error) {
 	if due.Err() != nil {
 		return 0, due.Err()
 	}
-	if n == 0 && len(keys) == 0 && c.Ready == 1 {
+	if n == 0 && len(keys) == 0 && !bootstrap {
 		return 0, nil
 	}
-	if n < batch && c.Ready == 0 {
+	if n < batch && bootstrap {
+		c.Rescan = false
 		c.Key = 0
 		c.Ready = 1
 	}
@@ -233,7 +250,7 @@ func (s *Service) advance(ctx context.Context, now int64) (int, error) {
 			return 0, err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO pse_scan_cursor VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,k=excluded.k,ready=excluded.ready`, c.Stamp, c.Key, c.Ready)
+	_, err = tx.ExecContext(ctx, `INSERT INTO pse_scan_cursor(id,stamp,k,ready,sources,rescan) VALUES(1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,k=excluded.k,ready=excluded.ready,sources=excluded.sources,rescan=excluded.rescan`, c.Stamp, c.Key, c.Ready, c.Sources, c.Rescan)
 	if err != nil {
 		return 0, err
 	}
@@ -540,7 +557,7 @@ func (s *Service) scanReport(ctx context.Context) object {
 		count += n
 	}
 	state := "building"
-	if c.Ready == 1 {
+	if c.Ready == 1 && !c.Rescan {
 		state = "ready"
 	}
 	report := object{"state": state, "titles": count, "sections": len(sizes), "mode": mode}

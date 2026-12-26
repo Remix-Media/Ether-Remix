@@ -28,7 +28,8 @@ type Config struct {
 }
 
 func Load() Config {
-	get := func(k string) string { return pseenv.Get("PSE_REQUESTS_" + k) }
+	read := pseenv.Reader()
+	get := func(k string) string { return read("PSE_REQUESTS_" + k) }
 	on := func(k string) bool { v := get(k); return v == "on" || v == "1" || v == "true" }
 	n := func(k string, d, maxVal int) int {
 		v, _ := strconv.Atoi(get(k))
@@ -62,6 +63,12 @@ func (c Config) link(id int64) (Link, bool) {
 	return l, ok && l.Remote > 0
 }
 
+type RequestedSeason struct {
+	SeasonNumber   int
+	Status         int
+	EpisodeNumbers []int
+}
+
 type Request struct {
 	ID, Status      int
 	Type, CreatedAt string
@@ -72,7 +79,7 @@ type Request struct {
 		MediaType        string
 		Status, Status4k int
 	}
-	Seasons []struct{ SeasonNumber int }
+	Seasons []RequestedSeason
 }
 
 func (r Request) remoteStatus() int {

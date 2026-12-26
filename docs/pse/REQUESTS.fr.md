@@ -38,6 +38,8 @@ Pour arrêter l'émulation, désactivez les scans de ces sections dans Seerr, r�
 3. Demandez un film déjà indexé, puis un titre absent. Après approbation, vérifiez l'origine "Index Remix" du premier et le compteur de recherches du second. Les titres disponibles rejoignent la bibliothèque mixte "Demandes", créée au premier résultat. Les clients Plex distinguent films et séries. Contrôlez les utilisateurs autorisés dans les réglages de la bibliothèque, partagée par défaut.
 4. Si Remix doit gérer les statuts, assurez-vous qu'aucun autre service ne les écrit et désactivez l'import SeerrCatalog. Activez "Publier les disponibilités dans Seerr ou SeerrNG". Cette action est globale. Autorisez séparément la VOSTFR si elle suffit. Remix relit la demande avant et après écriture. Aucun déclassement distant automatique.
 
+Les deux scanners suivent les nouvelles observations de façon incrémentale. Si vous activez ou désactivez une source, Remix repasse sur les clés de l’index par lots de 80, même sans nouvel ajout. Ce contrôle reprend après redémarrage. Les fiches inchangées gardent leur date et ne retournent pas dans la file Jellyfin. Attendez la fin de la préparation avant de lancer un scan complet.
+
 ## Avec un compte Plex
 
 Cette option s'adresse aux instances Seerr et SeerrNG configurées avec Plex. Le scanner lit une vue technique du seul index de Remix. Les films et séries indexés peuvent alors afficher leur badge dans la recherche. Un titre absent reste demandable. La frappe dans la recherche ne sollicite jamais les indexeurs de Remix.
@@ -71,7 +73,7 @@ Une section contient au plus 50 000 titres. Si le nombre de sections augmente, r
 | Connecteur seul | Lecture des demandes, vérification, bibliothèque et publication facultative. |
 | Les deux | Union sans doublon par type et identifiant TMDB dans "Demandes". Les anciennes collections restent accessibles. Publication native bloquée pendant l'import historique. |
 
-Un résultat positif récent d'une source active dans pse_releases suffit. Une fiche TMDB, une tentative vide ou un statut importé ne prouvent rien. Les demandes 4K nécessitent une preuve UHD. Chaque épisode diffusé des saisons demandées est vérifié séparément. Une série en cours ou incomplète peut rester partielle. Les dates inconnues ou futures ne valident pas un épisode.
+Un résultat positif récent d'une source active dans pse_releases suffit. Une fiche TMDB, une tentative vide ou un statut importé ne prouvent rien. Les demandes 4K nécessitent une preuve UHD. Remix vérifie chaque épisode diffusé des saisons demandées. Si SeerrNG précise des épisodes, Remix vérifie uniquement cette sélection et ne déclare jamais la série entière disponible sur cette base. Les saisons refusées sont ignorées. Une série en cours ou incomplète peut rester partielle. Les dates inconnues ou futures ne valident pas un épisode.
 
 Hors index, Remix vérifie les références en cache. Pour lancer ensuite une recherche, activez "Rechercher automatiquement des releases" et désactivez le mode passif. Dans "Sources utilisées pour l’indexation", le mode automatique utilise les extensions Stremio actives. En mode personnalisé, seules les sources cochées sont interrogées. Sans recherche automatique, l’index et le cache restent utilisables.
 
@@ -87,7 +89,7 @@ Si vous remplacez le serveur, renouvelez les clés API, DISPATCH et HOOK configu
 
 ## Portail facultatif
 
-Dans les associations JSON, reliez chaque identifiant Remix à un seul identifiant distant. Exemple Seerr avec {"7":{"Remote":12}}. Pour SeerrNG, activez NG et utilisez {"7":{"Remote":12,"Key":"sngc_EXEMPLE"}} avec une vraie clé personnelle de portée request et discover. Gardez ces données privées. Activez CREATE pour la création depuis /ether/me, même si ON est désactivé. Sans import, consultez le suivi à jour dans Seerr. Actualisez le portail après tout changement de serveur ou de compte. Si l’envoi ou l’annulation reste sans confirmation, consultez vos demandes dans Seerr avant de réessayer pour éviter un doublon. Vérifiez le compte, ses permissions, ses quotas et ses droits 4K sur le serveur distant. Le suivi personnel est filtré par propriétaire. Les profils restreints ne disposent pas de ce parcours.
+Dans les associations JSON, reliez chaque identifiant Remix à un seul identifiant distant. Exemple Seerr avec {"7":{"Remote":12}}. Pour SeerrNG, activez NG et utilisez {"7":{"Remote":12,"Key":"sngc_EXEMPLE"}} avec une vraie clé personnelle de portée request et discover. Gardez ces données privées. Activez CREATE pour la création depuis /ether/me, même si ON est désactivé. Sans import, le portail masque l’ancien historique. Consultez le suivi dans Seerr. Une création de série reste non confirmée si les saisons relues ne correspondent pas aux saisons demandées. Actualisez le portail après tout changement de serveur ou de compte. Si l’envoi ou l’annulation reste sans confirmation, consultez vos demandes dans Seerr avant de réessayer pour éviter un doublon. Vérifiez le compte, ses permissions, ses quotas et ses droits 4K sur le serveur distant. Le suivi personnel est filtré par propriétaire. Les profils restreints ne disposent pas de ce parcours.
 
 ## Configuration Docker Compose
 

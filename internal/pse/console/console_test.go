@@ -325,3 +325,13 @@ func TestDispatchKeyCannotFollowServerChange(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
+func TestServerChangeRejectsReusedPersonalKey(t *testing.T) {
+	h, _, _ := newHandler(t)
+	t.Setenv("PSE_REQUESTS_URL", "https://seerr.example")
+	t.Setenv("PSE_REQUESTS_LINKS", `{"7":{"Remote":2,"Key":"sngc_previous"}}`)
+	code, _ := do(t, h, "PUT", "/", `{"values":{"PSE_REQUESTS_URL":"https://other.example","PSE_REQUESTS_LINKS":"{\"8\":{\"Remote\":3,\"Key\":\"sngc_previous\"}}"}}`)
+	if code != 422 {
+		t.Fatal(code)
+	}
+}

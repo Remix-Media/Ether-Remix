@@ -1,1 +1,0 @@
-import{Ks as e,Ud as t,cf as n,if as r}from"./index-DlH1Kdut.js";var i=n(r(),1),a=t();function o({src:t,fallback:n,size:r,className:o}){let s=t&&/^(https?:|data:image\/|\/)/i.test(t)?t:void 0,[c,l]=(0,i.useState)(),u=e(s);return!u||c===s?n:(0,a.jsx)(`img`,{src:u,alt:``,"aria-hidden":!0,width:r,height:r,className:o,onError:()=>l(s)})}export{o as t};

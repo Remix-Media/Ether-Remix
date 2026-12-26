@@ -28,35 +28,36 @@ CREATE TABLE pse_request_events(scope TEXT,at INTEGER,id INTEGER,event TEXT);
 }
 
 type Service struct {
-	verifyPlex   func(context.Context, string) bool
-	plexLock     sync.Mutex
-	plexDigest   [32]byte
-	plexExpiry   time.Time
-	plexAllowed  bool
-	jfSeed       atomic.Value
-	feedDone     chan struct{}
-	feedOverflow atomic.Int64
-	feedError    atomic.Bool
-	lookup       Lookup
-	notify       func(context.Context, string, string) error
-	create       sync.Mutex
-	db           *sql.DB
-	search       *seerrcatalog.Service
-	http         *http.Client
-	wake         chan struct{}
-	cancel       context.CancelFunc
-	done         chan struct{}
-	lock         sync.Mutex
-	hook         atomic.Int64
-	running      atomic.Bool
-	last         atomic.Int64
-	failed       atomic.Value
-	retry        atomic.Int64
+	sourceSignature func() string
+	verifyPlex      func(context.Context, string) bool
+	plexLock        sync.Mutex
+	plexDigest      [32]byte
+	plexExpiry      time.Time
+	plexAllowed     bool
+	jfSeed          atomic.Value
+	feedDone        chan struct{}
+	feedOverflow    atomic.Int64
+	feedError       atomic.Bool
+	lookup          Lookup
+	notify          func(context.Context, string, string) error
+	create          sync.Mutex
+	db              *sql.DB
+	search          *seerrcatalog.Service
+	http            *http.Client
+	wake            chan struct{}
+	cancel          context.CancelFunc
+	done            chan struct{}
+	lock            sync.Mutex
+	hook            atomic.Int64
+	running         atomic.Bool
+	last            atomic.Int64
+	failed          atomic.Value
+	retry           atomic.Int64
 }
 
-func Start(db *sql.DB, search *seerrcatalog.Service, h *http.Client, lookup Lookup, verifyPlex func(context.Context, string) bool, notify func(context.Context, string, string) error) *Service {
+func Start(db *sql.DB, search *seerrcatalog.Service, h *http.Client, lookup Lookup, sourceSignature func() string, verifyPlex func(context.Context, string) bool, notify func(context.Context, string, string) error) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{verifyPlex: verifyPlex, feedDone: make(chan struct{}), lookup: lookup, notify: notify, db: db, search: search, http: h, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
+	s := &Service{sourceSignature: sourceSignature, verifyPlex: verifyPlex, feedDone: make(chan struct{}), lookup: lookup, notify: notify, db: db, search: search, http: h, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
 	go s.runFeed(ctx)
 	go func() {
 		defer close(s.done)
@@ -153,6 +154,12 @@ func save(ctx context.Context, db executor, c Config, j Job) error {
 	_, e = db.ExecContext(ctx, `INSERT INTO pse_requests(scope,id,owner,title_key,state,data) VALUES(?,?,?,?,?,?) ON CONFLICT(scope,id) DO UPDATE SET owner=excluded.owner,title_key=excluded.title_key,state=excluded.state,data=excluded.data,missing=0 WHERE data!=excluded.data OR missing!=0`, c.scope(), j.Request.ID, j.Request.RequestedBy.ID, j.key(), j.State, string(data))
 	return e
 }
+func (r Request) sameIdentity(other Request) bool {
+	return r.ID == other.ID && r.CreatedAt == other.CreatedAt && r.RequestedBy.ID == other.RequestedBy.ID &&
+		r.Type == other.Type && r.Media.ID == other.Media.ID && r.Media.TMDBID == other.Media.TMDBID &&
+		r.Is4k == other.Is4k && reflect.DeepEqual(r.selection(), other.selection())
+}
+
 func (s *Service) reconcile(ctx context.Context, c Config, list []Request) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
@@ -190,7 +197,7 @@ func (s *Service) reconcile(ctx context.Context, c Config, list []Request) error
 		if ok && reflect.DeepEqual(prev.Request, r) && missing[r.ID] == 0 && !(r.Status == 4 && prev.active(c) == (prev.State == "failed")) {
 			continue
 		}
-		if ok && prev.Request.Media.ID == r.Media.ID && prev.Request.Media.TMDBID == r.Media.TMDBID && prev.Request.Type == r.Type && prev.Request.Is4k == r.Is4k && prev.Request.RequestedBy.ID == r.RequestedBy.ID && reflect.DeepEqual(prev.seasons(), j.seasons()) && prev.active(c) && j.active(c) && prev.State != "failed" {
+		if ok && prev.Request.sameIdentity(r) && prev.active(c) && j.active(c) && prev.State != "failed" {
 			j = prev
 			j.Request = r
 		}
@@ -278,7 +285,8 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 			j.Checks = nil
 			j.Problem = ""
 		}
-		if hit != was || j.State != priorState || priorProblem != j.Problem {
+		expired := b.updateEpisodeProofs(&j, now)
+		if expired || hit != was || j.State != priorState || priorProblem != j.Problem {
 			if e = save(ctx, s.db, c, j); e != nil {
 				return e
 			}
@@ -286,15 +294,15 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 		if budget <= 0 {
 			continue
 		}
-		if j.Next > now && b.episodeChanged(j) {
-			j.Next = 1
-		}
 		due := j.Title == "" || j.active(c) && !j.Manual && !j.Migrated && (j.Next > 0 && j.Next <= now || j.State == "search" && j.Last == 0)
 		if j.Next > now && j.Problem != "" {
 			continue
 		}
 		changed := false
-		if !hit && due && b.remaining > 0 && (j.Next <= now || j.Title == "") {
+		if !hit && due && (j.Next <= now || j.Title == "") {
+			if b.remaining == 0 {
+				continue
+			}
 			budget--
 			j.Problem = ""
 			prior := j
@@ -337,7 +345,7 @@ func (s *Service) sync(ctx context.Context, c Config) error {
 				changed = true
 			}
 		}
-		if c.Notify && s.notify != nil && alerts > 0 && (j.State == "VF" || j.State == "VOSTFR" || j.State == "indexed") && !j.Migrated && j.Notified != j.State {
+		if j.Problem == "" && c.Notify && s.notify != nil && alerts > 0 && (j.State == "VF" || j.State == "VOSTFR" || j.State == "indexed") && !j.Migrated && j.Notified != j.State {
 			alerts--
 			if s.notify(ctx, fmt.Sprintf("request/%s/%d/%s", c.scope(), j.Request.ID, j.State), fmt.Sprintf("#%d · %s", j.Request.ID, j.State)) == nil {
 				j.Notified = j.State
@@ -379,7 +387,7 @@ func (c Client) publish(ctx context.Context, j *Job, status string) error {
 	if e := c.call(ctx, path, nil, &after); e != nil {
 		return e
 	}
-	if response.ID != r.Media.ID || after.ID != r.ID || after.Media.ID != r.Media.ID || after.Is4k != r.Is4k || after.RequestedBy.ID != r.RequestedBy.ID || status == "available" && (after.remoteStatus() != 5 || after.Status != 5) || status == "partial" && after.remoteStatus() != 4 {
+	if response.ID != r.Media.ID || !r.sameIdentity(after) || status == "available" && (after.remoteStatus() != 5 || after.Status != 5) || status == "partial" && after.remoteStatus() != 4 {
 		return invalid
 	}
 	j.Request = after

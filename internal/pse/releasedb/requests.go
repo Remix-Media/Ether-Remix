@@ -2,6 +2,8 @@ package releasedb
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,6 +12,14 @@ import (
 	"github.com/braedonsaunders/ether/internal/releaseparse"
 	"github.com/braedonsaunders/ether/internal/store"
 )
+
+// RequestSources identifies the effective source set regardless of display order.
+func (svc *Service) RequestSources() string {
+	ids := svc.activeSourceIDs()
+	slices.Sort(ids)
+	data, _ := json.Marshal(slices.Compact(ids))
+	return string(data)
+}
 
 // RequestIndex reads positive observations only. An attempted scan, a catalog
 // entry or an imported SeerrCatalog status cannot prove that a release exists.

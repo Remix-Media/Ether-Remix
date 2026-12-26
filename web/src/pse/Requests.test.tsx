@@ -202,3 +202,30 @@ it.each([
     confirm.mockRestore();
   }
 });
+
+it("affiche les épisodes sélectionnés dans SeerrNG", async () => {
+  const call = vi
+    .fn()
+    .mockResolvedValue({
+      cards: [{ ...movie, Type: "tv", Seasons: [1, 2], Episodes: { 1: [2, 4], 2: null } }],
+    });
+  render(<MyRequests call={call} />);
+  fireEvent.click(await screen.findByText(/Mes demandes/));
+  expect(screen.getByText(/S1 E2, 4 · S2/)).toBeTruthy();
+});
+it("masque les actions administratives sur les demandes retirées", async () => {
+  apiFetch.mockResolvedValue({
+    jobs: [
+      {
+        Title: "Ancien film",
+        State: "removed",
+        Editable: false,
+        Request: { ID: 1, Type: "movie", RequestedBy: { ID: 2 }, Media: { TMDBID: 123 } },
+      },
+    ],
+  });
+  render(<RequestAdmin />);
+  await screen.findByText(/Ancien film/);
+  expect(screen.queryByText("Valider en VF")).toBeNull();
+  expect(screen.queryByText("Relancer")).toBeNull();
+});

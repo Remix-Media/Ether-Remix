@@ -40,8 +40,8 @@ export const REMIX_UPDATES = [
         "Enable the Index Remix libraries in Seerr and run a full scan. Recent Jellyfin scans then pick up 12 changes at a time even after switching back from Plex with import enabled and a valid digest.",
       ],
       [
-        "Remix vérifie les sources actives de son index et conserve la VOSTFR en cache en attendant la VF. Pour chercher les titres manquants, activez les recherches automatiques et choisissez les sources d’indexation. La bibliothèque Demandes réunit les résultats avec ceux de SeerrCatalog. Votre configuration existante reste active.",
-        "Remix checks active sources in its index and keeps cached French-subtitled results while looking for French audio. To find missing titles, enable automatic searches and select indexing sources. The Demandes library combines results with SeerrCatalog. Your existing setup stays active.",
+        "Remix réévalue l’index par lots après un changement de sources et conserve la VOSTFR en cache en attendant la VF. SeerrNG peut limiter la demande à certains épisodes. Pour chercher les titres manquants, activez les recherches automatiques et choisissez les sources d’indexation. La bibliothèque Demandes réunit les résultats avec ceux de SeerrCatalog. Votre configuration existante reste active.",
+        "Remix rechecks the index in batches after source changes and keeps cached French-subtitled results while looking for French audio. SeerrNG can request individual episodes. To find missing titles, enable automatic searches and select indexing sources. The Demandes library combines results with SeerrCatalog. Your existing setup stays active.",
       ],
     ],
   },

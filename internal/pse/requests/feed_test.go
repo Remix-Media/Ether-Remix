@@ -152,3 +152,84 @@ func TestScannerRecentLimitAndSectionRollover(t *testing.T) {
 		t.Fatal(err, page)
 	}
 }
+
+func TestSourceReactivationWithoutNewSightings(t *testing.T) {
+	s, _ := fixture(t)
+	ctx := t.Context()
+	if _, err := s.db.Exec("CREATE TABLE IF NOT EXISTS pse_releases(title_key INTEGER,last_seen INTEGER,id TEXT,media_type TEXT,source_id TEXT,source_name TEXT,name TEXT,first_seen INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	k := core.MovieKey(123)
+	if _, err := s.db.Exec("INSERT INTO pse_releases(title_key,last_seen,id,media_type,source_id,source_name,name,first_seen) VALUES(?,2,'added','movie','idx','idx','title',1)", int64(k)); err != nil {
+		t.Fatal(err)
+	}
+	enabled := false
+	s.sourceSignature = func() string { return fmt.Sprint(enabled) }
+	calls := 0
+	s.lookup = func(_ context.Context, ks []core.RatingKey) (Index, error) {
+		calls += len(ks)
+		if !enabled || len(ks) == 0 {
+			return Index{}, nil
+		}
+		return Index{{Key: k}: {State: "VF"}}, nil
+	}
+	for i, want := range []int{0, 1, 1, 0, 1} {
+		enabled = want == 1
+		if _, err := s.advance(ctx, int64(10+i)); err != nil {
+			t.Fatal(err)
+		}
+		sizes, err := sectionSizes(ctx, s.db)
+		if err != nil || sizes[1] != want {
+			t.Fatalf("step %d: size %d want %d", i, sizes[1], want)
+		}
+	}
+	if calls != 4 {
+		t.Fatal("idle scan performed work", calls)
+	}
+}
+
+func TestRescanResumesAndQueuesOnlyChangedTitles(t *testing.T) {
+	s, _ := fixture(t)
+	ctx := t.Context()
+	defer pseenv.Replace(map[string]string{"PSE_REQUESTS_SCANNER": "jellyfin", "PSE_REQUESTS_JELLYFIN_SECRET": strings.Repeat("x", 40)})()
+	if _, err := s.db.Exec("CREATE TABLE IF NOT EXISTS pse_releases(title_key INTEGER,last_seen INTEGER,id TEXT,media_type TEXT,source_id TEXT,source_name TEXT,name TEXT,first_seen INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 81; i++ {
+		if _, err := s.db.Exec("INSERT INTO pse_releases(title_key,last_seen,id,media_type,source_id,source_name,name,first_seen) VALUES(?,2,?,'movie','idx','idx','title',1)", int64(core.MovieKey(int64(i))), i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sources := "a"
+	s.sourceSignature = func() string { return sources }
+	calls := 0
+	s.lookup = func(_ context.Context, ks []core.RatingKey) (Index, error) {
+		calls += len(ks)
+		idx := Index{}
+		for _, k := range ks {
+			if k != core.MovieKey(81) || sources == "ab" {
+				idx[Coordinate{Key: k}] = Hit{State: "VF"}
+			}
+		}
+		return idx, nil
+	}
+	run := func(stamp int64) {
+		if _, err := s.advance(ctx, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(10)
+	run(11)
+	sources = "ab"
+	run(12)
+	if s.scanReport(ctx)["state"] != "building" {
+		t.Fatal("incomplete rescan marked ready")
+	}
+	s = &Service{db: s.db, lookup: s.lookup, sourceSignature: s.sourceSignature}
+	run(13)
+	run(14)
+	report := s.scanReport(ctx)
+	if report["state"] != "ready" || report["titles"] != 81 || report["pending"] != 1 || calls != 162 {
+		t.Fatal(report, calls)
+	}
+}

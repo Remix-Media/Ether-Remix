@@ -245,7 +245,12 @@ func (h *handler) put(w http.ResponseWriter, r *http.Request) {
 	}
 	base := effective("PSE_REQUESTS_URL")
 	if prior := pseenv.Get("PSE_REQUESTS_URL"); prior != "" && strings.TrimRight(base, "/") != strings.TrimRight(prior, "/") {
-		for _, k := range []string{"PSE_REQUESTS_KEY", "PSE_REQUESTS_LINKS", "PSE_REQUESTS_DISPATCH", "PSE_REQUESTS_HOOK"} {
+		// Clear the mapping itself. Comparing raw JSON would miss a reused
+		// personal credential after reformatting or changing one account.
+		if effective("PSE_REQUESTS_LINKS") != "" {
+			errs["PSE_REQUESTS_LINKS"] = "Effacez les associations avant de changer de serveur"
+		}
+		for _, k := range []string{"PSE_REQUESTS_KEY", "PSE_REQUESTS_DISPATCH", "PSE_REQUESTS_HOOK"} {
 			if effective(k) != "" && effective(k) == pseenv.Get(k) {
 				errs[k] = "Remplacez les identifiants pour le nouveau serveur"
 			}

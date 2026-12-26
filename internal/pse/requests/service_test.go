@@ -174,7 +174,7 @@ func TestSeriesPartial(t *testing.T) {
 	r := movie(1)
 	r.Type = "tv"
 	r.Media.MediaType = "tv"
-	r.Seasons = append(r.Seasons, struct{ SeasonNumber int }{1})
+	r.Seasons = append(r.Seasons, RequestedSeason{SeasonNumber: 1})
 	b := cycle{Client: Client{Config: c, HTTP: &http.Client{Transport: round(func(r *http.Request) (*http.Response, error) {
 		if strings.Contains(r.URL.Path, "season") {
 			return response(200, map[string]any{"episodes": []any{map[string]any{"seasonNumber": 1, "episodeNumber": 1, "airDate": "2000-01-01"}, map[string]any{"seasonNumber": 1, "episodeNumber": 2, "airDate": "2000-01-02"}, map[string]any{"seasonNumber": 1, "episodeNumber": 3, "airDate": "2099-01-01"}}}), nil
@@ -519,7 +519,7 @@ func TestPortalOnlyAndChangedTargets(t *testing.T) {
 	})}
 	w := httptest.NewRecorder()
 	s.Viewer(w, httptest.NewRequest("GET", "/", nil), 7)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"create":true`) || Load().Enabled {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"create":true`) || !strings.Contains(w.Body.String(), `"cards":[]`) || Load().Enabled {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	w = httptest.NewRecorder()
@@ -701,5 +701,173 @@ func TestCachedSubtitlesSurviveBlockedDiscoveryAndUpgrade(t *testing.T) {
 	s.search.RequestContext = nil
 	if err := b.check(t.Context(), &j, j.Next); err != nil || j.State != "VF" || j.Next != 0 || j.Searches != 1 || calls != 1 {
 		t.Fatal(j, err, calls)
+	}
+}
+
+func TestRecreatedRequestDoesNotInheritConfirmation(t *testing.T) {
+	s, c := fixture(t)
+	r := movie(2)
+	r.CreatedAt = "2026-01-01"
+	if err := save(t.Context(), s.db, c, Job{Request: r, Manual: true, State: "VF"}); err != nil {
+		t.Fatal(err)
+	}
+	r.CreatedAt = "2026-02-01"
+	if err := s.reconcile(t.Context(), c, []Request{r}); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := s.jobs(t.Context(), c, 2)
+	if err != nil || len(jobs) != 1 || jobs[0].Manual || jobs[0].State != "search" {
+		t.Fatal("reused confirmation", err)
+	}
+}
+
+func TestVerifySubmittedSeasons(t *testing.T) {
+	s, c := fixture(t)
+	r := movie(1)
+	r.Type = "tv"
+	r.Media.MediaType = "tv"
+	r.Seasons = []RequestedSeason{{SeasonNumber: 2}, {SeasonNumber: 1}}
+	s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "/auth/me") {
+			if req.Header.Get("X-Api-User") == "2" {
+				return response(200, Account{ID: 2, Permissions: 32}), nil
+			}
+			return response(200, Account{ID: 1}), nil
+		}
+		return response(200, r), nil
+	})}
+	in := Create{Type: "tv", TMDB: 123, Seasons: []int{1, 2}}
+	if _, err := s.submit(t.Context(), c, Link{Remote: 2}, in); err != nil {
+		t.Fatal(err)
+	}
+	r.Seasons = r.Seasons[:1]
+	if _, err := s.submit(t.Context(), c, Link{Remote: 2}, in); err != unconfirmed {
+		t.Fatal("incomplete seasons reported as confirmed", err)
+	}
+}
+
+func TestExpiredEpisodeDuringMetadataOutage(t *testing.T) {
+	s, c := fixture(t)
+	r := movie(7)
+	r.Type = "tv"
+	r.Media.MediaType = "tv"
+	r.Seasons = []RequestedSeason{{SeasonNumber: 1}}
+	j := Job{Request: r, Title: "Series", State: "VF", Total: 1, Ready: 1, Next: time.Now().Unix() + 3600, Checks: map[string]Evidence{"1/1": {Indexed: true, Language: "VF"}}}
+	if err := save(t.Context(), s.db, c, j); err != nil {
+		t.Fatal(err)
+	}
+	s.lookup = func(context.Context, []core.RatingKey) (Index, error) { return Index{}, nil }
+	s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "/request") {
+			return response(200, map[string]any{"results": []Request{r}, "pageInfo": map[string]int{"results": 1}}), nil
+		}
+		return response(503, nil), nil
+	})}
+	if err := s.sync(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := s.jobs(t.Context(), c, 2)
+	if err != nil || len(jobs) != 1 || jobs[0].State == "VF" || jobs[0].Ready != 0 {
+		t.Fatal("expired episode still available", err)
+	}
+}
+
+func TestPortalEnforcesMediaAndQualityPermissions(t *testing.T) {
+	s, c := fixture(t)
+	s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+		if req.Method != "GET" {
+			t.Fatal("request sent without permission")
+		}
+		if req.Header.Get("X-Api-User") == "2" {
+			return response(200, Account{ID: 2, Permissions: 262144}), nil
+		}
+		return response(200, Account{ID: 1}), nil
+	})}
+	for _, in := range []Create{{Type: "movie", TMDB: 123, Four: true}, {Type: "tv", TMDB: 123, Seasons: []int{1}}} {
+		if _, err := s.submit(t.Context(), c, Link{Remote: 2}, in); err != invalid {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSeerrNGSelectedEpisodes(t *testing.T) {
+	s, c := fixture(t)
+	r := movie(19)
+	r.Type = "tv"
+	r.Media.MediaType = "tv"
+	if err := json.Unmarshal([]byte(`{"seasons":[{"seasonNumber":1,"episodeNumbers":[2]},{"seasonNumber":2,"status":3}]}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	b := cycle{Client: Client{Config: c, HTTP: &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Path {
+		case "/api/v1/tv/123":
+			return response(200, map[string]any{"id": 123, "name": "Series", "status": "Ended", "seasons": []any{map[string]int{"seasonNumber": 1, "episodeCount": 2}}}), nil
+		case "/api/v1/tv/123/season/1":
+			return response(200, map[string]any{"episodes": []any{map[string]any{"seasonNumber": 1, "episodeNumber": 1, "airDate": "2000-01-01"}, map[string]any{"seasonNumber": 1, "episodeNumber": 2, "airDate": "2000-01-02"}}}), nil
+		default:
+			t.Fatal("unexpected lookup")
+			return nil, invalid
+		}
+	})}}, search: s.search, remaining: 2, index: Index{{Key: core.ShowKey(123), Season: 1, Episode: 2}: {State: "VF"}}}
+	j := Job{Request: r}
+	if err := b.check(t.Context(), &j, time.Now().Unix()); err != nil || j.Total != 1 || j.Ready != 1 || j.State != "partial" || len(j.Checks) != 1 {
+		t.Fatal("wrong selection", err, j.Total, j.Ready, j.State)
+	}
+	if err := save(t.Context(), s.db, c, j); err != nil {
+		t.Fatal(err)
+	}
+	old := c.target(0, Link{}, r)
+	if err := json.Unmarshal([]byte(`{"seasons":[{"seasonNumber":1,"episodeNumbers":[1]}]}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	if c.target(0, Link{}, r) == old {
+		t.Fatal("action reused after selection changed")
+	}
+	if err := s.reconcile(t.Context(), c, []Request{r}); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := s.jobs(t.Context(), c, 0)
+	if err != nil || len(jobs) != 1 || jobs[0].Ready != 0 {
+		t.Fatal("previous episode retained", err)
+	}
+}
+
+func TestPublishChecksIdentityAndLegacyMode(t *testing.T) {
+	s, _ := fixture(t)
+	cfg := pseenv.Snapshot()
+	cfg["PSE_REQUESTS_PUBLISH"] = "on"
+	defer pseenv.Replace(cfg)()
+	c := Load()
+	r := movie(19)
+	r.CreatedAt = "2026-01-01"
+	current := r
+	writes := 0
+	s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+		if req.Method == "POST" {
+			writes++
+			current.Media.Status = 5
+			current.Status = 5
+			if writes == 1 {
+				current.CreatedAt = "2026-01-02"
+			}
+			return response(200, map[string]int64{"id": r.Media.ID}), nil
+		}
+		return response(200, current), nil
+	})}
+	cl := Client{Config: c, HTTP: s.http}
+	j := Job{Request: r, State: "VF"}
+	cfg["PSE_SEERRCATALOG"] = "on"
+	restore := pseenv.Replace(cfg)
+	err := cl.publish(t.Context(), &j, "available")
+	restore()
+	if err == nil || writes != 0 {
+		t.Fatal("legacy writer ignored", err, writes)
+	}
+	if err := cl.publish(t.Context(), &j, "available"); err == nil || j.Request.Status == 5 {
+		t.Fatal("replacement confirmed")
+	}
+	current = r
+	if err := cl.publish(t.Context(), &j, "available"); err != nil || j.Request.Status != 5 || writes != 2 {
+		t.Fatal("confirmation failed", err, writes)
 	}
 }

@@ -130,10 +130,28 @@ func (j Job) key() core.RatingKey {
 func (j Job) active(c Config) bool {
 	return j.Request.Status == 2 || j.Request.Status == 5 || j.Request.Status == 4 && c.Adopt
 }
+
+// SeerrNG uses null for a full season and an explicit list for a subset.
+// Declined entries are history, never additional work.
+func (r Request) selection() map[int][]int {
+	out := make(map[int][]int)
+	for _, season := range r.Seasons {
+		if season.Status == 3 {
+			continue
+		}
+		eps := slices.Clone(season.EpisodeNumbers)
+		slices.Sort(eps)
+		out[season.SeasonNumber] = slices.Compact(eps)
+	}
+	return out
+}
+
 func (j Job) seasons() []int {
 	var n []int
 	for _, v := range j.Request.Seasons {
-		n = append(n, v.SeasonNumber)
+		if v.Status != 3 {
+			n = append(n, v.SeasonNumber)
+		}
 	}
 	slices.Sort(n)
 	return slices.Compact(n)
@@ -256,6 +274,7 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 	} else {
 		m.Type = "series"
 		wanted := j.seasons()
+		selection := r.selection()
 		if len(wanted) == 0 || len(wanted) > 100 {
 			return invalid
 		}
@@ -271,6 +290,13 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 			if sn < 0 || counts[sn] <= 0 {
 				return invalid
 			}
+			selected := selection[sn]
+			if selected != nil {
+				if len(selected) == 0 || selected[0] < 1 {
+					return invalid
+				}
+				complete = false
+			}
 			var season Details
 			if err := b.call(ctx, fmt.Sprintf("%s/season/%d", path, sn), nil, &season); err != nil {
 				return err
@@ -284,6 +310,11 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 					return invalid
 				}
 				seen[ep.EpisodeNumber] = true
+				if selected != nil {
+					if _, wanted := slices.BinarySearch(selected, ep.EpisodeNumber); !wanted {
+						continue
+					}
+				}
 				air, err := time.Parse("2006-01-02", ep.AirDate)
 				if err != nil || air.Unix() > now {
 					complete = false
@@ -291,6 +322,11 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 				}
 				if err = visit(sn, ep.EpisodeNumber); err != nil {
 					return err
+				}
+			}
+			for _, n := range selected {
+				if !seen[n] {
+					return invalid
 				}
 			}
 		}

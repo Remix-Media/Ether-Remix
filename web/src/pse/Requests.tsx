@@ -31,6 +31,7 @@ type Card = {
   Ready: number;
   Total: number;
   Seasons: number[] | null;
+  Episodes?: Record<number, number[] | null>;
   Remote: number;
   Last: number;
   Next: number;
@@ -43,7 +44,7 @@ type Board = {
   permissions: number;
   cancel: boolean;
 };
-type Job = { Target: string; Indexed?: boolean } & Pick<
+type Job = { Editable: boolean; Target: string; Indexed?: boolean } & Pick<
   Card,
   "Title" | "State" | "Next" | "Last" | "Total" | "Ready"
 > & {
@@ -209,7 +210,8 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
           size="sm"
           disabled={busy}
           variant="outline"
-          onClick={() =>
+          onClick={() => {
+            wait(true);
             void call()
               .then((next) => {
                 if (next.target !== data.target) {
@@ -221,7 +223,8 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
                 failRead("");
               })
               .catch(failed)
-          }
+              .finally(() => wait(false));
+          }}
         >
           {L("Actualiser", "Refresh")}
         </Button>
@@ -398,7 +401,11 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
                 {c.Total > 0 && c.Ready + "/" + c.Total}
               </p>
               <p>
-                {c.Date.slice(0, 10)} {c.Seasons?.length ? " · S" + c.Seasons.join(", ") : ""}
+                {c.Date.slice(0, 10)}{" "}
+                {c.Seasons?.map((sn) => {
+                  const episodes = c.Episodes?.[sn];
+                  return " · S" + sn + (episodes?.length ? " E" + episodes.join(", ") : "");
+                }).join("")}
               </p>
               <small>
                 {L("Vérification", "Checked")} {date(c.Last)} · {L("Prochaine", "Next")}{" "}
@@ -877,10 +884,12 @@ export function RequestAdmin() {
               {L("sources", "providers")} · {v.Ignored} {L("ignorées", "ignored")}
             </p>
           ))}
-          {!j.Migrated && (
+          {j.Editable && (
             <div className="flex flex-wrap gap-2">
               {button("retry", L("Relancer", "Retry"), j.Request.ID)}
               {j.Request.Type === "movie" &&
+                j.State !== "future" &&
+                j.Title &&
                 button(
                   j.Manual ? "undo" : "accept",
                   j.Manual

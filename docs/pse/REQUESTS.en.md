@@ -38,6 +38,8 @@ To stop emulation, disable the sections in Seerr, restore the previous media ser
 3. Request an indexed movie and a missing title. After approval, check the index label for the first and the search count for the second. The first available result creates a shared mixed library named "Demandes". Plex clients show separate movie and TV sections. Review library access, which defaults to all users.
 4. To let Remix update global statuses, stop other writers, disable SeerrCatalog import and enable Report availability to Seerr or SeerrNG. Allow French subtitles separately if appropriate. Remix reads the request before and after each write. It never automatically downgrades a remote status.
 
+Both scanners track new observations incrementally. Enabling or disabling a source makes Remix revisit index keys in batches of 80, even without new additions. Processing resumes after a restart. Unchanged items keep their timestamps and stay out of the Jellyfin queue. Wait for preparation to finish before starting a full scan.
+
 ## With a Plex account
 
 This option is for Seerr and SeerrNG instances using Plex. The scanner reads a technical view of the Remix index. Available movies and series can then show badges in search. Missing titles remain requestable. Typing in search never calls Remix indexers.
@@ -71,7 +73,7 @@ Sections hold at most 50,000 titles. Sync libraries and enable new sections when
 | Connector alone | Read requests, verify availability, populate the library and optionally publish. |
 | Both | Merge by media type and TMDB ID in "Demandes". Existing collections remain accessible. SeerrCatalog import blocks native status writes. |
 
-One recent positive record from an active source in pse_releases is enough. An empty scan, metadata or an imported status cannot confirm availability. UHD requires 4K evidence. Remix checks aired episodes of requested seasons separately. Ongoing or incomplete shows may stay partial. Unknown or future air dates cannot confirm an episode.
+One recent positive record from an active source in pse_releases is enough. An empty scan, metadata or an imported status cannot confirm availability. UHD requires 4K evidence. Remix checks aired episodes of requested seasons separately. When SeerrNG specifies individual episodes, Remix checks only that selection and never marks the entire show as available on that basis. Declined seasons are ignored. Ongoing or incomplete shows may stay partial. Unknown or future air dates cannot confirm an episode.
 
 Outside the index, Remix checks cached references. For further searches, enable "Automatically search for releases" and disable passive mode. Under "Sources used for indexing", automatic mode uses enabled Stremio addons. Custom mode searches only selected sources. The index and cache remain available with automatic searches off.
 
@@ -87,7 +89,7 @@ When replacing the server, rotate the configured API, DISPATCH and HOOK keys and
 
 ## Optional portal
 
-Map each Remix ID to a unique remote ID using JSON such as {"7":{"Remote":12}} for Seerr. For SeerrNG, enable NG and use {"7":{"Remote":12,"Key":"sngc_EXAMPLE"}} with a private personal key scoped for request and discover. Enable CREATE for submissions from /ether/me even when ON is disabled. Without import, check Seerr for current status. Refresh the portal after changing servers or accounts. If submission or cancellation is unconfirmed, check your Seerr requests before trying again to avoid duplicates. Check permissions, quotas and 4K rights on the remote server. Personal tracking is owner-filtered. Restricted profiles cannot access this workflow.
+Map each Remix ID to a unique remote ID using JSON such as {"7":{"Remote":12}} for Seerr. For SeerrNG, enable NG and use {"7":{"Remote":12,"Key":"sngc_EXAMPLE"}} with a private personal key scoped for request and discover. Enable CREATE for submissions from /ether/me even when ON is disabled. With import off, the portal hides previous history. Check Seerr for current status. Show submissions remain unconfirmed if the server returns a different season selection. Refresh the portal after changing servers or accounts. If submission or cancellation is unconfirmed, check your Seerr requests before trying again to avoid duplicates. Check permissions, quotas and 4K rights on the remote server. Personal tracking is owner-filtered. Restricted profiles cannot access this workflow.
 
 ## Docker Compose
 

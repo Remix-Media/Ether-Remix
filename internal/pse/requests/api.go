@@ -38,7 +38,7 @@ func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
 // Numeric IDs can be reused across servers. Bind a displayed action to the
 // connector, mapped account and request identity without exposing credentials.
 func (c Config) target(viewer int64, link Link, r Request) string {
-	data, _ := json.Marshal([]any{c.scope(), c.NG, viewer, link, r.ID, r.RequestedBy.ID, r.CreatedAt, r.Type, r.Media.ID, r.Media.TMDBID, r.Is4k, (Job{Request: r}).seasons()})
+	data, _ := json.Marshal([]any{c.scope(), c.NG, viewer, link, r.ID, r.RequestedBy.ID, r.CreatedAt, r.Type, r.Media.ID, r.Media.TMDBID, r.Is4k, r.selection()})
 	return signedToken(c.Key, "request/"+string(data))
 }
 
@@ -63,11 +63,12 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 		}
 		type entry struct {
 			Job
-			Target string
+			Target   string
+			Editable bool
 		}
 		entries := make([]entry, 0, len(jobs))
 		for _, j := range jobs {
-			entries = append(entries, entry{j, c.target(0, Link{}, j.Request)})
+			entries = append(entries, entry{j, c.target(0, Link{}, j.Request), c.Enabled && j.active(c) && !j.Migrated})
 		}
 		reply(w, 200, map[string]any{"feed": s.scanReport(ctx), "jobs": entries, "running": s.running.Load(), "last": s.last.Load(), "error": s.failed.Load(), "blocked": seerrcatalog.Load().Enabled})
 		return
@@ -239,6 +240,7 @@ type Card struct {
 	TMDB                             int64
 	Four                             bool
 	Seasons                          []int
+	Episodes                         map[int][]int
 	Ready, Total                     int
 	Last, Next                       int64
 }
@@ -260,7 +262,11 @@ func (s *Service) Viewer(w http.ResponseWriter, r *http.Request, id int64) {
 	}
 	ctx := r.Context()
 	if r.Method == "GET" {
-		jobs, e := s.jobs(ctx, c, l.Remote)
+		var jobs []Job
+		var e error
+		if c.Enabled {
+			jobs, e = s.jobs(ctx, c, l.Remote)
+		}
 		if e != nil {
 			reply(w, 500, nil)
 			return
@@ -268,7 +274,7 @@ func (s *Service) Viewer(w http.ResponseWriter, r *http.Request, id int64) {
 		cards := []Card{}
 		for _, j := range jobs {
 			v := j.Request
-			cards = append(cards, Card{c.target(id, l, v), v.Status, v.ID, v.Type, j.Title, j.Poster, j.State, v.CreatedAt, v.Media.TMDBID, v.Is4k, j.seasons(), j.Ready, j.Total, j.Last, j.Next})
+			cards = append(cards, Card{c.target(id, l, v), v.Status, v.ID, v.Type, j.Title, j.Poster, j.State, v.CreatedAt, v.Media.TMDBID, v.Is4k, j.seasons(), v.selection(), j.Ready, j.Total, j.Last, j.Next})
 		}
 		var perms int64
 		if c.Create {
@@ -430,9 +436,28 @@ func (s *Service) uncertain(w http.ResponseWriter, c Config) {
 var unconfirmed = errors.New("remote creation unconfirmed")
 
 func (s *Service) submit(ctx context.Context, c Config, l Link, in Create) (int, error) {
-	client, _, err := s.actor(ctx, c, l)
+	client, actor, err := s.actor(ctx, c, l)
 	if err != nil {
 		return 0, err
+	}
+	// Enforce the same media and quality permissions as the portal.
+	allowed := int64(2 | 32)
+	if in.Four {
+		allowed = 2 | 1024
+	}
+	if in.Type == "tv" {
+		if in.Four {
+			allowed |= 4096
+		} else {
+			allowed |= 524288
+		}
+	} else if in.Four {
+		allowed |= 2048
+	} else {
+		allowed |= 262144
+	}
+	if actor.Permissions&allowed == 0 {
+		return 0, invalid
 	}
 	var created Request
 	if Load() != c {
@@ -448,8 +473,13 @@ func (s *Service) submit(ctx context.Context, c Config, l Link, in Create) (int,
 		return 0, unconfirmed
 	}
 	var verify Request
-	if e := (Client{Config: c, HTTP: s.http}).call(ctx, fmt.Sprintf("request/%d", created.ID), nil, &verify); e != nil || verify.RequestedBy.ID != l.Remote || verify.Media.TMDBID != in.TMDB || verify.ID != created.ID || verify.Is4k != in.Four || verify.Type != in.Type {
+	if e := (Client{Config: c, HTTP: s.http}).call(ctx, fmt.Sprintf("request/%d", created.ID), nil, &verify); e != nil || verify.RequestedBy.ID != l.Remote || verify.Media.TMDBID != in.TMDB || verify.ID != created.ID || verify.Is4k != in.Four || verify.Type != in.Type || verify.Media.ID != created.Media.ID || verify.CreatedAt != created.CreatedAt || !slices.Equal((Job{Request: verify}).seasons(), in.Seasons) {
 		return 0, unconfirmed
+	}
+	for _, episodes := range verify.selection() {
+		if episodes != nil {
+			return 0, unconfirmed
+		}
 	}
 	return created.ID, nil
 }
