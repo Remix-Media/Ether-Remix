@@ -67,7 +67,7 @@ Build a documentary library, group your concerts or share family videos with sel
 
 1. Use the [Compose configuration from the guide](docs/pse/GUIDE.en.md#installation) in Dockge-Enhanced. Select `ghcr.io/remix-media/ether-remix:latest` and persist both `/config` and `/cache`.
 2. Open `http://<server-address>:32400/ether/` and follow the setup wizard. If Plex already uses port 32400, set `ETHER_PORT` to an available port in the host networking example and adjust the URL.
-3. For local files, mount the folder in the container and add it under **Libraries**. For an online service, open **Remix → Sources** and test the connection.
+3. In **Remix → Start**, the [beta setup assistant](docs/pse/SETUP.en.md) adapts the steps to your content and existing services. Use guided mode to get started or expert mode to browse all tools. Settings open in a separate tab.
 4. Set languages, quality and source order under **Playback**. Enable access for your player under **Apps**, then play a title.
 
 Use HTTPS for internet access. The [installation guide](docs/pse/GUIDE.en.md) covers networking and transcoding options.

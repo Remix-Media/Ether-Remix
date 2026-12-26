@@ -27,7 +27,12 @@ vi.mock("../lib/api", async (original) => ({
 }));
 vi.mock("../app-context", () => ({
   useAppOptional: () => undefined,
-  useApp: () => ({ dashboard: app.dashboard, health: app.health, refreshDashboard: vi.fn() }),
+  useApp: () => ({
+    boot: { serverName: "test" },
+    dashboard: app.dashboard,
+    health: app.health,
+    refreshDashboard: vi.fn(),
+  }),
 }));
 vi.mock("../i18n", async (original) => ({
   ...(await original<typeof import("../i18n")>()),
@@ -89,16 +94,16 @@ beforeEach(() => {
 it("ouvre l’accueil, sans barre d’onglets, avec le titre de la page", async () => {
   window.localStorage.setItem("remix.setup.wizard", "1");
   render(page("/remix"));
-  expect(await screen.findByText("Votre configuration Remix")).toBeTruthy();
+  expect(await screen.findByText("Bienvenue dans Remix")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Accueil", level: 1 })).toBeTruthy();
   expect(screen.queryAllByRole("tab")).toHaveLength(0);
-  expect(screen.getByRole("link", { name: /Relancer l’assistant/ })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Donner mon avis sur GitHub/ })).toBeTruthy();
 });
 
-it("lance l’assistant une seule fois quand aucune source n’existe", async () => {
+it("ouvre la bêta sur place même sans source", async () => {
   app.dashboard = dashboard(false);
   render(page("/remix/accueil"));
-  expect(await screen.findByText("Que souhaitez-vous retrouver ?")).toBeTruthy();
+  expect(await screen.findByText("Que souhaitez-vous regarder ou écouter ?")).toBeTruthy();
   expect(window.localStorage.getItem("remix.setup.wizard")).toBe("1");
 });
 

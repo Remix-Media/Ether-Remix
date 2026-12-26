@@ -1,8 +1,23 @@
 # Remix setup assistant
 
-The assistant is included in `main` and the stable `ghcr.io/remix-media/ether-remix:latest` image. Open `/ether/remix/assistant` to start. Old `beta` images remain snapshots: the BETA branch and workflow are retired after integration. To keep updating a former BETA instance, switch its tag to `latest` in Dockge-Enhanced while preserving volumes, after a cold backup of `/config`. Never let two instances write to the same database.
+## Remix start page
 
-The assistant replaces four-step quick setup. Open **Remix → Start → Run the setup assistant again**. It remains available to advanced users and does not introduce a second effective configuration.
+Open **Remix → Start** at `/ether/remix/accueil`. This assistant is in **beta** in the regular image. [Share feedback on GitHub](https://github.com/Remix-Media/Ether-Remix/issues/new) with your goal, step, expected result and what you saw. Remove private addresses, credentials, keys and manifest links from text and screenshots.
+
+1. **My content**. Select movies, shows, anime, music, audiobooks or live TV. Remix does not include media subscriptions.
+2. **My habits**. Combine streaming, downloads and existing files separately for each medium. For example, stream films and keep albums on a NAS. "Help me decide" fills empty rows. Live TV has its own path.
+3. **My access**. In guided mode, follow the advice for each goal. Choose which recognised connections to reuse. Detection covers a subset of enabled providers and settings. With TorBox alone, add a search source. For shared files, check the host path and Docker mount. Use "Manage requests" for [Seerr or SeerrNG](REQUESTS.en.md). Expert mode opens the full directory. Choices outside your goals are kept and excluded from the guided plan.
+4. **Preferences**. Select players, check audio and subtitle languages separately and keep current libraries or review templates.
+5. **Connections**. Read the guide and choose "Configure". Save each change in its separate editor tab. Return to the assistant and mark your checks manually. An enabled source may still fail during playback. Expert guidance and advanced options in editors opened from the assistant leave the main menu mode unchanged.
+6. **First test**. Try playback on your device, revisit unresolved items and print the report if needed. The questionnaire grants no permissions and starts no transfers.
+
+Answers and checks are saved in this browser by server name and administrator account. Keep the tab open if storage is unavailable. Checkmarks record past tests. Using "Configure" to reopen an editor resets the corresponding check. After a change elsewhere, revisit that item from "First test". "Start over" clears the local plan and leaves settings saved in other editors intact.
+
+## Classic assistant
+
+Use **Other options** for the classic assistant and its preview and confirmation of bulk changes. Existing `/ether/remix/assistant?step=…` links still work. The following sections describe that flow and its API.
+
+Old Docker `beta` images remain snapshots. To keep updating a former BETA instance, switch to `ghcr.io/remix-media/ether-remix:latest` in Dockge-Enhanced, preserving volumes after a cold backup of `/config`. Never let two instances write to the same database.
 
 ## Journey
 

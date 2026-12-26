@@ -16,7 +16,7 @@ export function RemixFrame({ tab, children }: { tab: string | undefined; childre
       title={title}
       base="/remix"
       description={
-        tab === "accueil" || tab === "assistant" || !remixTitle(tab, true)
+        tab === "assistant" || !remixTitle(tab, true)
           ? fr()
             ? "Films, séries, animés et musique. Les réglages s'appliquent sans redémarrer."
             : "Movies, shows, anime and music. Settings apply without a restart."
