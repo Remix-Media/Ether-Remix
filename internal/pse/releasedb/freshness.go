@@ -68,10 +68,14 @@ var FTPCopyFirst atomic.Bool
 
 // counts indique si une release compte pour le catalogue lisible.
 func counts(r Release, now time.Time) bool {
+	return sourceActive(r.SourceID) && observationFresh(r, now)
+}
+
+func observationFresh(r Release, now time.Time) bool {
 	if (r.SourceID == XDCCSourceID || r.SourceID == "remix-amule" || r.SourceID == "remix-slskd") && now.Sub(r.LastSeen) > XDCCMaxAge {
 		return false
 	}
-	return sourceActive(r.SourceID) && now.Sub(r.LastSeen) <= MaxAge
+	return now.Sub(r.LastSeen) <= MaxAge
 }
 
 // Scope désigne le périmètre d'une recherche : une source, un titre et un

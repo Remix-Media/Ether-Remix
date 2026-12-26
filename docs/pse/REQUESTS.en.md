@@ -25,7 +25,7 @@ Start here when setting up Seerr or SeerrNG without Plex. No additional Jellyfin
 
 **Automatic catch-up.** Once the initial index is ready, Remix queues changes by section in SQLite. Each recent scan offers up to 12 items. A burst of 26 changes in one section takes three passes of 12, 12 and 2. The monitor shows the number of items waiting for the Jellyfin scanner. After the first Jellyfin connection, the queue survives restarts and continues to record changes while Plex is selected only if import is enabled and the Plex digest is valid. A new revision of a title replaces its previous version.
 
-Movies leave the queue after their details are served. A series stays queued until Remix serves the episodes of every indexed season. If the scanner skips a season, the series remains pending. This cannot guarantee that Seerr saved the badge. Run a full scan if remote processing failed. Recent additions do not include removals or expiry. Review stale badge reconciliation on the server. Each queue is designed for one consuming server. A full scan can request many items. Reserve it for setup and recovery.
+Movies leave the queue after their details are served. A series stays queued until Remix serves the episodes of every indexed regular season. Specials (S00) remain accessible without blocking regular seasons. If only specials are indexed, enable special episode tracking in Seerr or SeerrNG so the scanner can retrieve them and clear the queue. This cannot guarantee that Seerr saved the badge. Run a full scan if remote processing failed. Recent additions do not include removals or expiry. Review stale badge reconciliation on the server. Each queue is designed for one consuming server. A full scan can request many items. Reserve it for setup and recovery.
 
 **Scope.** The service account exposes the entire video index to Seerr even with request import off. It has no access to the Remix console. This scanner interface provides no streaming or general Jellyfin player support. Remix still manages viewer profiles and playback restrictions. A scan can change global badges even if SeerrCatalog import blocks native API status writes.
 
@@ -73,7 +73,7 @@ One recent positive record from an active source in pse_releases is enough. An e
 
 Outside the index, Remix checks cached references. For further searches, enable "Automatically search for releases" and disable passive mode. Under "Sources used for indexing", automatic mode uses enabled Stremio addons. Custom mode searches only selected sources. The index and cache remain available with automatic searches off.
 
-Defaults require two distinct releases of known quality with French audio or subtitles. One result triggers checks on days 1 and 3, then daily if still unique. French subtitles found by search keep audio checks active. Subtitle-only titles also appear in VOSTFR. An unknown indexed language does not count as French audio. Viewer playback policies still apply.
+Defaults require two distinct releases of known quality with French audio or subtitles. One result triggers checks on days 1 and 3, then daily if still unique. Qualifying cached French-subtitled results remain available when search is blocked. Remix continues checking for French audio when searches are allowed again. Subtitle-only titles also appear in VOSTFR. An unknown indexed language does not count as French audio. Viewer playback policies still apply.
 
 ## Seerr and SeerrNG settings
 
@@ -81,7 +81,7 @@ Polling is sufficient. For faster updates, send POST /api/integrations/seerr/v1/
 
 SeerrNG can mark requests failed if dispatch has no receiver. Optionally set a dedicated DISPATCH key and configure the Remix host in Radarr and Sonarr settings with base paths /api/integrations/seerr/dispatch/radarr and /api/integrations/seerr/dispatch/sonarr respectively. Use the dedicated key, Remix profile and virtual root /requests. The client adds /api/v3. Seerr sends the key in the apikey parameter and SeerrNG uses the X-Api-Key header. Use HTTPS and redact query parameters in proxy logs. Monitoring stays linked to the server URL across API key and threshold changes. Test in isolation before changing any existing setup. The limited receiver records standard monitoring and seasons. It provides no files or Jellyfin scans. Sonarr needs a TVDB mapping. Review past failures before enabling ADOPT.
 
-When replacing the server, rotate the configured API, DISPATCH and HOOK keys and clear account mappings when saving the new URL. Verify the accounts on the new server before restoring the mappings, even if the IDs are identical. Once used, a DISPATCH key is bound to one server URL, even across restarts. This also applies to environment settings.
+When replacing the server, rotate the configured API, DISPATCH and HOOK keys and clear account mappings when saving the new URL. Verify the accounts on the new server before restoring the mappings, even if the IDs are identical. For SeerrNG, obtain a new personal key on the destination server for each account and replace its Key field before restoring the mappings. Once used, a DISPATCH key is bound to one server URL, even across restarts. This also applies to environment settings.
 
 ## Optional portal
 

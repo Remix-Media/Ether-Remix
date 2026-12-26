@@ -419,20 +419,24 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
                     )
                       return;
                     wait(true);
+                    const uncertain = L(
+                      "Annulation non confirmée. Vérifiez la demande dans Seerr avant de réessayer.",
+                      "Cancellation unconfirmed. Check the request in Seerr before trying again.",
+                    );
                     try {
                       const response = await call({ cancel: c.ID, target: c.Target });
-                      if (response?.unconfirmed) {
-                        say(
-                          L(
-                            "Annulation non confirmée. Vérifiez la demande dans Seerr avant de réessayer.",
-                            "Cancellation unconfirmed. Check the request in Seerr before trying again.",
-                          ),
-                        );
-                        return;
-                      }
-                      say(L("Annulation envoyée", "Cancellation submitted"));
-                    } catch {
-                      say(L("Annulation refusée", "Cancellation denied"));
+                      say(
+                        response?.unconfirmed
+                          ? uncertain
+                          : L("Annulation envoyée", "Cancellation submitted"),
+                      );
+                    } catch (error) {
+                      const refused =
+                        error &&
+                        typeof error === "object" &&
+                        "status" in error &&
+                        (error.status === 403 || error.status === 409);
+                      say(refused ? L("Annulation refusée", "Cancellation denied") : uncertain);
                     } finally {
                       wait(false);
                     }

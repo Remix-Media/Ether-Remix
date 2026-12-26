@@ -259,15 +259,15 @@ func (s *Service) Jellyfin(w http.ResponseWriter, r *http.Request) {
 }
 
 type jellyAck struct {
-	seq    int64
-	season string
-	total  int
+	seq      int64
+	season   string
+	required map[string]bool
 }
 
 // Failed writes leave the revision eligible for a later scan. Sequence numbers
 // prevent a late response from acknowledging a newer revision of the same title.
 func (s *Service) delivered(ctx context.Context, a jellyAck) {
-	if a.season == "" || a.total == 1 {
+	if a.season == "" || len(a.required) == 1 {
 		_, _ = s.db.ExecContext(ctx, "DELETE FROM pse_jf_pending WHERE seq=?", a.seq)
 		return
 	}
@@ -282,7 +282,15 @@ func (s *Service) delivered(ctx context.Context, a jellyAck) {
 		return
 	}
 	seen[a.season] = true
-	if len(seen) == a.total {
+	// Ignore older acknowledgements for optional seasons.
+	complete := true
+	for season := range a.required {
+		if !seen[season] {
+			complete = false
+			break
+		}
+	}
+	if complete {
 		_, err = tx.ExecContext(ctx, "DELETE FROM pse_jf_pending WHERE seq=?", a.seq)
 	} else {
 		data, _ := json.Marshal(seen)
@@ -366,7 +374,15 @@ func (s *Service) jellyDetail(ctx context.Context, id, kind string, q url.Values
 	}
 	ack := jellyAck{}
 	if kind == "Episodes" && len(list) > 0 {
-		ack = jellyAck{seq, q.Get("seasonid"), len(seasons)}
+		// Seerr and SeerrNG skip specials by default. Keep S00 browsable,
+		// but do not make a regular series wait for an optional season.
+		if len(seasons) > 1 {
+			delete(seasons, jellyID(core.SeasonKey(k.TMDB(), 0)))
+		}
+		season := q.Get("seasonid")
+		if season == "" || seasons[season] {
+			ack = jellyAck{seq, season, seasons}
+		}
 	}
 	return jellyList(list, len(list), 0), ack, nil
 }

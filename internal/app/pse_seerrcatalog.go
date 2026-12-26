@@ -9,7 +9,6 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
 	"github.com/braedonsaunders/ether/internal/notify"
-	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 	"github.com/braedonsaunders/ether/internal/pse/requests"
 	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
 	"github.com/braedonsaunders/ether/internal/pse/themes"
@@ -75,7 +74,9 @@ func (a *App) startSeerrCatalog() {
 	}
 	s.Start()
 	a.closers = append(a.closers, s.Close)
-	rt.requests = requests.Start(a.db, s, egress.Client(egress.CapMetadata, 15*time.Second), releasedb.NewStore(a.db).RequestIndex, func(ctx context.Context, key, msg string) error {
+	rt.requests = requests.Start(a.db, s, egress.Client(egress.CapMetadata, 15*time.Second), func(ctx context.Context, keys []core.RatingKey) (requests.Index, error) {
+		return a.newPSEIndexer().RequestIndex(ctx, keys)
+	}, func(ctx context.Context, key, msg string) error {
 		if a.notifications == nil {
 			return core.ErrNotFound
 		}

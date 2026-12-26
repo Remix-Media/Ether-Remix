@@ -13,8 +13,18 @@ import (
 
 // RequestIndex reads positive observations only. An attempted scan, a catalog
 // entry or an imported SeerrCatalog status cannot prove that a release exists.
-func (s *Store) RequestIndex(ctx context.Context, keys []core.RatingKey) (requests.Index, error) {
+func (svc *Service) RequestIndex(ctx context.Context, keys []core.RatingKey) (requests.Index, error) {
+	// Do not rely on the asynchronous maintenance snapshot. Both the
+	// scanner and publisher can run before the first maintenance pass.
 	out := requests.Index{}
+	active := map[string]bool{}
+	for _, id := range svc.activeSourceIDs() {
+		active[id] = true
+	}
+	if len(active) == 0 {
+		return out, nil
+	}
+	s := svc.st
 	names := make(map[core.RatingKey]string)
 	now := s.now()
 	ranks := map[string]int{"VF": 3, "VOSTFR": 2, "indexed": 1}
@@ -49,7 +59,7 @@ func (s *Store) RequestIndex(ctx context.Context, keys []core.RatingKey) (reques
 			}
 			r.LastSeen = time.Unix(last, 0)
 			r.Languages, r.SubtitleLanguages = split(langs), split(subs)
-			if !counts(r, now) || r.SourceID == "" || strings.Contains(strings.ToLower(r.SourceID), "seerrcatalog") {
+			if !active[r.SourceID] || !observationFresh(r, now) || r.SourceID == "" || strings.Contains(strings.ToLower(r.SourceID), "seerrcatalog") {
 				continue
 			}
 			sn, ep := r.Season, r.Episode

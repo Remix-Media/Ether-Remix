@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -144,5 +145,39 @@ func TestJellyfinBootstrapAndCatchup(t *testing.T) {
 	call("GET", "/Library/MediaFolders", api, "", 401, nil)
 	if rotated := login(strings.Repeat("y", 40), 200); rotated.User.Id != a.User.Id || rotated.AccessToken == a.AccessToken {
 		t.Fatal("identity or token rotation")
+	}
+}
+
+func TestOptionalSpecialsDoNotBlockRegularSeason(t *testing.T) {
+	s, _ := fixture(t)
+	show := core.ShowKey(55)
+	data, err := json.Marshal(entry{Title: "Series", Episodes: []episode{{0, 1, 1}, {1, 1, 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec("INSERT INTO pse_scan_titles(k,section,changed,recheck,data) VALUES(?,2,1,1,?)", int64(show), string(data)); err != nil {
+		t.Fatal(err)
+	}
+	for _, specials := range []bool{false, true} {
+		if _, err = s.db.Exec("INSERT INTO pse_jf_pending(k,section) VALUES(?,2)", int64(show)); err != nil {
+			t.Fatal(err)
+		}
+		for _, season := range []int{0, 1} {
+			if season == 0 && !specials {
+				continue
+			}
+			q := url.Values{"seasonid": {jellyID(core.SeasonKey(55, season))}}
+			result, ack, err := s.jellyDetail(t.Context(), jellyID(show), "Episodes", q)
+			if err != nil || result.(object)["TotalRecordCount"] != 1 {
+				t.Fatal(result, err)
+			}
+			if ack.seq > 0 {
+				s.delivered(t.Context(), ack)
+			}
+			var n int
+			if err := s.db.QueryRow("SELECT COUNT(*) FROM pse_jf_pending").Scan(&n); err != nil || n != 1-season {
+				t.Fatal(season, n, err)
+			}
+		}
 	}
 }

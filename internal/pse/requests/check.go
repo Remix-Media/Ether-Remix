@@ -223,27 +223,14 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 				ev = cached
 				j.Shared++
 			} else if b.remaining > 0 {
-				if local := assess(b.Config, ev, b.search.Cached(ctx, input), r.Is4k, now); local.Language == "VF" {
-					ev = local
-					j.Cached++
-				} else {
-					if b.cacheOnly {
-						return core.ErrBudgetExhausted
-					}
-					out, code := b.search.Discover(core.WithUnattendedSearch(ctx), input, true)
-					if code == 429 {
-						// Keep checking local references for other requests in this batch.
-						b.cacheOnly = true
-						return core.ErrBudgetExhausted
-					}
-					b.remaining--
-					j.Searches++
-					if code != 200 || !out.Conclusive {
-						j.Errors++
-						return fmt.Errorf("sources %d", code)
-					}
-					ev = assess(b.Config, ev, out, r.Is4k, now)
+				// Only fresh local evidence can stand in for unavailable discovery.
+				// assess carries prior VOSTFR forward, so evaluate the cache independently.
+				local := assess(b.Config, Evidence{}, b.search.Cached(ctx, input), r.Is4k, now)
+				next, err := b.discover(ctx, j, input, ev, local, now)
+				if err != nil {
+					return err
 				}
+				ev = next
 				b.cache[shared] = ev
 			} else {
 				schedule(now + 60)
@@ -331,4 +318,36 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 		}
 	}
 	return nil
+}
+
+// Prefer French audio but keep qualifying cached subtitles until the next check.
+func (b *cycle) discover(ctx context.Context, j *Job, input seerrcatalog.SearchInput, prior, local Evidence, now int64) (Evidence, error) {
+	if local.Language == "VF" {
+		j.Cached++
+		return local, nil
+	}
+	var err error = core.ErrBudgetExhausted
+	if !b.cacheOnly {
+		out, code := b.search.Discover(core.WithUnattendedSearch(ctx), input, true)
+		if code == 429 {
+			b.cacheOnly = true
+		} else {
+			b.remaining--
+			j.Searches++
+			if code == 200 && out.Conclusive {
+				remote := assess(b.Config, prior, out, j.Request.Is4k, now)
+				if remote.Language == "VF" || local.Language != "VOSTFR" {
+					return remote, nil
+				}
+			} else {
+				j.Errors++
+				err = fmt.Errorf("sources %d", code)
+			}
+		}
+	}
+	if local.Language == "VOSTFR" {
+		j.Cached++
+		return local, nil
+	}
+	return Evidence{}, err
 }

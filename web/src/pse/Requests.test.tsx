@@ -163,3 +163,24 @@ it("signale une annulation incertaine sans la répéter", async () => {
     confirm.mockRestore();
   }
 });
+
+it.each([
+  [new TypeError("fetch failed"), "Annulation non confirmée"],
+  [{ status: 503 }, "Annulation non confirmée"],
+  [{ status: 409 }, "Annulation refusée"],
+])("distingue une réponse perdue d'un refus (%j)", async (error, message) => {
+  const call = vi
+    .fn()
+    .mockResolvedValueOnce({ cards: [{ ...movie, Remote: 1, Target: "request" }], cancel: true })
+    .mockRejectedValueOnce(error);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  try {
+    render(<MyRequests call={call} />);
+    fireEvent.click(await screen.findByText(/Mes demandes/));
+    fireEvent.click(screen.getByText("Annuler ma demande"));
+    await screen.findByText(message, { exact: false });
+    expect(call).toHaveBeenCalledTimes(2);
+  } finally {
+    confirm.mockRestore();
+  }
+});

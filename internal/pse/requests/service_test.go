@@ -645,3 +645,41 @@ func TestPinnedDialReservesTimeForFallback(t *testing.T) {
 		t.Fatal(calls, err)
 	}
 }
+
+func TestCachedSubtitlesSurviveBlockedDiscoveryAndUpgrade(t *testing.T) {
+	s, c := fixture(t)
+	now := time.Now().Unix()
+	b := cycle{Client: Client{Config: c, HTTP: &http.Client{Transport: round(func(*http.Request) (*http.Response, error) {
+		return response(200, map[string]any{"id": 123, "title": "Film", "externalIds": map[string]string{"imdbId": "tt1234567"}, "releaseDate": "2000-01-01"}), nil
+	})}}, search: s.search, remaining: 2}
+	releases := func(r core.SearchRequest, info core.ReleaseInfo) []core.Release {
+		var list []core.Release
+		for i := range 2 {
+			list = append(list, core.Release{Name: fmt.Sprintf("Film.%d.1080p", i), TitleIDs: r.IDs, IndexerID: "index", InfoHash: fmt.Sprintf("%040x", i+1), Info: info})
+		}
+		return list
+	}
+	s.search.CachedReferences = func(_ context.Context, r core.SearchRequest) []core.Release {
+		return releases(r, core.ReleaseInfo{Languages: []string{"en"}, SubtitleLanguages: []string{"fr"}})
+	}
+	calls := 0
+	s.search.Search = func(_ context.Context, r core.SearchRequest) ([]core.Release, error) {
+		calls++
+		return releases(r, core.ReleaseInfo{Languages: []string{"fr"}}), nil
+	}
+	s.search.RequestContext = func(ctx context.Context) (context.Context, error) { return ctx, core.ErrBudgetExhausted }
+	var j Job
+	for i := range 2 {
+		b.cache = map[string]Evidence{}
+		j = Job{Request: movie(i + 1)}
+		if err := b.check(t.Context(), &j, now); err != nil || j.State != "VOSTFR" || j.Next != now+int64(c.Hours)*3600 || j.Cached != 1 || j.Searches != 0 || calls != 0 || !b.cacheOnly {
+			t.Fatal(j, err, calls)
+		}
+	}
+	b.cacheOnly = false
+	b.cache = map[string]Evidence{}
+	s.search.RequestContext = nil
+	if err := b.check(t.Context(), &j, j.Next); err != nil || j.State != "VF" || j.Next != 0 || j.Searches != 1 || calls != 1 {
+		t.Fatal(j, err, calls)
+	}
+}

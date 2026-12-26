@@ -58,6 +58,7 @@ class PortalError extends Error {
     code: string,
     message: string,
     readonly fields?: { field: string }[],
+    readonly status?: number,
   ) {
     super(message);
     this.code = code;
@@ -91,6 +92,7 @@ async function request<T>(
       data?.error?.code ?? "",
       failureMessage(res.status, data?.error?.code),
       data?.error?.fields,
+      res.status,
     );
   }
   return (text ? JSON.parse(text) : undefined) as T;
