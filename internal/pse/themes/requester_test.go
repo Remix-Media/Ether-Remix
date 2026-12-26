@@ -46,6 +46,9 @@ func TestSharedProfileSeparateRequests(t *testing.T) {
 		t.Fatal(parts)
 	}
 	for i, want := range [][]core.RatingKey{{both, a}, {}, {b, both}, {show}} {
+		if !parts[i].HideSourceCollections {
+			t.Fatal("unscoped collection link")
+		}
 		if got := frontend.PSEThemeKeys(ctx, s, parts[i], viewer); !slices.Equal(got, want) {
 			t.Fatalf("section %d got %v want %v", i, got, want)
 		}

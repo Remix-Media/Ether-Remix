@@ -10,7 +10,7 @@ Use separate Seerr or SeerrNG accounts to request titles and one shared Remix pr
 
 1. Enable import and wait for an available title. Under themed libraries, create a **Custom library** per person, for example "Sam’s requests". Select movies and shows and add the available "Demandes · Seerr et SeerrCatalog" collections. Enable all languages to include subtitled titles.
 2. Open **Visible content**, click **Load requesters** and choose a Seerr account. Check the ID for duplicate names. Preview and save. Choose the same Remix viewer for both libraries.
-3. You can also filter the existing "Demandes" library for one person and create only the second library. Without a filter, "Demandes" stays shared. Plex separates movies and shows, including anime. A mixed library containing the first native requests collection picks up the second media type when it appears.
+3. You can also filter the existing "Demandes" library for one person and create only the second library. Without a filter, "Demandes" stays shared. Plex separates movies and shows, including anime. Browse the titles or rows in these filtered libraries. The Collections tab stays empty because its links would open the shared collection. A mixed library containing the first native requests collection picks up the second media type when it appears.
 
 The filter keeps titles available to that requester in the selected collections. When both accounts have eligible requests for a title, both see it. SeerrCatalog entries without matching native requests stay in the shared view. Stopping import or changing the server URL leaves filtered libraries empty. After changing servers, reload the accounts and select the requester again.
 

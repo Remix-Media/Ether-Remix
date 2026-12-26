@@ -285,6 +285,7 @@ func (s *Service) theme(l Library, section int, title string, typ core.MediaType
 	}
 	if l.Visibility != nil {
 		policy := cloneVisibility(l.Visibility)
+		th.HideSourceCollections = policy.Requester != nil
 		th.FilterKeys = func(ctx context.Context, keys []core.RatingKey) []core.RatingKey {
 			out, err := s.filterKeys(ctx, keys, policy)
 			if err != nil {

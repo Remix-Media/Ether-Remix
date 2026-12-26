@@ -1736,6 +1736,13 @@ func (s *Server) sectionCollections(w http.ResponseWriter, r *http.Request, sec 
 	mc := s.sectionContainer(sec)
 	_, mc.Title2 = sectionTypeTitle(sec)
 	mc.ViewGroup = string(sec.Type)
+	// Plex collection links are global. A requester library must only expose
+	// its scoped browse rows, even when sorting or paging the Collections tab.
+	if th, _, ok := s.pseTheme(sec.ID); ok && th.HideSourceCollections {
+		mc.SetPage(0, 0)
+		s.write(w, r, mc)
+		return
+	}
 	q := r.URL.Query()
 	order, useServerRank, err := s.sectionCollectionOrder(ctx, sub, q.Get("sort"))
 	if err != nil {

@@ -53,6 +53,10 @@ type PSEThemeRow struct {
 
 // PSETheme est une bibliothèque à thème.
 type PSETheme struct {
+	// HideSourceCollections keeps clients from opening the unfiltered source
+	// through a global collection link that carries no library identifier.
+	HideSourceCollections bool
+
 	// LibraryKeys supplies independent library membership; Rows remain recommendations.
 	LibraryKeys func(context.Context) []core.RatingKey
 
