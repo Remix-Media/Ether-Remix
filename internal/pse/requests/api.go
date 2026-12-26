@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
 	"net/http"
@@ -109,7 +110,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 		reply(w, 409, nil)
 		return
 	}
-	jobs, e := s.jobs(ctx, c, 0)
+	jobs, e := s.readJobs(ctx, c, 0, cmd.Action == "rollback")
 	if e != nil {
 		reply(w, 500, nil)
 		return
@@ -189,7 +190,14 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 			reply(w, 400, nil)
 			return
 		}
-		if e = save(ctx, tx, c, j); e != nil {
+		// An operator action edits classification only. Preserve quarantine
+		// when rolling back a confirmation on a temporarily absent request.
+		data, err := json.Marshal(j)
+		if err != nil {
+			reply(w, 500, nil)
+			return
+		}
+		if _, e = tx.ExecContext(ctx, "UPDATE pse_requests SET state=?,data=? WHERE scope=? AND id=?", j.State, string(data), c.scope(), j.Request.ID); e != nil {
 			reply(w, 500, nil)
 			return
 		}
@@ -343,6 +351,13 @@ func (s *Service) Viewer(w http.ResponseWriter, r *http.Request, id int64) {
 	}
 	defer s.create.Unlock()
 	result, e := s.submit(ctx, c, l, in.Create)
+	if errors.Is(e, unconfirmed) {
+		if c.Enabled {
+			s.Wake()
+		}
+		reply(w, http.StatusAccepted, map[string]bool{"unconfirmed": true})
+		return
+	}
 	if e != nil {
 		reply(w, 403, nil)
 		return
@@ -376,6 +391,9 @@ func (s *Service) actor(ctx context.Context, c Config, l Link) (Client, Account,
 	}
 	return client, a, nil
 }
+
+var unconfirmed = errors.New("remote creation unconfirmed")
+
 func (s *Service) submit(ctx context.Context, c Config, l Link, in Create) (int, error) {
 	client, _, err := s.actor(ctx, c, l)
 	if err != nil {
@@ -386,14 +404,18 @@ func (s *Service) submit(ctx context.Context, c Config, l Link, in Create) (int,
 		return 0, invalid
 	}
 	if e := client.call(ctx, "request", in, &created); e != nil {
-		return 0, e
+		var failure Failure
+		if errors.As(e, &failure) && failure.Code >= 400 && failure.Code < 500 {
+			return 0, e
+		}
+		return 0, unconfirmed
 	}
 	if created.ID <= 0 || created.RequestedBy.ID != l.Remote || created.Media.TMDBID != in.TMDB || created.Type != in.Type || created.Is4k != in.Four {
-		return 0, invalid
+		return 0, unconfirmed
 	}
 	var verify Request
 	if e := (Client{Config: c, HTTP: s.http}).call(ctx, fmt.Sprintf("request/%d", created.ID), nil, &verify); e != nil || verify.RequestedBy.ID != l.Remote || verify.Media.TMDBID != in.TMDB || verify.ID != created.ID || verify.Is4k != in.Four || verify.Type != in.Type {
-		return 0, invalid
+		return 0, unconfirmed
 	}
 	return created.ID, nil
 }

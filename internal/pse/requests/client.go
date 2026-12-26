@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,8 +87,9 @@ func (r Request) valid() bool {
 
 type Client struct {
 	Config
-	HTTP  *http.Client
-	Actor int64
+	HTTP   *http.Client
+	Actor  int64
+	lookup func(context.Context, string) ([]net.IPAddr, error)
 }
 type cancelPending struct{}
 type Failure struct{ Code, Retry int }
@@ -102,7 +104,11 @@ func (c Client) call(ctx context.Context, path string, body, out any) error {
 	if e != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") || c.Key == "" || strings.ContainsAny(c.Key, "\r\n") {
 		return unsafe
 	}
-	ips, e := net.DefaultResolver.LookupIPAddr(ctx, u.Hostname())
+	lookup := c.lookup
+	if lookup == nil {
+		lookup = net.DefaultResolver.LookupIPAddr
+	}
+	ips, e := lookup(ctx, u.Hostname())
 	if e != nil || len(ips) == 0 {
 		return unsafe
 	}
@@ -133,6 +139,12 @@ func (c Client) call(ctx context.Context, path string, body, out any) error {
 	}
 	h := *c.HTTP
 	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	if net.ParseIP(u.Hostname()) == nil {
+		if err := pinEndpoint(&h, req, ips); err != nil {
+			return unsafe
+		}
+		defer h.CloseIdleConnections()
+	}
 	resp, e := h.Do(req)
 	if e != nil {
 		return errors.New("connection failed")
@@ -151,6 +163,85 @@ func (c Client) call(ctx context.Context, path string, body, out any) error {
 	b, e := io.ReadAll(io.LimitReader(resp.Body, 4<<20+1))
 	if e != nil || len(b) > 4<<20 || json.Unmarshal(b, out) != nil {
 		return invalid
+	}
+	return nil
+}
+
+// Select the configured route using the original hostname, then connect
+// only to validated addresses. Never bypass a proxy to enforce pinning.
+func pinEndpoint(h *http.Client, req *http.Request, ips []net.IPAddr) error {
+	transport := h.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	base, ok := transport.(*http.Transport)
+	if !ok {
+		return unsafe
+	}
+	tr := base.Clone()
+	h.Transport = tr
+	if tr.Proxy != nil {
+		proxy, err := tr.Proxy(req)
+		if err != nil {
+			return err
+		}
+		tr.Proxy = nil
+		if proxy != nil {
+			// HTTP forward proxies can resolve Host independently. Require
+			// CONNECT for names and address the tunnel by IP, retaining SNI.
+			if req.URL.Scheme != "https" {
+				return unsafe
+			}
+			tr.Proxy = http.ProxyURL(proxy)
+			if tr.TLSClientConfig == nil {
+				tr.TLSClientConfig = &tls.Config{}
+			}
+			// HTTPS proxies have their own certificate, distinct from the
+			// origin certificate checked after CONNECT.
+			if proxy.Scheme == "https" && tr.DialTLSContext == nil && tr.DialTLS == nil {
+				outer := tr.TLSClientConfig.Clone()
+				outer.ServerName = proxy.Hostname()
+				outer.NextProtos = []string{"http/1.1"}
+				dial := tr.DialContext
+				if dial == nil {
+					dial = (&net.Dialer{}).DialContext
+				}
+				tr.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+					raw, err := dial(ctx, network, addr)
+					if err != nil {
+						return nil, err
+					}
+					return tls.Client(raw, outer), nil
+				}
+			}
+			tr.TLSClientConfig.ServerName = req.URL.Hostname()
+			port := req.URL.Port()
+			if port == "" {
+				port = "443"
+			}
+			req.URL.Host = net.JoinHostPort(ips[0].IP.String(), port)
+			return nil
+		}
+	}
+	dial := tr.DialContext
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	tr.DialTLS = nil
+	tr.DialTLSContext = nil
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		_, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		for _, ip := range ips {
+			var conn net.Conn
+			conn, err = dial(ctx, network, net.JoinHostPort(ip.IP.String(), port))
+			if err == nil {
+				return conn, nil
+			}
+		}
+		return nil, err
 	}
 	return nil
 }

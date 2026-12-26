@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -238,10 +241,23 @@ func TestMigrationPreviewImportRollback(t *testing.T) {
 		t.Fatal(e)
 	}
 	for _, action := range []string{"preview", "import", "rollback"} {
+		if action == "rollback" {
+			if err := s.reconcile(ctx, c, []Request{b}); err != nil {
+				t.Fatal(err)
+			}
+		}
 		w := httptest.NewRecorder()
 		s.Admin(w, httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"action":"%s"}`, action))))
 		if w.Code != 200 {
 			t.Fatal(w.Code)
+		}
+		if action == "rollback" {
+			if current, err := s.jobs(ctx, c, 0); err != nil || len(current) != 1 {
+				t.Fatal("quarantine lost", err)
+			}
+			if err := s.reconcile(ctx, c, []Request{a, b}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		jobs, e := s.jobs(ctx, c, 0)
 		if e != nil || len(jobs) != 2 || jobs[0].Migrated || jobs[1].Migrated != (action == "import") {
@@ -395,7 +411,14 @@ func TestDispatchClientsAndSettings(t *testing.T) {
 	call("GET", path+"/123", key, "", 200)
 	cfg["PSE_REQUESTS_URL"] = "https://192.0.2.2"
 	defer pseenv.Replace(cfg)()
-	call("GET", path+"/123", key, "", 404)
+	h = (&Service{db: s.db}).Dispatch(nil)
+	call("GET", path, key, "", 404)
+	call("POST", path, key, `{"title":"Test","tmdbId":123,"qualityProfileId":1}`, 404)
+	rotated := strings.Repeat("e", 32)
+	cfg["PSE_REQUESTS_DISPATCH"] = rotated
+	defer pseenv.Replace(cfg)()
+	call("GET", path, rotated, "", 200)
+	call("GET", path+"/123", rotated, "", 404)
 }
 
 func TestPortalOnlyAndChangedTargets(t *testing.T) {
@@ -450,5 +473,101 @@ func TestUHDAndDuplicateSources(t *testing.T) {
 				t.Fatal(got)
 			}
 		}
+	}
+}
+
+func TestEndpointUsesOnlyValidatedAddress(t *testing.T) {
+	_, c := fixture(t)
+	c.Base = "http://seerr.test:5055"
+	var lookups atomic.Int32
+	resolve := func(context.Context, string) ([]net.IPAddr, error) {
+		ip := "10.0.0.4"
+		if lookups.Add(1) > 1 {
+			ip = "192.0.2.1"
+		}
+		return []net.IPAddr{{IP: net.ParseIP(ip)}}, nil
+	}
+	dialed := make(chan string, 2)
+	tr := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, _ := net.SplitHostPort(addr)
+		if net.ParseIP(host) == nil {
+			ips, _ := resolve(ctx, host)
+			addr = net.JoinHostPort(ips[0].IP.String(), port)
+		}
+		dialed <- addr
+		return nil, io.EOF
+	}}
+	client := Client{Config: c, HTTP: &http.Client{Transport: tr}, lookup: resolve}
+	if _, err := client.me(t.Context()); err == nil {
+		t.Fatal("unexpected success")
+	}
+	select {
+	case addr := <-dialed:
+		if addr != "10.0.0.4:5055" || lookups.Load() != 1 {
+			t.Fatal(addr, lookups.Load())
+		}
+	default:
+		t.Fatal("no dial")
+	}
+}
+
+func TestProxyPreservesRouteAndServerName(t *testing.T) {
+	proxy, _ := url.Parse("http://proxy.test:3128")
+	tr := &http.Transport{Proxy: func(r *http.Request) (*url.URL, error) {
+		if r.URL.Hostname() != "seerr.test" {
+			t.Fatal("proxy selection lost original host")
+		}
+		return proxy, nil
+	}}
+	ips := []net.IPAddr{{IP: net.ParseIP("10.0.0.4")}}
+	for _, scheme := range []string{"http", "https"} {
+		h := &http.Client{Transport: tr}
+		r, _ := http.NewRequest("GET", scheme+"://seerr.test:5055", nil)
+		err := pinEndpoint(h, r, ips)
+		if scheme == "http" {
+			if err == nil {
+				t.Fatal("unverified forward proxy target")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		pinned := h.Transport.(*http.Transport)
+		p, _ := pinned.Proxy(r)
+		if p != proxy || r.URL.Host != "10.0.0.4:5055" || r.Host != "seerr.test:5055" || pinned.TLSClientConfig.ServerName != "seerr.test" {
+			t.Fatal("lost route or identity")
+		}
+	}
+}
+
+func TestPortalWriteWithFailedVerification(t *testing.T) {
+	for _, on := range []string{"on", "off"} {
+		t.Run(on, func(t *testing.T) {
+			s, _ := fixture(t)
+			cfg := pseenv.Snapshot()
+			cfg["PSE_REQUESTS_CREATE"] = "on"
+			cfg["PSE_REQUESTS_ON"] = on
+			defer pseenv.Replace(cfg)()
+			writes := 0
+			s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(req.URL.Path, "/auth/me") {
+					if req.Header.Get("X-Api-User") == "2" {
+						return response(200, Account{ID: 2, Permissions: 32}), nil
+					}
+					return response(200, Account{ID: 1}), nil
+				}
+				if req.Method == "POST" {
+					writes++
+					return response(201, movie(19)), nil
+				}
+				return response(503, nil), nil
+			})}
+			w := httptest.NewRecorder()
+			s.Viewer(w, httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"mediaType":"movie","mediaId":123,"target":"%s"}`, Load().target(7, Link{Remote: 2}, Request{})))), 7)
+			if w.Code != 202 || !strings.Contains(w.Body.String(), `"unconfirmed":true`) || writes != 1 || (len(s.wake) == 1) != (on == "on") {
+				t.Fatal(w.Code, writes, len(s.wake))
+			}
+		})
 	}
 }

@@ -36,8 +36,8 @@ export const REMIX_UPDATES = [
         "Open the connection guide in Sources > Request management. Use emulated Jellyfin without a Plex account or connect Plex to show availability before a request.",
       ],
       [
-        "Activez les bibliothèques Index Remix dans Seerr puis lancez un scan complet. Les scans récents de Jellyfin récupèrent ensuite les changements par lots de 12, même après un passage par Plex.",
-        "Enable the Index Remix libraries in Seerr and run a full scan. Recent Jellyfin scans then pick up 12 changes at a time even after switching back from Plex.",
+        "Activez les bibliothèques Index Remix dans Seerr puis lancez un scan complet. Les scans récents de Jellyfin récupèrent ensuite les changements par lots de 12, même après un passage par Plex avec import actif et empreinte valide.",
+        "Enable the Index Remix libraries in Seerr and run a full scan. Recent Jellyfin scans then pick up 12 changes at a time even after switching back from Plex with import enabled and a valid digest.",
       ],
       [
         "Pour chaque demande approuvée, Remix vérifie son index avant de chercher les titres manquants. La bibliothèque Demandes réunit les résultats avec ceux de SeerrCatalog. Votre configuration existante reste active.",

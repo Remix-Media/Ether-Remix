@@ -35,6 +35,7 @@ type Card = {
   Next: number;
 };
 type Board = {
+  unconfirmed?: boolean;
   target: string;
   cards: Card[];
   create: boolean;
@@ -127,18 +128,47 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
     [readError, failRead] = useState(""),
     [msg, say] = useState(""),
     [sort, order] = useState(false);
+  const [attempt, retry] = useState(0);
+  function failed(error: unknown) {
+    if (error && typeof error === "object" && "code" in error && error.code === "requests_hidden") {
+      set(undefined);
+      failRead("");
+      return;
+    }
+    failRead(L("Indisponible", "Unavailable"));
+  }
   useEffect(() => {
     let active = true;
     call()
       .then((v) => {
-        if (active) set(v);
+        if (active) {
+          set(v);
+          failRead("");
+        }
       })
-      .catch(() => {});
+      .catch((error) => {
+        if (active) failed(error);
+      });
     return () => {
       active = false;
     };
-  }, []);
-  if (!data?.cards) return null;
+  }, [attempt]);
+  if (!data?.cards)
+    return readError ? (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+        {L("Mes demandes indisponibles", "My requests unavailable")}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            failRead("");
+            retry((n) => n + 1);
+          }}
+        >
+          {L("Réessayer", "Retry")}
+        </Button>
+      </div>
+    ) : null;
   const standard = Boolean(data.permissions & (2 | 32 | (tv ? 524288 : 262144)));
   const ultra = Boolean(data.permissions & (2 | 1024 | (tv ? 4096 : 2048)));
   const high = ultra && (four || !standard);
@@ -189,7 +219,7 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
                 set(next);
                 failRead("");
               })
-              .catch(() => failRead(L("Indisponible", "Unavailable")))
+              .catch(failed)
           }
         >
           {L("Actualiser", "Refresh")}
@@ -263,13 +293,22 @@ export function MyRequests({ call }: { call: (body?: unknown) => Promise<Board> 
             wait(true);
             say("");
             try {
-              await call({
+              const response = await call({
                 target: data.target,
                 mediaType: tv ? "tv" : "movie",
                 mediaId: Number(f.get("tmdb")),
                 is4k: high,
                 seasons: tv ? String(f.get("seasons")).split(",").map(Number) : undefined,
               });
+              if (response?.unconfirmed) {
+                say(
+                  L(
+                    "Envoi non confirmé. Vérifiez vos demandes dans Seerr avant de réessayer.",
+                    "Submission unconfirmed. Check your Seerr requests before trying again.",
+                  ),
+                );
+                return;
+              }
               say(
                 L(
                   "Demande envoyée. Consultez son suivi dans Seerr.",

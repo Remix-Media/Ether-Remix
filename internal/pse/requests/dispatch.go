@@ -3,6 +3,7 @@ package requests
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 )
 
 func init() {
+	store.Register("pse_requests", 5, `CREATE TABLE pse_dispatch_keys(digest TEXT PRIMARY KEY,scope TEXT NOT NULL);`)
 	store.Register("pse_requests", 2, `CREATE TABLE pse_request_dispatch(scope TEXT NOT NULL,kind TEXT NOT NULL,external_id INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(scope,kind,external_id));`)
 }
 
@@ -46,6 +48,19 @@ func (c Config) dispatchScope() string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Base)))
 }
 
+// Environment changes can bypass console validation. A dispatch credential
+// already used for one server must never authorize another, even after restart.
+func (s *Service) dispatchAllowed(ctx context.Context, c Config, key string) bool {
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
+	var bound string
+	err := s.db.QueryRowContext(ctx, "SELECT scope FROM pse_dispatch_keys WHERE digest=?", digest).Scan(&bound)
+	if err == sql.ErrNoRows {
+		err = s.db.QueryRowContext(ctx, `INSERT INTO pse_dispatch_keys(digest,scope) VALUES(?,?)
+         ON CONFLICT(digest) DO UPDATE SET scope=pse_dispatch_keys.scope RETURNING scope`, digest, c.dispatchScope()).Scan(&bound)
+	}
+	return err == nil && bound == c.dispatchScope()
+}
+
 const DispatchPath = "/api/integrations/seerr/dispatch/"
 
 // Dispatch acknowledges monitoring only. Neither a POST nor a monitored season
@@ -58,7 +73,7 @@ func (s *Service) Dispatch(cat Catalog) http.Handler {
 		// Seerr uses a query parameter and SeerrNG can use a header.
 		headers, params := r.Header.Values("X-Api-Key"), r.URL.Query()["apikey"]
 		credentials := append(headers, params...)
-		if !c.Enabled || len(key) < 32 || key == c.Key || key == c.Hook || len(credentials) != 1 || !same(key, credentials[0]) {
+		if !c.Enabled || c.Base == "" || len(key) < 32 || key == c.Key || key == c.Hook || len(credentials) != 1 || !same(key, credentials[0]) {
 			http.NotFound(w, r)
 			return
 		}
@@ -81,6 +96,10 @@ func (s *Service) Dispatch(cat Catalog) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
+		if !s.dispatchAllowed(ctx, c, key) || Load() != c || pseenv.Get("PSE_REQUESTS_DISPATCH") != key {
+			http.NotFound(w, r)
+			return
+		}
 		if r.Method == "GET" {
 			switch path {
 			case "system/status":

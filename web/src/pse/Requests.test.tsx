@@ -106,3 +106,32 @@ it("actualise le portail après une indisponibilité", async () => {
   fireEvent.click(screen.getByText("Actualiser"));
   await waitFor(() => expect(screen.queryByText("Indisponible")).toBeNull());
 });
+
+it("permet de réessayer après une panne initiale du portail", async () => {
+  const call = vi
+    .fn()
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValue({ cards: [movie] });
+  render(<MyRequests call={call} />);
+  fireEvent.click(await screen.findByText("Réessayer"));
+  expect(await screen.findByText(movie.Title)).toBeTruthy();
+  expect(screen.queryByText("Réessayer")).toBeNull();
+});
+it("masque les demandes quand le compte ne dispose pas du portail", async () => {
+  const call = vi.fn().mockRejectedValue({ code: "requests_hidden" });
+  const { container } = render(<MyRequests call={call} />);
+  await waitFor(() => expect(call).toHaveBeenCalled());
+  expect(container).toBeEmptyDOMElement();
+});
+it("invite à vérifier Seerr si la relecture échoue après création", async () => {
+  const call = vi
+    .fn()
+    .mockResolvedValueOnce({ cards: [], create: true, target: "account", permissions: 32 })
+    .mockResolvedValueOnce({ unconfirmed: true });
+  render(<MyRequests call={call} />);
+  fireEvent.click(await screen.findByText(/Mes demandes/));
+  fireEvent.change(screen.getByPlaceholderText("ID TMDB"), { target: { value: "123" } });
+  fireEvent.click(screen.getByText("Demander"));
+  await screen.findByText(/avant de réessayer/);
+  expect(call).toHaveBeenCalledTimes(2);
+});

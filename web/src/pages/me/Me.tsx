@@ -80,15 +80,17 @@ async function request<T>(
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+  if (path === "/requests" && body === undefined && res.status === 404)
+    throw new PortalError("requests_hidden", "");
   const text = await res.text();
   const data = text
     ? (JSON.parse(text) as { error?: { code?: string; fields?: { field: string }[] } })
     : {};
   if (!res.ok) {
     throw new PortalError(
-      data.error?.code ?? "",
-      failureMessage(res.status, data.error?.code),
-      data.error?.fields,
+      data?.error?.code ?? "",
+      failureMessage(res.status, data?.error?.code),
+      data?.error?.fields,
     );
   }
   return (text ? JSON.parse(text) : undefined) as T;

@@ -243,8 +243,15 @@ func (h *handler) put(w http.ResponseWriter, r *http.Request) {
 		v, _ := pseenv.Env(key)
 		return v
 	}
+	base := effective("PSE_REQUESTS_URL")
+	if prior := pseenv.Get("PSE_REQUESTS_URL"); prior != "" && strings.TrimRight(base, "/") != strings.TrimRight(prior, "/") {
+		for _, k := range []string{"PSE_REQUESTS_KEY", "PSE_REQUESTS_LINKS", "PSE_REQUESTS_DISPATCH", "PSE_REQUESTS_HOOK"} {
+			if effective(k) != "" && effective(k) == pseenv.Get(k) {
+				errs[k] = "Remplacez les identifiants pour le nouveau serveur"
+			}
+		}
+	}
 	if effective("PSE_REQUESTS_ON") == "on" || effective("PSE_REQUESTS_CREATE") == "on" {
-		base := effective("PSE_REQUESTS_URL")
 		u, e := url.Parse(base)
 		if e != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "https" && u.Scheme != "http" {
 			errs["PSE_REQUESTS_URL"] = "Adresse HTTP(S) sans identifiant ni paramètres requise"
@@ -254,13 +261,6 @@ func (h *handler) put(w http.ResponseWriter, r *http.Request) {
 		key := effective("PSE_REQUESTS_KEY")
 		if len(key) < 16 {
 			errs["PSE_REQUESTS_KEY"] = "Clé API requise"
-		}
-		if prior := pseenv.Get("PSE_REQUESTS_URL"); prior != "" && base != prior {
-			for _, k := range []string{"PSE_REQUESTS_KEY", "PSE_REQUESTS_LINKS"} {
-				if effective(k) != "" && effective(k) == pseenv.Get(k) {
-					errs[k] = "Remplacez les identifiants pour le nouveau serveur"
-				}
-			}
 		}
 		used := map[string]bool{key: true}
 		for _, k := range []string{"PSE_REQUESTS_HOOK", "PSE_REQUESTS_DISPATCH"} {

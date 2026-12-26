@@ -107,7 +107,13 @@ func (s *Service) Wake() {
 	}
 }
 func (s *Service) jobs(ctx context.Context, c Config, user int64) ([]Job, error) {
-	q := "SELECT data FROM pse_requests WHERE scope=? AND missing=0"
+	return s.readJobs(ctx, c, user, false)
+}
+func (s *Service) readJobs(ctx context.Context, c Config, user int64, includeMissing bool) ([]Job, error) {
+	q := "SELECT data FROM pse_requests WHERE scope=?"
+	if !includeMissing {
+		q += " AND missing=0"
+	}
 	args := []any{c.scope()}
 	if user > 0 {
 		q += " AND owner=?"
