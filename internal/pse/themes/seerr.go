@@ -142,8 +142,17 @@ func (s *Service) syncRequests(ctx context.Context, ed Editor, vf, fallback []co
 		}
 	}
 	if mainName == NativeName && len(main) > 0 {
+		found := false
 		for _, l := range s.Libraries() {
-			if !slices.ContainsFunc(main, func(id string) bool { return slices.Contains(l.Collections, id) }) || !strings.EqualFold(l.Name, RequestsLibrary) {
+			if !slices.ContainsFunc(main, func(id string) bool { return slices.Contains(l.Collections, id) }) {
+				continue
+			}
+			// A second media type can appear months after the first. Keep
+			// mixed requester libraries in sync without changing single-type
+			// libraries or unrelated custom collections.
+			if strings.EqualFold(l.Name, RequestsLibrary) {
+				found = true
+			} else if l.Type != TypeMixed || l.Visibility == nil || l.Visibility.Requester == nil || l.ContentMode != ContentCollections {
 				continue
 			}
 			old := len(l.Collections)
@@ -152,11 +161,14 @@ func (s *Service) syncRequests(ctx context.Context, ed Editor, vf, fallback []co
 					l.Collections = append(l.Collections, id)
 				}
 			}
-			if len(l.Collections) == old {
-				return nil
+			if len(l.Collections) != old {
+				if _, err = s.Update(ctx, l); err != nil {
+					return err
+				}
 			}
-			_, err = s.Update(ctx, l)
-			return err
+		}
+		if found {
+			return nil
 		}
 		_, err = s.Create(ctx, Library{Name: RequestsLibrary, Type: TypeMixed, Collections: main, AllLanguages: true})
 		return err

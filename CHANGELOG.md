@@ -2,6 +2,8 @@
 
 ## Ether-Remix - 2026-12-26
 
+- [Demandes par personne](docs/pse/REQUESTS.fr.md#une-bibliothèque-par-demandeur). Dans Contenus visibles, choisissez un demandeur Seerr ou SeerrNG par bibliothèque sur un même profil Remix. Lors de la confirmation d’un album, vous pouvez inclure le demandeur identifié dans le nom de la playlist.
+
 - [Assistant de configuration en bêta](docs/pse/SETUP.fr.md) sur **Remix → Accueil**. Combinez lecture, téléchargement et fichiers existants par contenu. Le parcours guidé indique les accès manquants et le mode expert réunit les outils. Les réglages s’ouvrent dans un autre onglet. L’assistant classique reste accessible dans Autres options. [Partagez vos retours](https://github.com/Remix-Media/Ether-Remix/issues/new) sans identifiants ni liens privés.
 
 - [Albums et livres depuis SeerrNG](docs/pse/REQUESTS.fr.md#albums-et-livres-dans-seerrng). Remix émule DroppedNeedle et BookOrbit. Le propriétaire choisit le destinataire de la playlist ou une édition audio française et peut programmer la conversion automatique des EPUB avec Piper local.

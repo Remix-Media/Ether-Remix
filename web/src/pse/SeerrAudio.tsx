@@ -14,6 +14,7 @@ type Entry = {
   State: string;
 };
 type Choices = {
+  requester?: string;
   choices: { Label: string; Token: string }[];
   viewers?: { ID: number; Name: string }[];
 };
@@ -22,6 +23,7 @@ const post = <T,>(body: unknown) =>
 
 function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }) {
   const [options, set] = useState<Choices>();
+  const [labelRequester, label] = useState(false);
   const [viewer, select] = useState("");
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
@@ -58,9 +60,16 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
     try {
       if (action === "choices") {
         select("");
+        label(false);
         set(await post<Choices>({ action, id: row.ID }));
       } else {
-        await post({ action, id: row.ID, token, viewer: Number(viewer) });
+        await post({
+          action,
+          id: row.ID,
+          token,
+          viewer: Number(viewer),
+          ...(labelRequester ? { labelRequester: true } : {}),
+        });
         set(undefined);
         await refresh();
       }
@@ -185,6 +194,20 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
                       </option>
                     ))}
                   </Select>
+                )}
+                {music && options.requester && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={labelRequester}
+                      onChange={(e) => label(e.target.checked)}
+                    />
+                    {L(
+                      "Inclure le demandeur dans le nom de la playlist",
+                      "Include the requester in the playlist name",
+                    )}{" "}
+                    · {options.requester}
+                  </label>
                 )}
                 {options.choices.map((ch) => (
                   <div key={ch.Token} className="flex flex-wrap items-center gap-2">

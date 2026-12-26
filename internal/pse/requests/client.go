@@ -270,6 +270,7 @@ func pinEndpoint(h *http.Client, req *http.Request, ips []net.IPAddr) error {
 }
 
 type Account struct {
+	DisplayName string
 	ID          int64
 	Permissions int64
 	Disabled    bool
@@ -313,17 +314,28 @@ func (c Client) probe(ctx context.Context) (Info, error) {
 	} else {
 		return Info{}, invalid
 	}
+	users, err := c.requesters(ctx)
+	if err != nil {
+		return Info{}, err
+	}
+	for _, u := range users {
+		i.Users = append(i.Users, u.ID)
+	}
+	return i, nil
+}
+func (c Client) requesters(ctx context.Context) ([]requesterOption, error) {
+	out := []requesterOption{}
 	for skip := 0; skip < 10000; {
 		var p struct {
 			Results  []Account
 			PageInfo struct{ Results int }
 		}
-		if e = c.call(ctx, fmt.Sprintf("user?take=50&skip=%d", skip), nil, &p); e != nil {
-			return Info{}, e
+		if e := c.call(ctx, fmt.Sprintf("user?take=50&skip=%d", skip), nil, &p); e != nil {
+			return nil, e
 		}
 		for _, u := range p.Results {
 			if !u.Disabled && u.ID > 0 {
-				i.Users = append(i.Users, u.ID)
+				out = append(out, requesterOption{Requester{u.ID, c.Config.dispatchScope()}, displayName(u.DisplayName)})
 			}
 		}
 		skip += len(p.Results)
@@ -331,10 +343,10 @@ func (c Client) probe(ctx context.Context) (Info, error) {
 			break
 		}
 		if len(p.Results) == 0 {
-			return Info{}, invalid
+			return nil, invalid
 		}
 	}
-	return i, nil
+	return out, nil
 }
 func (c Client) list(ctx context.Context) ([]Request, error) {
 	seen := map[int]bool{}

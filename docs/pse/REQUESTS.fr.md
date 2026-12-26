@@ -4,6 +4,18 @@
 
 Pour une demande approuvée, Remix consulte son index puis interroge ses sources seulement si le contenu manque. Saisir un titre dans la recherche TMDB de Seerr ne transmet aucune demande. Le connecteur est facultatif et désactivé par défaut.
 
+## Une bibliothèque par demandeur
+
+Chaque personne demande ses titres dans son propre compte Seerr ou SeerrNG. Vous pouvez garder un seul profil Remix pour les regarder. Toutes les personnes qui utilisent ce profil voient les mêmes bibliothèques et partagent l’historique de lecture.
+
+1. Activez l’import et attendez la première disponibilité. Dans les bibliothèques à thème, créez une **Bibliothèque personnalisée** par personne. Nommez-la par exemple "Demandes de Sam". Sélectionnez le type films et séries puis les collections "Demandes · Seerr et SeerrCatalog" disponibles. Activez toutes les langues pour inclure la VOSTFR.
+2. Ouvrez **Contenus visibles**, cliquez sur **Charger les demandeurs** et choisissez le compte Seerr associé. Vérifiez le numéro en cas d’homonymie. Prévisualisez puis enregistrez. Choisissez le même spectateur Remix pour les deux bibliothèques.
+3. Vous pouvez aussi filtrer la bibliothèque "Demandes" existante pour une personne et créer seulement la seconde. Sans filtre, "Demandes" reste commune. Plex sépare les films et séries, anime compris. Quand le second type arrive, la bibliothèque mixte contenant déjà la première collection de demandes le récupère.
+
+Le filtre conserve les titres disponibles pour ce demandeur dans les collections choisies. Si deux comptes ont une demande éligible pour un titre, chacun le retrouve. Les entrées propres à SeerrCatalog sans demande native correspondante restent dans la vue commune. Avec l’import désactivé ou après un changement d’adresse du serveur, la vue filtrée reste vide. Si vous changez de serveur, rechargez les comptes et sélectionnez de nouveau le demandeur.
+
+La musique reste dans les playlists. À la confirmation d’un album, Remix rapproche son identifiant MusicBrainz et son édition des demandes SeerrNG approuvées ou terminées. Si le demandeur est identifiable sans ambiguïté, cochez **Inclure le demandeur dans le nom de la playlist**. Le destinataire Remix reste à votre choix. Les playlists existantes restent inchangées.
+
 ## Sans compte Plex, avec le mode Jellyfin émulé
 
 Utilisez ce parcours en premier pour installer Seerr ou SeerrNG sans compte Plex. Aucun serveur Jellyfin supplémentaire n'est nécessaire. Vous pouvez préparer l'index avant de connaître la clé API de Seerr.

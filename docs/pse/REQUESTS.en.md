@@ -4,6 +4,18 @@
 
 Remix checks the index for approved requests and searches its providers for missing items. Typing in Seerr's TMDB search box does not submit a request. The connector is optional and disabled by default.
 
+## One library per requester
+
+Use separate Seerr or SeerrNG accounts to request titles and one shared Remix profile for playback. Everyone using that profile sees the same libraries and shares playback history.
+
+1. Enable import and wait for an available title. Under themed libraries, create a **Custom library** per person, for example "Sam’s requests". Select movies and shows and add the available "Demandes · Seerr et SeerrCatalog" collections. Enable all languages to include subtitled titles.
+2. Open **Visible content**, click **Load requesters** and choose a Seerr account. Check the ID for duplicate names. Preview and save. Choose the same Remix viewer for both libraries.
+3. You can also filter the existing "Demandes" library for one person and create only the second library. Without a filter, "Demandes" stays shared. Plex separates movies and shows, including anime. A mixed library containing the first native requests collection picks up the second media type when it appears.
+
+The filter keeps titles available to that requester in the selected collections. When both accounts have eligible requests for a title, both see it. SeerrCatalog entries without matching native requests stay in the shared view. Stopping import or changing the server URL leaves filtered libraries empty. After changing servers, reload the accounts and select the requester again.
+
+Music uses playlists. When confirming an album, Remix compares its MusicBrainz ID and edition against approved or completed SeerrNG requests. If the requester is unambiguous, you can select **Include the requester in the playlist name**. Choose the Remix recipient separately. Existing playlists stay unchanged.
+
 ## Without a Plex account, using emulated Jellyfin
 
 Start here when setting up Seerr or SeerrNG without Plex. No additional Jellyfin server is required. You can prepare the index before you have a Seerr API key.
