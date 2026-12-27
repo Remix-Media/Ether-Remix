@@ -113,11 +113,21 @@ func (w prowlarrWindow) allowBackground(cfg config.Indexer) bool {
 	if w.share == 0 || pseenv.Passive() || cfg.ProwlarrTagStopped {
 		return false
 	}
+	// A collection ID is a hash of the URL and route, never the ID shown
+	// in the source selector. Consult its enabled Prowlarr imports instead.
+	collection := strings.HasPrefix(cfg.ID, "rss:") && !cfg.IsProwlarr()
+	if collection && len(w.activeImports) == 0 {
+		return false
+	}
 	if !pseenv.Staged() {
 		return true
 	}
 	for id := range strings.SplitSeq(pseenv.Get("PSE_INDEXER_SOURCES"), ",") {
-		if cfg.ID != "" && cfg.ID != "__none__" && strings.TrimSpace(id) == cfg.ID {
+		id = strings.TrimSpace(id)
+		if id == "" || id == "__none__" {
+			continue
+		}
+		if (!collection && id == cfg.ID) || (collection && slices.Contains(w.activeImports, id)) {
 			return true
 		}
 	}

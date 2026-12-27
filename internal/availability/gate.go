@@ -694,26 +694,22 @@ func (s *Service) RetainedRSS(ctx context.Context, req core.SearchRequest) []cor
 		return nil
 	}
 	_, cfg := s.discoverySnap()
-	feeds := map[string]string{}
-	for _, f := range s.d.Feeds.FeedSources() {
-		if f.Supported && f.Generation != "" && selected(cfg.IndexerIDs, f.ID) {
-			feeds[f.ID] = f.Generation
-		}
-	}
-	if len(feeds) == 0 {
-		return nil
-	}
-	args := make([]any, 0, len(names)+1+2*len(feeds))
+	args := make([]any, 0, len(names)+1)
 	for _, n := range names {
 		args = append(args, n)
 	}
 	args = append(args, s.retentionCutoff().Unix())
-	// Keep each source paired with its current generation. Older or
-	// deselected rows must not consume any of the 500 candidate slots.
-	pairs := make([]string, 0, len(feeds))
-	for id, generation := range feeds {
-		pairs = append(pairs, "(?,?)")
-		args = append(args, id, generation)
+	// Only current (source, generation) pairs may occupy a slot in the
+	// bounded result set. A changed or deselected feed can have many rows.
+	var pairs []string
+	for _, f := range s.d.Feeds.FeedSources() {
+		if f.Supported && f.ID != "" && f.Generation != "" && selected(cfg.IndexerIDs, f.ID) {
+			pairs = append(pairs, "(CAST(? AS TEXT),CAST(? AS TEXT))")
+			args = append(args, f.ID, f.Generation)
+		}
+	}
+	if len(pairs) == 0 {
+		return nil
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT source_id,payload FROM availability_feed_items
 		WHERE match_title IN (`+store.Placeholders(len(names))+`) AND seen_at>=?

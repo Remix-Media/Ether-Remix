@@ -20,7 +20,7 @@ func TestStagedSources(t *testing.T) {
 		name                            string
 		pre, feed, wantFeed, wantSearch int
 	}{
-		{"two PREs", 2, 0, 0, 0}, {"one of each", 1, 1, 1, 0}, {"feed only", 0, 2, 1, 0}, {"duplicate", 1, -1, 1, 1}, {"missing", 0, 0, 1, 1},
+		{"two PREs, local links only", 2, 0, 1, 0}, {"one of each", 1, 1, 1, 0}, {"feed only", 0, 2, 1, 0}, {"duplicate", 1, -1, 1, 1}, {"missing", 0, 0, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := store.OpenTest(t)
@@ -240,5 +240,47 @@ func TestStagedAlkoThresholdStillReturnsRetainedRSSForRequests(t *testing.T) {
 		if r.IndexerID != "rss:feed" {
 			t.Fatal("private source returned", r.IndexerID)
 		}
+	}
+}
+
+func TestStagedTwoPREsRecoverOnlyMatchingLocalLinks(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_INDEXER_STAGED": "on"})()
+	movie := core.Title{Type: core.TypeMovie, Key: core.MovieKey(12), Title: "Example Movie", Year: 2020, IDs: core.IDs{TMDB: 12}}
+	rel := func(group string) core.Release {
+		name := "Example.Movie.2020.FRENCH.1080p.WEB-DL-" + group
+		return core.Release{ID: group, Name: name, IndexerID: "feed", Protocol: core.ProtocolTorrent, Info: releaseparse.Parse(name), NZBURL: "https://example.invalid/" + group}
+	}
+	a, b := rel("ONE"), rel("TWO")
+	cfg := config.Config{Indexers: []config.Indexer{{ID: "feed", Enabled: true}, {ID: "prowlarr-1", Enabled: true}}}
+	var remembered []core.Release
+	s := New(Deps{
+		DB: store.OpenTest(t), Config: func() config.Config { return cfg },
+		Settings: Settings{Enabled: true, Daily: 5, PreDB: PreDBSettings{Enabled: true, Public: true}},
+		Feed: func(context.Context, core.SearchRequest) []core.Release {
+			return []core.Release{rel("UNRELATED"), b, b, a}
+		},
+		Remember: func(_ context.Context, _ core.RatingKey, rs []core.Release) {
+			remembered = append(remembered, rs...)
+		},
+		Search: func(context.Context, core.SearchRequest) ([]core.Release, error) {
+			t.Fatal("two PREs must stop remote discovery")
+			return nil, nil
+		},
+	})
+	if err := s.st.Save(t.Context(), []Release{FromCore(movie, 0, 0, PreDBSourceID, a, nil), FromCore(movie, 0, 0, PreDBSourceID, b, nil)}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, coverage := core.WithSearchCoverage(t.Context())
+	got, err := s.SearchRequest(ctx, core.SearchRequest{Type: movie.Type, IDs: movie.IDs, Title: movie.Title, Year: movie.Year})
+	if err != nil || coverage.Incomplete() {
+		t.Fatal("missing local links", err, coverage.Incomplete())
+	}
+	for _, links := range [][]core.Release{got, remembered} {
+		if len(links) != 2 || links[0].NZBURL != b.NZBURL || links[1].NZBURL != a.NZBURL {
+			t.Fatal("only the two distinct links matching PRE names should be admitted")
+		}
+	}
+	if n, err := s.st.Count(ctx, movie.Key, Filter{}); err != nil || n != 4 {
+		t.Fatalf("want two PREs and their RSS observations, got %d, err=%v", n, err)
 	}
 }

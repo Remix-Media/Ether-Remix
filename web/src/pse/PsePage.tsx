@@ -1,4 +1,4 @@
-import { indexingDraft, isOn } from "./indexingPlan";
+import { indexingDraft, indexTypes, isOn } from "./indexingPlan";
 import { LayoutTemplates } from "./LayoutTemplates";
 import { AnimeMetadata } from "./AnimeMetadata";
 import { AudiobookPaths } from "./AudiobookPaths";
@@ -1150,7 +1150,8 @@ function MultiControl({
   value: string;
   onChange: (value: string) => void;
 }) {
-  const selected = splitList(value);
+  const indexedTypes = field.key === "PSE_INDEXER_TYPES";
+  const selected = splitList(indexedTypes ? indexTypes(value) : value);
   const options = [...(field.options ?? [])];
   // Un identifiant enregistré mais absent de la configuration reste visible.
   for (const v of selected)
@@ -1173,6 +1174,7 @@ function MultiControl({
         <label key={o.value} className="flex items-center gap-2 text-sm">
           <Checkbox
             checked={selected.includes(o.value)}
+            disabled={indexedTypes && selected.length === 1 && selected[0] === o.value}
             onChange={(e) => {
               const on = e.currentTarget.checked;
               const next = on ? [...selected, o.value] : selected.filter((s) => s !== o.value);

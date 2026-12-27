@@ -6,7 +6,7 @@ import { toggleAccess, blank, type Plan } from "./model";
 import { build } from "./paths";
 import { ReleasePath } from "./ReleasePath";
 import { installed, indexingState } from "./inventory";
-import { indexingDraft, quotaInfo } from "../indexingPlan";
+import { indexingDraft, indexTypes, quotaInfo } from "../indexingPlan";
 import { useState } from "react";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -22,7 +22,7 @@ const ix = {
   prowlarrImport: { windowHours: 1, queryLimit: 200, grabLimit: 25 },
 } as Indexer;
 const cfg = { indexers: [ix] } as EtherConfig;
-const settings = (flag: string) => ({
+const settings = (flag: string, types = "movie,show") => ({
   features: [
     {
       id: "indexer",
@@ -31,6 +31,7 @@ const settings = (flag: string) => ({
         { key: "PSE_INDEXER_PASSIVE", value: flag },
         { key: "PSE_INDEXER_STAGED", value: "on" },
         { key: "PSE_INDEXER_SOURCES", value: "prowlarr-1" },
+        { key: "PSE_INDEXER_TYPES", value: types },
       ],
     },
   ],
@@ -65,7 +66,7 @@ it("mirrors the server options, keeping gateway credentials out of the plan", ()
     PSE_INDEXER_STAGED: "off",
   });
 });
-function Preview({ initial }: { initial: Plan }) {
+function Preview({ initial, types }: { initial: Plan; types?: string }) {
   const [plan, set] = useState(initial);
   const c = {
     plan,
@@ -77,7 +78,7 @@ function Preview({ initial }: { initial: Plan }) {
     <MemoryRouter basename="/ether" initialEntries={["/ether/remix/accueil"]}>
       <ReleasePath
         c={c}
-        state={indexingState(cfg, settings("off"))}
+        state={indexingState(cfg, settings("off", types))}
         result={build(plan)}
         review={false}
       />
@@ -113,4 +114,22 @@ it("opens only the film preset, reads local counts on demand and never saves", a
   expect(link().getAttribute("href")).toContain("indexing=staged&types=movie");
   expect(screen.queryByText(/Public name/)).toBeNull();
   expect(apiFetch.mock.calls).toEqual([["/pse/indexer/coverage"]]);
+});
+
+it("checks actual server media types before confirming staged discovery", () => {
+  expect(indexTypes()).toBe("movie,show");
+  expect(indexTypes("")).toBe("movie,show");
+  expect(indexTypes("Séries, films, SHOW")).toBe("movie,show");
+  const plan: Plan = {
+    ...blank(),
+    media: ["movie"],
+    uses: { movie: ["stream"] },
+    selected: ["idx"],
+  };
+  const view = render(<Preview initial={plan} />);
+  const mismatch = /indexed content types differ|types de contenus indexés diffèrent/;
+  expect(screen.getByText(mismatch)).toBeTruthy();
+  view.rerender(<Preview initial={plan} types="films" />);
+  expect(screen.queryByText(mismatch)).toBeNull();
+  expect(screen.queryByText(/Choix non confirmé|Choice not confirmed/)).toBeNull();
 });

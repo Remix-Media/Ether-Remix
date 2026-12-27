@@ -41,14 +41,11 @@ func (s *Service) localStages(ctx context.Context, t core.Title, req core.Search
 	if err != nil {
 		return err
 	}
-	for _, list := range rows {
-		for _, r := range list {
+	announced := map[string]bool{}
+observations:
+	for _, key := range keys {
+		for _, r := range rows[key] {
 			if !(s.d.Settings.PreDB.Active() && r.SourceID == PreDBSourceID || s.d.Settings.Alko && r.SourceID == AlkoSourceID) || !observationFresh(r, now) {
-				continue
-			}
-			// Deux annonces suffisent pour la veille du catalogue. Une demande
-			// qui attend des références doit encore parcourir le stock RSS.
-			if out != nil && r.SourceID == PreDBSourceID {
 				continue
 			}
 			sn, ep := r.Season, r.Episode
@@ -59,12 +56,21 @@ func (s *Service) localStages(ctx context.Context, t core.Title, req core.Search
 				continue
 			}
 			if n := releaseparse.NormalizeTitle(r.Name); n != "" {
+				if r.SourceID == PreDBSourceID {
+					announced[n] = true
+					// A file request still needs a reference. A PRE is a hint for
+					// matching retained links, never proof that a file is available.
+					if out != nil {
+						continue
+					}
+				}
 				seen[n] = true
 			}
-			// Un lien Alkodiques reste privé. Même si la veille a atteint
-			// son seuil, une demande peut encore récupérer les liens RSS locaux.
 			if len(seen) >= 2 && out == nil {
-				return nil
+				if len(announced) == 0 {
+					return nil
+				}
+				break observations
 			}
 		}
 	}
@@ -76,7 +82,22 @@ func (s *Service) localStages(ctx context.Context, t core.Title, req core.Search
 	// A PRE establishes a name but carries no reusable source. Keep the
 	// matching RSS link without counting that release a second time.
 	linked := map[string]bool{}
-	for _, r := range s.d.Feed(ctx, req) {
+	feed := s.d.Feed(ctx, req)
+	// Prefer the local links for the announced releases. Keep alternatives
+	// for file requests when a PRE has no matching URL in the feed.
+	if out != nil && len(announced) > 0 {
+		preferred := make([]core.Release, 0, len(feed))
+		var other []core.Release
+		for _, r := range feed {
+			if announced[releaseparse.NormalizeTitle(r.Name)] {
+				preferred = append(preferred, r)
+			} else {
+				other = append(other, r)
+			}
+		}
+		feed = append(preferred, other...)
+	}
+	for _, r := range feed {
 		if r.IndexerID == "" || releaseparse.AssociationReason(req, r) != "" || releaseparse.ReferenceReason(r) != "" {
 			continue
 		}
@@ -90,7 +111,7 @@ func (s *Service) localStages(ctx context.Context, t core.Title, req core.Search
 			continue
 		}
 		n := releaseparse.NormalizeTitle(r.Name)
-		if n == "" || linked[n] || !qualifiesStage(ctx, r.Name, r.Info.Height) {
+		if n == "" || linked[n] || (out == nil && len(seen) >= 2 && !seen[n]) || !qualifiesStage(ctx, r.Name, r.Info.Height) {
 			continue
 		}
 		linked[n] = true
@@ -106,7 +127,7 @@ func (s *Service) localStages(ctx context.Context, t core.Title, req core.Search
 		if out != nil {
 			*out = append(*out, r)
 		}
-		if (out == nil && len(seen) >= 2) || len(linked) >= 2 {
+		if len(linked) >= 2 {
 			break
 		}
 	}

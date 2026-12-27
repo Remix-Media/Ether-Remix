@@ -76,7 +76,7 @@ Under **Sources → Indexers**, sync Prowlarr again to import each indexer's dec
 
 - Searches and RSS polling share a rolling 1 h or 24 h window. Grabs retrieve the torrent or NZB and have a separate counter. Local Remix limits still apply per UTC day. Unlimited local settings cannot remove provider limits. Remix cannot see other apps' consumption.
 - Background work gets at most 5% of the stricter limit, rounded down. With 200 queries per day this allows at most 10. With 10 per hour it allows none. Unknown search limits or windows block background work. The daily indexing cap still applies without multiplying hourly limits.
-- In staged mode, an empty selection or `__none__` keeps local stages active without searching or polling Prowlarr. Reading retained RSS results is local. Polling configured feeds is separate. Classic search can use addons linked to your accounts.
+- In staged mode, an empty selection or `__none__` keeps local stages active without searching or polling Prowlarr. Reading retained RSS results is local. Polling configured feeds is separate. A collection feed pointing to the same Prowlarr indexer shares its quotas and cooldowns, including when retrieving an NZB. Classic search can use addons linked to your accounts.
 - HTTP 429 triggers a pause. Music searches share the counters and use active Torznab sources only. A failure cannot launch a global Prowlarr search.
 
 ## Passive indexing

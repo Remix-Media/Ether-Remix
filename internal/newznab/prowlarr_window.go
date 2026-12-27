@@ -34,7 +34,7 @@ func init() {
 type prowlarrWindow struct {
 	key                                              string
 	hours, queries, grabs, share, totalUTC, grabsUTC int
-	ids                                              []string
+	ids, activeImports                               []string
 }
 
 func windowFor(cfg config.Indexer) prowlarrWindow {
@@ -47,6 +47,9 @@ func windowFor(cfg config.Indexer) prowlarrWindow {
 func importedWindow(cfg config.Indexer) prowlarrWindow {
 	q, g, h := cfg.ProwlarrWindow()
 	w := prowlarrWindow{key: windowKey(cfg), hours: h, queries: q, grabs: g, share: cfg.ProwlarrBackgroundLimit(), grabsUTC: cfg.DailyGrabs, ids: []string{indexerIDFor(cfg)}}
+	if cfg.IsProwlarr() && cfg.Enabled && !cfg.ProwlarrTagStopped && cfg.ID != "" {
+		w.activeImports = []string{cfg.ID}
+	}
 	if !cfg.UnlimitedDailyLimit {
 		w.totalUTC = cfg.DailyLimit
 	}
@@ -102,6 +105,7 @@ func (p *prowlarrWindows) configure(cfgs []config.Indexer) {
 			w.totalUTC = lowerLimit(w.totalUTC, old.totalUTC)
 			w.grabsUTC = lowerLimit(w.grabsUTC, old.grabsUTC)
 			w.ids = append(w.ids, old.ids...)
+			w.activeImports = append(w.activeImports, old.activeImports...)
 		}
 		policies[w.key] = w
 	}

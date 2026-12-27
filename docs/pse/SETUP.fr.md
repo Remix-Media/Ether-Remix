@@ -71,7 +71,7 @@ Dans **Sources → Indexeurs**, resynchronisez Prowlarr pour récupérer les lim
 
 - Recherches et relèves RSS partagent une fenêtre glissante de 1 h ou 24 h. Les grabs, qui récupèrent le torrent ou le NZB, ont un compteur distinct. Les limites locales de Remix restent calculées par jour UTC. Une limite locale illimitée ne supprime pas le plafond distant. Les autres applications du compte restent invisibles à ces compteurs.
 - La part de fond vaut au plus 5 % de la limite la plus stricte, arrondie vers le bas. Avec 200 recherches par jour, cela fait au plus 10. Avec 10 par heure, aucune recherche de fond. Une limite de recherche ou une fenêtre inconnue bloque le fond. Le plafond quotidien d’indexation reste applicable sans multiplication des limites horaires.
-- Par étapes, une sélection vide ou `__none__` laisse les étapes locales actives sans lancer de recherche ni de relève Prowlarr. La lecture du stock RSS est locale. La relève des flux configurés est une opération distincte. La recherche classique peut utiliser des addons connectés à vos comptes.
+- Par étapes, une sélection vide ou `__none__` laisse les étapes locales actives sans lancer de recherche ni de relève Prowlarr. La lecture du stock RSS est locale. La relève des flux configurés est une opération distincte. Un flux de collection qui pointe vers le même indexeur Prowlarr partage ses quotas et ses pauses, y compris lors de la récupération d’un NZB. La recherche classique peut utiliser des addons connectés à vos comptes.
 - Une réponse HTTP 429 impose une pause. La recherche musicale emprunte les mêmes compteurs, uniquement sur les sources Torznab actives. Un échec ne déclenche pas de recherche globale Prowlarr.
 
 ## Indexation passive

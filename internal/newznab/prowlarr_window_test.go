@@ -380,3 +380,37 @@ func TestProwlarrStoppedTagSupersedesSavedEnable(t *testing.T) {
 		t.Fatal("automatic tag stop should disable a client without rewriting saved preferences")
 	}
 }
+
+func TestProwlarrCollectionRSSUsesSelectedImportAndSharedBudget(t *testing.T) {
+	cfg := rollingConfig(20, 1, 1)
+	db := store.OpenTest(t)
+	m := NewManager(db, []config.Indexer{cfg}, Options{ProwlarrURL: "https://example.invalid"})
+	alias := config.Indexer{ID: "rss:opaque", Name: "collection", Enabled: true, URL: cfg.URL + "/api?t=search"}
+	feed := New(alias, db, m.RSSOptions())
+	ctx := core.WithIndexerPurpose(t.Context(), core.IndexerPurposeFeed)
+	denied := func(c *Client) {
+		t.Helper()
+		if err := c.reserve(ctx, "hit"); !errors.Is(err, core.ErrBudgetExhausted) {
+			t.Fatalf("expected exhausted background budget, got %v", err)
+		}
+	}
+	defer pseenv.Replace(map[string]string{"PSE_INDEXER_STAGED": "on", "PSE_INDEXER_SOURCES": "__none__"})()
+	denied(feed)
+	defer pseenv.Replace(map[string]string{"PSE_INDEXER_STAGED": "on", "PSE_INDEXER_SOURCES": cfg.ID})()
+	cfg.ProwlarrTagStopped = true
+	m.Reload([]config.Indexer{cfg})
+	denied(feed)
+	cfg.ProwlarrTagStopped = false
+	m.Reload([]config.Indexer{cfg})
+	if err := feed.reserve(ctx, "hit"); err != nil {
+		t.Fatal(err)
+	}
+	denied(m.Clients()[0])
+	play := core.WithIndexerPurpose(t.Context(), core.IndexerPurposePlayback)
+	if err := feed.reserve(play, "grab"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Clients()[0].reserve(play, "grab"); !errors.Is(err, core.ErrBudgetExhausted) {
+		t.Fatalf("collection grab did not consume the Prowlarr grab slot: %v", err)
+	}
+}

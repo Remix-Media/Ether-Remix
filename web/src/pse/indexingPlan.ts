@@ -8,6 +8,19 @@ export const isProwlarr = (ix: Indexer) => !!ix.prowlarrImport || ix.id.startsWi
 export const eligibleGateway = (ix: Indexer) =>
   isProwlarr(ix) && !["addon", "cardigann", "stremio"].includes(ix.kind ?? "");
 
+// Match releasedb.LoadSettings, including legacy environment aliases and
+// the movie + show default when no value has been configured.
+export function indexTypes(value?: string) {
+  if (!value?.trim()) return "movie,show";
+  const types = value.split(",").map((v) => v.trim().toLowerCase());
+  return [
+    types.some((v) => ["movie", "movies", "film", "films"].includes(v)) && "movie",
+    types.some((v) => ["show", "shows", "series", "série", "séries"].includes(v)) && "show",
+  ]
+    .filter(Boolean)
+    .join(",");
+}
+
 export type IndexPreset = "passive" | "staged";
 // The URL is only a suggestion. The editor must ask before preparing a draft,
 // and never carry a previous source list into an unattended search.

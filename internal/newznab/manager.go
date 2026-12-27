@@ -160,6 +160,12 @@ func NewManager(db *sql.DB, cfgs []config.Indexer, opts Options) *Manager {
 	return m
 }
 
+// RSSOptions shares pacing, provider quotas and cooldowns without copying
+// indexer credentials or overriding a collection's configured proxy.
+func (m *Manager) RSSOptions() Options {
+	return Options{HostLimiter: m.hosts, ProwlarrURL: m.prowlarrURL()}
+}
+
 func (m *Manager) prowlarrURL() string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

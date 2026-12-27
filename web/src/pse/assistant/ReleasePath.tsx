@@ -257,7 +257,7 @@ export function ReleasePath({
   const applied = passive
     ? state?.passive
     : staged
-      ? state?.staged && state.automatic && !state.passive
+      ? state?.staged && state.automatic && !state.passive && state.types === types
       : true;
   const url = guides.idx.to + (mode ? "&indexing=" + mode + (staged ? "&types=" + types : "") : "");
   return (
@@ -393,6 +393,13 @@ export function ReleasePath({
       )}
       {!applied && (
         <p className="ra-warning">
+          {staged &&
+            state?.known &&
+            state.types !== types &&
+            L(
+              "Les types de contenus indexés diffèrent de vos choix. ",
+              "The indexed content types differ from your choices. ",
+            )}
           {L(
             "Choix non confirmé sur le serveur. Dans l’onglet suivant, préparez les réglages, vérifiez-les puis enregistrez.",
             "Choice not confirmed on the server. In the next tab, prepare, review and save your settings.",

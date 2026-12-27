@@ -119,7 +119,7 @@ var Features = communityFields([]Feature{
 			{Key: "PSE_INDEXER_PACE", Advanced: true, Kind: KindDuration, Default: "10s", Placeholder: "10s", Label: tx("Délai entre deux titres", "Delay between titles"),
 				Help: tx("Minimum 2s.", "At least 2s.")},
 			{Key: "PSE_INDEXER_TYPES", Advanced: true, Kind: KindMulti, Default: "movie,show", Options: typeOptions, Label: tx("Types indexés", "Indexed types"),
-				Help: tx("Une série est cherchée via son premier épisode.", "A show is searched through its first episode.")},
+				Help: tx("Gardez au moins un type. Pour changer de type, cochez l’autre avant de retirer le premier. Une série est cherchée via son premier épisode.", "Keep at least one type. Select the other type before clearing the first. A show is searched through its first episode.")},
 		},
 	},
 	{

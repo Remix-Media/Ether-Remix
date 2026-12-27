@@ -199,7 +199,21 @@ func (s *Service) RSSClient(ctx context.Context, id string) *newznab.Client {
 	if !ok {
 		return nil
 	}
-	return newznab.New(cfg, s.db, newznab.Options{HTTPClient: s.opts.httpClient, RSSProxy: proxy})
+	return s.newRSSClient(cfg, proxy)
+}
+
+// WithRSSIndexers shares upstream limits with feeds configured as collections.
+func WithRSSIndexers(m *newznab.Manager) Option {
+	return func(s *Service) { s.opts.rssIndexers = m }
+}
+
+func (s *Service) newRSSClient(cfg config.Indexer, proxy core.RSSProxy) *newznab.Client {
+	var opts newznab.Options
+	if m := s.opts.rssIndexers; m != nil {
+		opts = m.RSSOptions()
+	}
+	opts.HTTPClient, opts.RSSProxy = s.opts.httpClient, proxy
+	return newznab.New(cfg, s.db, opts)
 }
 func rssIndexer(raw, label string) config.Indexer {
 	if strings.TrimSpace(label) == "" {
@@ -221,7 +235,7 @@ func (rssKind) Gather(g *Gather) {
 		g.Fail(err)
 		return
 	}
-	client := newznab.New(rssRoutedIndexer(raw, g.Src.Label, proxy), g.Svc.db, newznab.Options{HTTPClient: g.Svc.opts.httpClient, RSSProxy: proxy})
+	client := g.Svc.newRSSClient(rssRoutedIndexer(raw, g.Src.Label, proxy), proxy)
 	rs, err := client.ReadRSS(g.Ctx)
 	if err != nil {
 		g.Fail(err)

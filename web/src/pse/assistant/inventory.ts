@@ -1,4 +1,4 @@
-import { eligibleGateway, isProwlarr, isOn, quotaInfo } from "../indexingPlan";
+import { eligibleGateway, indexTypes, isProwlarr, isOn, quotaInfo } from "../indexingPlan";
 import { useEffect, useState } from "react";
 import { api, apiFetch } from "../../lib/api";
 import type { EtherConfig } from "../../lib/types";
@@ -122,6 +122,7 @@ export function indexingState(config?: EtherConfig, settings?: Fields) {
     passive,
     automatic,
     staged,
+    types: indexTypes(values.get("PSE_INDEXER_TYPES")),
     gateways,
     known: !!settings && values.has("PSE_INDEXER"),
     pre: isOn(values.get("PSE_PREDB")),
