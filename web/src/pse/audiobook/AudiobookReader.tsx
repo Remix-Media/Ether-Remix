@@ -167,7 +167,8 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
       seek.current = offset;
       setPart(index);
       setPosition(offset);
-      setChapters(result.chapters || []);
+      // Plugins may supply overlapping chapters in declaration order.
+      setChapters([...(result.chapters ?? [])].sort((a, b) => a.start - b.start));
       setUrl(result.url);
     } catch (e) {
       if (request !== generation.current) return;
@@ -194,10 +195,12 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
   if (!book)
     return <p role={error ? "alert" : "status"}>{error || L("Chargement…", "Loading…")}</p>;
   const global = globalPosition(book.parts, part, position);
-  const chapter = chapters.find((c, i) => {
+  let chapter: Chapter | undefined;
+  for (const [i, c] of chapters.entries()) {
+    if (c.start > position) break;
     const end = c.end > c.start ? c.end : (chapters[i + 1]?.start ?? Infinity);
-    return c.start <= position && position < end;
-  });
+    if (position < end) chapter = c;
+  }
   return (
     <div className="space-y-4 min-w-0">
       <p>

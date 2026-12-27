@@ -22,7 +22,9 @@ Torrent uploads are bounded to 2 MiB and NZBs to 32 MiB. Authentication, quotas,
 
 On the same account, SeerrNG books and playback share a Libnup reservation by torrent hash or exact NZB content. Remix keeps the accepted ID even if the player disconnects, then tracks the final transfer ID.
 
-In stream-first mode a queued or unconfirmed video transfer reserves the title and episode in memory for up to six hours. This prevents a second submission when switching between Usenet and BitTorrent. Retry playback of the same edition to check its status. A restart clears the in-memory title reservation. Check Libnup and Hydranos transfers before choosing a different edition.
+In stream-first mode a queued or unconfirmed video transfer reserves the title and episode in memory for up to six hours. This prevents a second submission when switching between Usenet and BitTorrent. If Remix received the transfer ID, retry playback of the same edition to check its status. If the reply was lost and the ID is missing, check the Libnup account directly. Retrying playback cannot confirm the transfer. A restart clears the in-memory title reservation. Check Libnup and Hydranos transfers before choosing a different edition.
+
+With `PSE_STREAM_FIRST=on`, checking space for a new torrent never triggers FIFO cleanup. If the configured fallback cannot take over, free space manually. Deletion after playback is a separate policy.
 
 The database stores account identity, release, target and job. The panel displays `queued`, `downloading`, `processing`, `completed`, `failed`, progress, speed, available ETA and error code. Restart resumes monitoring; initial job-ID changes are followed. Completion associates the remote file directly with the saved target. Unique reservations prevent concurrent duplicate submissions per account/content. An uncertain POST outcome requires reconciliation instead of automatic resubmission.
 
@@ -38,11 +40,13 @@ Playback uses the engine shared by Plex, Jellyfin, Emby and Stremio. Activity hi
 
 ## Retention
 
-Usenet defaults to **keep**, with optional deletion after confirmed complete viewing. BitTorrent defaults to **keep and seed**, with optional deletion after complete viewing or deletion of the oldest items when a **new torrent** needs space. The latter is FIFO, "first in, first out". The free-space margin uses decimal GB.
+Usenet defaults to **keep**, with optional deletion after confirmed complete viewing. BitTorrent defaults to **keep and seed**, with optional deletion after complete viewing or deletion of the oldest items when a **new torrent** needs space. The latter applies only outside stream-first mode and uses FIFO, "first in, first out". The free-space margin uses decimal GB.
 
 Confirmation requires measured duration, at least 98% actual viewing time and progress, without release failover. Opening, seeking, interruption, estimated duration and imported history are insufficient.
 
 Deletion is restricted to **single-file** items identified as added by Remix. If Libnup replaces the original transfer ID, Remix keeps the file because it may have been on the account before submission. Preexisting content, protected/pinned items, active streams/downloads, packs and other accounts are preserved. Cluster deletion remains disabled until atomic distributed exclusion is available. Content added outside Remix is never deleted.
+
+A book request can reuse a video transfer. Remix protects it from FIFO and watched-item cleanup until the import completes or the request is cancelled. Book submissions also respect account pauses after authentication or quota errors.
 
 FIFO sorts tracked jobs by addition date, rereads real storage and stops once required space plus the margin is available. Unknown source size never justifies deletion. The account deletion log records date, reason, protocol, media and released size without secrets or signed URLs.
 

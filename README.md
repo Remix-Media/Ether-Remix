@@ -58,7 +58,7 @@ Créez une bibliothèque de documentaires, regroupez vos concerts ou réservez l
 - **Musique**. Parcourez le catalogue Deezer, vos fichiers et vos comptes iBroadcast. Écoutez vos morceaux dans Plexamp ou un client Subsonic selon les sources activées.
 - **Playlists et découvertes**. Importez vos listes Deezer, Spotify ou ListenBrainz, explorez les artistes similaires et retrouvez vos habitudes d’écoute avec Last.fm. AudioMuse et Digarr proposent des recommandations complémentaires.
 - **Livres audio**. Le lecteur web mémorise votre progression et propose chapitres, marque-pages, vitesse réglable et minuterie. Vos livres apparaissent aussi dans Jellyfin et sous forme d’albums dans Plex.
-- **Demandes et conversion**. Depuis [SeerrNG](docs/pse/REQUESTS.fr.md#recherche-par-étapes-et-lecture), choisissez un livre audio en streaming ou une édition à télécharger. Pour convertir un EPUB en livre audio, confirmez l’édition et la voix de Piper dans Remix. EbookRequest, ReadMeABook et Shelfmark restent disponibles selon votre configuration.
+- **Demandes et conversion**. Depuis [SeerrNG](docs/pse/REQUESTS.fr.md#recherche-par-étapes-et-lecture), choisissez un livre audio en streaming ou une édition à télécharger. Pour convertir un EPUB de 25 Mio maximum en livre audio, confirmez l’édition et la voix de Piper dans Remix. EbookRequest, ReadMeABook et Shelfmark restent disponibles selon votre configuration.
 
 <a id="nav-demarrer"></a>
 <a id="demarrer"></a>

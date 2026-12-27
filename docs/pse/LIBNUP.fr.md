@@ -23,7 +23,9 @@ Les fichiers torrent sont bornés à 2 Mio, les NZB à 32 Mio. Les refus d'authe
 
 Sur un même compte, les livres SeerrNG et la lecture partagent une réservation Libnup par empreinte de torrent ou par contenu exact du NZB. Remix conserve l’identifiant accepté même si le lecteur se ferme, puis suit l’identifiant définitif du transfert.
 
-En mode streaming prioritaire, une vidéo en file ou dont l’envoi reste incertain réserve le titre et l’épisode en mémoire pendant six heures au maximum. Cela évite de lancer une autre édition en passant d’Usenet à BitTorrent ou inversement. Une nouvelle lecture de la même édition permet de vérifier son état. Après un redémarrage, la réservation du titre en mémoire est perdue. Vérifiez les transferts Libnup et Hydranos avant de choisir une autre édition.
+En mode streaming prioritaire, une vidéo en file ou dont l’envoi reste incertain réserve le titre et l’épisode en mémoire pendant six heures au maximum. Cela évite de lancer une autre édition en passant d’Usenet à BitTorrent ou inversement. Si Remix a reçu l’identifiant du transfert, relancez la lecture de la même édition pour vérifier son état. Sans identifiant après une réponse perdue, vérifiez directement le compte Libnup. Relancer la lecture ne suffit pas. Après un redémarrage, la réservation du titre en mémoire est perdue. Vérifiez les transferts Libnup et Hydranos avant de choisir une autre édition.
+
+Avec `PSE_STREAM_FIRST=on`, le contrôle d’espace avant un nouveau torrent ne déclenche aucun nettoyage FIFO. Si le repli configuré ne peut pas prendre le relais, libérez de la place manuellement. Les règles de suppression après lecture restent distinctes.
 
 La base locale garde l'identité du compte, de la release, du média ciblé et du job. Les états `queued`, `downloading`, `processing`, `completed` et `failed`, la progression, la vitesse, l'ETA disponible et le code d'erreur figurent dans le panneau. Le suivi reprend après redémarrage, accepte le changement initial d'identifiant d'un job et associe directement le fichier terminé à la cible sauvegardée. Une réservation unique évite plusieurs envois concurrents du même contenu sur un compte. Si l'acceptation d'un POST est incertaine, le job reste à rapprocher du compte et aucun nouvel envoi automatique n'a lieu.
 
@@ -41,11 +43,13 @@ La lecture réutilise le moteur partagé avec Plex, Jellyfin, Emby et Stremio. A
 
 **Usenet** : conserver (par défaut), ou supprimer après visionnage complet confirmé.
 
-**BitTorrent** : conserver et laisser Libnup seeder (par défaut), supprimer après visionnage complet confirmé, ou supprimer les plus anciens si un **nouveau torrent** manque d'espace. Ce dernier ordre est FIFO, "premier entré, premier sorti". La marge libre est exprimée en Go décimaux.
+**BitTorrent** : conserver et laisser Libnup seeder (par défaut), supprimer après visionnage complet confirmé, ou supprimer les plus anciens si un **nouveau torrent** manque d'espace. Cette dernière option s’applique hors mode streaming prioritaire. L’ordre est FIFO, "premier entré, premier sorti". La marge libre est exprimée en Go décimaux.
 
 La confirmation du visionnage nécessite une durée mesurée, au moins 98 % de temps effectivement regardé et de progression, sans changement de release. Une ouverture, un seek, une lecture interrompue, une durée estimée ou un historique importé ne suffisent pas.
 
 La suppression reste limitée aux éléments à **un seul fichier** dont l'ajout par Remix est identifié. Si Libnup remplace l’identifiant initial du transfert, Remix conserve le fichier car il peut avoir été présent sur le compte avant l’ajout. Sont conservés : contenus préexistants, éléments protégés/épinglés, lectures actives, téléchargements actifs, packs et contenus d'un autre compte. Les suppressions sont désactivées en cluster tant qu'une exclusion distribuée atomique n'est pas disponible. Aucun contenu ajouté hors Remix n'est supprimé.
+
+Une demande de livre peut réutiliser un transfert vidéo. Remix le protège du nettoyage FIFO et de la suppression après lecture jusqu’à la fin de l’import ou à l’annulation de la demande. Les nouvelles demandes de livres respectent aussi les pauses du compte, notamment après un refus d’authentification ou un dépassement de quota.
 
 Le nettoyage FIFO inventorie les jobs suivis, trie par date d'ajout, relit le stockage réel et s'arrête dès que l'espace requis et la marge sont disponibles. Une taille inconnue ne justifie aucune suppression. Le journal conserve date, motif, protocole, média et taille libérée, sans clé ni URL signée. Il est consultable dans le panneau du compte.
 

@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { AudiobookReader } from "./AudiobookReader";
 
-const fixture = vi.hoisted(() => ({ missingEnd: false }));
+const fixture = vi.hoisted(() => ({ chapters: "normal" }));
 vi.mock("../../i18n", () => ({ getLocale: () => "fr" }));
 vi.mock("../../lib/api", () => ({
   apiFetch: async (path: string) => {
@@ -16,24 +16,28 @@ vi.mock("../../lib/api", () => ({
         state: { revision: 1, part: 0, position: 0, speed: 1, bookmarks: [] },
       };
     if (path.includes("/prepare?") && path.includes("part=1")) throw new Error("offline");
-    if (path.includes("/prepare?") && path.includes("chapters=1"))
+    if (path.includes("/prepare?") && path.includes("chapters=1")) {
+      const firstEnd =
+        fixture.chapters === "absent" ? 0 : fixture.chapters === "normal" ? 3600 : 7200;
+      const chapters = [
+        { title: "Départ", start: 0, end: firstEnd },
+        { title: "Arrivée", start: 3600, end: fixture.chapters === "absent" ? undefined : 7200 },
+      ];
       return {
         url: "/test/audio",
-        chapters: [
-          { title: "Départ", start: 0, end: fixture.missingEnd ? 0 : 3600 },
-          { title: "Arrivée", start: 3600, end: fixture.missingEnd ? undefined : 7200 },
-        ],
+        chapters: fixture.chapters === "inversé" ? chapters.reverse() : chapters,
       };
+    }
     if (path.includes("/state?")) return { revision: 2, updated: Date.now() };
     return [];
   },
   errorMessage: () => "Erreur",
 }));
 
-it.each([false, true])(
-  "suit le chapitre en cours et permet de changer de chapitre (fin absente : %s)",
-  async (missingEnd) => {
-    fixture.missingEnd = missingEnd;
+it.each(["normal", "absent", "chevauchement", "inversé"])(
+  "suit le chapitre en cours et permet de changer de chapitre (%s)",
+  async (scenario) => {
+    fixture.chapters = scenario;
     const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
     const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
     const view = render(<AudiobookReader itemRef="book" onOpenItem={() => {}} />);
@@ -50,6 +54,9 @@ it.each([false, true])(
       fireEvent.change(select, { target: { value: "0" } });
       expect(audio.currentTime).toBe(0);
       expect(select).toHaveValue("0");
+      fireEvent.change(select, { target: { value: "3600" } });
+      expect(audio.currentTime).toBe(3600);
+      expect(select).toHaveValue("3600");
     } finally {
       view.unmount();
       pause.mockRestore();
@@ -59,6 +66,7 @@ it.each([false, true])(
 );
 
 it("garde les chapitres de la partie ouverte si la suivante est indisponible", async () => {
+  fixture.chapters = "normal";
   const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   const view = render(<AudiobookReader itemRef="book" onOpenItem={() => {}} />);
