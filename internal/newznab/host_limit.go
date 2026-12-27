@@ -33,10 +33,11 @@ const (
 // HostLimiter bounds in-flight HTTP requests per origin (scheme://host:port).
 // Idle host entries are dropped once their last holder or waiter leaves.
 type HostLimiter struct {
-	limit  int
-	mu     sync.Mutex
-	hosts  map[string]*hostGate
-	pacers map[string]*pacer
+	windows prowlarrWindows
+	limit   int
+	mu      sync.Mutex
+	hosts   map[string]*hostGate
+	pacers  map[string]*pacer
 }
 
 type hostGate struct {

@@ -1,3 +1,4 @@
+import { indexingDraft, isOn } from "./indexingPlan";
 import { LayoutTemplates } from "./LayoutTemplates";
 import { AnimeMetadata } from "./AnimeMetadata";
 import { AudiobookPaths } from "./AudiobookPaths";
@@ -368,8 +369,18 @@ function PseSettings() {
       draft={draft}
       resets={resets}
       onChange={(key, value) => {
-        setResets(resets.filter((k) => k !== key));
-        setDraft({ ...draft, [key]: value });
+        if (
+          key === "PSE_INDEXER_STAGED" &&
+          value === "on" &&
+          draft.PSE_INDEXER_STAGED?.trim().toLowerCase() !== "on"
+        ) {
+          // Switching from classic to staged indexing requires fresh consent.
+          setResets(resets.filter((k) => k !== key && k !== "PSE_INDEXER_SOURCES"));
+          setDraft({ ...draft, [key]: value, PSE_INDEXER_SOURCES: "__none__" });
+        } else {
+          setResets(resets.filter((k) => k !== key));
+          setDraft({ ...draft, [key]: value });
+        }
       }}
       onReset={(fd) => {
         setResets([...resets.filter((k) => k !== fd.key), fd.key]);
@@ -377,6 +388,11 @@ function PseSettings() {
       }}
     />
   );
+  const proposed = params.get("indexing");
+  const preset =
+    params.get("from") === "assistant" && (proposed === "passive" || proposed === "staged")
+      ? proposed
+      : null;
   const music = current.features.find((f) => f.id === "music");
   const seerrStatus = current.features.find((f) => f.id === "seerrcatalog")?.status;
   const seerrActive =
@@ -433,7 +449,7 @@ function PseSettings() {
           {tab === "apercu" &&
           view === "resume" &&
           saved.PSE_INDEXER === "off" &&
-          saved.PSE_INDEXER_PASSIVE !== "on" ? (
+          !isOn(saved.PSE_INDEXER_PASSIVE) ? (
             <QuickStartHint />
           ) : null}
           {tab === "sources" ? (
@@ -517,10 +533,50 @@ function PseSettings() {
                   "Choose which sources to query in advance, how often and for which titles. These choices do not disable playback sources.",
                 )}
               </p>
-              {featuresOfTab(tab, current.features)
-                .filter((f) => f.id !== "predb")
-                .map((f) => renderFeature(f))}
-              {draft.PSE_INDEXER_PASSIVE === "on" ? (
+              {preset && "PSE_INDEXER_STAGED" in saved && (
+                <section className="space-y-2 rounded border border-border p-3 text-sm">
+                  <h3 className="font-semibold">
+                    {L("Proposition de l’assistant", "Assistant suggestion")}
+                  </h3>
+                  <p>
+                    {preset === "passive"
+                      ? L(
+                          "Garder les imports configurés et arrêter la recherche automatique par titre. Les sélections existantes restent enregistrées.",
+                          "Keep configured imports and stop automatic title searches. Existing selections are retained.",
+                        )
+                      : L(
+                          "Activer la recherche par étapes, désactiver le mode passif et repartir sans indexeur sélectionné. Choisissez ensuite chaque source à autoriser. Vérifiez les types de contenus et la cadence.",
+                          "Enable staged search, turn off passive mode and start with no indexer selected. Choose each source to allow, then review content types and pace.",
+                        )}
+                  </p>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      const patch = indexingDraft(preset, params.get("types"));
+                      setDraft({ ...draft, ...patch });
+                      setResets(resets.filter((k) => !(k in patch)));
+                      const next = new URLSearchParams(params);
+                      next.delete("indexing");
+                      next.delete("types");
+                      setParams(next, { replace: true });
+                    }}
+                  >
+                    {L("Préparer ces réglages", "Prepare settings")}
+                  </Button>
+                  <p>
+                    {L(
+                      "Vérifiez les changements puis enregistrez pour les appliquer à ce serveur.",
+                      "Review the changes, then save to apply them to this server.",
+                    )}
+                  </p>
+                </section>
+              )}
+              <CollapsibleSections.Provider value={params.get("from") !== "assistant"}>
+                {featuresOfTab(tab, current.features)
+                  .filter((f) => f.id !== "predb")
+                  .map((f) => renderFeature(f))}
+              </CollapsibleSections.Provider>
+              {isOn(draft.PSE_INDEXER_PASSIVE) ? (
                 <div className="rounded border border-border p-3 text-sm">
                   {L(
                     "Mode passif. Les recherches par titre et la vérification des comptes sont suspendues. Les imports configurés restent actifs.",
@@ -802,12 +858,11 @@ function FeatureSection({
   onChange: (key: string, value: string) => void;
   onReset: (field: Field) => void;
 }) {
-  const visibleFields =
-    draft.PSE_INDEXER_PASSIVE === "on"
-      ? feature.fields.filter(
-          ({ key }) => !key.startsWith("PSE_INDEXER") || key === "PSE_INDEXER_PASSIVE",
-        )
-      : feature.fields;
+  const visibleFields = isOn(draft.PSE_INDEXER_PASSIVE)
+    ? feature.fields.filter(
+        ({ key }) => !key.startsWith("PSE_INDEXER") || key === "PSE_INDEXER_PASSIVE",
+      )
+    : feature.fields;
   const basic = visibleFields.filter(
     (fd) => !fd.advanced && !fd.community && !alkoSearchHidden(fd.key, feature.fields, draft),
   );
@@ -842,7 +897,12 @@ function FeatureSection({
               : "flex flex-wrap items-center gap-2"
           }
         >
-          <Control field={fd} value={draft[fd.key] ?? ""} onChange={(v) => onChange(fd.key, v)} />
+          <Control
+            draft={draft}
+            field={fd}
+            value={draft[fd.key] ?? ""}
+            onChange={(v) => onChange(fd.key, v)}
+          />
           {fd.source === "console" && !resets.includes(fd.key) ? (
             <Button
               variant="ghost"
@@ -959,23 +1019,38 @@ function SourceBadge({ field, pendingReset }: { field: Field; pendingReset: bool
 }
 
 function Control({
+  draft,
   field,
   value,
   onChange,
 }: {
+  draft: Record<string, string>;
   field: Field;
   value: string;
   onChange: (value: string) => void;
 }) {
   const label = T(field.label);
   if (field.key === "PSE_INDEXER_SOURCES")
-    return <ImportedSources value={value} options={field.options ?? []} onChange={onChange} />;
+    return (
+      <ImportedSources
+        key={draft.PSE_INDEXER_STAGED}
+        staged={draft.PSE_INDEXER_STAGED?.trim().toLowerCase() === "on"}
+        daily={Number(draft.PSE_INDEXER_DAILY || 1000)}
+        value={value}
+        options={field.options ?? []}
+        onChange={onChange}
+      />
+    );
   switch (field.kind) {
     case "toggle":
       return (
         <Switch
           aria-label={label}
-          checked={value === "on"}
+          checked={
+            field.key === "PSE_INDEXER_PASSIVE" || field.key === "PSE_INDEXER"
+              ? isOn(value)
+              : value === "on"
+          }
           onChange={(e) => onChange(e.currentTarget.checked ? "on" : "off")}
         />
       );

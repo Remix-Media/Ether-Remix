@@ -1,5 +1,10 @@
 # Changelog
 
+## Ether-Remix - 2026-12-27
+
+- [Assistant de configuration](docs/pse/SETUP.fr.md#choisir-comment-indexer-les-releases). Vérifiez la couverture locale des Alkodiques et préparez les imports seuls ou une recherche par étapes. Les choix de sources et de protocoles suivent chaque usage, y compris les configurations mixtes. Les annonces PRE ne suffisent plus à valider un cache, une lecture ou une demande.
+- [Quotas par indexeur Prowlarr](docs/pse/SETUP.fr.md#quotas-prowlarr). Les limites glissantes de recherche et de grab complètent les plafonds locaux. Les recherches musicales respectent les sources actives et les pauses. Une sélection vide par étapes ou un budget inconnu bloque les appels de fond à Prowlarr. Les sondes de liens débridés sont suspendues en mode passif ou par étapes.
+
 ## Ether-Remix - 2026-12-26
 
 - [Demandes par personne](docs/pse/REQUESTS.fr.md#une-bibliothèque-par-demandeur). Dans Contenus visibles, choisissez un demandeur Seerr ou SeerrNG par bibliothèque sur un même profil Remix. Lors de la confirmation d’un album, vous pouvez inclure le demandeur identifié dans le nom de la playlist.

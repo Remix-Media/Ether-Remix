@@ -2,6 +2,7 @@ package newznab
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -381,7 +382,12 @@ func reserveBudget(c *Client, ctx context.Context, kind string, timeout time.Dur
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	manual := core.IndexerPurpose(ctx) == core.IndexerPurposeTest
+	cfg := c.Config()
+	window := c.effectiveWindow(cfg)
+	// Explicit owner tests may exceed local allowances on ordinary providers.
+	// A Prowlarr test can still spend a real tracker request or hit a cooldown.
+	manual := core.IndexerPurpose(ctx) == core.IndexerPurposeTest && window.key == ""
+
 	if !manual {
 		if until, err := c.rateLimitUntil(ctx); err != nil {
 			return nil, err
@@ -389,16 +395,21 @@ func reserveBudget(c *Client, ctx context.Context, kind string, timeout time.Dur
 			return nil, blocked
 		}
 	}
-	cfg := c.Config()
 	var limit, totalLimit int
 	var background bool
 	var err error
 	if !manual {
 		limit, totalLimit, background, err = c.budgetLimits(ctx, kind)
 	}
+	if window.key != "" && protectedProwlarrWork(ctx) {
+		background = true
+	}
 	lane.Shadow(lane.SiteCeiling, indexerLane(ctx), lane.Ceiling, lane.Indexer, lane.Bool(background))
 	if err != nil {
 		return nil, err
+	}
+	if window.key != "" && background && !window.allowBackground(cfg) {
+		return nil, fmt.Errorf("Prowlarr background disabled: %w: %w: %w", errLocalBudget, errSpeculativeShare, core.ErrBudgetExhausted)
 	}
 	feed := kind == "hit" && core.IndexerPurpose(ctx) == core.IndexerPurposeFeed
 	settle := func(int64) {}
@@ -425,7 +436,7 @@ func reserveBudget(c *Client, ctx context.Context, kind string, timeout time.Dur
 		return c.pseDailyLimitErr(kind)
 	}
 	feedLimit := 0
-	if feed && !cfg.UnlimitedDailyLimit {
+	if feed && (!cfg.UnlimitedDailyLimit || window.key != "") {
 		feedLimit = maxDailyFeedHits
 	}
 	ceilings := requestCeilings(kind, limit, totalLimit, feedLimit)
@@ -441,7 +452,7 @@ func reserveBudget(c *Client, ctx context.Context, kind string, timeout time.Dur
 				return bound, bound.used(b.local), true
 			}
 			used, cap := b.serviceBudget(kind)
-			if !manual && !cfg.UnlimitedDailyLimit && cap > 0 {
+			if !manual && (!cfg.UnlimitedDailyLimit || window.key != "") && cap > 0 {
 				if background {
 					cap = backgroundCap(cap, pct, kind == "hit")
 				}
@@ -471,16 +482,17 @@ func reserveBudget(c *Client, ctx context.Context, kind string, timeout time.Dur
 	}
 	for delay := 10 * time.Millisecond; ; delay = min(2*delay, 250*time.Millisecond) {
 		if c.db == nil {
-			finish, err = c.reserveMemoryBudget(ep, day, kind, feed, timeout > 0, check)
+			finish, err = c.reserveMemoryBudget(ep, day, kind, feed, timeout > 0, check, window, background)
 		} else {
 			sqlitePlayback := playbackAccounting(ctx) && store.DialectOf(c.db) == store.SQLite
 			dbCtx, cancel := claimCtx, func() {}
 			if sqlitePlayback {
 				dbCtx, cancel = context.WithTimeout(store.WithoutSQLiteWriterWait(claimCtx), 250*time.Millisecond)
 			}
-			finish, err = c.reserveDBBudget(dbCtx, ep, day, kind, feed, timeout, check)
+			finish, err = c.reserveDBBudget(dbCtx, ep, day, kind, feed, timeout, check, window, background)
 			cancel()
-			if sqlitePlayback && claimCtx.Err() == nil && store.IsWriteContention(err) {
+			// A process-local SQLite fallback cannot enforce a shared rolling limit.
+			if window.key == "" && sqlitePlayback && claimCtx.Err() == nil && store.IsWriteContention(err) {
 				finish, err = c.cacheWriter.budget.reserve(claimCtx, c.db, ep, day, kind, feed, at, check)
 			}
 		}
@@ -547,7 +559,7 @@ func reserveBudget(c *Client, ctx context.Context, kind string, timeout time.Dur
 	}, nil
 }
 
-func (c *Client) reserveMemoryBudget(ep quotaEndpoint, day, kind string, feed, pending bool, check func(budgetSnapshot) error) (func(bool) (bool, error), error) {
+func (c *Client) reserveMemoryBudget(ep quotaEndpoint, day, kind string, feed, pending bool, check func(budgetSnapshot) error, window prowlarrWindow, background bool) (func(bool) (bool, error), error) {
 	apiMax, grabMax := c.reportedLimit("hit"), c.reportedLimit("grab")
 	c.budgetMu.Lock()
 	defer c.budgetMu.Unlock()
@@ -556,6 +568,14 @@ func (c *Client) reserveMemoryBudget(ep quotaEndpoint, day, kind string, feed, p
 	}
 	if err := check(c.memoryBudgetSnapshot(ep, day, apiMax, grabMax)); err != nil {
 		return nil, err
+	}
+	token := ""
+	if window.key != "" {
+		token = rand.Text()
+		now := c.now()
+		if err := c.hosts.windows.reserve(window, now, windowEvent{token, kind, now.UnixNano(), background, 1}); err != nil {
+			return nil, err
+		}
 	}
 	used, held := &c.mem.hits, &c.mem.pendingHits
 	if kind == "grab" {
@@ -575,6 +595,9 @@ func (c *Client) reserveMemoryBudget(ep quotaEndpoint, day, kind string, feed, p
 	return func(sent bool) (bool, error) {
 		c.budgetMu.Lock()
 		defer c.budgetMu.Unlock()
+		if !sent && token != "" {
+			c.hosts.windows.refund(window, token)
+		}
 		if c.mem.day != day {
 			return false, nil
 		}
@@ -616,9 +639,13 @@ func (c *Client) remaining(ctx context.Context, includePending bool) (Remaining,
 		MissingDefinition: c.missingDefinition(),
 		Enabled:           cfg.Enabled, Torrent: cfg.IsTorrent(),
 	}
+	w := c.prowlarrWindow(cfg)
 	combinedLimit := cfg.DailyLimit
 	if cfg.UnlimitedDailyLimit {
-		combinedLimit, snap.apiMax, snap.grabMax = 0, 0, 0
+		combinedLimit = 0
+		if w.key == "" {
+			snap.apiMax, snap.grabMax = 0, 0
+		}
 	}
 	r.HitsLimit = lowerLimit(combinedLimit, snap.apiMax)
 	r.GrabsLimit = lowerLimit(cfg.DailyGrabs, snap.grabMax)
@@ -629,6 +656,23 @@ func (c *Client) remaining(ctx context.Context, includePending bool) (Remaining,
 	}
 	if snap.grabMax > 0 {
 		r.GrabsRemaining = lowerRemaining(r.GrabsRemaining, snap.grabMax-snap.serviceGrabs)
+	}
+	if err == nil && w.key != "" {
+		var counts windowCounts
+		counts, err = c.windowUsage(ctx, w, now)
+		if w.queries > 0 {
+			r.HitsRemaining = lowerRemaining(r.HitsRemaining, w.queries-counts.hits)
+		}
+		if w.grabs > 0 {
+			r.GrabsRemaining = lowerRemaining(r.GrabsRemaining, w.grabs-counts.grabs)
+		}
+		if w.grabsUTC > 0 {
+			r.GrabsRemaining = lowerRemaining(r.GrabsRemaining, w.grabsUTC-counts.grabsUTC)
+		}
+		if w.totalUTC > 0 {
+			r.HitsRemaining = lowerRemaining(r.HitsRemaining, w.totalUTC-counts.totalUTC)
+			r.GrabsRemaining = lowerRemaining(r.GrabsRemaining, w.totalUTC-counts.totalUTC)
+		}
 	}
 	until, rateErr := c.rateLimitUntil(ctx)
 	if err == nil {

@@ -26,8 +26,31 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-26-requester-libraries",
+    id: "2026-12-27-assistant-quotas",
     version: "current",
+    date: "2026-12-27",
+    title: [
+      "Indexation sans débrideur et quotas Prowlarr",
+      "Debrid-free indexing and Prowlarr quotas",
+    ],
+    items: [
+      [
+        "Dans Accueil puis Mes réglages, comptez les titres déjà couverts par les Alkodiques. Choisissez les imports seuls ou préparez une recherche par étapes. Vérifiez la proposition dans Indexation avant d’enregistrer.",
+        "In Start, open Preferences to count titles covered by Alkodiques. Choose imports only or prepare a staged search. Review the proposal in Indexing before saving.",
+      ],
+      [
+        "Remix et SeerrCatalog partagent le budget de recherche. Après les PRE, les Alkodiques et le stock RSS, seuls les indexeurs Prowlarr cochés avec une limite connue peuvent être interrogés. Deux noms distincts suffisent à la veille. Une PRE seule ne valide ni le cache ni une demande de fichier. Pour la 4K, seuls les résultats UHD comptent.",
+        "Remix and SeerrCatalog share a search budget. After PRE, Alkodiques and saved RSS results, only selected Prowlarr indexers with known limits may be queried. Two different names suffice for monitoring. A PRE alone cannot prove cache availability or satisfy a file request. Only UHD results count for 4K.",
+      ],
+      [
+        "Resynchronisez Prowlarr pour importer les limites horaires ou journalières de chaque indexeur. Les recherches et la veille RSS partagent leur compteur. Les grabs ont le leur. Ces limites s’appliquent aussi à la musique.",
+        "Sync Prowlarr again to import hourly or daily limits for each indexer. Searches and RSS polling share a counter. Grabs have a separate counter. Music uses the same limits.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-26-requester-libraries",
+    version: "0.2.37-remix.268.1",
     date: "2026-12-26",
     title: ["Une bibliothèque par demandeur Seerr", "A library for each Seerr requester"],
     items: [

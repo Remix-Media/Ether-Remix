@@ -4,6 +4,8 @@ import { translate, addons, L } from "./model";
 import { titles, type Path, type PathId, type Result } from "./paths";
 import {
   groups,
+  NewTab,
+  forPath,
   Editor,
   Pick,
   Question,
@@ -109,6 +111,17 @@ function Questions({ c, r }: { c: Choices; r: Path }) {
               items={{ yes, no }}
             />
           )}
+          {r.selected.includes("ib") && (
+            <Question
+              c={c}
+              id="musicFolders"
+              title={L(
+                "Avez-vous aussi des dossiers de musique à monter en plus d’iBroadcast ?",
+                "Do you also have music folders to mount alongside iBroadcast?",
+              )}
+              items={{ yes, no }}
+            />
+          )}
           {r.required.includes("disk") && (
             <>
               <Question
@@ -117,7 +130,10 @@ function Questions({ c, r }: { c: Choices; r: Path }) {
                 title={L("Où sont les fichiers ?", "Where are the files?")}
                 items={{ host: L("Machine Docker", "Docker host"), nas: "NAS", unknown }}
               />
-              <Mounts s={c.plan} ids={r.media} />
+              <Mounts
+                s={c.plan}
+                ids={r.media.filter((k) => k !== "music" || r.required.includes("localmusic"))}
+              />
             </>
           )}
         </>
@@ -146,7 +162,11 @@ function Questions({ c, r }: { c: Choices; r: Path }) {
             c={c}
             id={k}
             title={name(k) + " · " + L("Quels résultats utilisez-vous ?", "What do you use?")}
-            items={{ torrent: "BitTorrent", usenet: "Usenet", both: L("Les deux", "Both") }}
+            items={
+              r.id === "music" || r.id === "tracks"
+                ? { torrent: "BitTorrent" }
+                : { torrent: "BitTorrent", usenet: "Usenet", both: L("Les deux", "Both") }
+            }
           />
         ))}
       {r.selected.includes("lib") && (
@@ -185,6 +205,7 @@ export function Access({
 }) {
   const r = result.paths.find((path) => path.id === current) ?? result.paths[0];
   if (!r) return null;
+  const scoped = forPath(c, r, result.paths);
   const next = result.paths.find((p) => p !== r && p.missing);
   const labels: Partial<Record<Tool, string>> = {
     "st-public": L("Instances publiques", "Public instances"),
@@ -222,8 +243,18 @@ export function Access({
           <h3>{translate(titles[r.id])}</h3>
           <p aria-live="polite">{r.advice}</p>
           <div className="ra-row">
+            {r.id === "stream" &&
+              addons.some(
+                (k) =>
+                  r.selected.includes(k) &&
+                  (!scoped.plan.answers[k] || scoped.plan.answers[k] === "unknown"),
+              ) && (
+                <NewTab to={guides.st.to}>
+                  {L("Vérifier mes addons Stremio", "Review Stremio add-ons")}
+                </NewTab>
+              )}
             {r.next.map((k) => (
-              <button type="button" key={k} onClick={() => c.toggleTool(k)}>
+              <button type="button" key={k} onClick={() => scoped.toggleTool(k)}>
                 + {name(k)}
               </button>
             ))}
@@ -250,11 +281,22 @@ export function Access({
               <small>
                 {L("Choix retenus · cliquez pour retirer", "Selected · click to remove")}
               </small>
-              <Tools c={c} ids={r.selected} />
+              <Tools c={scoped} ids={r.selected} />
             </>
           )}
         </section>
-        <Questions c={c} r={r} />
+        {result.paths.length > 1 &&
+          r.allowed.some((k) =>
+            result.paths.some((p) => p.id !== r.id && p.allowed.includes(k)),
+          ) && (
+            <p>
+              {L(
+                "Choisissez vos accès pour cet usage. Pour réutiliser un compte ou un indexeur ailleurs, cochez-le aussi dans le parcours concerné.",
+                "Choose services for this use. To reuse an account or indexer elsewhere, select it in that workflow too.",
+              )}
+            </p>
+          )}
+        <Questions c={scoped} r={r} />
         {r.id === "requests" && (
           <p>
             {r.allowed.includes("native") &&
@@ -294,12 +336,12 @@ export function Access({
               {isAddon ? (
                 <>
                   <h4>{L("Qui héberge vos addons ?", "Who hosts your add-ons?")}</h4>
-                  <Tools c={c} ids={["st-public", "st-self", "st"]} labels={labels} />
+                  <Tools c={scoped} ids={["st-public", "st-self", "st"]} labels={labels} />
                   <h4>{L("Connaissez-vous leur nom ?", "Do you know their name?")}</h4>
-                  <Tools c={c} ids={ids.filter((k) => !labels[k])} />
+                  <Tools c={scoped} ids={ids.filter((k) => !labels[k])} />
                 </>
               ) : (
-                <Tools c={c} ids={ids} />
+                <Tools c={scoped} ids={ids} />
               )}
             </details>
           );

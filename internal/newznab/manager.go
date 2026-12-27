@@ -178,6 +178,9 @@ func (m *Manager) reloadLocked(cfgs []config.Indexer) {
 	if m.usageClosing {
 		return
 	}
+	if m.hosts != nil {
+		m.hosts.windows.configure(cfgs)
+	}
 	old := map[string]*Client{}
 	for _, cl := range m.clients {
 		old[cl.indexerID()] = cl
@@ -516,6 +519,9 @@ func classifySearchOutcomes(ctx context.Context, outcomes []searchOutcome) ([]co
 }
 
 func skipIndexerForRequest(ctx context.Context, req core.SearchRequest, cfg config.Indexer, id string) bool {
+	if restrictedIndexSource(ctx, cfg) {
+		return true
+	}
 	return core.IndexerSkipped(ctx, id) || (core.TorrentOnlySearch(ctx) && !cfg.IsTorrent()) ||
 		(req.UsenetOnly && cfg.IsTorrent() && !cfg.IsAddon() && !cfg.IsStremio())
 }

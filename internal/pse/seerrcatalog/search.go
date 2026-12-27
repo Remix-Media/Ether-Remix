@@ -3,6 +3,7 @@ package seerrcatalog
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -121,6 +122,9 @@ func (s *Service) Discover(parent context.Context, in SearchInput, strict bool) 
 		req = s.Enrich(ctx, req)
 	}
 	releases, err := s.Search(ctx, req)
+	if errors.Is(err, core.ErrBudgetExhausted) {
+		return Result{}, http.StatusTooManyRequests
+	}
 	if err != nil {
 		return Result{}, 502
 	}

@@ -260,7 +260,7 @@ Les points d’accroche dans `internal/core/ondemand.go`, `internal/core/indexer
 
 `web/src/pse/navigation.tsx` et `PsePage.tsx` organisent sept onglets (Vue d’ensemble, Sources, Indexation, Lecture, Contenus, Visuels, Suivi), découpés en vues `?view=`. Les anciens liens (`sources?source=indexation`, `priorites`, `statistiques`, `demarrage`, `releases`, `langues`, `demande`, `medias-locaux`) redirigent sans dupliquer la configuration Ether. `IndexerGroups` filtre les composants Ether par provenance (`prowlarrImport` ou chemin API Jackett) ; `IndexerList.originKey` est facultatif pour préserver ses usages amont.
 
-`PSE_INDEXER_SOURCES` conserve sa sémantique historique : vide = addons Stremio activés, liste = sélection explicite. La valeur réservée `__none__` représente une sélection personnalisée vide, sans réactiver les addons automatiquement. Aucun appel de recherche ou téléchargement n’est déclenché par ce changement d’interface.
+En mode par étapes, seuls les indexeurs Prowlarr explicitement sélectionnés avec un budget connu sont admissibles. En mode classique, `PSE_INDEXER_SOURCES` conserve sa sémantique historique : vide = addons Stremio activés, liste = sélection explicite. La valeur réservée `__none__` représente une sélection personnalisée vide, sans réactiver les addons automatiquement. Aucun appel de recherche ou téléchargement n’est déclenché par ce changement d’interface.
 
 Les compteurs de priorité utilisent une seule réponse `/pse/indexer/details`, avec l’identifiant des bibliothèques ajouté aux lignes existantes. Ils réutilisent les agrégats et le cache des statistiques, sans requête supplémentaire par collection.
 

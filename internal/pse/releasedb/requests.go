@@ -15,7 +15,14 @@ import (
 
 // RequestSources identifies the effective source set regardless of display order.
 func (svc *Service) RequestSources() string {
-	ids := svc.activeSourceIDs()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ids, err := svc.observationSources(ctx)
+	if err != nil {
+		return ""
+	}
+	// A PRE can signal a release but never satisfies a request for a file.
+	ids = slices.DeleteFunc(ids, func(id string) bool { return id == PreDBSourceID })
 	slices.Sort(ids)
 	data, _ := json.Marshal(slices.Compact(ids))
 	return string(data)
@@ -28,8 +35,12 @@ func (svc *Service) RequestIndex(ctx context.Context, keys []core.RatingKey) (re
 	// scanner and publisher can run before the first maintenance pass.
 	out := requests.Index{}
 	active := map[string]bool{}
-	for _, id := range svc.activeSourceIDs() {
-		active[id] = true
+	ids, err := svc.observationSources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		active[id] = id != PreDBSourceID
 	}
 	if len(active) == 0 {
 		return out, nil

@@ -125,11 +125,11 @@ func TestPreCycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	rels, err := s.st.Releases(ctx, core.MovieKey(42), Filter{})
-	if err != nil || len(rels) != 1 || rels[0].SourceID != PreDBSourceID || len(rels[0].DebridCached) == 0 {
+	if err != nil || len(rels) != 1 || rels[0].SourceID != PreDBSourceID || len(rels[0].DebridCached) != 0 {
 		t.Fatalf("%v %+v", err, rels)
 	}
-	if !(Filter{Languages: []string{"french"}, CachedOnly: true}).Match(rels[0]) {
-		t.Fatal("la pre doit compter comme française et disponible")
+	if !(Filter{Languages: []string{"french"}}).Match(rels[0]) || (Filter{CachedOnly: true}).Match(rels[0]) {
+		t.Fatal("une annonce française ne garantit pas de cache")
 	}
 	for range preDBMaxTries {
 		now = now.Add(11 * time.Minute)
@@ -194,9 +194,17 @@ func TestPreFeedStatsListConfiguredFeedsAndOrphans(t *testing.T) {
 		t.Fatalf("flux publics : %+v", stats)
 	}
 	rel := core.Release{ID: "pre:vieille.release", Name: "Vieille.Release.2020.FRENCH.1080p-GRP", Info: core.ReleaseInfo{Title: "Vieille Release"}}
-	saved := FromCore(core.Title{Key: core.MovieKey(7), Type: core.TypeMovie}, 0, 0, PreDBSourceID, rel, []string{preDBMarker})
+	saved := FromCore(core.Title{Key: core.MovieKey(7), Type: core.TypeMovie}, 0, 0, PreDBSourceID, rel, []string{"direct"})
 	if err := s.st.Save(ctx, []Release{saved}, time.Unix(1_800_000_000, 0)); err != nil {
 		t.Fatal(err)
+	}
+	rows, err := s.st.Releases(ctx, saved.TitleKey, Filter{})
+	if err != nil || len(rows) != 1 || len(rows[0].DebridCached) != 0 {
+		t.Fatal("ancien cache PRE", rows, err)
+	}
+	count, err := s.st.countPlayableReleases(ctx, saved.TitleKey, PlayableSettings{}, rows)
+	if err != nil || count.releases != 0 || count.anyLang != 0 {
+		t.Fatal(count, err)
 	}
 	stats = s.st.preFeedStats(ctx, PreDBSettings{Enabled: true, Public: true})
 	last := stats[len(stats)-1]

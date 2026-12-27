@@ -26,6 +26,9 @@ func (m *Manager) Prune(ctx context.Context) (int64, error) {
 	if err := reapBudgetLeases(ctx, m.db, t); err != nil {
 		return 0, err
 	}
+	if _, err := m.db.ExecContext(ctx, "DELETE FROM newznab_prowlarr_events WHERE at_ns<=?", t.Add(-24*time.Hour).UnixNano()); err != nil {
+		return 0, err
+	}
 	cutoff := t.UTC().AddDate(0, 0, -budgetRetentionDays).Format("2006-01-02")
 	res, err := m.db.ExecContext(ctx, `DELETE FROM newznab_budget WHERE day<?`, cutoff)
 	if err != nil {

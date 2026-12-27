@@ -96,7 +96,7 @@ func explicitPlay(ctx context.Context) bool {
 // ApplyHints as it arrives, and nothing is written after the deadline.
 // Misses, errors and late answers write nothing.
 func (x *Indexer) askCacheHints(ctx context.Context, out []core.Release) {
-	if pseenv.PassiveWork(ctx) {
+	if pseenv.ProtectedWork(ctx) {
 		return
 	}
 	if len(out) == 0 || ctx.Err() != nil || !shadowed(ctx, lane.SiteHintsPlay, lane.PlayHints, lane.PluginProvider, explicitPlay(ctx)) {
@@ -169,7 +169,7 @@ func (x *Indexer) askCacheHints(ctx context.Context, out []core.Release) {
 // deadline. An ask for a key already queued or running, or one that finds
 // the queue full or the service closed, is dropped and reserves nothing.
 func (s *Service) AskSearchCacheHints(ctx context.Context, rels []core.Release, key string) {
-	if pseenv.PassiveWork(ctx) {
+	if pseenv.ProtectedWork(ctx) {
 		return
 	}
 	if len(rels) == 0 || key == "" || ctx.Err() != nil || !s.Enabled() {
@@ -292,7 +292,7 @@ func (r *hintRunner) work() {
 		case <-r.ctx.Done():
 			return
 		case j := <-r.jobs:
-			if r.ctx.Err() == nil && !pseenv.PassiveWork(j.src) {
+			if r.ctx.Err() == nil && !pseenv.ProtectedWork(j.src) {
 				j.run(core.InheritBackground(core.InheritIndexerPurpose(r.ctx, j.src), j.src))
 			}
 			r.mu.Lock()

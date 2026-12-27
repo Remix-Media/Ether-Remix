@@ -3,7 +3,20 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { CATEGORIES } from "../navigation";
 import { guides, type Tool } from "./guides";
-import { translate, L, media, type Plan, type Medium } from "./model";
+import { build, type Path } from "./paths";
+import {
+  translate,
+  L,
+  media,
+  inPath,
+  answersFor,
+  protocolKeys,
+  scopedPlan,
+  sharedAccess,
+  toggleAccess,
+  type Plan,
+  type Medium,
+} from "./model";
 
 export const name = (key: Tool) => translate(guides[key].name);
 export const label = (id: Medium) => translate(media[id]);
@@ -79,6 +92,39 @@ export interface Choices {
   toggleTool: (id: Tool) => void;
   enabled: Tool[];
 }
+export function forPath(c: Choices, path?: Path, paths?: Path[]): Choices {
+  if (!path) return c;
+  const { id, selected } = path;
+  const plan = scopedPlan(c.plan);
+  const answers = answersFor(plan, id);
+  return {
+    ...c,
+    plan: { ...plan, answers, selected },
+    toggleTool(k) {
+      if (!sharedAccess.includes(k)) return c.toggleTool(k);
+      // Old drafts and unscoped expert selections can be active in several
+      // workflows. Removing one of those uses must preserve the other ones.
+      if (selected.includes(k) && !plan.scopes[k]) {
+        const ids = (paths ?? build(plan).paths)
+          .filter((p) => p.selected.includes(k))
+          .map((p) => p.id);
+        return c.update(toggleAccess({ ...plan, scopes: { ...plan.scopes, [k]: ids } }, k, id));
+      }
+      c.update(toggleAccess(plan, k, id));
+    },
+    update(patch) {
+      if (!patch.answers) return c.update(patch);
+      const global = { ...patch.answers };
+      const route = { ...plan.protocols[id] };
+      for (const key of protocolKeys) {
+        if (patch.answers[key] !== answers[key]) route[key] = patch.answers[key];
+        if (plan.answers[key] !== undefined) global[key] = plan.answers[key];
+        else delete global[key];
+      }
+      c.update({ ...patch, answers: global, protocols: { ...plan.protocols, [id]: route } });
+    },
+  };
+}
 // These are personal notes, not an API test. Reopening an editor can replace
 // the account behind the same tool. Never carry its old success into the report.
 export function Editor({ c, id, index }: { c: Choices; id: Tool; index?: number }) {
@@ -96,10 +142,22 @@ export function Editor({ c, id, index }: { c: Choices; id: Tool; index?: number 
     }
     if (changed) c.update({ checks });
   };
+  const rd = id === "netmusic" && inPath(c.plan, "db-rd", "music");
+  const mixed = rd && (inPath(c.plan, "db-ad", "music") || inPath(c.plan, "db-tb", "music"));
+  const plex =
+    id === "remote" && (c.plan.selected.includes("px") || c.plan.selected.includes("plexamp"));
+  const to = plex ? "/apps/plex/remote" : rd && !mixed ? guides.mu_2.to : guides[id].to;
   return (
-    <NewTab to={guides[id].to} onOpen={reopen}>
-      {L("Configurer", "Configure")}
-    </NewTab>
+    <>
+      <NewTab to={to} onOpen={reopen}>
+        {L("Configurer", "Configure")}
+      </NewTab>
+      {mixed && (
+        <NewTab to={guides.mu_2.to} onOpen={reopen}>
+          {L("Configurer Real-Debrid", "Configure Real-Debrid")}
+        </NewTab>
+      )}
+    </>
   );
 }
 export function Tools({

@@ -1,6 +1,9 @@
 import { group, guides, type Tool } from "./guides";
 import {
   L,
+  answersFor,
+  inPath,
+  scopedPlan,
   addons,
   clients,
   countClients,
@@ -8,7 +11,9 @@ import {
   musicAccounts,
   receivers,
   servers,
+  torrents,
   unique,
+  type PathId,
   type Medium,
   type Plan,
   type Usage,
@@ -24,7 +29,8 @@ export const titles = {
   tv: ["Télévision", "Television"],
   requests: ["Demandes", "Requests"],
 } as const;
-export type PathId = keyof typeof titles;
+export type { PathId } from "./model";
+
 export interface Path {
   id: PathId;
   media: Medium[];
@@ -37,7 +43,9 @@ export interface Path {
   test: string;
 }
 const video: Medium[] = ["movie", "show", "anime"];
-const torrents: Tool[] = ["pro", "jack", "torz", "aio", "zilean", "stremthru", "sites"];
+// Music search uses Torznab (category 3000), not a built-in site or a
+// native Zilean client. Zilean instances with a Torznab URL can use "torz".
+const musicIndexes = torrents.filter((k) => k !== "sites" && k !== "zilean");
 const usenet: Tool[] = ["pro", "newz", "hydra", "sites"];
 const indexes = group("indexeurs");
 const audioRequests: Tool[] = ["drop", "orbit", "audioKey"];
@@ -62,14 +70,15 @@ export const videoPlayers: Tool[] = [
 ];
 export const musicPlayers: Tool[] = ["son", "plexamp", "px", "jf", "em", "dav_0"];
 export const bookPlayers: Tool[] = ["read", "jf", "px", "em"];
-export const tvPlayers: Tool[] = ["live", "jf", "em", "px"];
+export const tvPlayers: Tool[] = ["live", "web", "jf", "em", "px", "silo"];
 export interface Readers {
   label: string;
   ids: Tool[];
   help: string;
   media: Medium[];
 }
-export function build(s: Plan, legacyActive = false) {
+export function build(raw: Plan, legacyActive = false) {
+  const s = scopedPlan(raw);
   const a = s.answers,
     paths: Path[] = [],
     readers: Readers[] = [];
@@ -82,21 +91,24 @@ export function build(s: Plan, legacyActive = false) {
     m = has("music"),
     b = has("book"),
     tv = has("tv");
-  const film = has("movie") || has("anime"),
-    series = has("show") || has("anime");
+  const series = has("show") || has("anime");
   const vr = play.length > 0,
     vd = save.length > 0,
     mr = uses("music", "stream"),
     md = uses("music", "download"),
-    bd = uses("book", "download");
+    bd = uses("book", "download"),
+    bs = uses("book", "stream");
   const selected = (k: Tool) => s.selected.includes(k);
   const any = (ids: Tool[]) => ids.some(selected);
-  const bt = torrents.filter((k) => a[k] !== "usenet"),
-    nz = usenet.filter((k) => a[k] !== "torrent");
-  const mixed = unique([...torrents, ...usenet]).filter(
-    (k) => bt.includes(k) && nz.includes(k) && selected(k) && !a[k],
-  );
   function path(id: PathId, media: Medium[], allowed: Tool[], test: string) {
+    const a = answersFor(s, id);
+    const selected = (k: Tool) => allowed.includes(k) && inPath(s, k, id);
+    const any = (ids: Tool[]) => ids.some(selected);
+    const bt = torrents.filter((k) => a[k] !== "usenet"),
+      nz = usenet.filter((k) => a[k] !== "torrent");
+    const mixed = unique([...torrents, ...usenet]).filter(
+      (k) => bt.includes(k) && nz.includes(k) && selected(k) && !a[k],
+    );
     const r: Path = {
       id,
       media,
@@ -111,6 +123,12 @@ export function build(s: Plan, legacyActive = false) {
     paths.push(r);
     return {
       r,
+      selected,
+      any,
+      a,
+      bt,
+      nz,
+      mixed,
       need: (advice: string, ...tools: Tool[]) => {
         r.missing = true;
         r.advice = advice;
@@ -119,12 +137,12 @@ export function build(s: Plan, legacyActive = false) {
     };
   }
   const videoArr: Tool[] = [
-    ...(film ? ["arr_0" as const] : []),
-    ...(series ? ["arr_1" as const] : []),
+    ...(save.includes("movie") || save.includes("anime") ? ["arr_0" as const] : []),
+    ...(save.includes("show") || save.includes("anime") ? ["arr_1" as const] : []),
     "arrrequest",
   ];
   if (vr) {
-    const { r, need } = path(
+    const { r, need, selected, any, a, bt, nz, mixed } = path(
       "stream",
       play,
       [
@@ -139,6 +157,7 @@ export function build(s: Plan, legacyActive = false) {
         "xd",
         ...indexes,
         "nn",
+        "tv_2",
         "importDecypharr",
         "importSABnzbd",
         "importNZBGet",
@@ -209,19 +228,36 @@ export function build(s: Plan, legacyActive = false) {
       );
     else if (selected("alk"))
       r.advice = L(
-        "Vérifiez la clé Alkodiques, distincte de la clé torrents, puis attendez le premier import AllDebrid. Aucun autre indexeur requis.",
-        "Check the separate Alkodiques key and wait for the first AllDebrid import. No other indexer is required.",
+        "Importez les références déjà vérifiées depuis StreamFusion Reborn avec la clé Alkodiques. Aucun indexeur supplémentaire n’est requis. AllDebrid intervient pour ouvrir le fichier à la lecture.",
+        "Import verified references from StreamFusion Reborn with the dedicated Alkodiques key. No extra indexer is required. AllDebrid unlocks the file for playback.",
       );
-    else if (direct || selected("seed"))
+    else if (selected("tv_2"))
       r.advice = L(
-        "Essayez le flux HTTP de votre addon. Seedstrem conserve les fichiers sur son propre serveur. Aucun autre débrideur requis.",
-        "Test your add-on’s HTTP stream. Seedstrem keeps files on its own host. No extra debrid service is required.",
+        "Avec Xtream, activez l’import des films et séries à la demande. Vérifiez le catalogue et les flux autorisés par votre abonnement.",
+        "With Xtream, enable on-demand movies and shows. Check the imported catalogue and the streams covered by your plan.",
+      );
+    else if (selected("seed"))
+      r.advice = L(
+        "Seedstrem conserve les fichiers sur son propre serveur. Aucun autre débrideur requis.",
+        "Seedstrem keeps files on its own host. No extra debrid service is required.",
+      );
+    else if (direct)
+      r.advice = L(
+        "Votre addon fournit un lien direct. Vérifiez la lecture d’un flux HTTP autorisé. Aucun débrideur supplémentaire requis.",
+        "Your add-on provides a direct link. Try an authorised HTTP stream. No extra debrid service is required.",
       );
     else if (selected("ftp") || selected("xd"))
-      r.advice = L(
-        "Sur FTP, choisissez le mode stream. XDCC utilise un tampon local et nécessite aussi le montage du dossier temporaire.",
-        "Use stream mode for FTP. XDCC uses local buffering and needs the temporary folder mounted too.",
-      );
+      r.advice = [
+        selected("ftp") ? L("Sur FTP, choisissez le mode stream.", "Use stream mode for FTP.") : "",
+        selected("xd")
+          ? L(
+              "XDCC utilise un tampon local et nécessite le montage du dossier temporaire.",
+              "XDCC uses local buffering and needs the temporary folder mounted.",
+            )
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
     else if (any(nz))
       r.advice = L(
         "Testez un NZB récent. Vérifiez le cache de lecture ou la conservation distante chez Libnup.",
@@ -236,6 +272,16 @@ export function build(s: Plan, legacyActive = false) {
       r.advice = L(
         "Vérifiez votre espace distant puis un lien autorisé dans le panneau propriétaire.",
         "Check remote storage and an authorised link in the owner panel.",
+      );
+    else if (selected("stfr") || addons.some((k) => selected(k) && a[k] === "catalog"))
+      need(
+        L(
+          "Un annuaire ou un catalogue ne fournit pas de vidéo. Ajoutez un addon qui renvoie un flux ou une source de torrents avec un débrideur.",
+          "A directory or poster catalogue cannot play a video. Add an add-on with direct streams or a torrent search source and a debrid provider.",
+        ),
+        "st-public",
+        "st-self",
+        "torrentio",
       );
     else if (provider)
       need(
@@ -263,13 +309,13 @@ export function build(s: Plan, legacyActive = false) {
   }
   for (const audio of [false, true]) {
     if (audio ? !md : !vd) continue;
-    const { r, need } = path(
+    const { r, need, selected, any, a, bt, nz, mixed } = path(
       audio ? "tracks" : "download",
       audio ? ["music"] : save,
       [
         ...clients,
         ...receivers,
-        ...torrents,
+        ...(audio ? musicIndexes : torrents),
         "cross",
         ...(audio ? [] : (["xd", "ftp", "seed", "lib", ...usenet, ...videoArr] as Tool[])),
       ],
@@ -295,7 +341,14 @@ export function build(s: Plan, legacyActive = false) {
         ),
         ...clients,
       );
-    else if (!audio && mixed.length)
+    else if (audio && (mixed.length || any(nz)))
+      need(
+        L(
+          "Pour télécharger des albums par client torrent, choisissez BitTorrent pour chaque indexeur musical. Vérifiez ses catégories et ses limites avant un essai.",
+          "For album downloads through a torrent client, select BitTorrent for every music indexer. Check categories and limits before testing.",
+        ),
+      );
+    else if (mixed.length)
       need(
         L(
           "Précisez le protocole de vos indexeurs pour choisir le bon client.",
@@ -310,12 +363,21 @@ export function build(s: Plan, legacyActive = false) {
         ),
         ...search,
       );
-    else if (!audio && any(nz) && !selected("lib") && !any(bt))
+    else if (!audio && any(nz) && !selected("lib"))
       need(
         L(
           "Le moteur NNTP intégré utilise un cache. Pour conserver des NZB à distance, choisissez Libnup. Pour la lecture seule, revenez au streaming.",
           "Built-in NNTP uses a cache. Select Libnup for remote NZB retention or switch to streaming.",
         ),
+        "lib",
+      );
+    else if (any(bt) && !any(clients) && !selected("lib"))
+      need(
+        L(
+          "Ajoutez le client qui recevra les torrents ou retirez ces indexeurs. Les clients aMule et Soulseek ne prennent pas en charge les torrents.",
+          "Choose a client for torrents or remove the torrent indexers. aMule and Soulseek cannot handle torrents.",
+        ),
+        ...clients,
         "lib",
       );
     else if (!audio && selected("lib") && !any([...bt, ...nz]) && a.lib !== "ddl")
@@ -341,11 +403,29 @@ export function build(s: Plan, legacyActive = false) {
         "lib",
       );
     else
-      r.advice = L(
-        "Partagez le dossier terminé avec Remix. En FTP, choisissez both pour garder une copie. Avec Seedstrem ou Libnup, vérifiez la conservation sur le serveur distant.",
-        "Expose the completed folder to Remix. Use FTP both mode to keep a copy. For Seedstrem or Libnup, check remote retention.",
-      );
+      r.advice = [
+        any([...clients, ...receivers, "xd"])
+          ? L(
+              "Partagez le dossier des fichiers terminés avec Remix et vérifiez les droits de lecture.",
+              "Expose the completed folder to Remix and check read permissions.",
+            )
+          : "",
+        selected("ftp")
+          ? L("En FTP, choisissez both pour garder une copie.", "Use FTP both mode to keep a copy.")
+          : "",
+        any(["seed", "lib"])
+          ? L(
+              "Vérifiez la conservation et l’espace disponible sur le serveur distant.",
+              "Check retention and available space on the remote server.",
+            )
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
   }
+  const mounted = local.filter(
+    (k) => k !== "music" || !inPath(s, "ib", "local") || a.musicFolders === "yes",
+  );
   if (local.length) {
     const { r, need } = path(
       "local",
@@ -362,21 +442,21 @@ export function build(s: Plan, legacyActive = false) {
         "Play an existing file without moving it and check permissions from another profile.",
       ),
     );
-    if (a.access === "guest" && a.files !== "yes")
+    if (!mounted.length)
+      r.advice = L(
+        "Associez votre compte iBroadcast. Aucun montage nécessaire pour cette collection distante.",
+        "Link your iBroadcast account. This remote library needs no mount.",
+      );
+    else if (a.access === "guest" && a.files !== "yes")
       need(
         L(
           "Une invitation ne donne pas les fichiers à Remix. Continuez dans l’application d’origine ou demandez un partage de dossiers autorisé.",
           "An invitation does not give Remix file access. Keep using the original app or ask for an authorised folder share.",
         ),
       );
-    else if (local.length === 1 && local.includes("music") && selected("ib") && !a.mount)
-      r.advice = L(
-        "Associez votre compte iBroadcast. Aucun montage nécessaire pour cette collection distante.",
-        "Link your iBroadcast account. This remote library needs no mount.",
-      );
     else {
       r.required.push("disk");
-      if (local.includes("music")) r.required.push("localmusic");
+      if (mounted.includes("music")) r.required.push("localmusic");
       if (local.includes("book")) r.required.push("audio");
       if (a.access === "owner" && !any(servers))
         need(
@@ -402,16 +482,23 @@ export function build(s: Plan, legacyActive = false) {
   }
   if (mr) {
     const sources = group("musique").filter((k) => k.startsWith("mu_"));
-    const { r, need } = path(
+    const { r, need, selected, any, bt, nz, mixed } = path(
       "music",
       ["music"],
-      [...sources, "ib", "netmusic", ...musicAccounts, ...torrents],
+      [...sources, "ib", "netmusic", ...musicAccounts, ...musicIndexes],
       L(
         "Écoutez un morceau entier, puis passez à la piste suivante.",
         "Play a full track, then skip to the next one.",
       ),
     );
-    if (selected("mu_4") && any([...sources.filter((k) => k !== "mu_4"), "netmusic"]))
+    if (mixed.length || any(nz))
+      need(
+        L(
+          "Choisissez BitTorrent pour chaque indexeur musical. La recherche d’albums par débrideur utilise des torrents. Vérifiez aussi les catégories et le budget de la source.",
+          "Choose BitTorrent for each music indexer. Album searches through debrid use torrents. Check music categories and request budgets.",
+        ),
+      );
+    else if (selected("mu_4") && any([...sources.filter((k) => k !== "mu_4"), "netmusic"]))
       need(
         L(
           "Testez HiFi API seule. Les autres sources de streaming sont prioritaires.",
@@ -426,6 +513,14 @@ export function build(s: Plan, legacyActive = false) {
         ),
         "db-rd",
       );
+    else if (any(bt) && !selected("netmusic"))
+      need(
+        L(
+          "Ces indexeurs trouvent des albums. Ajoutez la lecture musicale via débrideur ou retirez les indexeurs pour utiliser seulement les flux directs.",
+          "These indexers find albums. Enable music via debrid or remove the indexers to use direct audio streams only.",
+        ),
+        "netmusic",
+      );
     else if (selected("netmusic") && !any(musicAccounts))
       need(
         L(
@@ -437,10 +532,19 @@ export function build(s: Plan, legacyActive = false) {
     else if (selected("netmusic") && !any(bt))
       need(
         L(
-          "Choisissez un indexeur qui propose aussi des albums.",
-          "Choose an indexer with music categories.",
+          "Choisissez un indexeur Torznab avec la catégorie musique 3000. Il peut aussi être importé via Prowlarr.",
+          "Choose a Torznab indexer with music category 3000, possibly imported via Prowlarr.",
         ),
         ...search,
+      );
+    else if (any(musicAccounts) && !any([...sources, "ib", "netmusic"]))
+      need(
+        L(
+          "Pour écouter des albums avec votre compte, choisissez la musique via débrideur puis une recherche Torznab. Avec Real-Debrid, le catalogue DMM est une autre possibilité.",
+          "To play albums with your account, choose music via debrid and a Torznab search. Real-Debrid also supports the DMM catalogue.",
+        ),
+        "netmusic",
+        ...(selected("db-rd") ? ["mu_2" as const] : []),
       );
     else if (!any([...sources, "ib", "netmusic"]))
       need(
@@ -460,8 +564,8 @@ export function build(s: Plan, legacyActive = false) {
       r.required.push("mu");
     }
   }
-  if (uses("book", "stream")) {
-    const { r, need } = path(
+  if (bs) {
+    const { r, need, selected, any, bt, nz, mixed } = path(
       "books",
       ["book"],
       [...debrid, ...indexes, "nn"],
@@ -487,12 +591,21 @@ export function build(s: Plan, legacyActive = false) {
         "newz",
         "hydra",
       );
-    else if (any(nz) && !any(["nn", "lib"]) && !any(bt))
+    else if (any(nz) && !any(["nn", "lib"]))
       need(
         L("Les résultats NZB nécessitent un accès Usenet.", "NZB results need Usenet access."),
         "nn",
+        "lib",
       );
-    else if (any(bt) && !any(debrid) && !selected("nn"))
+    else if (any(debrid) && !any([...bt, ...nz]))
+      need(
+        L(
+          "Pour utiliser votre compte, ajoutez un indexeur proposant des livres audio en catégorie 3030. Vous pouvez aussi retirer le compte pour utiliser LibriVox seul.",
+          "To use this account, add an audiobook indexer in category 3030. You can also remove the account to use LibriVox alone.",
+        ),
+        ...search,
+      );
+    else if (any(bt) && !any(debrid))
       need(
         L(
           "Choisissez un débrideur pour les torrents ou retirez cette recherche pour utiliser LibriVox seul.",
@@ -507,7 +620,7 @@ export function build(s: Plan, legacyActive = false) {
       );
   }
   if (bd) {
-    const { r, need } = path(
+    const { r, need, any } = path(
       "acquire",
       ["book"],
       ["req_0", "req_1", "piper", "audn"],
@@ -535,7 +648,7 @@ export function build(s: Plan, legacyActive = false) {
       );
   }
   if (tv) {
-    const { r, need } = path(
+    const { r, need, any } = path(
       "tv",
       ["tv"],
       group("iptv"),
@@ -544,14 +657,15 @@ export function build(s: Plan, legacyActive = false) {
         "Change channels and check guide times.",
       ),
     );
-    if (!any(["tv_0", "tv_2", "virtual"]))
+    if (!any(["tv_0", "tv_2", "tvAddon", "virtual"]))
       need(
         L(
-          "XMLTV donne les horaires. Ajoutez la liste M3U ou les accès Xtream de votre opérateur, ou créez une chaîne avec vos propres vidéos.",
-          "XMLTV provides schedules. Add an M3U list or Xtream account from your provider, or create a channel from your own media.",
+          "XMLTV donne les horaires. Pour les chaînes, ajoutez une liste M3U, un accès Xtream ou un plugin TV. Vous pouvez aussi créer une chaîne avec vos propres vidéos.",
+          "XMLTV provides schedules. Add an M3U playlist, Xtream account or live TV plugin. You can also create a channel from your own media.",
         ),
         "tv_0",
         "tv_2",
+        "tvAddon",
         "virtual",
       );
     else
@@ -612,6 +726,14 @@ export function build(s: Plan, legacyActive = false) {
         "native",
         "ng",
       );
+    else if (!videoRequests && !r.selected.length)
+      need(
+        L(
+          "Pour recevoir les demandes audio, choisissez SeerrNG puis la destination souhaitée.",
+          "Choose SeerrNG and an audio destination to receive audio requests.",
+        ),
+        "ng",
+      );
     else if (!r.selected.length)
       need(
         L(
@@ -664,6 +786,12 @@ export function build(s: Plan, legacyActive = false) {
             ? L(
                 "Le propriétaire confirme l’édition ou la voix avant acquisition.",
                 "The owner confirms the edition or voice before acquisition.",
+              )
+            : "",
+          active("perRequester")
+            ? L(
+                "Choisissez le demandeur dans Contenus visibles. Un profil partagé présente les mêmes bibliothèques et le même historique à tous ses utilisateurs.",
+                "Choose the requester under visible content. People sharing a profile share libraries and playback history.",
               )
             : "",
           active("jscan") || active("pscan")
@@ -722,6 +850,8 @@ export function build(s: Plan, legacyActive = false) {
       ),
     });
   const extra: Tool[] = [...group("notifications"), "home"];
+  if (!vr && (vd || mr || md || bs || bd)) extra.push("proxy_2");
+  if (!vr && paths.some((p) => p.selected.includes("db-ad"))) extra.push("proxy_0", "proxy_1");
   if (v) {
     extra.push(
       ...group("library").filter((k) => !["pre", "playable", "animeids", "meta"].includes(k)),
@@ -753,7 +883,8 @@ export function build(s: Plan, legacyActive = false) {
   ]);
   const selectedTools = s.selected.filter(
     (k) =>
-      (s.expert || allowed.includes(k)) &&
+      (s.expert ||
+        (allowed.includes(k) && (!s.scopes[k] || paths.some((p) => p.selected.includes(k))))) &&
       (!isRequest(k) || a.requests === "yes") &&
       !(k === "publish" && blocked),
   );
@@ -812,7 +943,7 @@ export function build(s: Plan, legacyActive = false) {
     blocked,
     warnings,
     v,
-    local,
+    local: mounted,
     needs: readers.filter((r) => !any(r.ids)),
   };
 }

@@ -51,13 +51,15 @@ func (m *Manager) FeedSources() []core.ReleaseFeed {
 		}
 		categories := supportedCategories(recentCategories(cfg), caps)
 		feedLimit := maxDailyFeedHits
-		if cfg.UnlimitedDailyLimit && !pseenv.Passive() {
+		w := c.effectiveWindow(cfg)
+		unlimited := cfg.UnlimitedDailyLimit && !pseenv.Passive() && w.key == ""
+		if unlimited {
 			feedLimit = 0
 		}
 		f := core.ReleaseFeed{
 			ID: c.indexerID(), Name: c.Name(), Generation: hex.EncodeToString(sum[:]), Protocol: cfg.Protocol,
-			Categories: categories, MediaTypes: mediaTypes, Supported: hasRecentFeed(cfg) && caps.allowsMode("search") && !anime && len(categories) > 0,
-			DailyLimit: c.DailyAPILimit(), UnlimitedDailyLimit: cfg.UnlimitedDailyLimit && !pseenv.Passive(),
+			Categories: categories, MediaTypes: mediaTypes, Supported: w.hasRecentFeed(cfg) && caps.allowsMode("search") && !anime && len(categories) > 0,
+			DailyLimit: c.DailyAPILimit(), UnlimitedDailyLimit: unlimited,
 			PageMax: page, DailyFeedLimit: feedLimit,
 			SinglePage: cfg.UsesBackend() || pseenv.Passive(), AnimeOnly: anime,
 		}
@@ -77,7 +79,7 @@ func (m *Manager) Recent(ctx context.Context, id string, offset, limit int) ([]c
 			continue
 		}
 		cfg := c.Config()
-		if !cfg.Enabled || !hasRecentFeed(cfg) || namedAnimeSource(cfg) {
+		if !cfg.Enabled || !c.effectiveWindow(cfg).hasRecentFeed(cfg) || namedAnimeSource(cfg) {
 			return nil, fmt.Errorf("recent-release feed is not enabled")
 		}
 		ctx = core.WithIndexerPurpose(ctx, core.IndexerPurposeFeed)
@@ -99,6 +101,36 @@ func (m *Manager) Recent(ctx context.Context, id string, offset, limit int) ([]c
 // Newznab/Torznab API, or a built-in site's latest-releases page. Stremio
 // addons and plugin sources only answer title searches.
 func hasRecentFeed(cfg config.Indexer) bool {
+	return windowFor(cfg).hasRecentFeed(cfg)
+}
+
+// A Prowlarr endpoint is never a passive AIOSources feed, even if an old
+// row has both flags. Staged indexing requires an explicit per-source opt-in.
+func (w prowlarrWindow) allowBackground(cfg config.Indexer) bool {
+	if w.key == "" {
+		return true
+	}
+	if w.share == 0 || pseenv.Passive() || cfg.ProwlarrTagStopped {
+		return false
+	}
+	if !pseenv.Staged() {
+		return true
+	}
+	for id := range strings.SplitSeq(pseenv.Get("PSE_INDEXER_SOURCES"), ",") {
+		if cfg.ID != "" && cfg.ID != "__none__" && strings.TrimSpace(id) == cfg.ID {
+			return true
+		}
+	}
+	return false
+}
+
+func (w prowlarrWindow) hasRecentFeed(cfg config.Indexer) bool {
+	if !w.allowBackground(cfg) {
+		return false
+	}
+	if pseenv.Staged() && (cfg.UsesBackend() || cfg.IsAddon() || cfg.IsStremio()) {
+		return false
+	}
 	if pseenv.Passive() {
 		if !cfg.AIOSources || cfg.UsesBackend() || !cfg.IsTorrent() {
 			return false

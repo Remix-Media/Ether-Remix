@@ -41,7 +41,7 @@ Non-sensitive intentions are stored in this browser. Unapplied global changes an
 | Profiles / simple criteria | Profiles replace simple criteria; minimum release counts remain. Player audio preferences still apply. |
 | Global / type / library / collection rules | Different scopes; inspect replacement mode before treating local rules as global. |
 | Original audio, subtitles and mandatory French audio | SubMaker cannot make an audio-rejected release eligible. Pending translations are not available yet. |
-| Pre / playable catalogue | Announcements currently count as indexed releases without a link. The assistant warns but preserves that behaviour. |
+| PRE / playable catalogue | An announcement stays indexed. It cannot confirm cache or file availability. |
 | Pre RSS / RSS Catalog addon | Release announcements versus discovery lists; not interchangeable. |
 | SeerrCatalog / Seerr connection and sharing | Separate roles, not necessarily duplicates. |
 | Quick order / advanced priorities | Quick order covers selected video sources, not every local or music playback path. |
@@ -59,6 +59,25 @@ This is groundwork for future MCP tools. No Claude, ChatGPT or Codex connector i
 Music discovery includes scheduled playlists, AudioMuse (an optional external service with analysed local tracks) and Digarr (an external service with a personal read-only token per viewer). None supplies audio merely by being selected. StreamFusion Reborn is read live through its torrents API; playback still needs configured sources.
 
 The client step includes Plex/Plexamp, Jellyfin/Infuse, Emby, Stremio, Nuvio, Subsonic and other supported apps. Stremio uses a personal HTTPS link with catalogues or files only, display settings and version counts per quality. Existing installed links do not change automatically. Link Nuvio from the viewer profile under **Sign-in & devices → Access & devices → Connect apps → Nuvio**, then install that viewer’s Stremio link; resume and watch history sync separately from add-ons used as sources. Latest movie/show exclusions remain in their Jellyfin/Emby editor. Some advanced editors require **Expert** mode.
+
+## Choosing how to index releases
+
+Under **Remix → Start → Preferences**, this choice appears for online video and video downloads. Existing files, music and audiobooks have their own paths. The wizard keeps choices per use in your browser. Indexing settings apply to the entire server.
+
+1. Choose **Count catalogue titles**. Remix reads the local browsable catalogue before library filters and the retained Alkodiques references. Each title counts once. Anime may also appear under movies or shows. A show with one referenced episode may be incomplete. Missing regular episodes count only where the local inventory is reliable. Unknown coverage is neither zero nor 100%.
+2. When unsure, choose **Imports only**. Alkodiques imports references using the StreamFusion Reborn read key. Playing those links requires AllDebrid. PRE announcements identify releases without providing files. A debrid subscription alone still needs a compatible search source at playback.
+3. Choose **Fill gaps** to check PRE and Alkodiques, saved RSS results and finally permitted Prowlarr indexers. Monitoring stops after two different names. A file request continues if it only has announcements. 4K requests require UHD results. Show indexing can start with the first episode.
+4. Select **Open indexing settings**, then **Prepare settings** in the new tab. The passive proposal also turns off automatic title search. The staged proposal starts with an empty selection. Check each permitted indexer, content types, pace and exclusions before saving. Anime shares the movie and show categories. Library profiles and transfer permissions stay unchanged.
+5. Return to the wizard to read the saved status. Review **Statistics → Searches** and counters before testing. Playback, explicit tests and third-party services can make their own calls. Configure playback priorities, fallbacks and download permissions separately.
+
+## Prowlarr quotas
+
+Under **Sources → Indexers**, sync Prowlarr again to import each indexer's declared limits. A test or a real search can consume quota. Sync reads the configuration.
+
+- Searches and RSS polling share a rolling 1 h or 24 h window. Grabs retrieve the torrent or NZB and have a separate counter. Local Remix limits still apply per UTC day. Unlimited local settings cannot remove provider limits. Remix cannot see other apps' consumption.
+- Background work gets at most 5% of the stricter limit, rounded down. With 200 queries per day this allows at most 10. With 10 per hour it allows none. Unknown search limits or windows block background work. The daily indexing cap still applies without multiplying hourly limits.
+- In staged mode, an empty selection or `__none__` keeps local stages active without searching or polling Prowlarr. Reading retained RSS results is local. Polling configured feeds is separate. Classic search can use addons linked to your accounts.
+- HTTP 429 triggers a pause. Music searches share the counters and use active Torznab sources only. A failure cannot launch a global Prowlarr search.
 
 ## Passive indexing
 

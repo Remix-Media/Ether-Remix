@@ -352,7 +352,7 @@ func (p *accountPacer) throttleErrorAt(until time.Time) error {
 
 func pacedCall[T any](ctx context.Context, p *accountPacer, r apiRequest, add bool, request func(context.Context, apiRequest) (T, error)) (T, error) {
 	var zero T
-	if pseenv.PassiveWork(ctx) {
+	if pseenv.ProtectedWork(ctx) {
 		return zero, errBackgroundUndecided
 	}
 	r.pace, r.paced = p, true

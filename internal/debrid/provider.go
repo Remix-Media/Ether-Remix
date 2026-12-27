@@ -644,7 +644,7 @@ func logProviderHTTPError(ctx context.Context, key string, status int, body []by
 // never include the request URL: several providers take the key as a
 // query parameter.
 func call(ctx context.Context, hc *http.Client, base string, r apiRequest, auth func(*http.Request)) (status int, _ []byte, callErr error) {
-	if pseenv.PassiveWork(ctx) {
+	if pseenv.ProtectedWork(ctx) {
 		return 0, nil, errBackgroundUndecided
 	}
 	// Cached-only adds still create account entries. File selection can

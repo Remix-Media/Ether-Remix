@@ -1,3 +1,4 @@
+import { ReleasePath } from "./assistant/ReleasePath";
 import { isTool } from "./assistant/guides";
 import { useEffect, useRef, useState } from "react";
 import { LoadingRows } from "../components/feedback";
@@ -5,11 +6,11 @@ import { useApp } from "../app-context";
 import { setSetupFlag } from "./remixMode";
 import { Access } from "./assistant/Access";
 import { Feedback, Contents, Habits, Settings, Connections } from "./assistant/Steps";
-import { NewTab, Tools, label, type Choices } from "./assistant/controls";
+import { NewTab, Tools, forPath, label, type Choices } from "./assistant/controls";
 import {
   translate,
   blank,
-  choose,
+  toggleAccess,
   keyFor,
   L,
   maxStep,
@@ -133,19 +134,22 @@ function Assistant({ storage }: { storage: string }) {
     update,
     enabled: inventory.ids,
     toggleTool: (k) => {
-      const selected = choose(plan.selected, k);
-      const answers = { ...plan.answers };
+      const patch = toggleAccess(plan, k);
+      const { selected, answers } = patch;
       if (selected.includes(k) && isRequest(k)) {
         answers.requests = "yes";
         if (plan.expert && current !== "requests") setCurrent("requests");
       }
-      if (!selected.includes(k)) delete answers[k];
-      update({ selected, answers });
+      update(patch);
     },
   };
   const active = result.paths.find((p) => p.id === current) ?? result.paths[0];
   const detected = inventory.ids.filter(
-    (k) => step === 2 && !plan.selected.includes(k) && (plan.expert || active?.allowed.includes(k)),
+    (k) =>
+      step === 2 &&
+      (plan.expert
+        ? !plan.selected.includes(k)
+        : !!active?.allowed.includes(k) && !active.selected.includes(k)),
   );
   const next = result.paths.find((p) => p !== active && p.missing);
   const jump = (id: PathId | undefined) => {
@@ -210,11 +214,14 @@ function Assistant({ storage }: { storage: string }) {
                   "Choose which connections to reuse. Enabled does not guarantee playback.",
                 )}
               </p>
-              <Tools c={c} ids={detected} />
+              <Tools c={plan.expert ? c : forPath(c, active)} ids={detected} />
             </div>
           )}
           <Access c={c} result={result} current={current} setCurrent={jump} />
         </>
+      )}
+      {(step === 3 || step === 5) && (
+        <ReleasePath c={c} result={result} state={inventory.indexing} review={step === 5} />
       )}
       {step === 3 && <Settings c={c} result={result} />}
       {step >= 4 && <Connections key={step} c={c} result={result} review={step === 5} fix={fix} />}

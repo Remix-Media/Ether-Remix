@@ -607,3 +607,47 @@ func TestProwlarrUnlimitedDailyLimitPropagatesAndKeepsOwnerOverrides(t *testing.
 		t.Fatal("ValidateConfigSections accepted conflicting prowlarr dailyLimit + unlimitedDailyLimit")
 	}
 }
+
+func TestProwlarrRemoteLimitsSurviveOverridesAndResync(t *testing.T) {
+	body := `[
+ {"id":5,"name":"A","enable":true,"protocol":"torrent","fields":[{"name":"baseSettings.queryLimit","value":10},{"name":"baseSettings.grabLimit","value":2},{"name":"baseSettings.limitsUnit","value":1}]},
+ {"id":8,"name":"B","enable":true,"protocol":"usenet","fields":[{"name":"baseSettings.queryLimit","value":"200"},{"name":"baseSettings.grabLimit","value":20},{"name":"baseSettings.limitsUnit","value":0}]},
+ {"id":9,"name":"C","enable":true,"protocol":"usenet","fields":[{"name":"baseSettings.queryLimit","value":100},{"name":"baseSettings.limitsUnit","value":null}]}
+ ]`
+	status := http.StatusOK
+	a, storage, url := prowlarrTestApp(t, &body, &status, "")
+	cfg := config.Prowlarr{URL: url, APIKey: "test", DailyLimit: 500, DailyGrabs: 40}
+	if w := postProwlarrConfig(t, a, cfg, true); w.Code != http.StatusOK {
+		t.Fatal(w.Code)
+	}
+	indexes := storage.Get().Indexers
+	if len(indexes) != 3 {
+		t.Fatalf("imported %d", len(indexes))
+	}
+	for i, want := range [][3]int{{10, 2, 1}, {200, 20, 24}, {100, 0, 0}} {
+		q, g, h := indexes[i].ProwlarrWindow()
+		if [3]int{q, g, h} != want || indexes[i].DailyLimit != 500 || indexes[i].DailyGrabs != 40 {
+			t.Errorf("index %d: %d %d %d", i, q, g, h)
+		}
+	}
+	if err := storage.Update(func(c *config.Config) error { c.Indexers[0].DailyLimit = 3; c.Indexers[0].DailyGrabs = 1; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// A temporary connection default matching the local override must not
+	// make this row follow the connection on the next increase.
+	cfg.DailyLimit, cfg.DailyGrabs = 3, 1
+	for range 2 {
+		if w := postProwlarrConfig(t, a, cfg, true); w.Code != http.StatusOK {
+			t.Fatal(w.Code)
+		}
+	}
+	cfg.DailyLimit, cfg.DailyGrabs = 1000, 100
+	body = strings.Replace(body, `"value":10}`, `"value":6}`, 1)
+	if w := postProwlarrConfig(t, a, cfg, true); w.Code != http.StatusOK {
+		t.Fatal(w.Code)
+	}
+	ix := storage.Get().Indexers[0]
+	if ix.DailyLimit != 3 || ix.DailyGrabs != 1 || ix.ProwlarrImport.QueryLimit != 6 {
+		t.Fatalf("local limits %d/%d remote %d", ix.DailyLimit, ix.DailyGrabs, ix.ProwlarrImport.QueryLimit)
+	}
+}

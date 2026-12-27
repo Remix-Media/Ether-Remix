@@ -2066,8 +2066,12 @@ func (c *Client) requestSearch(ctx context.Context, params url.Values, id config
 // nothing for speculative work, which never asks the fallbacks.
 const primaryMissKey = "|primary-miss"
 
+func restrictedIndexSource(ctx context.Context, cfg config.Indexer) bool {
+	return pseenv.Staged() && pseenv.ProtectedWork(ctx) && (!cfg.IsProwlarr() || cfg.UsesBackend() || cfg.IsStremio() || cfg.IsAddon())
+}
+
 func (c *Client) Search(ctx context.Context, req core.SearchRequest) (out []core.Release, resultErr error) {
-	if pseenv.PassiveWork(ctx) {
+	if pseenv.PassiveWork(ctx) || restrictedIndexSource(ctx, c.Config()) {
 		return nil, nil
 	}
 	// Its own record of private copies, stored with its cached results.
@@ -2644,7 +2648,7 @@ func rescueAlternativeTitles(req core.SearchRequest, existing []string) []string
 // candidate. Results are cached under a separate rescue key and respect
 // the indexer's daily budget and rate-limit state.
 func (c *Client) SearchRescue(ctx context.Context, req core.SearchRequest) (out []core.Release, resultErr error) {
-	if pseenv.PassiveWork(ctx) {
+	if pseenv.PassiveWork(ctx) || restrictedIndexSource(ctx, c.Config()) {
 		return nil, nil
 	}
 	if req.ManualQuery != "" {

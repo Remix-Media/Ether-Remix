@@ -237,7 +237,8 @@ FROM pse_releases WHERE title_key IN (`+store.Placeholders(len(keys))+`) ORDER B
 		r.HDR, r.DolbyVision = hdr != 0, dv != 0
 		r.Languages, r.SubtitleLanguages, r.DebridCached = split(langs), split(subs), split(cached)
 		r.DebridUncached = split(uncached)
-		if r.CacheUntil > 0 && r.CacheUntil <= s.now().Unix() {
+		// Les anciennes PRE portaient à tort le marqueur de cache "direct".
+		if r.SourceID == PreDBSourceID || (r.CacheUntil > 0 && r.CacheUntil <= s.now().Unix()) {
 			r.DebridCached = nil
 		}
 		r.FirstSeen, r.LastSeen = time.Unix(first, 0), time.Unix(last, 0)
@@ -319,10 +320,10 @@ func (s *Store) spend(ctx context.Context, source string, n, limit int, now time
 	if err != nil && err != sql.ErrNoRows {
 		return false, err
 	}
-	if used+n > limit {
+	if n <= 0 || n > limit || max(0, used) > limit-n {
 		return false, nil
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO pse_index_budget(day,source_id,hits) VALUES(?,?,?) ON CONFLICT(day,source_id) DO UPDATE SET hits=pse_index_budget.hits+excluded.hits`, day, source, n); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO pse_index_budget(day,source_id,hits) VALUES(?,?,?) ON CONFLICT(day,source_id) DO UPDATE SET hits=MAX(0,pse_index_budget.hits)+excluded.hits`, day, source, n); err != nil {
 		return false, err
 	}
 	// Les journées anciennes ne servent plus.

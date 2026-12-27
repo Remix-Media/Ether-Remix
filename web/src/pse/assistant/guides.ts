@@ -258,6 +258,18 @@ export const guides = {
     en: "Enable native SeerrNG import. Use a separate audio key and the matching destination in SeerrNG. The owner must confirm the edition or playlist in the private queue.",
     doc: "REQUESTS",
   },
+  perRequester: {
+    group: "requests",
+    name: ["Demandes Seerr par personne", "Seerr requests by requester"],
+    to: "/libraries?view=remix",
+    steps: [
+      "Activez l’import Seerr ou SeerrNG et attendez la disponibilité d’un titre. Dans les bibliothèques à thème, créez une bibliothèque personnalisée pour chaque demandeur.",
+      "Sélectionnez les films et séries puis les collections de demandes. Dans Contenus visibles, cliquez sur Charger les demandeurs et choisissez le compte Seerr. Vérifiez son numéro en cas d’homonymie.",
+      "Prévisualisez puis affectez les spectateurs avant d’enregistrer. Avec un seul profil Remix, les personnes voient les mêmes bibliothèques et partagent l’historique. Utilisez des profils distincts pour les séparer.",
+    ],
+    en: "Enable native Seerr or SeerrNG import. Create custom libraries using the request collections. Under visible content, load and select the requester by ID, preview and assign viewers. A shared profile shares visibility and watch history.",
+    doc: "REQUESTS",
+  },
   orbit: {
     group: "requests",
     name: ["BookOrbit émulé", "Emulated BookOrbit"],
@@ -277,7 +289,7 @@ export const guides = {
     steps: [
       "Vérifiez AllDebrid et TMDB. Demandez à l’administrateur StreamFusion Reborn si le service Alkodiques est activé.",
       "Renseignez l’adresse de StreamFusion Reborn et sa clé de lecture Alkodiques obtenue dans /admin/api-keys#alko. Elle est différente de la clé torrents.",
-      "Testez la connexion, lancez l’import et attendez un premier fichier vérifié. Essayez sa lecture.",
+      "Importez les références déjà vérifiées et contrôlez les titres couverts avant d’élargir la recherche. L’import vient de StreamFusion Reborn. Ouvrir un fichier à la lecture sollicite AllDebrid.",
     ],
     en: "Check AllDebrid and TMDB. Enter the StreamFusion Reborn URL and the Alkodiques read key, then wait for the first verified import.",
     doc: "ALKODIQUES-SETUP",
@@ -299,10 +311,11 @@ export const guides = {
     name: ["Prowlarr", "Prowlarr"],
     to: "/remix/sources?source=indexeurs&from=assistant",
     steps: [
-      "Connectez Prowlarr et choisissez les indexeurs à synchroniser. Vérifiez le protocole de chaque entrée.",
-      "Testez une recherche et vérifiez les catégories et le type de résultat. Pour un NZB, ajoutez un fournisseur Usenet ou un transfert compatible. Pour un torrent, prévoyez un débrideur ou un client.",
+      "Ouvrez Prowlarr et choisissez uniquement les indexeurs utiles. Vérifiez le protocole et les catégories de chaque source.",
+      "Pour chaque indexeur, vérifiez séparément le plafond de requêtes et celui de récupération des fichiers torrent ou NZB. Gardez une marge pour les autres applications utilisant le même compte.",
+      "Commencez par un seul titre si le budget restant le permet. Une recherche peut consulter plusieurs sources. Un test ou une récupération de fichier peut aussi compter dans votre quota.",
     ],
-    en: "Select the right protocol and categories. Test a search, then check whether the result requires a torrent or Usenet provider.",
+    en: "Select only the Prowlarr indexers you need. Check protocols, categories and each provider’s separate query and grab limits. Leave headroom for other clients. Even a test can consume quota.",
     doc: "user-guide",
   },
   jack: {
@@ -311,9 +324,9 @@ export const guides = {
     to: "/remix/sources?source=indexeurs&protocol=torrent&from=assistant",
     steps: [
       "Depuis Jackett, reprenez le lien Torznab de l’indexeur et sa clé API.",
-      "Testez une recherche et vérifiez les catégories et le type de résultat. Pour un NZB, ajoutez un fournisseur Usenet ou un transfert compatible. Pour un torrent, prévoyez un débrideur ou un client.",
+      "Vérifiez les catégories et le quota de la source avant une recherche. Pour un NZB, ajoutez un fournisseur Usenet ou un transfert compatible. Pour un torrent, prévoyez un débrideur ou un client.",
     ],
-    en: "Select the right protocol and categories. Test a search, then check whether the result requires a torrent or Usenet provider.",
+    en: "Check protocols, categories and available quota before searching. Choose the appropriate torrent or Usenet service.",
     doc: "user-guide",
   },
   hydra: {
@@ -322,9 +335,9 @@ export const guides = {
     to: "/remix/sources?source=indexeurs&protocol=usenet&from=assistant",
     steps: [
       "Récupérez le point d’accès Newznab et la clé de NZBHydra2. Vérifiez les catégories Usenet.",
-      "Testez une recherche et vérifiez les catégories et le type de résultat. Pour un NZB, ajoutez un fournisseur Usenet ou un transfert compatible. Pour un torrent, prévoyez un débrideur ou un client.",
+      "Vérifiez les catégories et le quota de la source avant une recherche. Pour un NZB, ajoutez un fournisseur Usenet ou un transfert compatible. Pour un torrent, prévoyez un débrideur ou un client.",
     ],
-    en: "Select the right protocol and categories. Test a search, then check whether the result requires a torrent or Usenet provider.",
+    en: "Check protocols, categories and available quota before searching. Choose the appropriate torrent or Usenet service.",
     doc: "user-guide",
   },
   torz: {
@@ -333,9 +346,9 @@ export const guides = {
     to: "/remix/sources?source=indexeurs&protocol=torrent&from=assistant",
     steps: [
       "Choisissez le protocole Torrent et indiquez l’adresse Torznab avec sa clé.",
-      "Testez une recherche et vérifiez les catégories et le type de résultat. Pour un NZB, ajoutez un fournisseur Usenet ou un transfert compatible. Pour un torrent, prévoyez un débrideur ou un client.",
+      "Vérifiez les catégories et le quota de la source avant une recherche. Pour un NZB, ajoutez un fournisseur Usenet ou un transfert compatible. Pour un torrent, prévoyez un débrideur ou un client.",
     ],
-    en: "Select the right protocol and categories. Test a search, then check whether the result requires a torrent or Usenet provider.",
+    en: "Check protocols, categories and available quota before searching. Choose the appropriate torrent or Usenet service.",
     doc: "user-guide",
   },
   newz: {
@@ -344,9 +357,9 @@ export const guides = {
     to: "/remix/sources?source=indexeurs&protocol=usenet&from=assistant",
     steps: [
       "Choisissez le protocole Usenet et renseignez le point d’accès Newznab et sa clé.",
-      "Testez une recherche et vérifiez les catégories et le type de résultat. Pour un NZB, ajoutez un fournisseur Usenet ou un transfert compatible. Pour un torrent, prévoyez un débrideur ou un client.",
+      "Vérifiez les catégories et le quota de la source avant une recherche. Pour un NZB, ajoutez un fournisseur Usenet ou un transfert compatible. Pour un torrent, prévoyez un débrideur ou un client.",
     ],
-    en: "Select the right protocol and categories. Test a search, then check whether the result requires a torrent or Usenet provider.",
+    en: "Check protocols, categories and available quota before searching. Choose the appropriate torrent or Usenet service.",
     doc: "user-guide",
   },
   aio: {
@@ -357,7 +370,7 @@ export const guides = {
       "Choisissez Ajouter AIOSources. Pour une veille passive, préparez un accès Torznab sans contrôle de cache débrideur.",
       "Reportez séparément l’adresse API complète et sa clé dans la console. Vérifiez les catégories et la dernière relève.",
     ],
-    en: "Select the right protocol and categories. Test a search, then check whether the result requires a torrent or Usenet provider.",
+    en: "Check protocols, categories and available quota before searching. Choose the appropriate torrent or Usenet service.",
     doc: "SETUP",
   },
   sites: {
@@ -366,9 +379,9 @@ export const guides = {
     to: "/remix/sources?source=indexeurs&from=assistant",
     steps: [
       "Vérifiez la provenance des définitions de sites et sélectionnez une définition disponible. Examinez les champs spécifiques à ce site.",
-      "Testez une recherche et vérifiez les catégories et le type de résultat. Pour un NZB, ajoutez un fournisseur Usenet ou un transfert compatible. Pour un torrent, prévoyez un débrideur ou un client.",
+      "Vérifiez les catégories et le quota de la source avant une recherche. Pour un NZB, ajoutez un fournisseur Usenet ou un transfert compatible. Pour un torrent, prévoyez un débrideur ou un client.",
     ],
-    en: "Select the right protocol and categories. Test a search, then check whether the result requires a torrent or Usenet provider.",
+    en: "Check protocols, categories and available quota before searching. Choose the appropriate torrent or Usenet service.",
     doc: "user-guide",
   },
   flare: {
@@ -379,7 +392,7 @@ export const guides = {
       "Vérifiez les conditions d’utilisation du site et la disponibilité du service prévu par votre administrateur.",
       "Consultez les options de l’indexeur. Ce service ne constitue pas une source de fichiers.",
     ],
-    en: "Select the right protocol and categories. Test a search, then check whether the result requires a torrent or Usenet provider.",
+    en: "Check protocols, categories and available quota before searching. Choose the appropriate torrent or Usenet service.",
     doc: "user-guide",
   },
   zilean: {
@@ -388,9 +401,9 @@ export const guides = {
     to: "/remix/sources?source=indexeurs&protocol=torrent&from=assistant",
     steps: [
       "Ajoutez une instance Zilean ou son accès Torznab. Utilisez une adresse joignable par Remix.",
-      "Testez une recherche. Vérifiez la disponibilité réelle auprès du débrideur.",
+      "Un résultat indique une référence. La vérification de disponibilité auprès d’un débrideur peut consommer son quota.",
     ],
-    en: "Select the right protocol and categories. Test a search, then check whether the result requires a torrent or Usenet provider.",
+    en: "Check protocols, categories and available quota before searching. Choose the appropriate torrent or Usenet service.",
     doc: "user-guide",
   },
   stremthru: {
@@ -401,7 +414,7 @@ export const guides = {
       "Choisissez Torrent (Torznab) puis le point d’accès /v0/torznab de votre instance.",
       "Contrôlez un résultat et sa lecture. Un indicateur de cache ne garantit pas la disponibilité.",
     ],
-    en: "Select the right protocol and categories. Test a search, then check whether the result requires a torrent or Usenet provider.",
+    en: "Check protocols, categories and available quota before searching. Choose the appropriate torrent or Usenet service.",
     doc: "user-guide",
   },
   lib: {
@@ -654,10 +667,11 @@ export const guides = {
     name: ["Musique via débrideur", "Music via debrid"],
     to: "/remix/sources?source=musique&musicGroup=other&from=assistant",
     steps: [
-      "Vérifiez le compte AllDebrid, Real-Debrid ou TorBox dans Sources → Débrideurs. Associez les indexeurs musicaux au parcours.",
-      "Activez la source dans Streaming musical. Testez un morceau complet. Pour TorBox, choisissez un fichier déjà en cache.",
+      "Vérifiez votre compte dans Sources → Débrideurs. Pour les albums, choisissez des indexeurs Torznab proposant la catégorie musique 3000 et vérifiez leurs quotas.",
+      "Dans Streaming musical, activez AllDebrid ou TorBox sous Autres sources. Pour Real-Debrid, activez la recherche par indexeurs dans son onglet distinct. Le catalogue DMM est facultatif.",
+      "Vérifiez un morceau entier dans le diagnostic musical. Pour TorBox, choisissez un fichier déjà en cache.",
     ],
-    en: "Enable the music source. Verify the artist, recording and full track in music diagnostics.",
+    en: "Connect your account and select torrent indexers with music categories. Enable AllDebrid or TorBox in Other sources, or Real-Debrid in its own tab. DMM is optional. Verify a full track in music diagnostics.",
     doc: "GUIDE",
   },
   mu: {
@@ -925,15 +939,26 @@ export const guides = {
   },
   tv_2: {
     group: "iptv",
-    name: ["Xtream", "Xtream"],
+    name: ["Xtream · direct et vidéo à la demande", "Xtream · live TV and video on demand"],
     to: "/remix/sources?source=iptv&from=assistant",
     steps: [
-      "Dans Sources → IPTV, repérez Xtream. XMLTV fournit le guide, les chaînes nécessitent une source.",
-      "Ajoutez une liste M3U et son guide XMLTV ou un accès Xtream autorisé.",
-      "Sélectionnez les groupes, vérifiez une chaîne, les horaires et les limites de flux simultanés.",
+      "Dans Sources → IPTV, ajoutez l’accès Xtream autorisé par votre opérateur. Renseignez le serveur et les identifiants.",
+      "Pour les films et séries à la demande, activez leur import et vérifiez les catégories disponibles avec votre abonnement. Essayez un titre du catalogue.",
+      "Pour le direct, vérifiez les groupes de chaînes, les horaires du guide et les limites de flux simultanés.",
     ],
-    en: "Check your authorised channel list, guide timezone and concurrent stream limits. XMLTV provides programme data only.",
+    en: "Connect your authorised Xtream account. Enable movie and series imports for video on demand. For live TV check channel groups, guide times and concurrent streams.",
     doc: "FEATURES",
+  },
+  tvAddon: {
+    group: "iptv",
+    name: ["Chaînes d’un plugin TV", "Live TV plugin channels"],
+    to: "/remix/sources?source=iptv&new=addon&from=assistant",
+    steps: [
+      "Dans Plugins, vérifiez que le plugin fournit des chaînes en direct et que ce rôle est actif.",
+      "Dans Sources → IPTV, choisissez ce plugin. Après l’import, vérifiez les chaînes et les applications autorisées à les afficher.",
+    ],
+    en: "Enable the live TV channels role in Plugins. In IPTV sources, choose that plugin and review the imported channels and allowed applications.",
+    doc: "user-guide",
   },
   virtual: {
     group: "iptv",
@@ -1229,7 +1254,7 @@ export const guides = {
   layout: {
     group: "library",
     name: ["Bibliothèques et modèles", "Libraries and templates"],
-    to: "/remix/contenus?content=bibliotheques&from=assistant",
+    to: "/libraries?view=remix",
     steps: [
       "Examinez les sources, langues, règles et personnes autorisées dans l’espace commun.",
       "Dans Modèles, prévisualisez une rangée et choisissez son emplacement et son public. Vérifiez les différences avant d’appliquer un modèle complet.",
@@ -1350,10 +1375,10 @@ export const guides = {
     name: ["Annonces Pre", "Pre announcements"],
     to: "/remix/indexation?view=pre&from=assistant",
     steps: [
-      "Ajoutez le flux et prévisualisez la correspondance des titres.",
-      "Vérifiez les dates et les doublons. Une annonce seule ne fournit aucun flux.",
+      "Ajoutez le flux d’annonces et prévisualisez la correspondance des titres. Vérifiez les dates et les doublons.",
+      "Une annonce signale la sortie d’une version. Pour savoir si elle est lisible, il faut encore trouver un fichier ou un lien de lecture.",
     ],
-    en: "Check the catalogue and preview the layout with a restricted viewer before changing any existing libraries.",
+    en: "Preview title matches, dates and duplicates. A release announcement alone provides no playable link.",
     doc: "PRE",
   },
   score: {
@@ -1386,7 +1411,7 @@ export const guides = {
       "Distinguez le pays de sortie, les langues de la vidéo et la présence de versions lisibles. Attendez la première indexation avant de filtrer.",
       "Contrôlez le seuil, les titres en attente et les annonces Pre. Comparez une fiche visible et une fiche absente avant de modifier le filtre.",
     ],
-    en: "Check the catalogue and preview the layout with a restricted viewer before changing any existing libraries.",
+    en: "Check availability thresholds and pending titles after the first import. A release announcement alone does not prove that a title can play.",
     doc: "SETUP",
   },
   arr_0: {
@@ -1480,18 +1505,19 @@ export const guides = {
       "Classez les sources activées pour films, séries et animés. Cet ordre rapide est commun aux trois. Vérifiez les replis susceptibles de lancer un transfert.",
       "Testez une indisponibilité sans créer de tâche payante.",
     ],
-    en: "Check the active profile and playback preferences on one known title. Review quality and language separately.",
+    en: "Review the shared order for movies, series and anime. Check advanced overrides and any fallback that can start a transfer.",
     doc: "QUICK_SOURCES",
   },
   idx: {
     group: "playback",
-    name: ["Indexation anticipée", "Background indexing"],
+    name: ["Recherche par étapes", "Staged search"],
     to: "/remix/indexation?view=reglages&from=assistant",
     steps: [
-      "Vérifiez les sources et leurs limites. Choisissez les budgets et pauses pendant la lecture.",
-      "Contrôlez l’activité et les résultats avant de filtrer sur les titres lisibles. Un index vide pourrait masquer vos titres.",
+      "Vérifiez les titres déjà couverts puis choisissez les types à compléter et les indexeurs Prowlarr autorisés. Réglez le budget quotidien par source et le délai entre deux titres.",
+      "Pour compléter les titres sans vérifier les caches des débrideurs en arrière-plan, activez la recherche automatique et PRE et Alkodiques, puis RSS, puis Prowlarr. Désactivez le mode passif, qui reste prioritaire.",
+      "Surveillez les requêtes et les fichiers récupérés. Une recherche automatique sans ce réglage peut solliciter les débrideurs. Les appels à la lecture et les actions manuelles restent possibles.",
     ],
-    en: "Check the active profile and playback preferences on one known title. Review quality and language separately.",
+    en: "Check coverage, media types and per-source budgets. To skip automatic debrid probes, enable both automatic and staged search (PRE and Alkodiques, then RSS, then Prowlarr) and turn off passive mode. Manual actions and playback can still contact providers.",
     doc: "RELEASE_LIBRARY",
   },
   passive: {
@@ -1499,10 +1525,10 @@ export const guides = {
     name: ["Indexation passive", "Passive indexing"],
     to: "/remix/indexation?view=reglages&from=assistant",
     steps: [
-      "Examinez les recherches et imports actifs. Le mode passif suspend les recherches automatiques par titre mais certains imports, dont les annonces, continuent.",
-      "Vérifiez le résultat dans l’activité. Les tests explicites peuvent émettre des requêtes.",
+      "Le mode passif suspend les recherches automatiques par titre, y compris la recherche par étapes. Les imports de références et d’annonces peuvent continuer.",
+      "Vérifiez les sources actives. Les recherches manuelles et la lecture peuvent toujours appeler les services concernés.",
     ],
-    en: "Check the active profile and playback preferences on one known title. Review quality and language separately.",
+    en: "Passive mode suspends automatic per-title searches, including staged searches. Imports may continue. Manual actions and playback can still contact providers.",
     doc: "SETUP",
   },
   profile: {
@@ -1744,7 +1770,7 @@ export const guides = {
   remote: {
     group: "access",
     name: ["Accès hors domicile", "Remote access"],
-    to: "/apps/plex/remote",
+    to: "/apps/overview",
     steps: [
       "Vérifiez l’adresse publiée, le certificat HTTPS et le reverse proxy. Laissez la console propriétaire privée.",
       "Testez un lien personnel depuis le réseau prévu et contrôlez débit et transcodage.",
@@ -1755,40 +1781,34 @@ export const guides = {
   proxy_0: {
     group: "access",
     name: ["MediaFlow", "MediaFlow"],
-    to: "/remix/sources?source=indexeurs&from=assistant",
+    to: "/remix/sources?source=debrid&from=assistant",
     steps: [
-      "Dans Sources → Débrideurs ou Stremio, repérez MediaFlow. Contrôlez la sortie réseau. Gluetun se configure en dehors de Remix.",
-      "Vérifiez les règles du fournisseur et la sortie réseau de chaque service, notamment sur VPS.",
-      "Configurez les proxys des requêtes et des flux selon le besoin. MediaFlow seul ne change pas l’adresse de sortie.",
-      "Vérifiez le trajet sans désactiver les protections. Les addons distants conservent leur propre réseau.",
+      "Dans Débrideurs, ouvrez la section AllDebrid et MediaFlow. Ce relais est commun à vos comptes AllDebrid. Un proxy propre à un compte reste prioritaire.",
+      "Vérifiez séparément la sortie réseau des requêtes et celle du flux. MediaFlow seul ne change pas l’adresse de sortie.",
     ],
-    en: "Check access with a restricted profile. Keep links and keys private and revoke unused access.",
+    en: "Open AllDebrid settings and enter your MediaFlow relay. Verify network routing for requests and streams separately.",
     doc: "FEATURES",
   },
   proxy_1: {
     group: "access",
     name: ["Gluetun", "Gluetun"],
-    to: "/remix/sources?source=indexeurs&from=assistant",
+    to: "/remix/sources?source=debrid&from=assistant",
     steps: [
-      "Dans Sources → Débrideurs ou Stremio, repérez Gluetun. Contrôlez la sortie réseau. Gluetun se configure en dehors de Remix.",
-      "Vérifiez les règles du fournisseur et la sortie réseau de chaque service, notamment sur VPS.",
-      "Configurez les proxys des requêtes et des flux selon le besoin. MediaFlow seul ne change pas l’adresse de sortie.",
-      "Vérifiez le trajet sans désactiver les protections. Les addons distants conservent leur propre réseau.",
+      "Configurez le réseau Gluetun en dehors de Remix. Vérifiez quels conteneurs utilisent cette sortie.",
+      "Dans Débrideurs, vérifiez le relais utilisé par votre compte. Contrôlez séparément la sortie des flux et des appels API. Les addons distants conservent leur propre réseau.",
     ],
-    en: "Check access with a restricted profile. Keep links and keys private and revoke unused access.",
+    en: "Configure Gluetun outside Remix. Check the relay in your account settings and verify the exit routes for playback and API requests.",
     doc: "FEATURES",
   },
   proxy_2: {
     group: "access",
     name: ["Proxy HTTP / HTTPS / SOCKS5", "Proxy HTTP / HTTPS / SOCKS5"],
-    to: "/remix/sources?source=indexeurs&from=assistant",
+    to: "/server",
     steps: [
-      "Dans Sources → Débrideurs ou Stremio, repérez Proxy HTTP / HTTPS / SOCKS5. Contrôlez la sortie réseau. Gluetun se configure en dehors de Remix.",
-      "Vérifiez les règles du fournisseur et la sortie réseau de chaque service, notamment sur VPS.",
-      "Configurez les proxys des requêtes et des flux selon le besoin. MediaFlow seul ne change pas l’adresse de sortie.",
-      "Vérifiez le trajet sans désactiver les protections. Les addons distants conservent leur propre réseau.",
+      "Dans les paramètres généraux du serveur, ouvrez les réglages de connexion Internet sortante.",
+      "Choisissez votre type de proxy et vérifiez les connexions concernées. Les services externes, dont les addons distants, conservent leurs propres réglages réseau.",
     ],
-    en: "Check access with a restricted profile. Keep links and keys private and revoke unused access.",
+    en: "Set the outbound proxy under General server settings. Verify which connections it handles. External services keep their own routing.",
     doc: "FEATURES",
   },
   appkeys: {

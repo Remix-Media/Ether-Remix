@@ -580,6 +580,15 @@ func IndexerTimeoutProblem(sec int) string {
 
 // IndexerImport is one Prowlarr sync's values for an imported indexer.
 type IndexerImport struct {
+	// Remote rolling limits, independent of the local UTC owner limits below.
+	// Prowlarr counts queries (including RSS) separately from grabs.
+	QueryLimit  int `json:"queryLimit,omitempty"`
+	GrabLimit   int `json:"grabLimit,omitempty"`
+	WindowHours int `json:"windowHours,omitempty"`
+	// Keep an owner override when a later connection default happens to
+	// coincide with it. Otherwise the next sync could silently lift the cap.
+	DailyLimitOverride bool `json:"dailyLimitOverride,omitempty"`
+	DailyGrabsOverride bool `json:"dailyGrabsOverride,omitempty"`
 	// ConnectionKey means the imported gateway uses the Prowlarr connection
 	// key. The import never copies an environment credential into this row.
 	ConnectionKey       bool `json:"connectionKey,omitempty"`
@@ -623,11 +632,9 @@ func (ix Indexer) IsProwlarr() bool {
 // EffectiveIndexers applies integration availability without altering stored rows.
 func (c Config) EffectiveIndexers() []Indexer {
 	indexers := append([]Indexer(nil), c.Indexers...)
-	if c.Prowlarr.Disabled {
-		for i := range indexers {
-			if indexers[i].IsProwlarr() {
-				indexers[i].Enabled = false
-			}
+	for i := range indexers {
+		if indexers[i].ProwlarrTagStopped || (c.Prowlarr.Disabled && indexers[i].IsProwlarr()) {
+			indexers[i].Enabled = false
 		}
 	}
 	return indexers

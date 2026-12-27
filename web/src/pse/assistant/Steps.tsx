@@ -299,6 +299,12 @@ export function Settings({ c, result }: { c: Choices; result: Result }) {
               custom: L("Personnaliser", "Customise"),
             }}
           />
+          <p>
+            {L(
+              "Cet ordre organise vos vérifications. Les priorités de lecture se règlent dans Lecture puis Priorités.",
+              "This order organises your checks. Set actual playback priorities in Playback, then Priorities.",
+            )}
+          </p>
           {a.order === "custom" &&
             result.priority.map((k, i) => (
               <div className="ra-between ra-entry" key={k}>
@@ -321,7 +327,9 @@ export function Settings({ c, result }: { c: Choices; result: Result }) {
       )}
       <h3>{L("Autres réglages facultatifs", "Optional settings")}</h3>
       {groups.map(([id, fr, en]) => {
-        const ids = result.extra.filter((k) => guides[k].group === id);
+        const ids = result.extra.filter(
+          (k) => guides[k].group === id && !["idx", "passive"].includes(k),
+        );
         return ids.length ? (
           <details key={id}>
             <summary>{L(fr, en)}</summary>
