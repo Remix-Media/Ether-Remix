@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debrid"
@@ -22,6 +24,7 @@ import (
 )
 
 type bookReceipt struct {
+	Import      *bookImport
 	Job         debrid.BookJob
 	Hash, Voice string
 }
@@ -151,7 +154,7 @@ func hydraBooks() (torrentclient.ClientConf, *torrentclient.QBittorrent, error) 
 
 func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, voice string) (bookReceipt, error) {
 	var receipt bookReceipt
-	if !audiobookpath.Downloads() || a.debrid == nil || !bookMatches(b, r.Name) {
+	if !audiobookpath.Downloads() || a.debrid == nil || a.indexers == nil || !bookMatches(b, r.Name) {
 		return receipt, core.ErrDownloadRefused
 	}
 	protocol := "nzb"
@@ -163,13 +166,13 @@ func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, vo
 	}
 	data, err := a.indexers.FetchNZB(ctx, r)
 	if err != nil {
-		return receipt, err
+		return receipt, errors.Join(core.ErrNotSubmitted, err)
 	}
 	hash := ""
 	if protocol == "torrent" {
 		meta, err := newznab.ParseTorrent(data)
 		if err != nil || r.InfoHash != "" && !strings.EqualFold(meta.InfoHash, r.InfoHash) {
-			return receipt, core.ErrWrongContent
+			return receipt, errors.Join(core.ErrNotSubmitted, core.ErrWrongContent)
 		}
 		hash = meta.InfoHash
 	}
@@ -178,7 +181,7 @@ func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, vo
 	if errors.Is(err, debrid.ErrStorageFull) && protocol == "torrent" {
 		_, q, e := hydraBooks()
 		if e != nil {
-			return receipt, e
+			return receipt, errors.Join(core.ErrNotSubmitted, e)
 		}
 		receipt.Hash = hash
 		return receipt, q.AddBook(ctx, data, "Remix Ebooks", "VPN1", hash)
@@ -237,81 +240,159 @@ func (a *App) openSeerrFile(ctx context.Context, r bookReceipt, audio bool) (io.
 }
 
 func (a *App) receiveSeerrFile(ctx context.Context, c requests.Config, s *requests.Service) {
-	if !pseenv.StreamFirst() || !audiobookpath.Downloads() || a.debrid == nil {
+	if !pseenv.StreamFirst() || !audiobookpath.Downloads() {
 		return
 	}
-	jobs, err := s.AudioList(ctx, c, "acquiring")
+	for _, state := range []string{"importing", "acquiring"} {
+		jobs, err := s.AudioList(ctx, c, state)
+		if err != nil {
+			return
+		}
+		for i := len(jobs) - 1; i >= 0; i-- {
+			if ctx.Err() != nil || requests.Load() != c || !pseenv.StreamFirst() || !audiobookpath.Downloads() {
+				return
+			}
+			run, stop := context.WithTimeout(ctx, 2*time.Hour)
+			a.receiveOneSeerrFile(run, c, s, jobs[i])
+			stop()
+		}
+	}
+}
+
+// An unavailable voice or incomplete transfer must not starve newer jobs.
+func (a *App) receiveOneSeerrFile(ctx context.Context, c requests.Config, s *requests.Service, b requests.Audio) {
+	var receipt bookReceipt
+	if json.Unmarshal([]byte(b.Receipt), &receipt) != nil {
+		return
+	}
+	audio := b.Kind == "audiobook"
+	if audio && !audiobookpath.Local() {
+		return
+	}
+	if b.State == "importing" {
+		if audio {
+			a.finishBookImport(ctx, c, s, b, receipt)
+		}
+		return
+	}
+	if a.debrid == nil {
+		return
+	}
+	if !audio && (receipt.Voice == "" || a.localVoice(ctx, a.audioBooks()) != receipt.Voice) {
+		return
+	}
+	reader, name, size, e := a.openSeerrFile(ctx, receipt, audio)
+	if e != nil {
+		if errors.Is(e, core.ErrWrongContent) || errors.Is(e, core.ErrDownloadRefused) {
+			_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
+		}
+		return
+	}
+	defer reader.Close()
+	if size <= 0 || size > 4<<30 || !audio && size > 128<<20 {
+		_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
+		return
+	}
+	if audio {
+		a.importSeerrAudio(ctx, c, s, b, receipt, name, size, reader)
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, size+1))
+	if err != nil || int64(len(data)) != size {
+		return
+	}
+	a.ebookConfigMu.RLock()
+	defer a.ebookConfigMu.RUnlock()
+	if a.localVoice(ctx, a.audioBooks()) != receipt.Voice {
+		return
+	}
+	worker, transport, err := a.audiobookLocal.Ensure(ctx)
+	if err != nil || s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "") != nil {
+		return
+	}
+	job, err := queueSeerrEPUB(ctx, worker, transport, receipt.Voice, data)
+	if err == nil {
+		b.State = "uncertain"
+		_ = s.MoveAudio(ctx, c, b, "conversion", job, receipt.Voice)
+	}
+}
+
+// Persist the publication intent before linking the completed file. A later
+// poll can finish the scan and acknowledgement without contacting the provider.
+func (a *App) importSeerrAudio(ctx context.Context, c requests.Config, s *requests.Service, b requests.Audio, receipt bookReceipt, name string, size int64, reader io.Reader) {
+	root := filepath.Clean(pseenv.Get("PSE_BOOK_AUDIO_ROOT"))
+	if !filepath.IsAbs(root) || !debrid.BookFile(name, true) {
+		return
+	}
+	var rootID string
+	if a.db.QueryRowContext(ctx, "SELECT id FROM pse_local_roots WHERE path=? AND kind='audiobook'", root).Scan(&rootID) != nil {
+		return
+	}
+	temp, err := os.CreateTemp(root, ".partial-")
 	if err != nil {
 		return
 	}
-	for i := len(jobs) - 1; i >= 0; i-- {
-		b := jobs[i]
-		var receipt bookReceipt
-		if json.Unmarshal([]byte(b.Receipt), &receipt) != nil {
-			continue
-		}
-		audio := b.Kind == "audiobook"
-		if audio && !audiobookpath.Local() {
-			continue
-		}
-		reader, name, size, e := a.openSeerrFile(ctx, receipt, audio)
-		if e != nil {
-			if errors.Is(e, core.ErrWrongContent) || errors.Is(e, core.ErrDownloadRefused) {
-				_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
-			}
-			continue
-		}
-		defer reader.Close()
-		if size <= 0 || size > 4<<30 || !audio && size > 128<<20 {
+	defer os.Remove(temp.Name())
+	n, err := io.Copy(temp, io.LimitReader(reader, size+1))
+	if closeErr := temp.Close(); err != nil || closeErr != nil || n != size {
+		return
+	}
+	st, err := os.Stat(temp.Name())
+	if err != nil || !audiobookpath.Local() || !audiobookpath.Downloads() || !pseenv.StreamFirst() {
+		return
+	}
+	receipt.Import = &bookImport{Root: rootID, Ext: filepath.Ext(name), Size: n, Modified: st.ModTime().UnixNano()}
+	raw, err := json.Marshal(receipt)
+	if err != nil || s.MoveAudio(ctx, c, b, "importing", string(raw), "") != nil {
+		return
+	}
+	b.State, b.Receipt = "importing", string(raw)
+	target := filepath.Join(root, bookFilename(b.ID, receipt.Import.Ext))
+	if os.Link(temp.Name(), target) != nil {
+		_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
+		return
+	}
+	a.finishBookImport(ctx, c, s, b, receipt)
+}
+
+type bookImport struct {
+	Root, Ext      string
+	Size, Modified int64
+}
+
+func bookFilename(id int64, ext string) string { return fmt.Sprintf("SeerrNG-%d%s", id, ext) }
+
+func (a *App) finishBookImport(ctx context.Context, c requests.Config, s *requests.Service, b requests.Audio, receipt bookReceipt) {
+	p := receipt.Import
+	if p == nil || p.Ext != filepath.Ext(p.Ext) || !debrid.BookFile(p.Ext, true) {
+		return
+	}
+	root := filepath.Clean(pseenv.Get("PSE_BOOK_AUDIO_ROOT"))
+	if !filepath.IsAbs(root) {
+		return
+	}
+	var rootID string
+	if a.db.QueryRowContext(ctx, "SELECT id FROM pse_local_roots WHERE path=? AND kind='audiobook'", root).Scan(&rootID) != nil || rootID != p.Root {
+		return
+	}
+	name := bookFilename(b.ID, p.Ext)
+	st, err := os.Lstat(filepath.Join(root, name))
+	if err != nil || !st.Mode().IsRegular() || st.Size() != p.Size || st.ModTime().UnixNano() != p.Modified {
+		if err == nil || errors.Is(err, os.ErrNotExist) {
 			_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
-			return
-		}
-		if audio {
-			root := pseenv.Get("PSE_BOOK_AUDIO_ROOT")
-			if root == "" || !filepath.IsAbs(root) {
-				return
-			}
-			temp, err := os.CreateTemp(root, ".partial-")
-			if err != nil {
-				return
-			}
-			defer os.Remove(temp.Name())
-			n, err := io.Copy(temp, io.LimitReader(reader, size+1))
-			if closeErr := temp.Close(); err != nil || closeErr != nil || n != size {
-				return
-			}
-			if s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "") != nil {
-				return
-			}
-			target := filepath.Join(root, fmt.Sprintf("SeerrNG-%d%s", b.ID, filepath.Ext(name)))
-			if os.Link(temp.Name(), target) != nil {
-				return
-			}
-			a.ownedMedia()
-			if pseRuntimeOf(a).local.Scan(ctx) != nil {
-				return
-			}
-			b.State = "uncertain"
-			_ = s.MoveAudio(ctx, c, b, "local", b.Receipt, "")
-			return
-		}
-		if receipt.Voice == "" || a.localVoice(ctx, a.audioBooks()) != receipt.Voice {
-			return
-		}
-		data, err := io.ReadAll(io.LimitReader(reader, size+1))
-		if err != nil || int64(len(data)) != size {
-			return
-		}
-		worker, transport, err := a.audiobookLocal.Ensure(ctx)
-		if err != nil || s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "") != nil {
-			return
-		}
-		job, err := queueSeerrEPUB(ctx, worker, transport, receipt.Voice, data)
-		if err == nil {
-			b.State = "uncertain"
-			_ = s.MoveAudio(ctx, c, b, "conversion", job, receipt.Voice)
 		}
 		return
+	}
+	a.ownedMedia()
+	if pseRuntimeOf(a).local.ScanRoot(ctx, rootID) != nil {
+		return
+	}
+	var id int64
+	err = a.db.QueryRowContext(ctx, "SELECT id FROM pse_local_files WHERE root_id=? AND path=? AND kind='audiobook' AND size=? AND modified=?", rootID, name, p.Size, p.Modified).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
+	} else if err == nil {
+		_ = s.MoveAudio(ctx, c, b, "local", b.Receipt, "")
 	}
 }
 

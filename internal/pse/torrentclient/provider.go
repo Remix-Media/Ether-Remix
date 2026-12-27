@@ -253,6 +253,10 @@ func (p *Provider) acquire(ctx context.Context, req debrid.AcquireRequest, music
 
 // add envoie le torrent au premier client qui a la place et l'accepte.
 func (p *Provider) add(ctx context.Context, hash, magnet string, music bool) error {
+	guarded := pseenv.StreamFirst()
+	if guarded && music {
+		return core.ErrDownloadRefused
+	}
 	if err := p.reserve(hash, music); err != nil {
 		return err
 	}
@@ -263,15 +267,22 @@ func (p *Provider) add(ctx context.Context, hash, magnet string, music bool) err
 			full++
 			continue
 		}
-		if pseenv.StreamFirst() {
+		engine := ""
+		if guarded {
+			engine = "VPN1"
 			q, ok := s.Client.(*QBittorrent)
-			if !ok || music || q.VerifyTarget(ctx, p.Settings.Category, "VPN1") != nil {
-				return core.ErrDownloadRefused
+			if !ok || q.VerifyTarget(ctx, p.Settings.Category, engine) != nil {
+				lastErr = core.ErrDownloadRefused
+				continue
 			}
 		}
 		ratio, seed := p.Settings.Limits(s.Conf, magnet)
-		err := s.Client.Add(ctx, AddOptions{Magnet: magnet, Category: p.Settings.Category, SavePath: s.Conf.SavePath,
+		err := s.Client.Add(ctx, AddOptions{Engine: engine, Magnet: magnet, Category: p.Settings.Category, SavePath: s.Conf.SavePath,
 			Ratio: ratio, SeedTime: seed})
+		if errors.Is(err, errUncertainAdd) {
+			// A second submission could create a duplicate on another client.
+			return err
+		}
 		if err != nil {
 			lastErr = err
 			p.log().Warn("client torrent : ajout refusé", "client", s.Conf.Label(), "err", err)

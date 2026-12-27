@@ -24,6 +24,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/langtag"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/releaseparse"
 	"github.com/braedonsaunders/ether/internal/store"
 	"github.com/braedonsaunders/ether/internal/subtitles"
 )
@@ -178,7 +179,7 @@ func fingerprint(c Settings, req core.SearchRequest, r core.Release) string {
 }
 
 var hasFrenchTag = regexp.MustCompile(`(?i)(?:^|[ ._-])(?:truefrench|french|vf|vff|vfq|vfi|vf2|subfrench|vostfr|subfr)(?:[ ._-]|$)`)
-var subSuffix = regexp.MustCompile(`(?i)(?:[._-](?:fr|fre|fra|en|eng|sdh|hi))+(?:\.srt|\.vtt|\.ass|\.ssa)$`)
+var subSuffix = regexp.MustCompile(`(?i)(?:[._](?:fr|fre|fra|en|eng|sdh|hi))+(?:\.srt|\.vtt|\.ass|\.ssa)$`)
 var separators = regexp.MustCompile(`[^\pL\pN]+`)
 
 // SubMaker may list several exact release aliases before its provider label.
@@ -194,6 +195,17 @@ func matchesRelease(label, release string) bool {
 		}
 	}
 	return false
+}
+
+func frenchMetadata(name string) bool {
+	stem := Canonical(name)
+	title := Canonical(releaseparse.Parse(name).Title)
+	if title != "" {
+		if _, tail, ok := strings.Cut(" "+stem+" ", " "+title+" "); ok {
+			stem = tail
+		}
+	}
+	return hasFrenchTag.MatchString(stem)
 }
 
 var providerVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9.-]+)?$`)
@@ -235,7 +247,7 @@ func (s *Service) Ensure(ctx context.Context, req core.SearchRequest, rel core.R
 			return nil, false
 		}
 	}
-	if c.Target == "fr" && hasFrenchTag.MatchString(rel.Name) {
+	if c.Target == "fr" && frenchMetadata(rel.Name) {
 		return nil, false
 	}
 	if len(Canonical(rel.Name)) < 12 {
@@ -366,9 +378,9 @@ func (s *Service) resolve(ctx context.Context, w work) (*Proof, error) {
 		return nil, errors.New("invalid SubMaker listing")
 	}
 	languageHits, releaseHits := 0, 0
-	for _, wanted := range []string{w.cfg.Target, w.cfg.Source} {
+	for pass, wanted := range []string{w.cfg.Target, w.cfg.Source} {
 		for _, sub := range listing.Subtitles {
-			if langtag.MatchTier(wanted, sub.Lang) == 0 {
+			if langtag.MatchTier(wanted, sub.Lang) == 0 || (pass == 1 && langtag.MatchTier(w.cfg.Target, sub.Lang) > 0) {
 				continue
 			}
 			languageHits++

@@ -106,7 +106,11 @@ func (a *App) whisperLoop(ctx context.Context) {
 				delete(done, k)
 			}
 		}
-		for _, s := range a.playback.Sessions() {
+		for _, candidate := range a.playback.Sessions() {
+			if !whisperPlaying(candidate, time.Now()) {
+				continue
+			}
+			s, url, sourceCtx := a.playback.TranscriptionInput(candidate.ID)
 			if !whisperPlaying(s, time.Now()) || s.Resolution == nil || whisperFrench(&s.Info) || s.Info.UnmappedEpisodeTimeline {
 				continue
 			}
@@ -118,7 +122,6 @@ func (a *App) whisperLoop(ctx context.Context) {
 			if _, err := os.Stat(whisperPath(id)); !os.IsNotExist(err) {
 				continue
 			}
-			url := a.playback.InputURL(s.ID)
 			if !strings.HasPrefix(url, "http://127.0.0.1:") {
 				continue
 			}
@@ -131,13 +134,14 @@ func (a *App) whisperLoop(ctx context.Context) {
 			if svc == nil || !svc.Allowed(ctx, req) || svc.Cached(req, r) != nil {
 				continue
 			}
+			if sourceCtx.Err() != nil {
+				continue
+			}
 			done[id] = time.Now()
-			data, _ := json.Marshal(map[string]string{"id": id, "url": url})
 			run, cancel := context.WithTimeout(ctx, 4*time.Hour)
-			cmd := exec.CommandContext(run, "/usr/bin/python3", "-I", "/opt/remix-whisper/voice/captions.py")
-			cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
-			cmd.Stdin = bytes.NewReader(data)
-			err = cmd.Run()
+			stop := context.AfterFunc(sourceCtx, cancel)
+			err = runWhisper(run, id, url)
+			stop()
 			cancel()
 			if err != nil {
 				a.log.Warn("Whisper FR: transcription interrompue, aucun sous-titre incomplet publié")
@@ -147,4 +151,22 @@ func (a *App) whisperLoop(ctx context.Context) {
 			break
 		}
 	}
+}
+
+func runWhisper(ctx context.Context, id, url string) error {
+	cache := filepath.Dir(whisperPath(id))
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(cache, ".work-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	data, _ := json.Marshal(map[string]string{"id": id, "url": url, "work": tmp})
+	cmd := exec.CommandContext(ctx, "/usr/bin/python3", "-I", "/opt/remix-whisper/voice/captions.py")
+	whisperProcessGroup(cmd)
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
+	cmd.Stdin = bytes.NewReader(data)
+	return cmd.Run()
 }

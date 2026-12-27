@@ -46,6 +46,7 @@ type Torrent struct {
 
 // AddOptions décrit un ajout.
 type AddOptions struct {
+	Engine   string // Explicit Hydranos engine for guarded submissions.
 	Magnet   string
 	Category string
 	SavePath string        // dossier côté client ("" : celui du client)

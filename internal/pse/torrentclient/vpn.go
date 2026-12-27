@@ -4,12 +4,27 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/braedonsaunders/ether/internal/core"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
+
+	"github.com/braedonsaunders/ether/internal/core"
 )
+
+func supportsEngine(v string) bool {
+	parts := strings.Split(strings.TrimPrefix(v, "v"), ".")
+	if len(parts) != 3 {
+		return false
+	}
+	major, e1 := strconv.ParseUint(parts[0], 10, 16)
+	minor, e2 := strconv.ParseUint(parts[1], 10, 16)
+	_, e3 := strconv.ParseUint(parts[2], 10, 16)
+	return e1 == nil && e2 == nil && e3 == nil && (major > 4 || major == 4 && minor >= 10)
+}
 
 // Verify both the category and its single bound engine before uploading.
 // Hydranos can otherwise silently use its direct default engine.
@@ -32,6 +47,12 @@ func (q *QBittorrent) VerifyTarget(ctx context.Context, category, engine string)
 			return core.ErrDownloadRefused
 		}
 		return json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(v)
+	}
+	// Older shims silently ignore the engine field, leaving the category
+	// free to redirect the upload after the preflight check.
+	var status struct{ Version string }
+	if get("/api/status", &status) != nil || !supportsEngine(status.Version) {
+		return core.ErrDownloadRefused
 	}
 	var cats []struct {
 		Name    string
@@ -63,7 +84,7 @@ func (q *QBittorrent) AddBook(ctx context.Context, data []byte, category, engine
 	}
 	t, err := q.Get(ctx, hash)
 	if err != nil {
-		return err
+		return errors.Join(core.ErrNotSubmitted, err)
 	}
 	if t != nil {
 		if t.Category == category {
@@ -71,19 +92,34 @@ func (q *QBittorrent) AddBook(ctx context.Context, data []byte, category, engine
 		}
 		return core.ErrDownloadRefused
 	}
+	return q.addGuarded(ctx, url.Values{"category": {category}, "engine": {engine}}, data)
+}
+
+var errUncertainAdd = errors.New("hydranos: submission outcome uncertain")
+
+// Hydranos 4.10 requires multipart even for a magnet. Both forms carry
+// the explicit engine in the same request as the category and payload.
+func (q *QBittorrent) addGuarded(ctx context.Context, form url.Values, data []byte) error {
+	if !q.hydranos || form.Get("engine") != "VPN1" || form.Get("category") == "" || (len(data) == 0) == (form.Get("urls") == "") {
+		return core.ErrDownloadRefused
+	}
 	var buf bytes.Buffer
 	m := multipart.NewWriter(&buf)
-	if err := m.WriteField("category", category); err != nil {
-		return err
+	for k := range form {
+		if err := m.WriteField(k, form.Get(k)); err != nil {
+			return err
+		}
 	}
-	part, err := m.CreateFormFile("torrents", "book.torrent")
-	if err != nil {
-		return err
+	if len(data) > 0 {
+		part, err := m.CreateFormFile("torrents", "book.torrent")
+		if err != nil {
+			return err
+		}
+		if _, err = part.Write(data); err != nil {
+			return err
+		}
 	}
-	if _, err = part.Write(data); err != nil {
-		return err
-	}
-	if err = m.Close(); err != nil {
+	if err := m.Close(); err != nil {
 		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, "POST", q.endpoint("torrents/add"), &buf)
@@ -95,12 +131,15 @@ func (q *QBittorrent) AddBook(ctx context.Context, data []byte, category, engine
 	q.origin(req)
 	res, err := q.hc.Do(req)
 	if err != nil {
-		return err
+		return errUncertainAdd
 	}
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, 256))
-	if err != nil || res.StatusCode != 200 || !strings.EqualFold(strings.TrimSpace(string(b)), "Ok.") {
+	if res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != http.StatusRequestTimeout {
 		return core.ErrDownloadRefused
+	}
+	if err != nil || res.StatusCode != 200 || !strings.EqualFold(strings.TrimSpace(string(b)), "Ok.") {
+		return errUncertainAdd
 	}
 	return nil
 }

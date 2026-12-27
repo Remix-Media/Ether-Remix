@@ -21,12 +21,11 @@ import (
 	"github.com/braedonsaunders/ether/internal/lane"
 	"github.com/braedonsaunders/ether/internal/lru"
 	"github.com/braedonsaunders/ether/internal/nzb"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/retryafter"
 	"github.com/braedonsaunders/ether/internal/safefetch"
 	"github.com/braedonsaunders/ether/internal/store"
 	"github.com/braedonsaunders/ether/internal/vault"
-
-	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 func init() {
@@ -1641,9 +1640,6 @@ func (s *Service) Acquire(ctx context.Context, rel core.Release) ([]byte, error)
 			"queued", queued, "accounts", accounts, "save", save, "took", time.Since(start))
 	}()
 	entries := s.torrentEntries(core.QuickSource(ctx) == "debrid")
-	if pseenv.StreamFirst() && core.QuickSource(ctx) == "debrid" {
-		entries = slices.DeleteFunc(slices.Clone(entries), func(e *entry) bool { return e.config().Kind != "alldebrid" })
-	}
 	// PSE-HOOK: sequential source scope — see docs/pse/FORK.fr.md.
 	if core.QuickSource(ctx) == "torrent" {
 		filtered := entries[:0:0]

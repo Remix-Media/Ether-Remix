@@ -214,7 +214,7 @@ func TestLibnupAmbiguousAddNeverResubmitted(t *testing.T) {
 	fetch := func(context.Context, core.Release) ([]byte, error) { return []byte("nzb"), nil }
 	for range 2 {
 		svc := NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, opts)
-		if _, err := svc.acquireLibnup(context.Background(), r, fetch); err == nil {
+		if _, err := svc.acquireLibnup(context.Background(), r, fetch); err == nil || errors.Is(err, core.ErrNotSubmitted) {
 			t.Fatal("expected ambiguous failure")
 		}
 	}
@@ -381,5 +381,21 @@ func TestLibnupTorrentAndMagnetUploads(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestLibnupInventoryFailurePrecedesSubmission(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/jobs" {
+			t.Errorf("unexpected submission: %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	svc := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: server.URL}})
+	r := core.Release{ID: "inventory", Name: "Release", Protocol: core.ProtocolUsenet}
+	_, err := svc.acquireLibnup(t.Context(), r, func(context.Context, core.Release) ([]byte, error) { return []byte("nzb"), nil })
+	if !errors.Is(err, core.ErrNotSubmitted) {
+		t.Fatalf("missing preflight evidence %v", err)
 	}
 }

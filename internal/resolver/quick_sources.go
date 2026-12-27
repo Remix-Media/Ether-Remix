@@ -3,13 +3,13 @@ package resolver
 import (
 	"context"
 	"errors"
-	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debrid"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 // resolveQuick keeps discovery, ranking and validation inside each source.
@@ -142,6 +142,9 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 				index, payload, err = queuedIndex, queuedPayload, queuedErr
 			}
 		}
+		if errors.Is(err, core.ErrDownloadQueued) || errors.Is(err, context.Canceled) {
+			return nil, err
+		}
 		if index < 0 && source == "usenet" && pseenv.StreamFirst() && cfg.AllowQueue && core.PlaybackIntent(stage) && !core.NoDownloadQueue(stage) && len(candidates) > 0 {
 			if queue, ok := s.indexer.(interface {
 				QueueUsenet(context.Context, core.Release) ([]byte, error)
@@ -150,13 +153,14 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 				rel.QueueTitleKey = req.Title.Key
 				if data, e := queue.QueueUsenet(stage, rel); e == nil {
 					index, payload, err = 0, data, nil
-				} else if !errors.Is(e, core.ErrNotAvailable) && !errors.Is(e, core.ErrDownloadRefused) && !errors.Is(e, debrid.ErrStorageFull) {
+				} else if ctx.Err() != nil {
+					return nil, ctx.Err()
+				} else if errors.Is(e, context.Canceled) || errors.Is(e, core.ErrDownloadQueued) || !canSkipUsenet(e) {
 					return nil, e
+				} else {
+					failures = append(failures, e)
 				}
 			}
-		}
-		if errors.Is(err, core.ErrDownloadQueued) {
-			return nil, err
 		}
 		if index >= 0 && err == nil {
 			trace.Err = ""
@@ -169,6 +173,10 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 	}
 	trace.Err = "quick sources exhausted"
 	return nil, errors.Join(append(failures, core.ErrNotAvailable)...)
+}
+
+func canSkipUsenet(err error) bool {
+	return errors.Is(err, core.ErrNotSubmitted) || errors.Is(err, core.ErrNotAvailable) || errors.Is(err, core.ErrDownloadRefused) || errors.Is(err, debrid.ErrStorageFull)
 }
 
 // Only use source metadata. An addon URL may contain credentials.

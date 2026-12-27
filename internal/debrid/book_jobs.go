@@ -2,13 +2,16 @@ package debrid
 
 import (
 	"context"
-	"github.com/braedonsaunders/ether/internal/core"
-	"github.com/braedonsaunders/ether/internal/egress"
-	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"errors"
 	"io"
 	"net/http"
 	"path"
 	"strings"
+	"time"
+
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/egress"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 // BookJob is stored in the private request table. Never persist URLs or reuse
@@ -28,7 +31,7 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 		ctx = egress.WithSourceProxy(ctx, p.cfg.Proxy)
 		u, err := p.user(ctx)
 		if err != nil {
-			return empty, err
+			return empty, errors.Join(core.ErrNotSubmitted, err)
 		}
 		if err = checkStorage(u.Storage.Total, u.Storage.Used, size, int64(p.cfg.Libnup.FreeSpaceGB)*1000000000); err != nil {
 			return empty, err
@@ -89,6 +92,9 @@ func (s *Service) OpenBook(ctx context.Context, b BookJob, audio bool) (io.ReadC
 			return nil, "", 0, ErrGone
 		}
 		hc := *p.opts.HTTPClient
+		// Metadata requests keep their short deadline. Only this bounded
+		// transfer may run for the duration of a complete audiobook.
+		hc.Timeout = 2 * time.Hour
 		hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		res, err := hc.Do(req)
 		if err != nil {

@@ -85,7 +85,7 @@ func (s *Service) AudioItem(ctx context.Context, c Config, id int64) (Audio, err
 // Save the reservation before a non-repeatable operation. An interrupted write
 // is displayed for inspection and never automatically sent a second time.
 func (s *Service) MoveAudio(ctx context.Context, c Config, a Audio, state, receipt, revision string) error {
-	if (a.State == "review" || a.State == "waiting" || a.State == "acquiring" || a.State == "stream") && (Load() != c || !c.AudioEnabled()) {
+	if (a.State == "review" || a.State == "waiting" || a.State == "acquiring" || a.State == "importing" || a.State == "stream") && (Load() != c || !c.AudioEnabled()) {
 		return invalid
 	}
 	q := "UPDATE pse_request_audio SET state=?,receipt=?,revision=?"
@@ -152,7 +152,7 @@ func (a Audio) book() map[string]any {
 		status = "needs_review"
 	case "cancelled":
 		status = "cancelled"
-	case "waiting", "requested", "acquiring":
+	case "waiting", "requested", "acquiring", "importing":
 		status = "searching"
 	}
 	return map[string]any{"id": a.ID, "userId": 1, "mediaKind": a.Kind, "status": status, "matchedBookId": nil, "subscribers": []any{map[string]int{"userId": 1}}}

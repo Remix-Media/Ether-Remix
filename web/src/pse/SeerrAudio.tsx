@@ -35,6 +35,10 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
       "Édition sélectionnée dans Livres audio. La disponibilité se vérifie à la lecture.",
       "Edition selected in Audiobooks. Availability is checked at playback.",
     ),
+    importing: L(
+      "Vérification du fichier dans la bibliothèque locale",
+      "Checking the file in the local library",
+    ),
     acquiring: L(
       "Acquisition en cours. Remix vérifie le fichier à chaque synchronisation.",
       "Acquisition in progress. Remix checks the file at each sync.",

@@ -184,7 +184,10 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
   if (!book)
     return <p role={error ? "alert" : "status"}>{error || L("Chargement…", "Loading…")}</p>;
   const global = globalPosition(book.parts, part, position);
-  const chapter = chapters.find((c) => c.start <= position && position < c.end);
+  const chapter = chapters.find((c, i) => {
+    const end = c.end > c.start ? c.end : (chapters[i + 1]?.start ?? Infinity);
+    return c.start <= position && position < end;
+  });
   return (
     <div className="space-y-4 min-w-0">
       <p>

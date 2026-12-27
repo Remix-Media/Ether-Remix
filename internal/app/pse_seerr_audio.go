@@ -33,6 +33,14 @@ type audioChoice struct {
 	Expires                 int64
 }
 
+// Only a failed preflight or a definite refusal can return to review.
+func bookRetryable(err error) bool {
+	return errors.Is(err, core.ErrNotSubmitted) || errors.Is(err, core.ErrDownloadRefused) ||
+		errors.Is(err, debrid.ErrTooLarge) || errors.Is(err, debrid.ErrRateLimited) ||
+		errors.Is(err, debrid.ErrStorageFull) || errors.Is(err, debrid.ErrNoProvider) ||
+		errors.Is(err, debrid.ErrQuotaExceeded) || errors.Is(err, debrid.ErrAuth)
+}
+
 func audioName(a, b string) bool {
 	return strings.EqualFold(strings.Join(strings.Fields(a), " "), strings.Join(strings.Fields(b), " "))
 }
@@ -225,7 +233,7 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 			return
 		}
 		receipt, e := a.sendBook(ctx, item, *opt.Release, opt.Voice)
-		if errors.Is(e, debrid.ErrStorageFull) || errors.Is(e, debrid.ErrNoProvider) || errors.Is(e, debrid.ErrQuotaExceeded) || errors.Is(e, debrid.ErrAuth) {
+		if bookRetryable(e) {
 			finish("review", "", "")
 			return
 		}
@@ -324,8 +332,8 @@ func (a *App) seerrAudioLoop(ctx context.Context) {
 		if c.AudioEnabled() {
 			run, stop := context.WithTimeout(ctx, 2*time.Minute)
 			a.convertSeerrBook(run, c, pseRuntimeOf(a).requests)
-			a.receiveSeerrFile(run, c, pseRuntimeOf(a).requests)
 			stop()
+			a.receiveSeerrFile(ctx, c, pseRuntimeOf(a).requests)
 		}
 		select {
 		case <-ctx.Done():

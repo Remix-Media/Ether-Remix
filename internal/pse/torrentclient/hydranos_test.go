@@ -5,8 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 func TestHydranosKeyAndOperations(t *testing.T) {
@@ -126,6 +130,8 @@ func TestHydranosDoesNotForwardKeyAcrossOrigins(t *testing.T) {
 func TestHydranosRejectsDirectFallback(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/status":
+			w.Write([]byte(`{"version":"4.10.0"}`))
 		case "/api/categories":
 			w.Write([]byte(`[{"name":"Remix Ebooks","targets":["VPN1"]},{"name":"Direct","targets":["hoard"]}]`))
 		case "/api/engines":
@@ -141,5 +147,51 @@ func TestHydranosRejectsDirectFallback(t *testing.T) {
 	}
 	if q.VerifyTarget(t.Context(), "Remix Ebooks", "VPN1") != nil || q.VerifyTarget(t.Context(), "Direct", "VPN1") == nil || q.VerifyTarget(t.Context(), "Unknown", "VPN1") == nil {
 		t.Fatal("engine selection")
+	}
+}
+
+func TestGuardedAddBindsEngineAndRefundsRefusal(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	var compatible atomic.Bool
+	var adds atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/status":
+			if !compatible.Load() {
+				w.Write([]byte(`{"version":"4.9.2"}`))
+			} else {
+				w.Write([]byte(`{"version":"4.10.0"}`))
+			}
+		case "/api/categories":
+			w.Write([]byte(`[{"name":"books","targets":["VPN1"]}]`))
+		case "/api/engines":
+			w.Write([]byte(`[{"id":"VPN1","bind_interface":"hgvpn1","listening":true}]`))
+		case "/api/v2/torrents/info":
+			w.Write([]byte("[]"))
+		case "/api/v2/torrents/add":
+			if r.ParseMultipartForm(1<<20) != nil || r.FormValue("engine") != "VPN1" || r.FormValue("category") != "books" {
+				t.Error("missing engine or category")
+			}
+			adds.Add(1)
+			w.Write([]byte("Ok."))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	q, err := NewHydranos(server.URL, "test", server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Provider{Settings: Settings{MaxPerDay: 1, Category: "books"}, Slots: []*Slot{{Client: &fakeClient{}, freeAt: time.Now()}, {Client: q, freeAt: time.Now()}}}
+	if err = p.add(t.Context(), hashA, "magnet", false); !errors.Is(err, core.ErrDownloadRefused) || p.added != 0 || len(p.addedSet) != 0 || adds.Load() != 0 {
+		t.Fatal(err, p.added, adds.Load())
+	}
+	compatible.Store(true)
+	if err = p.add(t.Context(), hashA, "magnet", false); !errors.Is(err, core.ErrDownloadQueued) || p.added != 1 || adds.Load() != 1 {
+		t.Fatal(err, p.added, adds.Load())
+	}
+	if err = q.AddBook(t.Context(), []byte("file"), "books", "VPN1", hashA); err != nil || adds.Load() != 2 {
+		t.Fatal(err, adds.Load())
 	}
 }

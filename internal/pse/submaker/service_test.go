@@ -4,15 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/braedonsaunders/ether/internal/core"
-	"github.com/braedonsaunders/ether/internal/pse/pseenv"
-	"github.com/braedonsaunders/ether/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
 const english = "1\n00:00:01,000 --> 00:00:03,000\nGood morning.\n\n2\n00:00:04,000 --> 00:00:06,000\nSee you soon.\n"
@@ -178,5 +179,14 @@ func TestProviderPathsAndExactAliases(t *testing.T) {
 func TestSubtitleSuffix(t *testing.T) {
 	if !matchesRelease("Example.2020.WEB-DL-GROUP.en.sdh.srt", "Example.2020.WEB-DL-GROUP.mkv") || matchesRelease("Example.2020.WEB-DL-OTHER.fr.srt", "Example.2020.WEB-DL-GROUP.mkv") {
 		t.Fatal("incorrect alias match")
+	}
+}
+
+func TestGroupAndTitleAreNotSubtitleMetadata(t *testing.T) {
+	if !matchesRelease("Example.2020.WEB-DL-HI.en.srt", "Example.2020.WEB-DL-HI.mkv") || matchesRelease("Example.2020.WEB-DL-HI.en.srt", "Example.2020.WEB-DL.mkv") {
+		t.Fatal("HI release group")
+	}
+	if frenchMetadata("The.French.Dispatch.2021.1080p.WEB-DL.DDP5.1-GRP") || !frenchMetadata("The.French.Dispatch.2021.VOSTFR.1080p.WEB-DL-GRP") {
+		t.Fatal("French tag boundary")
 	}
 }

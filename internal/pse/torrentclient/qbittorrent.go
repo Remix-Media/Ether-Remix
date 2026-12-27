@@ -205,7 +205,7 @@ func (q *QBittorrent) Version(ctx context.Context) (string, error) {
 }
 
 func (q *QBittorrent) Add(ctx context.Context, o AddOptions) error {
-	if o.Category != "" && !(q.hydranos && o.Category == "Remix Video") {
+	if o.Engine == "" && o.Category != "" && !(q.hydranos && o.Category == "Remix Video") {
 		form := url.Values{"category": {o.Category}}
 		// Déjà existante : réponse 409, sans conséquence.
 		_, _ = q.call(ctx, http.MethodPost, "torrents/createCategory", form)
@@ -223,6 +223,10 @@ func (q *QBittorrent) Add(ctx context.Context, o AddOptions) error {
 	}
 	if o.SeedTime > 0 {
 		form.Set("seedingTimeLimit", strconv.Itoa(int(o.SeedTime/time.Minute)))
+	}
+	if o.Engine != "" {
+		form.Set("engine", o.Engine)
+		return q.addGuarded(ctx, form, nil)
 	}
 	b, err := q.call(ctx, http.MethodPost, "torrents/add", form)
 	if err != nil {

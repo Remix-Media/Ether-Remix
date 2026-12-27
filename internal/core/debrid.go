@@ -224,6 +224,10 @@ func DownloadQueuedDetail(err error) string {
 	return ""
 }
 
+// ErrNotSubmitted marks a failed preflight before any submission was sent.
+// A transport error during a POST must never carry this marker.
+var ErrNotSubmitted = errors.New("download not submitted")
+
 // ErrDownloadRefused reports that an uncached torrent could not be sent to
 // a debrid account to download (cached-only off): the service refused it
 // (a blocked file, a refused add) or the add failed. Nothing is downloading.

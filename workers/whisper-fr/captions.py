@@ -185,7 +185,7 @@ def run():
     try:
         import wave
 
-        with tempfile.TemporaryDirectory(dir=cache) as td:
+        with tempfile.TemporaryDirectory(dir=x.get("work", cache)) as td:
             out = pathlib.Path(td) / "result.srt"
             wav = pathlib.Path(td) / "source.wav"
             offset = 0

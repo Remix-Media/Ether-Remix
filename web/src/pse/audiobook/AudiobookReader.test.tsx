@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { AudiobookReader } from "./AudiobookReader";
 
+const fixture = vi.hoisted(() => ({ missingEnd: false }));
 vi.mock("../../i18n", () => ({ getLocale: () => "fr" }));
 vi.mock("../../lib/api", () => ({
   apiFetch: async (path: string) => {
@@ -15,8 +16,8 @@ vi.mock("../../lib/api", () => ({
       return {
         url: "/test/audio",
         chapters: [
-          { title: "Départ", start: 0, end: 3600 },
-          { title: "Arrivée", start: 3600, end: 7200 },
+          { title: "Départ", start: 0, end: fixture.missingEnd ? 0 : 3600 },
+          { title: "Arrivée", start: 3600, end: fixture.missingEnd ? undefined : 7200 },
         ],
       };
     if (path.includes("/state?")) return { revision: 2, updated: Date.now() };
@@ -25,26 +26,30 @@ vi.mock("../../lib/api", () => ({
   errorMessage: () => "Erreur",
 }));
 
-it("suit le chapitre en cours et permet de changer de chapitre", async () => {
-  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
-  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
-  const view = render(<AudiobookReader itemRef="book" onOpenItem={() => {}} />);
-  try {
-    fireEvent.click(screen.getByText("Ouvrir le lecteur"));
-    fireEvent.click(await screen.findByText("Écouter / reprendre"));
-    const select = await screen.findByRole("combobox", { name: /Chapitres du fichier/ });
-    const audio = view.container.querySelector("audio")!;
-    fireEvent.loadedMetadata(audio);
-    expect(select).toHaveValue("0");
-    audio.currentTime = 3601;
-    fireEvent.timeUpdate(audio);
-    expect(select).toHaveValue("3600");
-    fireEvent.change(select, { target: { value: "0" } });
-    expect(audio.currentTime).toBe(0);
-    expect(select).toHaveValue("0");
-  } finally {
-    view.unmount();
-    pause.mockRestore();
-    play.mockRestore();
-  }
-});
+it.each([false, true])(
+  "suit le chapitre en cours et permet de changer de chapitre (fin absente : %s)",
+  async (missingEnd) => {
+    fixture.missingEnd = missingEnd;
+    const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const view = render(<AudiobookReader itemRef="book" onOpenItem={() => {}} />);
+    try {
+      fireEvent.click(screen.getByText("Ouvrir le lecteur"));
+      fireEvent.click(await screen.findByText("Écouter / reprendre"));
+      const select = await screen.findByRole("combobox", { name: /Chapitres du fichier/ });
+      const audio = view.container.querySelector("audio")!;
+      fireEvent.loadedMetadata(audio);
+      expect(select).toHaveValue("0");
+      audio.currentTime = 3601;
+      fireEvent.timeUpdate(audio);
+      expect(select).toHaveValue("3600");
+      fireEvent.change(select, { target: { value: "0" } });
+      expect(audio.currentTime).toBe(0);
+      expect(select).toHaveValue("0");
+    } finally {
+      view.unmount();
+      pause.mockRestore();
+      play.mockRestore();
+    }
+  },
+);

@@ -816,6 +816,10 @@ func TestFailoverHLS(t *testing.T) {
 	ps := h.prepare(owner, movieKey, "c1")
 	hls := h.tr.addHLS(ps.ID)
 	oldURL := h.m.InputURL(ps.ID)
+	before, src, life := h.m.TranscriptionInput(ps.ID)
+	if before == nil || before.Resolution.Release.ID != "A" || src != oldURL+"?background=1&subtitle=1" || life.Err() != nil {
+		t.Fatal("invalid transcription input")
+	}
 
 	ps2, err := h.m.Failover(context.Background(), ps.ID, 42*time.Second)
 	if err != nil {
@@ -826,6 +830,10 @@ func TestFailoverHLS(t *testing.T) {
 	}
 	sw := <-hls.swapC
 	newURL := h.m.InputURL(ps.ID)
+	after, src, next := h.m.TranscriptionInput(ps.ID)
+	if after == nil || after.Resolution.Release.ID != "B" || src != newURL+"?background=1&subtitle=1" || next.Err() != nil || life.Err() == nil {
+		t.Fatal("stale transcription after failover")
+	}
 	if sw.URL != newURL || sw.At != 42*time.Second || sw.Info.Size != 300_000 || newURL == oldURL {
 		t.Fatalf("swap = %+v (new url %s, old %s)", sw, newURL, oldURL)
 	}

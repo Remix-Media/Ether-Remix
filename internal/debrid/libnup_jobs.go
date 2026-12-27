@@ -180,7 +180,7 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 		} else {
 			payload, err = fetch(core.WithTorrentUpload(ctx), r)
 			if err != nil {
-				return nil, err
+				return nil, errors.Join(core.ErrNotSubmitted, err)
 			}
 			if protocol == "torrent" {
 				meta, err := newznab.ParseTorrent(payload)
@@ -254,13 +254,13 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 		if err = s.libnupSpace(ctx, p, required); err != nil {
 			_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_submissions WHERE account=? AND source_key=? AND remote_id=''`, account, sourceKey)
 			_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_jobs WHERE account=? AND release_key=? AND remote_id=''`, account, key)
-			return nil, err
+			return nil, errors.Join(core.ErrNotSubmitted, err)
 		}
 		existing, err := p.jobInventory(ctx)
 		if err != nil {
 			_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_submissions WHERE account=? AND source_key=? AND remote_id=''`, account, sourceKey)
 			_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_jobs WHERE account=? AND release_key=? AND remote_id=''`, account, key)
-			return nil, err
+			return nil, errors.Join(core.ErrNotSubmitted, err)
 		}
 		j, err := p.add(ctx, protocol, payload, link)
 		if err != nil {
@@ -289,7 +289,7 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 		}
 		return s.finishLibnup(ctx, p, key, saved, j)
 	}
-	return nil, errors.Join(errs...)
+	return nil, errors.Join(core.ErrNotSubmitted, errors.Join(errs...))
 }
 func libnupSnapshot(j LibnupJob, r core.Release) LibnupJob {
 	j.Name = r.Name

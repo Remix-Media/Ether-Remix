@@ -14,6 +14,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debrid"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/stremio"
 )
 
@@ -340,6 +341,49 @@ func TestQuickExplicitTorrentFallback(t *testing.T) {
 		}
 		if !reflect.DeepEqual(calls, want) {
 			t.Fatalf("calls=%v want=%v", calls, want)
+		}
+	}
+}
+
+type quickQueueIndexer struct {
+	fakeIndexer
+	failure error
+	queued  int
+}
+
+func (x *quickQueueIndexer) QueueUsenet(context.Context, core.Release) ([]byte, error) {
+	x.queued++
+	return nil, x.failure
+}
+func (x *quickQueueIndexer) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) {
+	if r.Protocol == core.ProtocolUsenet {
+		return nil, core.ErrArticleMissing
+	}
+	return x.fakeIndexer.FetchNZB(ctx, r)
+}
+
+func TestQuickPreflightFallback(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	for _, err := range []error{errors.Join(core.ErrNotSubmitted, debrid.ErrAuth), core.ErrDownloadQueued, context.Canceled, debrid.ErrTransport} {
+		cfg := testCfg()
+		cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"usenet", "torrent"}}
+		ix := &quickQueueIndexer{failure: err}
+		next := false
+		svc := New(ix, fakeHealth{}, nil, cfg, Options{QuickSearch: func(_ context.Context, _ core.SearchRequest, source, _ string) ([]core.Release, error) {
+			r := rel(source, "The.Signal.1999.1080p.WEB-DL.H.264", 6000)
+			r.Protocol = core.ProtocolUsenet
+			if source == "torrent" {
+				next = true
+				r.Protocol = core.ProtocolTorrent
+				r.InfoHash = "0123456789abcdef0123456789abcdef01234567"
+			}
+			return []core.Release{r}, nil
+		}})
+		ctx := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+		got, e := svc.Resolve(ctx, core.ResolveRequest{Title: matrixTitle(), Client: webCaps()})
+		svc.Close()
+		if ix.queued != 1 || next != errors.Is(err, core.ErrNotSubmitted) || next != (got != nil && e == nil) {
+			t.Fatalf("failure=%v queued=%d fallback=%v err=%v", err, ix.queued, next, e)
 		}
 	}
 }

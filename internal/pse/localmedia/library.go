@@ -222,6 +222,11 @@ func (l *Library) Remove(ctx context.Context, id string) error {
 }
 func (l *Library) Status() Status { l.mu.Lock(); defer l.mu.Unlock(); return l.status }
 func (l *Library) Scan(ctx context.Context) error {
+	return l.ScanRoot(ctx, "")
+}
+
+// ScanRoot limits an import scan to its destination. An empty ID scans all roots.
+func (l *Library) ScanRoot(ctx context.Context, id string) error {
 	l.mu.Lock()
 	if l.status.Running {
 		l.mu.Unlock()
@@ -236,6 +241,9 @@ func (l *Library) Scan(ctx context.Context) error {
 	}
 	var failures []error
 	for _, r := range roots {
+		if id != "" && r.ID != id {
+			continue
+		}
 		if err = l.scanRoot(ctx, r); err != nil {
 			failures = append(failures, err)
 			l.mu.Lock()
