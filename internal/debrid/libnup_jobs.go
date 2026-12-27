@@ -172,15 +172,29 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 		link := ""
 		if protocol == "link" {
 			link = r.StreamURL
-		} else if protocol == "torrent" && r.NZBURL == "" {
+		} else if protocol == "torrent" && r.NZBURL == "" && len(r.TorrentData()) == 0 {
 			link = r.MagnetURL
-			if r.Private {
+			if link == "" {
+				link = bareMagnet(r.InfoHash)
+			}
+			hash := newznab.InfoHashFromMagnet(link)
+			if r.Private || core.PrivateHashSeen(hash) {
 				return nil, core.ErrPrivateUncached
 			}
+			if hash == "" || r.InfoHash != "" && normalizeBareHash(r.InfoHash) != hash {
+				return nil, core.ErrWrongContent
+			}
 		} else {
-			payload, err = fetch(core.WithTorrentUpload(ctx), r)
-			if err != nil {
-				return nil, errors.Join(core.ErrNotSubmitted, err)
+			// A resolved plugin reference drops its URL and keeps the original
+			// metainfo in memory. Validate it just like a fresh descriptor.
+			if protocol == "torrent" {
+				payload = r.TorrentData()
+			}
+			if len(payload) == 0 {
+				payload, err = fetch(core.WithTorrentUpload(ctx), r)
+				if err != nil {
+					return nil, errors.Join(core.ErrNotSubmitted, err)
+				}
 			}
 			if protocol == "torrent" {
 				meta, err := newznab.ParseTorrent(payload)

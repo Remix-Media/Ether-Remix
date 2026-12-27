@@ -389,14 +389,20 @@ func (a *App) convertSeerrBook(ctx context.Context, c requests.Config, s *reques
 			}
 			job, err := queueSeerrEPUB(ctx, worker, transport, voice, data)
 			if err == nil {
-				item.State = "uncertain"
-				save, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				defer stop()
-				_ = s.MoveAudio(save, c, item, "conversion", job, revision)
+				saveSeerrConversion(ctx, s, c, item, job, revision)
 			}
 			return
 		}
 	}
+}
+
+// Piper has already accepted the conversion. Do not lose its ID when
+// the polling deadline expires between the response and the database write.
+func saveSeerrConversion(ctx context.Context, s *requests.Service, c requests.Config, b requests.Audio, job, revision string) {
+	b.State = "uncertain"
+	save, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer stop()
+	_ = s.MoveAudio(save, c, b, "conversion", job, revision)
 }
 
 func sameSeerrBook(item requests.Audio, b audiobooktts.EPUB, voice string) bool {

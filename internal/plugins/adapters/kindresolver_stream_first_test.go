@@ -1,0 +1,153 @@
+package adapters
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/braedonsaunders/ether/internal/config"
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/debrid"
+	"github.com/braedonsaunders/ether/internal/kindstream"
+	"github.com/braedonsaunders/ether/internal/newznab"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/pse/torrentclient"
+	"github.com/braedonsaunders/ether/internal/store"
+)
+
+func TestKindStreamFirstTorrentQueue(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on", "PSE_INDEXER_STAGED": "on"})()
+	for _, tc := range []struct {
+		name                string
+		used, libnup, hydra int
+		queued              bool
+	}{
+		{"magnet", 0, 1, 0, true},
+		{"ambiguous", 0, 1, 0, false},
+		{"addons", 0, 0, 0, false},
+		{"private", 0, 0, 0, false},
+		{"mismatch", 0, 0, 0, false},
+		{"descriptor", 0, 1, 0, true},
+		{"full", 99, 0, 1, true},
+		{"unbound", 99, 0, 0, false},
+		{"quota", 0, 1, 0, false},
+		{"music", 0, 0, 0, false},
+		{"background", 0, 0, 0, false},
+		{"no queue", 0, 0, 0, false},
+		{"cached only", 0, 0, 0, false},
+		{"scoped", 0, 0, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var adds, native atomic.Int32
+			data := []byte("d4:infod6:lengthi12e4:name8:test.mkvee")
+			meta, err := newznab.ParseTorrent(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/user":
+					fmt.Fprintf(w, `{"storage":{"total":100,"used":%d}}`, tc.used)
+				case "/jobs":
+					fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+				case "/add":
+					adds.Add(1)
+					b, _ := io.ReadAll(r.Body)
+					if tc.name == "descriptor" {
+						if string(b) != string(data) {
+							t.Error("resolved descriptor not uploaded")
+						}
+					} else if !strings.Contains(string(b), meta.InfoHash) {
+						t.Error("missing magnet")
+					}
+					if tc.name == "ambiguous" {
+						fmt.Fprint(w, "{")
+						return
+					}
+					if tc.name == "quota" {
+						w.WriteHeader(507)
+						fmt.Fprint(w, `{"error":{"code":"QUOTA_EXCEEDED"}}`)
+						return
+					}
+					fmt.Fprint(w, `{"job":{"id":"1","status":"queued"}}`)
+				case "/api/v2/torrents/info":
+					fmt.Fprint(w, "[]")
+				case "/api/status":
+					fmt.Fprint(w, `{"version":"4.10.0"}`)
+				case "/api/categories":
+					fmt.Fprint(w, `[{"name":"video","targets":["VPN1"]}]`)
+				case "/api/engines":
+					fmt.Fprintf(w, `[{"id":"VPN1","bind_interface":"hgvpn1","listening":%t}]`, tc.name != "unbound")
+				case "/api/v2/torrents/add":
+					native.Add(1)
+					if r.FormValue("engine") != "VPN1" || !strings.Contains(r.FormValue("urls"), meta.InfoHash) {
+						t.Error("wrong native target")
+					}
+					fmt.Fprint(w, "Ok.")
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+					w.WriteHeader(404)
+				}
+			}))
+			defer srv.Close()
+			q, err := torrentclient.NewHydranos(srv.URL, "test", srv.Client())
+			if err != nil {
+				t.Fatal(err)
+			}
+			svc := debrid.NewService(config.Debrid{
+				CachedOnly: tc.name == "cached only",
+				Providers: []config.DebridProvider{{
+					ID: "test", Kind: "libnup", Enabled: true, APIKey: "test",
+					Libnup: config.LibnupOptions{Torrent: true},
+				}},
+			}, debrid.Options{
+				DB:              store.OpenTest(t),
+				ProviderOptions: debrid.ProviderOptions{BaseURL: srv.URL, HTTPClient: srv.Client()},
+			})
+			svc.RegisterPluginProvider(torrentclient.ProviderID, "local", &torrentclient.Provider{
+				Settings: torrentclient.Settings{Category: "video", Download: true, MaxPerDay: 1},
+				Slots:    []*torrentclient.Slot{{Client: q, Conf: torrentclient.ClientConf{SavePath: "/downloads"}}},
+			})
+			inner := &releaseFilesIndexer{}
+			kr := NewKindResolver(KindResolverDeps{Debrid: svc, Indexer: debrid.NewIndexer(inner, svc), Engine: stubEngine{}})
+			ctx := withReleaseQueueMode(core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback))
+			rel := core.Release{ID: "kind:test", InfoHash: meta.InfoHash, Name: "test", Protocol: core.ProtocolTorrent, Size: 12, Category: 2000}
+			switch tc.name {
+			case "private":
+				rel.Private = true
+			case "mismatch":
+				rel.MagnetURL = "magnet:?xt=urn:btih:" + strings.Repeat("a", 40)
+			case "addons":
+				ctx = core.WithQuickSource(ctx, "addons", nil)
+			case "background":
+				ctx = core.WithUnattendedSearch(ctx)
+			case "no queue":
+				ctx = core.WithoutDownloadQueue(ctx)
+			case "scoped":
+				rel.ScopedQueueKey = "ticket"
+			case "music":
+				rel.Category = 3000
+			case "descriptor":
+				rel.SetTorrentSource("magnet:?xt=urn:btih:"+rel.InfoHash, data)
+			}
+			if tc.name == "magnet" || tc.name == "ambiguous" {
+				var failures []kindstream.SourceFailure
+				for _, hash := range []string{meta.InfoHash, strings.Repeat("b", 40)} {
+					hint := &core.ReleaseHint{Candidate: &core.SourceCandidate{Title: "test", InfoHash: hash, Size: 12, Category: 2000}}
+					failures = append(failures, kindstream.SourceFailure{Source: core.PlayableSource{Release: hint}, Err: core.ErrNotCached})
+				}
+				_, _, err, _ = kr.settleUncachedReleases(withoutReleaseQueueMode(ctx), failures, kindstream.Deps{OpenRelease: kr.openRelease})
+			} else {
+				_, err = kr.openPreparedRelease(ctx, rel)
+			}
+			if err == nil || errors.Is(err, core.ErrDownloadQueued) != tc.queued || int(adds.Load()) != tc.libnup || int(native.Load()) != tc.hydra || inner.fetchNZBCalls != 0 {
+				t.Fatalf("err=%v libnup=%d hydra=%d fetches=%d", err, adds.Load(), native.Load(), inner.fetchNZBCalls)
+			}
+		})
+	}
+}

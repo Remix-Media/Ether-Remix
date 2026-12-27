@@ -312,8 +312,7 @@ func (a *App) receiveOneSeerrFile(ctx context.Context, c requests.Config, s *req
 	}
 	job, err := queueSeerrEPUB(ctx, worker, transport, receipt.Voice, data)
 	if err == nil {
-		b.State = "uncertain"
-		_ = s.MoveAudio(ctx, c, b, "conversion", job, receipt.Voice)
+		saveSeerrConversion(ctx, s, c, b, job, receipt.Voice)
 	}
 }
 
@@ -332,8 +331,16 @@ func (a *App) importSeerrAudio(ctx context.Context, c requests.Config, s *reques
 	if err != nil {
 		return
 	}
-	defer os.Remove(temp.Name())
+	pending := false
+	defer func() {
+		if !pending {
+			_ = os.Remove(temp.Name())
+		}
+	}()
 	n, err := io.Copy(temp, io.LimitReader(reader, size+1))
+	if err == nil && n == size {
+		err = temp.Sync()
+	}
 	if closeErr := temp.Close(); err != nil || closeErr != nil || n != size {
 		return
 	}
@@ -341,26 +348,74 @@ func (a *App) importSeerrAudio(ctx context.Context, c requests.Config, s *reques
 	if err != nil || !audiobookpath.Local() || !audiobookpath.Downloads() || !pseenv.StreamFirst() {
 		return
 	}
-	receipt.Import = &bookImport{Root: rootID, Ext: filepath.Ext(name), Size: n, Modified: st.ModTime().UnixNano()}
+	receipt.Import = &bookImport{Staged: filepath.Base(temp.Name()), Root: rootID, Ext: filepath.Ext(name), Size: n, Modified: st.ModTime().UnixNano()}
 	raw, err := json.Marshal(receipt)
 	if err != nil || s.MoveAudio(ctx, c, b, "importing", string(raw), "") != nil {
 		return
 	}
+	// The receipt now owns the staged file, including across restarts.
+	pending = true
 	b.State, b.Receipt = "importing", string(raw)
-	target := filepath.Join(root, bookFilename(b.ID, receipt.Import.Ext))
-	if os.Link(temp.Name(), target) != nil {
-		_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
-		return
-	}
 	a.finishBookImport(ctx, c, s, b, receipt)
 }
 
 type bookImport struct {
-	Root, Ext      string
-	Size, Modified int64
+	Root, Ext, Staged string
+	Size, Modified    int64
 }
 
 func bookFilename(id int64, ext string) string { return fmt.Sprintf("SeerrNG-%d%s", id, ext) }
+
+var errBookFilesMissing = errors.New("both staged and published book files are missing")
+
+// publish links a completed transfer without overwriting an existing file.
+// The same operation runs on first publication and on crash recovery.
+func (p bookImport) publish(root, name string) error {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	matches := func(st os.FileInfo) bool {
+		return st.Mode().IsRegular() && st.Size() == p.Size && st.ModTime().UnixNano() == p.Modified
+	}
+	var staged os.FileInfo
+	if p.Staged != "" {
+		suffix, ok := strings.CutPrefix(p.Staged, ".partial-")
+		if !ok || suffix == "" || strings.Trim(suffix, "0123456789") != "" {
+			return core.ErrWrongContent
+		}
+		staged, err = dir.Lstat(p.Staged)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if staged != nil {
+			if !matches(staged) {
+				return core.ErrWrongContent
+			}
+			// A previous run may have linked the file just before stopping.
+			if err = dir.Link(p.Staged, name); err != nil && !errors.Is(err, os.ErrExist) && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	st, err := dir.Lstat(name)
+	if staged == nil && errors.Is(err, os.ErrNotExist) {
+		return errBookFilesMissing
+	}
+	if err != nil {
+		return err
+	}
+	if !matches(st) || staged != nil && !os.SameFile(staged, st) {
+		return core.ErrWrongContent
+	}
+	if staged != nil {
+		if err = dir.Remove(p.Staged); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
 
 func (a *App) finishBookImport(ctx context.Context, c requests.Config, s *requests.Service, b requests.Audio, receipt bookReceipt) {
 	p := receipt.Import
@@ -376,9 +431,18 @@ func (a *App) finishBookImport(ctx context.Context, c requests.Config, s *reques
 		return
 	}
 	name := bookFilename(b.ID, p.Ext)
-	st, err := os.Lstat(filepath.Join(root, name))
-	if err != nil || !st.Mode().IsRegular() || st.Size() != p.Size || st.ModTime().UnixNano() != p.Modified {
-		if err == nil || errors.Is(err, os.ErrNotExist) {
+	if ctx.Err() != nil {
+		return
+	}
+	if err := p.publish(root, name); err != nil {
+		if errors.Is(err, errBookFilesMissing) && (receipt.Hash != "" || receipt.Job.ID != "") {
+			// The stage was lost (or predates Staged). Reopen only the
+			// existing provider job. Never submit the release a second time.
+			receipt.Import = nil
+			if raw, e := json.Marshal(receipt); e == nil {
+				_ = s.MoveAudio(ctx, c, b, "acquiring", string(raw), "")
+			}
+		} else if errors.Is(err, core.ErrWrongContent) || errors.Is(err, errBookFilesMissing) {
 			_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
 		}
 		return
@@ -388,7 +452,7 @@ func (a *App) finishBookImport(ctx context.Context, c requests.Config, s *reques
 		return
 	}
 	var id int64
-	err = a.db.QueryRowContext(ctx, "SELECT id FROM pse_local_files WHERE root_id=? AND path=? AND kind='audiobook' AND size=? AND modified=?", rootID, name, p.Size, p.Modified).Scan(&id)
+	err := a.db.QueryRowContext(ctx, "SELECT id FROM pse_local_files WHERE root_id=? AND path=? AND kind='audiobook' AND size=? AND modified=?", rootID, name, p.Size, p.Modified).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
 	} else if err == nil {
