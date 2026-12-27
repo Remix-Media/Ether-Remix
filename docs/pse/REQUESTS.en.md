@@ -121,6 +121,24 @@ SeerrNG can send approved requests directly to Remix. Classic Seerr keeps its mo
 
 SeerrNG may refuse BookOrbit dispatch when a language restriction is active. A title needs an identifiable author or artist. Check the source if no edition matches. For an uncertain submission, inspect the destination before taking action. Remix will not resend automatically. Creating a playlist or starting a conversion does not establish file availability in SeerrNG. Clear the audio key in Remix to suspend these endpoints and EPUB polling. Work already sent to other services continues there.
 
+## Staged discovery and playback
+
+Enable automatic search and "PRE and Alkodiques, then RSS, then Prowlarr" in Sources. Disable passive mode, which takes precedence. Select the permitted Prowlarr indexers and set their budgets. The corresponding environment setting is `PSE_INDEXER_STAGED=on`. Two distinct release names for the same movie or episode end the search. PRE notices are not playback links. Old observations remain stored. Automatic debrid checks stop. Playback and manual actions remain available.
+
+With `PSE_STREAM_FIRST=on`, select Alkodiques, addons, debrid, Usenet and the torrent client in quick settings, in that order. Allow queuing only if downloads are wanted. The addon stage accepts HTTP streams only. Set Libnup Usenet video retention to delete watched files. Torrents go to Libnup first. Only confirmed insufficient storage including the reserve allows Hydranos fallback. API failures and throttling do not qualify. Music skips download clients and peer transfers.
+
+Check the author and edition in SeerrNG requests. Audiobook listings do not guarantee a playable stream. Refresh editions if catalog search is pending. If playback fails, search Usenet and use BitTorrent as a last resort. Confirm an EPUB release or use EbookRequest. Keep local Piper and the same voice configured until conversion finishes. Check uncertain submissions manually before retrying.
+
+Enable book downloads and Libnup. Configure Hydranos as the first client with an API key, the "Remix Ebooks" category and a separate video category, each targeting VPN1 only. Mount their directories read-only and map the client paths in Remix. Set `PSE_BOOK_MOUNT` to the mounted book directory and `PSE_BOOK_AUDIO_ROOT` to a writable local audiobook library root. Archives and multi-file editions require manual handling.
+
+### Fallback subtitles with Whisper
+
+This optional local extension requires Python 3 and FFmpeg. Mount `workers/whisper-fr/captions.py`, `whisper-cli` and the multilingual `ggml-small-q5_1.bin` read-only under `/opt/remix-whisper/voice`. Mount the OpenRouter key separately at `/opt/remix-whisper/router.key`, readable only by the Remix service account. Keep the key out of Git. Enable SubMaker and `PSE_WHISPER_FR=on` after reviewing the allowed titles.
+
+After one minute of actual playback, if there is no identified French track or matching SubMaker result, Whisper transcribes the first audio track locally. One worker reads the playback source at a time. This can increase server load and bandwidth. Stopping playback may interrupt processing. Videos lasting four hours or more are unsupported. The player must report one minute watched or, without a playback timeline, have received at least 1 MiB with recent activity after the first minute.
+
+Only dialogue text requiring translation goes to OpenRouter. The worker uses free routes with a zero price ceiling and a local limit of 48 requests per 24 hours. Provider limits still apply. The worker withholds incomplete subtitles if the service rejects a request or returns an inconsistent line count. Reopen the same video file to load the finished subtitles. Automatic transcription and translation may contain errors.
+
 ## Optional portal
 
 Map each Remix ID to a unique remote ID using JSON such as {"7":{"Remote":12}} for Seerr. For SeerrNG, enable NG and use {"7":{"Remote":12,"Key":"sngc_EXAMPLE"}} with a private personal key scoped for request and discover. Enable CREATE for submissions from /ether/me even when ON is disabled. With import off, the portal hides previous history. Check Seerr for current status. Show submissions remain unconfirmed if the server returns a different season selection. Refresh the portal after changing servers or accounts. If submission or cancellation is unconfirmed, check your Seerr requests before trying again to avoid duplicates. Check permissions, quotas and 4K rights on the remote server. Personal tracking is owner-filtered. Restricted profiles cannot access this workflow.

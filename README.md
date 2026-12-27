@@ -40,7 +40,7 @@ Remix est un fork du projet [Ether](https://github.com/braedonsaunders/ether) de
 Vous préférez les films en VFF et les animés en VOSTFR ? Définissez vos préférences de langue et de qualité par bibliothèque ou par collection. Remix compare les versions disponibles et essaie les sources dans l’ordre que vous avez choisi.
 
 - **Films, séries et animés**. Réunissez vos fichiers locaux et vos catalogues en ligne dans une même bibliothèque. Pour les animés, vérifiez la correspondance entre les épisodes et leur numérotation.
-- **Sous-titres**. Recherchez des sous-titres avec SubSense ou Addic7ed et traduisez-les avec SubMaker.
+- **Sous-titres**. Recherchez des sous-titres avec SubSense ou Addic7ed et traduisez-les avec SubMaker. En l’absence de fichier adapté, [whisper.cpp](docs/pse/REQUESTS.fr.md#sous-titres-de-secours-avec-whisper) peut transcrire la VO sur votre serveur. Cette option envoie le texte des dialogues à OpenRouter pour la traduction française.
 - **Télévision en direct**. Ajoutez vos chaînes IPTV et consultez leur guide des programmes dans les applications compatibles.
 
 ### Composer un accueil pour chaque spectateur
@@ -97,7 +97,7 @@ Dans **Sources**, choisissez où chercher les fichiers et quel service peut les 
 | Vous souhaitez… | Solutions disponibles |
 | --- | --- |
 | Lire vos propres fichiers | Dossiers locaux, montages réseau, FTP, SFTP et iBroadcast pour la musique |
-| [Demandes Seerr et SeerrNG](docs/pse/REQUESTS.fr.md) | Affichez les disponibilités avant toute demande avec Jellyfin émulé sans compte Plex, ou avec Plex et un jeton vérifié par Plex.tv. Remix vérifie son index et regroupe les disponibilités avec celles de SeerrCatalog dans la bibliothèque Demandes. Sur un même profil Remix, créez une bibliothèque par personne avec le filtre Demandeur Seerr / SeerrNG. Pour chercher les titres manquants, activez les recherches automatiques et choisissez vos sources. SeerrNG peut aussi envoyer les albums et livres à Remix via les destinations émulées DroppedNeedle et BookOrbit. Confirmez une playlist, une édition audio française ou la conversion automatique d’un EPUB par Piper local. |
+| [Demandes Seerr et SeerrNG](docs/pse/REQUESTS.fr.md) | Affichez les disponibilités avant toute demande avec Jellyfin émulé sans compte Plex, ou avec Plex et un jeton vérifié par Plex.tv. Remix vérifie son index et regroupe les disponibilités avec celles de SeerrCatalog dans la bibliothèque Demandes. Sur un même profil Remix, créez une bibliothèque par personne avec le filtre Demandeur Seerr / SeerrNG. La recherche automatique par étapes commence par les PRE et Alkodiques, consulte les flux RSS en mémoire puis interroge Prowlarr si elle a trouvé moins de deux releases. Les débrideurs et les addons restent réservés à la lecture. SeerrNG peut aussi envoyer les albums et livres à Remix via les destinations émulées DroppedNeedle et BookOrbit. Confirmez une playlist, une édition audio française ou la conversion automatique d’un EPUB par Piper local. |
 | Alimenter le catalogue | Listes MDBList, flux RSS, SeerrCatalog, Pre et catalogues Stremio |
 | Rechercher des fichiers | Prowlarr, Jackett, NZBHydra2, StreamFusion Reborn et extensions Stremio |
 | Lire à la demande | Débrideurs, Usenet ou extensions fournissant un flux. Les Alkodiques nécessitent AllDebrid et une clé de lecture StreamFusion. |

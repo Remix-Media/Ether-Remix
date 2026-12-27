@@ -40,7 +40,7 @@ Remix is a fork of Braedon Saunders’ [Ether](https://github.com/braedonsaunder
 Prefer French dubbing for movies and original audio with French subtitles for anime? Set language and quality preferences for each library or collection. Remix compares available versions and tries sources in your preferred order.
 
 - **Movies, TV shows and anime**. Bring local files and online catalogues together in one library. For anime, check how episode numbers match across sources.
-- **Subtitles**. Find subtitles with SubSense or Addic7ed and translate them with SubMaker.
+- **Subtitles**. Find subtitles with SubSense or Addic7ed and translate them with SubMaker. If no suitable file is available, [whisper.cpp](docs/pse/REQUESTS.en.md#fallback-subtitles-with-whisper) can transcribe dialogue on your server. This option sends the text to OpenRouter for French translation.
 - **Live TV**. Add IPTV channels and browse the programme guide in compatible apps.
 
 ### Give each viewer a personal home screen
@@ -96,7 +96,7 @@ Under **Sources**, choose where to look for files and which service can play the
 | Goal | Options |
 | --- | --- |
 | Play your files | Local folders, network mounts, FTP, SFTP and iBroadcast for music |
-| [Seerr and SeerrNG requests](docs/pse/REQUESTS.en.md) | Show availability before requests using emulated Jellyfin without a Plex account, or use Plex with a token verified by Plex.tv. Remix checks its index and groups available items with SeerrCatalog in the Demandes library. On a shared Remix profile, use the Seerr / SeerrNG requester filter to create one library per person. To find missing titles, enable automatic searches and select your sources. SeerrNG can also send albums and books through the emulated DroppedNeedle and BookOrbit endpoints. Confirm a playlist, a French audiobook edition or automatic EPUB conversion with local Piper. |
+| [Seerr and SeerrNG requests](docs/pse/REQUESTS.en.md) | Show availability before requests using emulated Jellyfin without a Plex account, or use Plex with a token verified by Plex.tv. Remix checks its index and groups available items with SeerrCatalog in the Demandes library. On a shared Remix profile, use the Seerr / SeerrNG requester filter to create one library per person. Staged searches check PRE and Alkodiques, then retained RSS entries, and only query Prowlarr if fewer than two releases were found. Debrid and addon calls are reserved for playback. SeerrNG can also send albums and books through the emulated DroppedNeedle and BookOrbit endpoints. Confirm a playlist, a French audiobook edition or automatic EPUB conversion with local Piper. |
 | Populate the catalogue | MDBList lists, RSS feeds, SeerrCatalog, Pre and Stremio catalogues |
 | Find files | Prowlarr, Jackett, NZBHydra2, StreamFusion Reborn and Stremio addons |
 | Stream on demand | Debrid services, Usenet or addons that provide streams. Alkodiques requires AllDebrid and a StreamFusion read key. |
