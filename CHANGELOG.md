@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix - 2026-12-27
+
+- Les plugins qui demandent une version minimale d’Ether s’installent de nouveau. Remix compare cette exigence à la version d’Ether qu’il intègre et non plus à son propre numéro de publication. Relancez l’installation d’un plugin refusé avec « This plugin needs Ether … or later ».
+
 ## Ether-Remix - 2026-12-26
 
 - [Demandes par personne](docs/pse/REQUESTS.fr.md#une-bibliothèque-par-demandeur). Dans Contenus visibles, choisissez un demandeur Seerr ou SeerrNG par bibliothèque sur un même profil Remix. Lors de la confirmation d’un album, vous pouvez inclure le demandeur identifié dans le nom de la playlist.

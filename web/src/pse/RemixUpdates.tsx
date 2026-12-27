@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-26-requester-libraries",
+    id: "2026-12-27-plugin-min-ether",
     version: "current",
+    date: "2026-12-27",
+    title: ["Plugins de nouveau installables", "Plugins install again"],
+    items: [
+      [
+        "Un plugin qui demande une version minimale d’Ether est comparé à la version d’Ether intégrée à Remix et non plus au numéro de Remix. Relancez l’installation d’un plugin refusé pour cette raison.",
+        "A plugin that needs a minimum Ether version is now checked against the Ether release built into Remix, not the Remix number. Retry any plugin that was refused for this reason.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-26-requester-libraries",
+    version: "0.2.37-remix.268.1",
     date: "2026-12-26",
     title: ["Une bibliothèque par demandeur Seerr", "A library for each Seerr requester"],
     items: [

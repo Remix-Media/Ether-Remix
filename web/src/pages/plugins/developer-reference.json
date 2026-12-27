@@ -4652,8 +4652,12 @@
     "code": "func (e *EtherVersionError) Error() string {\n\treturn fmt.Sprintf(\"This plugin needs Ether %s or later. Update Ether and try again.\", e.Minimum)\n}"
   },
   {
+    "path": "internal/plugins/manifest.go#integratedEther",
+    "code": "// integratedEther is the Ether release this build contains. The Remix build\n// number (0.2.37-remix.N) says nothing about it. PSE-HOOK: version Ether\n// intégrée pour les plugins — voir docs/pse/FORK.fr.md\nvar integratedEther = sync.OnceValue(func() string {\n\tif v := etherversion.Latest(releasenotes.Files()); v != \"\" {\n\t\treturn v\n\t}\n\treturn updater.Version\n})"
+  },
+  {
     "path": "internal/plugins/manifest.go#CheckMinEther",
-    "code": "// CheckMinEther checks a requirement from a signed catalogue or a package.\nfunc CheckMinEther(minimum string) error {\n\tminimum = strings.TrimSpace(minimum)\n\tif minimum == \"\" {\n\t\treturn nil\n\t}\n\torder, err := updater.CompareVersions(updater.Version, minimum)\n\tif err != nil || order \u003c 0 {\n\t\treturn \u0026EtherVersionError{Minimum: minimum}\n\t}\n\treturn nil\n}"
+    "code": "// CheckMinEther checks a requirement from a signed catalogue or a package.\nfunc CheckMinEther(minimum string) error {\n\tminimum = strings.TrimSpace(minimum)\n\tif minimum == \"\" {\n\t\treturn nil\n\t}\n\torder, err := updater.CompareVersions(integratedEther(), minimum)\n\tif err != nil || order \u003c 0 {\n\t\treturn \u0026EtherVersionError{Minimum: minimum}\n\t}\n\treturn nil\n}"
   },
   {
     "path": "internal/plugins/manifest.go#ParseManifest",
