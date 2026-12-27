@@ -1,0 +1,150 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/pse/submaker"
+)
+
+// This optional local helper consumes only the loopback source of an open
+// video. Never use an indexer or a provider URL for transcription.
+func whisperID(key core.RatingKey, rel core.Release) string {
+	if rel.ID == "" || key.Kind() != core.KindMovie && key.Kind() != core.KindEpisode {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s\x00%s\x00%d", key, rel.ID, rel.Name, rel.Size))))
+}
+func whisperFrench(info *core.MediaInfo) bool {
+	for _, s := range info.Streams {
+		if s.Type != "subtitle" && s.Type != "audio" {
+			continue
+		}
+		switch strings.ToLower(strings.Split(s.Language, "-")[0]) {
+		case "fr", "fra", "fre":
+			return true
+		}
+	}
+	return false
+}
+func whisperPath(id string) string { return filepath.Join("/config/whisper-fr", id+".srt") }
+func whisperEnabled() bool {
+	return pseenv.Get("PSE_WHISPER_FR") == "on" && submaker.Load().Enabled
+}
+func (a *App) addWhisperTrack(t *core.Title, r core.Release, info *core.MediaInfo) {
+	if !whisperEnabled() || whisperFrench(info) {
+		return
+	}
+	id := whisperID(t.Key, r)
+	if id == "" {
+		return
+	}
+	f, err := os.Stat(whisperPath(id))
+	if err != nil || !f.Mode().IsRegular() || f.Size() > 2_000_000 {
+		return
+	}
+	raw, err := os.ReadFile(whisperPath(id))
+	if err != nil {
+		return
+	}
+	track, err := a.subtitles.StoreExternal(t, "fr", r.Name, raw, true)
+	if err != nil {
+		return
+	}
+	for _, st := range info.Streams {
+		if st.Index >= track.Index {
+			track.Index = st.Index + 1
+		}
+	}
+	track.Title = "Français (Whisper, traduction automatique)"
+	track.ProviderTitle = "Whisper"
+	info.Streams = append(info.Streams, track)
+}
+
+// A short range probe can leave a session marked playing for a minute.
+// Prefer reported playback progress. For clients without a timeline, also
+// require recent transfer activity well beyond the probe window.
+func whisperPlaying(s *core.PlaySession, now time.Time) bool {
+	if s == nil || s.PreparedOnly || s.LiveChannel != nil || s.Liveness != core.SessionLivenessPlaying ||
+		s.StartedAt.IsZero() || now.Sub(s.StartedAt) < time.Minute || s.BytesServed <= 0 {
+		return false
+	}
+	if s.ViewOffset != nil || s.Watched > 0 {
+		return s.Watched >= time.Minute
+	}
+	return s.BytesServed >= 1<<20 && now.Sub(s.LastActive) <= 20*time.Second && s.LastActive.Sub(s.StartedAt) >= time.Minute
+}
+
+func (a *App) whisperLoop(ctx context.Context) {
+	if pseenv.Get("PSE_WHISPER_FR") != "on" {
+		return
+	}
+	timer := time.NewTicker(20 * time.Second)
+	defer timer.Stop()
+	done := map[string]time.Time{}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		if !whisperEnabled() || a.playback == nil {
+			continue
+		}
+		for k, at := range done {
+			if time.Since(at) > 6*time.Hour {
+				delete(done, k)
+			}
+		}
+		for _, s := range a.playback.Sessions() {
+			if !whisperPlaying(s, time.Now()) || s.Resolution == nil || whisperFrench(&s.Info) || s.Info.UnmappedEpisodeTimeline {
+				continue
+			}
+			r := s.Resolution.Release
+			id := whisperID(s.Key, r)
+			if id == "" || !done[id].IsZero() {
+				continue
+			}
+			if _, err := os.Stat(whisperPath(id)); !os.IsNotExist(err) {
+				continue
+			}
+			url := a.playback.InputURL(s.ID)
+			if !strings.HasPrefix(url, "http://127.0.0.1:") {
+				continue
+			}
+			t, err := a.catalog.Get(ctx, s.Key)
+			if err != nil || t == nil {
+				continue
+			}
+			req := pseSubmakerRequest(t)
+			svc := a.pseSubmaker()
+			if svc == nil || !svc.Allowed(ctx, req) || svc.Cached(req, r) != nil {
+				continue
+			}
+			done[id] = time.Now()
+			data, _ := json.Marshal(map[string]string{"id": id, "url": url})
+			run, cancel := context.WithTimeout(ctx, 4*time.Hour)
+			cmd := exec.CommandContext(run, "/usr/bin/python3", "-I", "/opt/remix-whisper/voice/captions.py")
+			cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
+			cmd.Stdin = bytes.NewReader(data)
+			err = cmd.Run()
+			cancel()
+			if err != nil {
+				a.log.Warn("Whisper FR: transcription interrompue, aucun sous-titre incomplet publié")
+			} else {
+				a.log.Info("Whisper FR: sous-titres disponibles à la prochaine ouverture")
+			}
+			break
+		}
+	}
+}

@@ -76,6 +76,9 @@ func (a *App) enrichSubtitles(ctx context.Context, t *core.Title, u *core.User, 
 			}
 		} else {
 			service.Ensure(ctx, req, res.Release)
+			if whisperEnabled() && service.Allowed(ctx, req) {
+				a.addWhisperTrack(t, res.Release, info)
+			}
 		}
 	}
 
