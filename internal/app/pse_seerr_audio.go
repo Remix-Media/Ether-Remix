@@ -35,6 +35,9 @@ type audioChoice struct {
 
 // Only a failed preflight or a definite refusal can return to review.
 func bookRetryable(err error) bool {
+	if errors.Is(err, core.ErrSubmissionUncertain) {
+		return false
+	}
 	return errors.Is(err, core.ErrNotSubmitted) || errors.Is(err, core.ErrDownloadRefused) ||
 		errors.Is(err, debrid.ErrTooLarge) || errors.Is(err, debrid.ErrRateLimited) ||
 		errors.Is(err, debrid.ErrStorageFull) || errors.Is(err, debrid.ErrNoProvider) ||
@@ -135,7 +138,7 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 			return err
 		}
 		if item.Kind == "audiobook" && a.audiobookChoices(ctx, item, cmd.Action, add) {
-			send(map[string]any{"choices": options, "viewers": viewers, "streamFirst": pseenv.StreamFirst()})
+			send(map[string]any{"choices": options, "viewers": viewers, "streamFirst": pseenv.StreamFirst(), "incomplete": len(options) == 0})
 			return
 		}
 		switch item.Kind {
@@ -231,7 +234,11 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 		}
 		send(true)
 	}
-	if pseenv.StreamFirst() && opt.Stream > 0 && item.Kind == "audiobook" {
+	if (opt.Release != nil || opt.Stream > 0) && !pseenv.StreamFirst() {
+		fail()
+		return
+	}
+	if opt.Stream > 0 && item.Kind == "audiobook" {
 		list, _ := a.bookStreams(ctx, item)
 		for _, hit := range list {
 			if consoleKindItem(hit).Key == opt.Stream && reserve() {
@@ -242,11 +249,17 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 		fail()
 		return
 	}
-	if pseenv.StreamFirst() && opt.Release != nil && (item.Kind == "audiobook" || item.Kind == "ebook") {
+	if opt.Release != nil && (item.Kind == "audiobook" || item.Kind == "ebook") {
 		if item.Kind == "ebook" && (opt.Voice == "" || opt.Voice != a.localVoice(ctx, tts)) {
 			fail()
 			return
 		}
+		// A poll must never reconcile a preflight still in progress.
+		if _, active := a.seerrSubmitting.LoadOrStore(item.ID, struct{}{}); active {
+			fail()
+			return
+		}
+		defer a.seerrSubmitting.Delete(item.ID)
 		// Reserve the row and its recoverable identity in one write.
 		prepare := func(pending bookReceipt) error {
 			pending.Pending = true
@@ -254,7 +267,12 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 			if err != nil {
 				return err
 			}
-			if err := s.MoveAudio(ctx, c, item, "uncertain", string(raw), ""); err != nil {
+			if item.State == "review" {
+				err = s.ReserveTransfer(ctx, c, item, pending.Job.SourceKey, string(raw))
+			} else {
+				err = s.MoveAudio(ctx, c, item, "uncertain", string(raw), "")
+			}
+			if err != nil {
 				return err
 			}
 			item.State, item.Receipt = "uncertain", string(raw)

@@ -1,0 +1,212 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/braedonsaunders/ether/internal/config"
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/debrid"
+	"github.com/braedonsaunders/ether/internal/newznab"
+	"github.com/braedonsaunders/ether/internal/pse/localmedia"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/pse/requests"
+)
+
+// Exercise the actual dispatch, edition selection, confirmation and import.
+// The network peers, synthetic M4B probe and external library publication are stubbed.
+func TestSeerrBookLostHydranosReply(t *testing.T) {
+	a, s := audioFixture(t)
+	ctx := t.Context()
+	root, mount := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(mount, "test.m4b"), []byte("book"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	torrent := []byte("d4:infod6:lengthi4e4:name8:test.m4bee")
+	meta, err := newznab.ParseTorrent(torrent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var adds, uploads, checks, queries atomic.Int32
+	var capacity atomic.Int32
+	preflight := make(chan func(), 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api":
+			fmt.Fprintf(w, `<rss><channel><item><title>Test.Volume.M4B</title><guid>edition</guid><link>http://%s/descriptor</link><enclosure type="application/x-bittorrent" url="http://%s/descriptor" length="4"/></item>
+			<item><title>Test.Volume.Album.MP3</title><guid>music</guid><link>http://%s/music</link><enclosure type="application/x-bittorrent" url="http://%s/music" length="4"/><category>3010</category></item></channel></rss>`, r.Host, r.Host, r.Host, r.Host)
+		case "/descriptor":
+			w.Header().Set("Content-Type", "application/x-bittorrent")
+			w.Write(torrent)
+		case "/user":
+			if capacity.Load() == 0 {
+				select {
+				case poll := <-preflight:
+					poll()
+				default:
+					t.Error("repeated preflight")
+				}
+			}
+			fmt.Fprintf(w, `{"storage":{"total":100,"used":%d}}`, 100-capacity.Load())
+		case "/check":
+			checks.Add(1)
+			fmt.Fprint(w, `{"results":[]}`)
+		case "/add":
+			adds.Add(1)
+			fmt.Fprint(w, `{"job":{"id":"duplicate","status":"queued"}}`)
+		case "/api/status":
+			fmt.Fprint(w, `{"version":"4.10.0"}`)
+		case "/api/categories":
+			fmt.Fprint(w, `[{"name":"Remix Ebooks","targets":["VPN1"]}]`)
+		case "/api/engines":
+			fmt.Fprint(w, `[{"id":"VPN1","bind_interface":"hgvpn1","listening":true}]`)
+		case "/api/v2/torrents/add":
+			if r.Method != "POST" || r.FormValue("category") != "Remix Ebooks" || r.FormValue("engine") != "VPN1" {
+				t.Error("wrong target")
+			}
+			uploads.Add(1)
+			w.WriteHeader(http.StatusGatewayTimeout)
+		case "/api/v2/torrents/info":
+			queries.Add(1)
+			if uploads.Load() == 0 {
+				fmt.Fprint(w, "[]")
+				return
+			}
+			fmt.Fprintf(w, `[{"hash":%q,"category":"Remix Ebooks","progress":1,"save_path":"/books"}]`, meta.InfoHash)
+		case "/api/v2/torrents/files":
+			fmt.Fprint(w, `[{"name":"test.m4b","size":4}]`)
+		default:
+			t.Error("unexpected route", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	vars := pseenv.Snapshot()
+	for k, v := range map[string]string{"PSE_STREAM_FIRST": "on", "PSE_TORRENT": "on", "PSE_TORRENT_CLIENT": "hydranos", "PSE_TORRENT_URL": server.URL, "PSE_TORRENT_KEY": "test-one", "PSE_TORRENT_PATH_MAP": "/books=" + mount, "PSE_BOOK_AUDIO_ROOT": root, "PSE_BOOK_MOUNT": mount} {
+		vars[k] = v
+	}
+	defer pseenv.Replace(vars)()
+	c := requests.Load()
+	owner, err := a.users.Authenticate(ctx, "test-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexers := []config.Indexer{{ID: "prowlarr-books", Name: "Books", Enabled: true, URL: server.URL, Protocol: "torrent", APIKey: "test"}}
+	settings, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Update(func(cfg *config.Config) error { cfg.Indexers = indexers; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	manager := newznab.NewManager(a.db, indexers, newznab.Options{})
+	defer manager.Close()
+	cfg := config.Debrid{Providers: []config.DebridProvider{{ID: "ln", Kind: "libnup", Enabled: true, APIKey: "test", Libnup: config.LibnupOptions{Torrent: true}}}}
+	worker := &App{db: a.db, cfg: settings, opts: a.opts, users: a.users, indexers: manager, debrid: debrid.NewService(cfg, debrid.Options{DB: a.db, ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL}})}
+	worker.ownedMedia()
+	defer pseRuntimes.Delete(worker)
+	local := pseRuntimeOf(worker).local
+	if err := local.Add(core.WithCatalogViewer(ctx, owner), localmedia.Root{Name: "Books", Path: root, Kind: "audiobook"}); err != nil {
+		t.Fatal(err)
+	}
+	local.Probe = func(context.Context, *os.File, string) (localmedia.File, error) {
+		return localmedia.File{Duration: 3, BookTagVersion: 1}, nil
+	}
+	local.Publish = func(context.Context, localmedia.Root, []localmedia.File) error { return nil }
+	request := func(provider string) (requests.Audio, string) {
+		t.Helper()
+		dispatchTestAudio(t, a, "bookorbit/api/v1/book-requests", fmt.Sprintf(`{"mediaKind":"audiobook","title":"Volume","authors":["Test"],"providerID":%q}`, provider))
+		list, err := s.AudioList(ctx, c, "review")
+		if err != nil || len(list) != 1 {
+			t.Fatal("review", len(list), err)
+		}
+		return list[0], audioSelection(t, worker, s, list[0].ID)
+	}
+	b, confirm := request("one")
+	preflight <- func() {
+		row, err := s.AudioItem(ctx, c, b.ID)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		worker.receiveOneSeerrFile(ctx, c, s, row)
+	}
+	adminTestAudio(t, worker, s, confirm, http.StatusConflict)
+	pending, err := s.AudioItem(ctx, c, b.ID)
+	var receipt bookReceipt
+	if err != nil || pending.State != "uncertain" || json.Unmarshal([]byte(pending.Receipt), &receipt) != nil || receipt.Hash != meta.InfoHash || uploads.Load() != 1 {
+		t.Fatalf("missing fallback receipt: %v %s uploads=%d", err, pending.State, uploads.Load())
+	}
+	if checks.Load() != 0 {
+		t.Error("recovery ran before preflight completed")
+	}
+	capacity.Store(100)
+	_, other := request("alias")
+	rr := httptest.NewRecorder()
+	worker.seerrAudioAdmin(rr, httptest.NewRequest("POST", "/requests/audio", strings.NewReader(other)), s)
+	if rr.Code != 409 || adds.Load() != 0 || uploads.Load() != 1 {
+		t.Errorf("duplicate submission: HTTP %d Libnup=%d Hydranos=%d", rr.Code, adds.Load(), uploads.Load())
+	}
+	before := queries.Load()
+	changed := pseenv.Snapshot()
+	changed["PSE_TORRENT_KEY"] = "test-two"
+	restore := pseenv.Replace(changed)
+	worker.receiveOneSeerrFile(ctx, c, s, pending)
+	restore()
+	if queries.Load() != before {
+		t.Error("recovery queried a different account")
+	}
+	worker.receiveOneSeerrFile(ctx, c, s, pending)
+	active, err := s.AudioItem(ctx, c, b.ID)
+	if err != nil || active.State != "acquiring" {
+		t.Fatal(active.State, err)
+	}
+	restore = pseenv.Replace(changed)
+	before = queries.Load()
+	worker.receiveOneSeerrFile(ctx, c, s, active)
+	restore()
+	suspended, err := s.AudioItem(ctx, c, b.ID)
+	if err != nil || suspended.State != "uncertain" || queries.Load() != before {
+		t.Fatal("account change did not suspend import", suspended.State, err)
+	}
+	worker.receiveOneSeerrFile(ctx, c, s, suspended)
+	active, err = s.AudioItem(ctx, c, b.ID)
+	if err != nil || active.State != "acquiring" {
+		t.Fatal("resume", active.State, err)
+	}
+	worker.receiveOneSeerrFile(ctx, c, s, active)
+	row, err := s.AudioItem(ctx, c, b.ID)
+	if err != nil || row.State != "local" {
+		t.Fatal("local import", row.State, err, local.Status())
+	}
+}
+
+func TestSeerrBookEditionRejectsMusic(t *testing.T) {
+	b := requests.Audio{Kind: "audiobook", Title: "Volume", Creator: "Test"}
+	for _, tc := range []struct {
+		kind  int
+		label string
+		allow bool
+	}{
+		{3030, "MP3", true},
+		{3000, "MP3", false},
+		{3010, "M4B", false},
+		{3040, "Livre.Audio", false},
+		{0, "Audiobook", true},
+		{3000, "M4B", true},
+		{7000, "Livre.Audio", true},
+	} {
+		r := core.Release{Name: "Test.Volume." + tc.label, Category: tc.kind, Protocol: core.ProtocolUsenet, Size: 42, NZBURL: "https://example.invalid/edition"}
+		if bookEdition(b, r) != tc.allow {
+			t.Errorf("category %d label %s", tc.kind, tc.label)
+		}
+	}
+}

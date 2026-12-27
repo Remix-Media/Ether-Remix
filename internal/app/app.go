@@ -397,6 +397,7 @@ type App struct {
 	audiobookLocal    *audiobooktts.Local
 	audiobookLocalMu  sync.Mutex
 	ebookSubmitMu     sync.Mutex
+	seerrSubmitting   sync.Map // request ID -> in-flight book confirmation
 	closeOnce         sync.Once
 	stopPrewarm       context.CancelFunc
 	prewarmDone       chan struct{}

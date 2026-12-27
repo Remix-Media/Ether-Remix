@@ -153,7 +153,7 @@ func TestSeerrImportRequiresCatalogAndRecoversAfterScanFailure(t *testing.T) {
 
 func TestBookRetryRequiresDefiniteRefusal(t *testing.T) {
 	transport := errors.New("connection lost")
-	if bookRetryable(transport) || !bookRetryable(errors.Join(core.ErrNotSubmitted, transport)) || !bookRetryable(core.ErrDownloadRefused) {
+	if bookRetryable(errors.Join(core.ErrSubmissionUncertain, core.ErrDownloadRefused)) || bookRetryable(transport) || !bookRetryable(errors.Join(core.ErrNotSubmitted, transport)) || !bookRetryable(core.ErrDownloadRefused) {
 		t.Fatal("unsafe retry classification")
 	}
 }
@@ -209,7 +209,8 @@ func TestSeerrConversionSurvivesPollCancellation(t *testing.T) {
 		t.Fatal(err, rows)
 	}
 	b := rows[0]
-	if err = s.MoveAudio(t.Context(), cfg, b, "uncertain", "receipt", ""); err != nil {
+	b.Receipt = "receipt"
+	if err = s.MoveAudio(t.Context(), cfg, b, "uncertain", b.Receipt, ""); err != nil {
 		t.Fatal(err)
 	}
 	poll, cancel := context.WithCancel(t.Context())
@@ -385,6 +386,11 @@ func TestSeerrTransferRecovery(t *testing.T) {
 		if name == "hydranos" {
 			pending.Job = debrid.BookJob{}
 			pending.Hash = hash
+			target, _, err := hydraBooks()
+			if err != nil {
+				t.Fatal(err)
+			}
+			pending.Hydranos = bookTarget(target)
 		} else {
 			id := ""
 			if name == "ledger" {

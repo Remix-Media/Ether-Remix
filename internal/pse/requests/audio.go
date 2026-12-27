@@ -82,6 +82,24 @@ func (s *Service) AudioItem(ctx context.Context, c Config, id int64) (Audio, err
 	return readAudio(s.db.QueryRowContext(ctx, "SELECT "+audioColumns+" FROM pse_request_audio WHERE scope=? AND id=?", c.dispatchScope(), id))
 }
 
+// ReserveTransfer uses the same scoped uniqueness constraint as EbookRequest.
+// Two BookOrbit IDs can select the same descriptor. Keep the claim while
+// switching from Libnup to Hydranos, including across a lost reply or restart.
+func (s *Service) ReserveTransfer(ctx context.Context, c Config, a Audio, source, receipt string) error {
+	if a.State != "review" || (a.Kind != "ebook" && a.Kind != "audiobook") || source == "" || receipt == "" || Load() != c || !c.AudioEnabled() {
+		return invalid
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE pse_request_audio SET state='uncertain',receipt=?,epub=?
+		WHERE scope=? AND id=? AND state='review'`, receipt, "direct/"+source, c.dispatchScope(), a.ID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return invalid
+	}
+	return nil
+}
+
 // Save the reservation before a non-repeatable operation. An interrupted write
 // is displayed for inspection and never automatically sent a second time.
 func (s *Service) MoveAudio(ctx context.Context, c Config, a Audio, state, receipt, revision string) error {
@@ -90,6 +108,11 @@ func (s *Service) MoveAudio(ctx context.Context, c Config, a Audio, state, recei
 	}
 	q := "UPDATE pse_request_audio SET state=?,receipt=?,revision=?"
 	args := []any{state, receipt, revision}
+	if state == "review" || state == "local" || state == "conversion" {
+		// Once a direct transfer has finished, another edition/voice may be
+		// requested. Keep the EbookRequest subscription key for linked rows.
+		q += ",epub=CASE WHEN epub LIKE 'direct/%' THEN NULL ELSE epub END"
+	}
 	if state == "cancelled" {
 		q += ",digest=?,epub=NULL"
 		args = append(args, fmt.Sprintf("cancelled/%d", a.ID))
@@ -102,7 +125,7 @@ func (s *Service) MoveAudio(ctx context.Context, c Config, a Audio, state, recei
 	}
 	args = append(args, c.dispatchScope(), a.ID, a.State)
 	q += " WHERE scope=? AND id=? AND state=?"
-	if a.State == "uncertain" && (state == "acquiring" || state == "uncertain") {
+	if a.State == "uncertain" {
 		// A stale poll must not acknowledge an earlier provider after
 		// a preflight refusal switched the request to another destination.
 		q += " AND receipt=?"

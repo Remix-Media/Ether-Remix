@@ -57,9 +57,12 @@ func (a *App) restoreBookAck(ctx context.Context, b debrid.BookJob) (debrid.Book
 // Reconcile only the intent saved before submission. A missing or ambiguous
 // result remains visible for review and never authorizes another POST.
 func (a *App) recoverBookTransfer(ctx context.Context, c requests.Config, s *requests.Service, b requests.Audio, r bookReceipt) {
+	if _, active := a.seerrSubmitting.Load(b.ID); active {
+		return
+	}
 	if r.Hash != "" {
-		_, q, err := hydraBooks()
-		if err != nil || q.VerifyTarget(ctx, "Remix Ebooks", "VPN1") != nil {
+		target, q, err := hydraBooks()
+		if err != nil || r.Hydranos != bookTarget(target) || q.VerifyTarget(ctx, "Remix Ebooks", "VPN1") != nil {
 			return
 		}
 		t, err := q.Get(ctx, r.Hash)

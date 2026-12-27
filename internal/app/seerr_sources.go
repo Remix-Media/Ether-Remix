@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -28,6 +30,7 @@ type bookReceipt struct {
 	Import      *bookImport
 	Job         debrid.BookJob
 	Hash, Voice string
+	Hydranos    string `json:",omitempty"`
 }
 
 func (a *App) bookStreams(ctx context.Context, b requests.Audio) ([]core.KindItem, bool) {
@@ -57,6 +60,7 @@ func (a *App) bookStreams(ctx context.Context, b requests.Audio) ([]core.KindIte
 		pending = pending || loading || err != nil
 		page, err := items.Search(ctx, pluginitems.SearchQuery{LibraryID: lib.ID, Policy: policy.ForSearch(), Query: b.Title, Limit: 48})
 		if err != nil {
+			pending = true
 			continue
 		}
 		for _, hit := range page.Items {
@@ -103,6 +107,44 @@ func bookMatches(b requests.Audio, name string) bool {
 	return true
 }
 
+// Some indexers ignore the requested category. Never offer an album with
+// a matching artist/title as an audiobook. A generic audio category may
+// have been supplied by Newznab itself when the feed omitted the category.
+func bookEdition(b requests.Audio, r core.Release) bool {
+	if r.NZBURL == "" || r.Size <= 0 || r.Size > 4<<30 || !bookMatches(b, r.Name) {
+		return false
+	}
+	if b.Kind == "ebook" {
+		return r.Protocol == core.ProtocolTorrent && (r.Category == 0 || r.Category == 7000 || r.Category == 7020) &&
+			r.Size <= 128<<20 && strings.Contains(strings.ToLower(r.Name), "epub")
+	}
+	if b.Kind != "audiobook" || (r.Protocol != core.ProtocolUsenet && r.Protocol != core.ProtocolTorrent) {
+		return false
+	}
+	switch r.Category {
+	case 3030:
+		return true
+	case 0, 3000, 7000:
+		name := " " + releaseparse.NormalizeTitle(r.Name) + " "
+		for _, marker := range []string{"m4b", "audiobook", "audio book", "livre audio", "livre lu"} {
+			if strings.Contains(name, " "+marker+" ") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *App) bookIndexers(torrent bool) []string {
+	var only []string
+	for _, ix := range a.cfg.Read().EffectiveIndexers() {
+		if ix.Enabled && ix.IsProwlarr() && !ix.UsesBackend() && ix.IsTorrent() == torrent {
+			only = append(only, ix.ID)
+		}
+	}
+	return only
+}
+
 func (a *App) bookReleases(ctx context.Context, b requests.Audio, torrent bool) []core.Release {
 	if !audiobookpath.Downloads() || a.indexers == nil || a.debrid == nil {
 		return nil
@@ -114,12 +156,7 @@ func (a *App) bookReleases(ctx context.Context, b requests.Audio, torrent bool) 
 	if b.Kind == "ebook" {
 		category = "7020"
 	}
-	var only []string
-	for _, ix := range a.cfg.Read().EffectiveIndexers() {
-		if ix.Enabled && ix.IsProwlarr() && !ix.UsesBackend() && ix.IsTorrent() == torrent {
-			only = append(only, ix.ID)
-		}
-	}
+	only := a.bookIndexers(torrent)
 	if len(only) == 0 {
 		return nil
 	}
@@ -129,13 +166,7 @@ func (a *App) bookReleases(ctx context.Context, b requests.Audio, torrent bool) 
 	}
 	var out []core.Release
 	for _, r := range result.Releases {
-		if !bookMatches(b, r.Name) || r.Size <= 0 || r.Size > 4<<30 || b.Kind == "ebook" && (r.Size > 128<<20 || !strings.Contains(strings.ToLower(r.Name), "epub")) {
-			continue
-		}
-		if torrent && r.Protocol != core.ProtocolTorrent || !torrent && r.Protocol != core.ProtocolUsenet {
-			continue
-		}
-		if r.NZBURL == "" {
+		if !bookEdition(b, r) || torrent != (r.Protocol == core.ProtocolTorrent) {
 			continue
 		}
 		out = append(out, r)
@@ -144,6 +175,12 @@ func (a *App) bookReleases(ctx context.Context, b requests.Audio, torrent bool) 
 		}
 	}
 	return out
+}
+
+// Bind the receipt to the configured endpoint and account without
+// writing an address or credential to the request table.
+func bookTarget(c torrentclient.ClientConf) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.URL+"\x00"+c.Key)))
 }
 
 func hydraBooks() (torrentclient.ClientConf, *torrentclient.QBittorrent, error) {
@@ -158,15 +195,14 @@ func hydraBooks() (torrentclient.ClientConf, *torrentclient.QBittorrent, error) 
 
 func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, voice string, prepare func(bookReceipt) error) (bookReceipt, error) {
 	var receipt bookReceipt
-	if !audiobookpath.Downloads() || a.debrid == nil || a.indexers == nil || !bookMatches(b, r.Name) {
+	if !audiobookpath.Downloads() || a.debrid == nil || a.indexers == nil || !bookEdition(b, r) ||
+		!slices.Contains(a.bookIndexers(r.Protocol == core.ProtocolTorrent), r.IndexerID) {
 		return receipt, core.ErrDownloadRefused
 	}
 	protocol := "nzb"
 	if r.Protocol == core.ProtocolTorrent {
 		protocol = "torrent"
 		ctx = core.WithTorrentUpload(ctx)
-	} else if r.Protocol != core.ProtocolUsenet || b.Kind != "audiobook" {
-		return receipt, core.ErrDownloadRefused
 	}
 	if !a.debrid.CanSubmitLibnup(protocol) || b.Kind == "audiobook" && !a.bookImportReady(ctx) {
 		return receipt, core.ErrDownloadRefused
@@ -194,12 +230,12 @@ func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, vo
 		}
 		return receipt, core.ErrSubmissionUncertain
 	}
-	if errors.Is(err, debrid.ErrStorageFull) && protocol == "torrent" {
-		_, q, e := hydraBooks()
+	if errors.Is(err, debrid.ErrStorageFull) && !errors.Is(err, core.ErrSubmissionUncertain) && protocol == "torrent" {
+		target, q, e := hydraBooks()
 		if e != nil {
 			return receipt, errors.Join(core.ErrNotSubmitted, e)
 		}
-		receipt.Hash = hash
+		receipt.Hash, receipt.Hydranos = hash, bookTarget(target)
 		if err := prepare(receipt); err != nil {
 			return receipt, errors.Join(core.ErrNotSubmitted, err)
 		}
@@ -216,12 +252,18 @@ func (a *App) openSeerrFile(ctx context.Context, r bookReceipt, audio bool) (io.
 	if err != nil {
 		return nil, "", 0, err
 	}
+	if r.Hydranos != bookTarget(c) {
+		return nil, "", 0, core.ErrSubmissionUncertain
+	}
 	t, err := q.Get(ctx, r.Hash)
 	if err != nil || t == nil || !t.Done {
 		return nil, "", 0, core.ErrDownloadQueued
 	}
 	if t.Category != "Remix Ebooks" {
 		return nil, "", 0, core.ErrWrongContent
+	}
+	if err := q.VerifyTarget(ctx, "Remix Ebooks", "VPN1"); err != nil {
+		return nil, "", 0, core.ErrSubmissionUncertain
 	}
 	files, err := q.Files(ctx, *t)
 	if err != nil {
@@ -308,7 +350,14 @@ func (a *App) receiveOneSeerrFile(ctx context.Context, c requests.Config, s *req
 	}
 	reader, name, size, e := a.openSeerrFile(ctx, receipt, audio)
 	if e != nil {
-		if errors.Is(e, core.ErrWrongContent) || errors.Is(e, core.ErrDownloadRefused) {
+		if receipt.Hash != "" && errors.Is(e, core.ErrSubmissionUncertain) {
+			// A changed destination must be visible to the owner. Reconcile
+			// only a bound receipt after restoring the original settings.
+			receipt.Pending = receipt.Hydranos != ""
+			if raw, err := json.Marshal(receipt); err == nil {
+				_ = s.MoveAudio(ctx, c, b, "uncertain", string(raw), "")
+			}
+		} else if errors.Is(e, core.ErrWrongContent) || errors.Is(e, core.ErrDownloadRefused) {
 			_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
 		}
 		return
