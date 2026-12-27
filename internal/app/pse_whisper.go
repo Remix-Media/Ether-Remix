@@ -15,6 +15,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/pse/submaker"
+	"github.com/braedonsaunders/ether/internal/releaseparse"
 )
 
 // This optional local helper consumes only the loopback source of an open
@@ -30,8 +31,7 @@ func whisperFrench(info *core.MediaInfo) bool {
 		if s.Type != "subtitle" && s.Type != "audio" {
 			continue
 		}
-		switch strings.ToLower(strings.Split(s.Language, "-")[0]) {
-		case "fr", "fra", "fre":
+		if releaseparse.LanguageName(s.Language) == "french" {
 			return true
 		}
 	}
@@ -42,7 +42,7 @@ func whisperEnabled() bool {
 	return pseenv.Get("PSE_WHISPER_FR") == "on" && submaker.Load().Enabled
 }
 func (a *App) addWhisperTrack(t *core.Title, r core.Release, info *core.MediaInfo) {
-	if !whisperEnabled() || whisperFrench(info) {
+	if !whisperEnabled() || info.UnmappedEpisodeTimeline || whisperFrench(info) {
 		return
 	}
 	id := whisperID(t.Key, r)
@@ -131,7 +131,7 @@ func (a *App) whisperLoop(ctx context.Context) {
 			}
 			req := pseSubmakerRequest(t)
 			svc := a.pseSubmaker()
-			if svc == nil || !svc.Allowed(ctx, req) || svc.Cached(req, r) != nil {
+			if svc == nil || !svc.AllowFrenchFallback(ctx, req, r) {
 				continue
 			}
 			if sourceCtx.Err() != nil {
@@ -140,7 +140,11 @@ func (a *App) whisperLoop(ctx context.Context) {
 			done[id] = time.Now()
 			run, cancel := context.WithTimeout(ctx, 4*time.Hour)
 			stop := context.AfterFunc(sourceCtx, cancel)
-			err = runWhisper(run, id, url)
+			err = watchWhisper(run, timer.C, func() bool {
+				return whisperEnabled() && svc.Allowed(run, req)
+			}, func(worker context.Context) error {
+				return runWhisper(worker, id, url)
+			})
 			stop()
 			cancel()
 			if err != nil {
@@ -149,6 +153,28 @@ func (a *App) whisperLoop(ctx context.Context) {
 				a.log.Info("Whisper FR: sous-titres disponibles à la prochaine ouverture")
 			}
 			break
+		}
+	}
+}
+
+// A long film can take hours to process. Stop sending new dialogue if the
+// owner disables the worker or revokes the title while it is running.
+func watchWhisper(ctx context.Context, ticks <-chan time.Time, allowed func() bool, run func(context.Context) error) error {
+	worker, cancel := context.WithCancel(ctx)
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() { finished <- run(worker) }()
+	for {
+		select {
+		case err := <-finished:
+			return err
+		case <-ctx.Done():
+			return <-finished
+		case <-ticks:
+			if !allowed() {
+				cancel()
+				return <-finished
+			}
 		}
 	}
 }

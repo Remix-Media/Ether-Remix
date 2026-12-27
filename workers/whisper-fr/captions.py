@@ -69,8 +69,17 @@ def request_translation(lines, key, folder):
     if not answer:
         raise InvalidTranslation("empty response")
     answer = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", answer)
+
+    def known_cues(pairs):
+        result = {}
+        for cue_id, value in pairs:
+            if cue_id in result or cue_id not in indexed:
+                raise InvalidTranslation("ambiguous cue IDs")
+            result[cue_id] = value
+        return result
+
     try:
-        result = json.loads(answer)
+        result = json.loads(answer, object_pairs_hook=known_cues)
     except json.JSONDecodeError as exc:
         raise InvalidTranslation("translation JSON") from exc
     if not isinstance(result, dict):
@@ -148,10 +157,15 @@ def run():
         raise ValueError("local source only")
     cache = pathlib.Path(x["cache"] if test else "/config/whisper-fr")
     cache.mkdir(exist_ok=True, mode=0o700)
-    lock = (cache / "worker.lock").open("w")
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with (cache / "worker.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        transcribe(x, cache)
+
+
+def transcribe(x, cache):
+    test = x.get("test", False)
     key = (root.parent / "router.key").read_text().strip()
-    dst = cache / (name + ".srt")
+    dst = cache / (x["id"] + ".srt")
     if dst.exists():
         return
     ff = x["ffmpeg"] if test else "/usr/lib/ether/ffmpeg"
@@ -165,7 +179,7 @@ def run():
         "-protocol_whitelist",
         "file" if test else "http,tcp",
         "-i",
-        url,
+        x["url"],
         "-map",
         "0:a:0",
         "-vn",
@@ -173,6 +187,10 @@ def run():
         "-dn",
         "-t",
         "14400",
+        # Raw PCM has no timestamps. Preserve delayed audio and gaps as
+        # silence so the worker's byte offsets stay on the video timeline.
+        "-af",
+        "aresample=16000:async=1:first_pts=0",
         "-ac",
         "1",
         "-ar",
@@ -197,6 +215,8 @@ def run():
                 with wave.open(str(wav), "wb") as w:
                     w.setparams((1, 2, 16000, 0, "NONE", ""))
                     w.writeframes(chunk)
+                transcript = pathlib.Path(td) / "out.json"
+                transcript.unlink(missing_ok=True)
                 subprocess.run(
                     [
                         str(root / "whisper-cli"),
@@ -222,7 +242,7 @@ def run():
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
-                data = json.loads((pathlib.Path(td) / "out.json").read_text())
+                data = json.loads(transcript.read_text())
                 cues = list(timed_cues(data, len(chunk) // 32))
                 with out.open("a") as f:
                     for idx in range(0, len(cues), 32):
@@ -235,7 +255,7 @@ def run():
                             ]
                         else:
                             translated = translate(lines, key, cache)
-                        for c, line in zip(block, translated):
+                        for c, line in zip(block, translated, strict=True):
                             count += 1
                             a, b = [
                                 stamp(offset + c["offsets"][k]) for k in ["from", "to"]
@@ -252,6 +272,7 @@ def run():
             out.replace(dst)
             print("ok", count, offset, flush=True)
     finally:
+        audio.stdout.close()
         if audio.poll() is None:
             audio.kill()
         audio.wait()

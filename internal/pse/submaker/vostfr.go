@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"github.com/braedonsaunders/ether/internal/core"
-	"github.com/braedonsaunders/ether/internal/langtag"
 )
 
 // vostfrRow stores the "VOSTFR on demand" switch beside the scopes (row 1).
@@ -135,14 +134,6 @@ func (s *Service) VostfrStates(ctx context.Context) []VostfrTitle {
 		}
 	}
 	target := Load().Target
-	french := func(langs []string) bool {
-		for _, l := range langs {
-			if langtag.MatchTier(target, l) > 0 {
-				return true
-			}
-		}
-		return false
-	}
 	for _, k := range keys {
 		state := jobs[k]
 		releases, audio, subs := 0, []string(nil), []string(nil)
@@ -150,9 +141,9 @@ func (s *Service) VostfrStates(ctx context.Context) []VostfrTitle {
 			releases, audio, subs = s.VOSTFR.Languages(ctx, k)
 		}
 		switch {
-		case french(audio):
+		case hasLanguage(target, audio):
 			state = VostfrFrenchAudio
-		case french(subs):
+		case hasLanguage(target, subs):
 			state = VostfrAnnounced
 		case state != "":
 		case releases == 0:

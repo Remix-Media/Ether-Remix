@@ -68,7 +68,7 @@ func TestVostfrStates(t *testing.T) {
 	keys := []core.RatingKey{core.MovieKey(1), core.MovieKey(2), core.MovieKey(3), core.ShowKey(4), core.MovieKey(5), core.MovieKey(6), core.MovieKey(7)}
 	s.VOSTFR.Keys = func(context.Context) []core.RatingKey { return keys }
 	langs := map[core.RatingKey][2][]string{
-		keys[0]: {{"fr"}, nil},
+		keys[0]: {{"french"}, nil},
 		keys[1]: {{"en"}, {"fre"}},
 		keys[2]: {{"en"}, {"en"}},
 		keys[3]: {{"ja"}, nil},

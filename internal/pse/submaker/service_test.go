@@ -190,3 +190,56 @@ func TestGroupAndTitleAreNotSubtitleMetadata(t *testing.T) {
 		t.Fatal("French tag boundary")
 	}
 }
+
+func TestSubmakerSkipsFrenchReleaseMetadata(t *testing.T) {
+	s, req, rel, _ := fixture(t, false)
+	for _, lang := range []string{"french", "fr_CA", "fra", "fre"} {
+		rel.Info.SubtitleLanguages = []string{lang}
+		if proof, queued := s.Ensure(t.Context(), req, rel); proof != nil || queued {
+			t.Errorf("queued a release with subtitles in %q", lang)
+		}
+	}
+	var attempts int
+	if err := s.DB.QueryRow("SELECT COALESCE(SUM(attempts),0) FROM remix_submaker_budget").Scan(&attempts); err != nil || attempts != 0 {
+		t.Errorf("spent budget on a release with French subtitles: %d %v", attempts, err)
+	}
+}
+
+func TestFrenchFallbackRequiresSubmakerMiss(t *testing.T) {
+	s, req, rel, _ := fixture(t, false)
+	ctx := t.Context()
+	if !s.AllowFrenchFallback(ctx, req, rel) {
+		t.Fatal("no job should permit transcription")
+	}
+	for _, state := range []string{"queued", "running", "ready", "failed", "interrupted", "cancelled"} {
+		if _, err := s.DB.ExecContext(ctx, "INSERT OR REPLACE INTO remix_submaker_jobs(id,title_key,release_name,state,language,updated,created) VALUES(?,?,?,?,'fr',1,1)", fingerprint(Load(), req, rel), Key(req), rel.Name, state); err != nil {
+			t.Fatal(err)
+		}
+		want := state == "failed" || state == "interrupted" || state == "cancelled"
+		if s.AllowFrenchFallback(ctx, req, rel) != want {
+			t.Errorf("incorrect fallback for %s", state)
+		}
+	}
+	rel.Info.Languages = []string{"french"}
+	if s.AllowFrenchFallback(ctx, req, rel) {
+		t.Fatal("transcription despite French audio")
+	}
+	rel.Info.Languages = nil
+	rel.Name = "Example.Movie.2024.VOSTFR.1080p.WEB-DL-GROUP"
+	if s.AllowFrenchFallback(ctx, req, rel) {
+		t.Fatal("transcription despite French release tag")
+	}
+	rel.Name = "The.French.Dispatch.2021.1080p.WEB-DL-GROUP"
+	if !s.AllowFrenchFallback(ctx, req, rel) {
+		t.Fatal("mistook title for language tag")
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if s.AllowFrenchFallback(cancelled, req, rel) {
+		t.Fatal("transcription despite failed database read")
+	}
+	s.scopes.Global = false
+	if s.AllowFrenchFallback(ctx, req, rel) {
+		t.Fatal("transcription outside enabled scope")
+	}
+}

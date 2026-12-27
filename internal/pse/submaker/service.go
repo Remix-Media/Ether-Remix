@@ -232,6 +232,34 @@ func Canonical(s string) string {
 	return strings.Trim(separators.ReplaceAllString(strings.ToLower(s), " "), " ")
 }
 
+// Release parsers use language names ("french"), while stream probes and
+// providers usually report ISO or regional codes ("fre", "fr-CA").
+func hasLanguage(target string, languages []string) bool {
+	for _, language := range languages {
+		if langtag.MatchTier(target, language) > 0 || releaseparse.LanguageName(language) == releaseparse.LanguageName(target) {
+			return true
+		}
+	}
+	return false
+}
+
+func releaseHasLanguage(target string, rel core.Release) bool {
+	return hasLanguage(target, rel.Info.Languages) || hasLanguage(target, rel.Info.SubtitleLanguages) ||
+		(target == "fr" && frenchMetadata(rel.Name))
+}
+
+// AllowFrenchFallback keeps a queued or running SubMaker request ahead of
+// transcription. A database error must not trigger an external translation.
+func (s *Service) AllowFrenchFallback(ctx context.Context, req core.SearchRequest, rel core.Release) bool {
+	c := Load()
+	if !c.Enabled || !s.Allowed(ctx, req) || releaseHasLanguage("fr", rel) {
+		return false
+	}
+	var state string
+	err := s.DB.QueryRowContext(ctx, "SELECT state FROM remix_submaker_jobs WHERE id=?", fingerprint(c, req, rel)).Scan(&state)
+	return errors.Is(err, sql.ErrNoRows) || (err == nil && (state == "failed" || state == "interrupted" || state == "cancelled"))
+}
+
 // Ensure never blocks an indexer on translation. One worker and a persisted daily
 // attempt budget prevent fan-out and duplicate charges across repeated searches.
 func (s *Service) Ensure(ctx context.Context, req core.SearchRequest, rel core.Release) (*Proof, bool) {
@@ -242,12 +270,7 @@ func (s *Service) Ensure(ctx context.Context, req core.SearchRequest, rel core.R
 	if _, _, e := Endpoint(c.Manifest); e != nil {
 		return nil, false
 	}
-	for _, l := range append(append([]string{}, rel.Info.Languages...), rel.Info.SubtitleLanguages...) {
-		if langtag.MatchTier(c.Target, l) > 0 {
-			return nil, false
-		}
-	}
-	if c.Target == "fr" && frenchMetadata(rel.Name) {
+	if releaseHasLanguage(c.Target, rel) {
 		return nil, false
 	}
 	if len(Canonical(rel.Name)) < 12 {
