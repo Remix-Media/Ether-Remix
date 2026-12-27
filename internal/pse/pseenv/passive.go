@@ -44,3 +44,6 @@ func Staged() bool { return strings.EqualFold(strings.TrimSpace(Get("PSE_INDEXER
 func ProtectedWork(ctx context.Context) bool {
 	return (Passive() || Staged()) && backgroundWork(ctx)
 }
+
+// Separate opt-in: the staged indexer must not silently change media delivery.
+func StreamFirst() bool { return strings.EqualFold(strings.TrimSpace(Get("PSE_STREAM_FIRST")), "on") }

@@ -1641,6 +1641,9 @@ func (s *Service) Acquire(ctx context.Context, rel core.Release) ([]byte, error)
 			"queued", queued, "accounts", accounts, "save", save, "took", time.Since(start))
 	}()
 	entries := s.torrentEntries(core.QuickSource(ctx) == "debrid")
+	if pseenv.StreamFirst() && core.QuickSource(ctx) == "debrid" {
+		entries = slices.DeleteFunc(slices.Clone(entries), func(e *entry) bool { return e.config().Kind != "alldebrid" })
+	}
 	// PSE-HOOK: sequential source scope — see docs/pse/FORK.fr.md.
 	if core.QuickSource(ctx) == "torrent" {
 		filtered := entries[:0:0]
@@ -2411,7 +2414,7 @@ func (s *Service) followQueued(ctx context.Context, rel core.Release, entries []
 // download started, and core.ErrDownloadRefused (or core.ErrDownloadLimit)
 // when no provider would take it. Background checks never start downloads.
 func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, error) {
-	if pseenv.ProtectedWork(ctx) || core.QuickSource(ctx) == "debrid" {
+	if pseenv.ProtectedWork(ctx) || core.QuickSource(ctx) == "debrid" || pseenv.StreamFirst() && !StorageFallback(ctx) {
 		return nil, core.ErrForegroundOnly
 	}
 	if rel.Private && !core.HasTorrentTrackers(rel.TorrentMagnet()) {

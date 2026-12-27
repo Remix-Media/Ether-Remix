@@ -73,3 +73,8 @@ func TestStagedPreventsDebrid(t *testing.T) {
 		t.Fatal("debrid during indexing")
 	}
 }
+func TestBookStorageCapacity(t *testing.T) {
+	if checkStorage(100, 50, 40, 10) != nil || checkStorage(100, 50, 41, 10) != ErrStorageFull || checkStorage(0, 0, 1, 0) == ErrStorageFull || checkStorage(100, 80, 0, 10) == nil {
+		t.Fatal("invalid capacity decision")
+	}
+}

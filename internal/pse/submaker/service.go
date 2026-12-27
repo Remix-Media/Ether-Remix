@@ -177,12 +177,19 @@ func fingerprint(c Settings, req core.SearchRequest, r core.Release) string {
 	return hex.EncodeToString(h[:])
 }
 
+var hasFrenchTag = regexp.MustCompile(`(?i)(?:^|[ ._-])(?:truefrench|french|vf|vff|vfq|vfi|vf2|subfrench|vostfr|subfr)(?:[ ._-]|$)`)
+var subSuffix = regexp.MustCompile(`(?i)(?:[._-](?:fr|fre|fra|en|eng|sdh|hi))+(?:\.srt|\.vtt|\.ass|\.ssa)$`)
 var separators = regexp.MustCompile(`[^\pL\pN]+`)
 
 // SubMaker may list several exact release aliases before its provider label.
 func matchesRelease(label, release string) bool {
 	for _, alias := range strings.Split(strings.Split(label, " • ")[0], " / ") {
 		if Canonical(alias) == Canonical(release) {
+			return true
+		}
+		// Only strip language and accessibility suffixes on subtitle files.
+		// Never drop edition, episode, source, frame rate or group tags.
+		if subSuffix.MatchString(alias) && Canonical(subSuffix.ReplaceAllString(alias, "")) == Canonical(release) {
 			return true
 		}
 	}
@@ -227,6 +234,9 @@ func (s *Service) Ensure(ctx context.Context, req core.SearchRequest, rel core.R
 		if langtag.MatchTier(c.Target, l) > 0 {
 			return nil, false
 		}
+	}
+	if c.Target == "fr" && hasFrenchTag.MatchString(rel.Name) {
+		return nil, false
 	}
 	if len(Canonical(rel.Name)) < 12 {
 		return nil, false
@@ -355,11 +365,13 @@ func (s *Service) resolve(ctx context.Context, w work) (*Proof, error) {
 	if json.Unmarshal(raw, &listing) != nil {
 		return nil, errors.New("invalid SubMaker listing")
 	}
+	languageHits, releaseHits := 0, 0
 	for _, wanted := range []string{w.cfg.Target, w.cfg.Source} {
 		for _, sub := range listing.Subtitles {
 			if langtag.MatchTier(wanted, sub.Lang) == 0 {
 				continue
 			}
+			languageHits++
 			name := sub.Filename
 			if name == "" {
 				name = sub.Label
@@ -367,6 +379,7 @@ func (s *Service) resolve(ctx context.Context, w work) (*Proof, error) {
 			if !matchesRelease(name, w.rel.Name) {
 				continue
 			}
+			releaseHits++
 			u, e := url.Parse(sub.URL)
 			if e != nil || u.Host != base.Host || u.Scheme != base.Scheme || !subtitlePath(u.Path, token) {
 				continue
@@ -401,7 +414,7 @@ func (s *Service) resolve(ctx context.Context, w work) (*Proof, error) {
 			return &Proof{ID: w.id, Language: w.cfg.Target, Release: w.rel.Name, Translated: translated, SRT: out}, nil
 		}
 	}
-	return nil, errors.New("No subtitle matched this exact release; manual validation required")
+	return nil, fmt.Errorf("SubMaker: %d listings, %d in selected languages, %d matching release names, no safe download", len(listing.Subtitles), languageHits, releaseHits)
 }
 
 var timing = regexp.MustCompile(`(?m)^\d{2}:\d{2}:\d{2}[,.]\d{3} --> \d{2}:\d{2}:\d{2}[,.]\d{3}`)

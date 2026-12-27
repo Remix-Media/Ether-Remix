@@ -151,6 +151,9 @@ func (p *libnup) request(ctx context.Context, method, endpoint, ctype string, bo
 		case 507:
 			cause = ErrQuotaExceeded
 		}
+		if code == "STORAGE_FULL" && resp.StatusCode == http.StatusInsufficientStorage {
+			cause = errors.Join(ErrQuotaExceeded, ErrStorageFull)
+		}
 		if code == "QUOTA_EXCEEDED" {
 			cause = ErrQuotaExceeded
 		}

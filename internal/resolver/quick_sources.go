@@ -3,10 +3,13 @@ package resolver
 import (
 	"context"
 	"errors"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/debrid"
 )
 
 // resolveQuick keeps discovery, ranking and validation inside each source.
@@ -125,6 +128,9 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 			strict = append(strict, c)
 		}
 		candidates = strict
+		if pseenv.StreamFirst() && stageSource == "addons" {
+			sort.SliceStable(candidates, func(i, j int) bool { return streamPriority(candidates[i].rel) < streamPriority(candidates[j].rel) })
+		}
 		// The ordinary bounded validator retains download guards, health caches,
 		// network policy and compatibility checks. No cross-source preparation.
 		index, payload, err := s.validateCandidates(stage, candidates, &trace, 1)
@@ -134,6 +140,19 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 		if index < 0 && source == "torrent" && (!cfg.Explicit || cfg.AllowQueue) && core.PlaybackIntent(ctx) && !core.NoDownloadQueue(ctx) { // PSE-HOOK: recherche sans file de téléchargement - voir docs/pse/FORK.fr.md
 			if queuedIndex, queuedPayload, queuedErr, handled := s.uncachedOutcome(stage, candidates, eligible, &trace); handled {
 				index, payload, err = queuedIndex, queuedPayload, queuedErr
+			}
+		}
+		if index < 0 && source == "usenet" && pseenv.StreamFirst() && cfg.AllowQueue && core.PlaybackIntent(stage) && !core.NoDownloadQueue(stage) && len(candidates) > 0 {
+			if queue, ok := s.indexer.(interface {
+				QueueUsenet(context.Context, core.Release) ([]byte, error)
+			}); ok {
+				rel := candidates[0].rel
+				rel.QueueTitleKey = req.Title.Key
+				if data, e := queue.QueueUsenet(stage, rel); e == nil {
+					index, payload, err = 0, data, nil
+				} else if !errors.Is(e, core.ErrNotAvailable) && !errors.Is(e, core.ErrDownloadRefused) && !errors.Is(e, debrid.ErrStorageFull) {
+					return nil, e
+				}
 			}
 		}
 		if errors.Is(err, core.ErrDownloadQueued) {
@@ -152,6 +171,15 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 	return nil, errors.Join(append(failures, core.ErrNotAvailable)...)
 }
 
+// Only use source metadata. An addon URL may contain credentials.
+func streamPriority(r core.Release) int {
+	label := strings.ToLower(r.Indexer + " " + r.StreamProvider + " " + r.StreamOrigin)
+	if strings.Contains(label, "lumio") || strings.Contains(label, "streamfusion") {
+		return 0
+	}
+	return 1
+}
+
 func quickReleaseAllowed(source string, r core.Release) bool {
 	switch source {
 	case "alko":
@@ -167,6 +195,9 @@ func quickReleaseAllowed(source string, r core.Release) bool {
 	case "seedstrem":
 		return r.Protocol == core.ProtocolHTTP && r.StreamURL != "" && r.StreamDebrid == ""
 	case "addons":
+		if pseenv.StreamFirst() {
+			return r.Protocol == core.ProtocolHTTP && r.StreamURL != "" && !r.AddonMarkedUncached() && r.StreamDebrid == ""
+		}
 		return true
 	}
 	return false

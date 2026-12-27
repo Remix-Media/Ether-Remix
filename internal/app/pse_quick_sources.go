@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 	"github.com/braedonsaunders/ether/internal/stremio"
 )
@@ -15,7 +16,7 @@ func (a *App) quickSourceReady(source string) bool {
 	case "torrent":
 		return a.pseTorrentProvider() != nil
 	case "usenet":
-		return a.fetcher != nil && a.fetcher.HasUsableProvider()
+		return a.fetcher != nil && a.fetcher.HasUsableProvider() || pseenv.StreamFirst() && a.debrid.CanDownloadNZB()
 	}
 	return true
 }
@@ -26,7 +27,7 @@ func (a *App) searchQuickSource(ctx context.Context, req core.SearchRequest, sou
 	if source == "torrent" && a.pseTorrentProvider() == nil {
 		return nil, nil
 	}
-	if source == "usenet" && (a.fetcher == nil || !a.fetcher.HasUsableProvider()) {
+	if source == "usenet" && !a.quickSourceReady(source) {
 		return nil, nil
 	}
 	allowed := map[string]bool{}
@@ -77,7 +78,10 @@ func quickIndexerSelected(ix config.Indexer, source, seedstremID string) bool {
 	case "seedstrem":
 		return ix.IsStremio() && ix.ID == seedstremID
 	case "addons", "addons-rescue":
-		return ix.IsStremio() && ix.ID != seedstremID
+		if ix.IsStremio() {
+			return pseenv.StreamFirst() || ix.ID != seedstremID
+		}
+		return pseenv.StreamFirst() && ix.IsAddon() && ix.ID != sfrSearchID && ix.ID != alkoSourceID
 	}
 	return false
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/datafs"
 	"github.com/braedonsaunders/ether/internal/debrid"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 // ProviderID identifie le client torrent parmi les comptes debrid d'Ether.
@@ -225,7 +226,7 @@ func (p *Provider) acquire(ctx context.Context, req debrid.AcquireRequest, music
 		return nil, p.wrap(err)
 	}
 	if t == nil {
-		if req.CachedOnly || core.IsBackgroundCheck(ctx) || !p.Settings.Download || (music && !p.Settings.Music) || req.Magnet == "" {
+		if pseenv.StreamFirst() && (music || !debrid.StorageFallback(ctx)) || req.CachedOnly || core.IsBackgroundCheck(ctx) || !p.Settings.Download || (music && !p.Settings.Music) || req.Magnet == "" {
 			return nil, core.ErrNotCached
 		}
 		return nil, p.add(ctx, hash, req.Magnet, music)
@@ -261,6 +262,12 @@ func (p *Provider) add(ctx context.Context, hash, magnet string, music bool) err
 		if free, known := p.FreeSpace(ctx, s); known && p.Settings.MinFree > 0 && free < p.Settings.MinFree {
 			full++
 			continue
+		}
+		if pseenv.StreamFirst() {
+			q, ok := s.Client.(*QBittorrent)
+			if !ok || music || q.VerifyTarget(ctx, p.Settings.Category, "VPN1") != nil {
+				return core.ErrDownloadRefused
+			}
 		}
 		ratio, seed := p.Settings.Limits(s.Conf, magnet)
 		err := s.Client.Add(ctx, AddOptions{Magnet: magnet, Category: p.Settings.Category, SavePath: s.Conf.SavePath,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"net/url"
 	"time"
 
@@ -177,6 +178,16 @@ func (s *Service) maintainLibnup(ctx context.Context) {
 	}
 }
 func (s *Service) libnupSpace(ctx context.Context, p *libnup, required int64) error {
+	if pseenv.StreamFirst() {
+		if required <= 0 {
+			return nil
+		}
+		u, err := p.user(ctx)
+		if err != nil {
+			return err
+		}
+		return checkStorage(u.Storage.Total, u.Storage.Used, required, int64(p.cfg.Libnup.FreeSpaceGB)*1_000_000_000)
+	}
 	if p.cfg.Libnup.TorrentRetention != "fifo" {
 		return nil
 	}
@@ -217,4 +228,23 @@ func (s *Service) libnupSpace(ctx context.Context, p *libnup, required int64) er
 		}
 	}
 	return ErrQuotaExceeded
+}
+
+// ErrStorageFull is returned only after a positive capacity check.
+// A timeout or invalid reply must never submit a second job elsewhere.
+type storageFallback struct{}
+
+// StorageFallback is set only after a definite Libnup storage refusal.
+func StorageFallback(ctx context.Context) bool { return ctx.Value(storageFallback{}) == true }
+
+var ErrStorageFull = errors.New("libnup: insufficient storage")
+
+func checkStorage(total, used, size, margin int64) error {
+	if total <= 0 || used < 0 || size <= 0 || margin < 0 {
+		return core.ErrDownloadRefused
+	}
+	if used >= total || total-used <= margin || total-used-margin < size {
+		return ErrStorageFull
+	}
+	return nil
 }

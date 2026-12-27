@@ -318,7 +318,7 @@ func (x *Indexer) warmAccountLists(ctx context.Context, req core.SearchRequest) 
 // The resolver targets and validates speculative torrents before selecting one.
 func (x *Indexer) SearchWith(ctx context.Context, req core.SearchRequest, arrived func([]core.Release)) ([]core.Release, error) {
 	// PSE-HOOK: sequential source scope — see docs/pse/FORK.fr.md.
-	if core.QuickSource(ctx) != "" && core.QuickSource(ctx) != "addons" {
+	if core.QuickSource(ctx) != "" && (core.QuickSource(ctx) != "addons" || pseenv.StreamFirst()) {
 		return x.inner.Search(ctx, req)
 	}
 	started := time.Now()
@@ -597,6 +597,19 @@ func (x *Indexer) QueueDownload(ctx context.Context, r core.Release) ([]byte, er
 				return nil, err
 			}
 		}
+	}
+	if pseenv.StreamFirst() && core.QuickSource(ctx) == "torrent" {
+		if !core.PlaybackIntent(ctx) || core.NoDownloadQueue(ctx) || pseenv.ProtectedWork(ctx) || x.svc.Config().CachedOnly || r.Size <= 0 {
+			return nil, core.ErrDownloadRefused
+		}
+		if !x.svc.hasLibnup("torrent") {
+			return nil, ErrNoProvider
+		}
+		data, err := x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
+		if !errors.Is(err, ErrStorageFull) {
+			return data, err
+		}
+		ctx = context.WithValue(ctx, storageFallback{}, true)
 	}
 	return x.svc.QueueDownload(ctx, r)
 }
@@ -894,7 +907,7 @@ func (x *Indexer) SourceCooldown(ctx context.Context, r core.Release) error {
 }
 
 func (x *Indexer) fetchTorrentOnce(ctx context.Context, r core.Release) (data []byte, err error) {
-	if core.QuickSource(ctx) != "torrent" && x.svc.prefersLibnup() {
+	if !pseenv.StreamFirst() && core.QuickSource(ctx) != "torrent" && x.svc.prefersLibnup() {
 		return x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
 	}
 	started := time.Now()
@@ -942,7 +955,7 @@ func (x *Indexer) fetchTorrentOnce(ctx context.Context, r core.Release) (data []
 	}
 	phase := time.Now()
 	data, err = x.svc.Acquire(ctx, r)
-	if err != nil && core.QuickSource(ctx) != "torrent" && x.svc.hasLibnup("torrent") {
+	if err != nil && !pseenv.StreamFirst() && core.QuickSource(ctx) != "torrent" && x.svc.hasLibnup("torrent") {
 		data, err = x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
 	}
 	provider = time.Since(phase)
@@ -1147,4 +1160,11 @@ func (x *Indexer) RecentSourceThroughput(r core.Release) float64 {
 		best = max(best, rate)
 	}
 	return best
+}
+
+func (x *Indexer) QueueUsenet(ctx context.Context, r core.Release) ([]byte, error) {
+	if !pseenv.StreamFirst() || r.Protocol != core.ProtocolUsenet || core.QuickSource(ctx) != "usenet" || !core.PlaybackIntent(ctx) || core.NoDownloadQueue(ctx) || pseenv.ProtectedWork(ctx) || x.svc.Config().CachedOnly || !x.svc.hasLibnup("nzb") {
+		return nil, core.ErrNotAvailable
+	}
+	return x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
 }

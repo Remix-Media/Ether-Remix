@@ -174,3 +174,9 @@ func TestProviderPathsAndExactAliases(t *testing.T) {
 		t.Fatal("wrong group accepted")
 	}
 }
+
+func TestSubtitleSuffix(t *testing.T) {
+	if !matchesRelease("Example.2020.WEB-DL-GROUP.en.sdh.srt", "Example.2020.WEB-DL-GROUP.mkv") || matchesRelease("Example.2020.WEB-DL-OTHER.fr.srt", "Example.2020.WEB-DL-GROUP.mkv") {
+		t.Fatal("incorrect alias match")
+	}
+}

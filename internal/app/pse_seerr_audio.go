@@ -12,10 +12,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/egress"
 	"github.com/braedonsaunders/ether/internal/pse/audiobooktts"
 	"github.com/braedonsaunders/ether/internal/pse/bookacquisition"
 	"github.com/braedonsaunders/ether/internal/pse/music"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/pse/requests"
 )
 
@@ -23,6 +26,8 @@ import (
 // local voice. No incoming SeerrNG credential can perform those operations.
 type audioChoice struct {
 	Requester               string
+	Stream                  int64
+	Release                 *core.Release
 	Album                   int64
 	Ticket, Revision, Voice string
 	Expires                 int64
@@ -79,13 +84,21 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 		LabelRequester bool
 		ID, Viewer     int64
 	}
-	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&cmd) != nil || cmd.ID <= 0 {
+	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&cmd) != nil || cmd.ID <= 0 {
 		http.Error(w, "requête invalide", 400)
 		return
 	}
 	item, err := s.AudioItem(ctx, c, cmd.ID)
 	if err == nil && item.State == "waiting" && cmd.Action == "stop" {
 		if s.MoveAudio(ctx, c, item, "cancelled", "", "") != nil {
+			fail()
+			return
+		}
+		send(true)
+		return
+	}
+	if err == nil && item.Kind == "audiobook" && item.State == "stream" && cmd.Action == "reopen" {
+		if s.MoveAudio(ctx, c, item, "review", "", "") != nil {
 			fail()
 			return
 		}
@@ -99,7 +112,7 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 	name := fmt.Sprintf("seerr.audio/%s/%d/%d", c.Base, item.ID, actor)
 	books := &bookacquisition.Service{DB: a.db, Sealer: a.cfg, HTTP: egress.Client(egress.CapMetadata, 30*time.Second)}
 	tts := a.audioBooks()
-	if cmd.Action == "choices" {
+	if cmd.Action == "choices" || item.Kind == "audiobook" && (cmd.Action == "download" || cmd.Action == "torrent") {
 		type choice struct{ Label, Token string }
 		options := []choice{}
 		var viewers []music.Viewer
@@ -112,6 +125,10 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 				options = append(options, choice{label, token})
 			}
 			return err
+		}
+		if a.bookChoices(ctx, item, cmd.Action, add) {
+			send(map[string]any{"choices": options, "viewers": viewers, "streamFirst": pseenv.StreamFirst()})
+			return
 		}
 		switch item.Kind {
 		case "music":
@@ -159,7 +176,7 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 				return
 			}
 		}
-		send(map[string]any{"choices": options, "viewers": viewers, "requester": requester})
+		send(map[string]any{"choices": options, "viewers": viewers, "requester": requester, "streamFirst": pseenv.StreamFirst()})
 		return
 	}
 	if cmd.Action == "dismiss" {
@@ -190,6 +207,35 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 			return
 		}
 		send(true)
+	}
+	if pseenv.StreamFirst() && opt.Stream > 0 && item.Kind == "audiobook" {
+		list, _ := a.bookStreams(ctx, item)
+		for _, hit := range list {
+			if consoleKindItem(hit).Key == opt.Stream && reserve() {
+				finish("stream", fmt.Sprint(opt.Stream), "")
+				return
+			}
+		}
+		fail()
+		return
+	}
+	if pseenv.StreamFirst() && opt.Release != nil && (item.Kind == "audiobook" || item.Kind == "ebook") {
+		if item.Kind == "ebook" && (opt.Voice == "" || opt.Voice != a.localVoice(ctx, tts)) || !reserve() {
+			fail()
+			return
+		}
+		receipt, e := a.sendBook(ctx, item, *opt.Release, opt.Voice)
+		if errors.Is(e, debrid.ErrStorageFull) || errors.Is(e, debrid.ErrNoProvider) || errors.Is(e, debrid.ErrQuotaExceeded) || errors.Is(e, debrid.ErrAuth) {
+			finish("review", "", "")
+			return
+		}
+		if e != nil {
+			fail()
+			return
+		}
+		raw, _ := json.Marshal(receipt)
+		finish("acquiring", string(raw), "")
+		return
 	}
 	switch item.Kind {
 	case "music":
@@ -278,6 +324,7 @@ func (a *App) seerrAudioLoop(ctx context.Context) {
 		if c.AudioEnabled() {
 			run, stop := context.WithTimeout(ctx, 2*time.Minute)
 			a.convertSeerrBook(run, c, pseRuntimeOf(a).requests)
+			a.receiveSeerrFile(run, c, pseRuntimeOf(a).requests)
 			stop()
 		}
 		select {

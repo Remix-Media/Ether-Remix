@@ -73,6 +73,18 @@ func (s *Service) libnupEntries(protocol string) []*entry {
 	}
 	return out
 }
+func (s *Service) CanDownloadNZB() bool {
+	if s == nil || s.Config().CachedOnly {
+		return false
+	}
+	for _, e := range s.libnupEntries("nzb") {
+		if !e.p.(*libnup).cfg.Libnup.AvailableOnly {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) hasLibnup(protocol string) bool {
 	return s != nil && len(s.libnupEntries(protocol)) > 0
 }

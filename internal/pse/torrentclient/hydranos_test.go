@@ -122,3 +122,24 @@ func TestHydranosDoesNotForwardKeyAcrossOrigins(t *testing.T) {
 		t.Fatal("clé transférée vers une autre origine")
 	}
 }
+
+func TestHydranosRejectsDirectFallback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/categories":
+			w.Write([]byte(`[{"name":"Remix Ebooks","targets":["VPN1"]},{"name":"Direct","targets":["hoard"]}]`))
+		case "/api/engines":
+			w.Write([]byte(`[{"id":"VPN1","bind_interface":"hgvpn1","listening":true}]`))
+		default:
+			t.Errorf("unexpected call %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	q, err := NewHydranos(server.URL, "test", server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.VerifyTarget(t.Context(), "Remix Ebooks", "VPN1") != nil || q.VerifyTarget(t.Context(), "Direct", "VPN1") == nil || q.VerifyTarget(t.Context(), "Unknown", "VPN1") == nil {
+		t.Fatal("engine selection")
+	}
+}

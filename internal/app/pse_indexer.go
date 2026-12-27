@@ -27,6 +27,7 @@ func (a *App) buildPSEIndexer() {
 	// The scanner can start reading immediately, before the audit starts.
 	rt.associationPending.Store(true)
 	a.startSeerrCatalog()
+	a.background.Start(a.whisperLoop)
 	a.startPSETorrent()
 	a.startPSEXdcc()
 	a.startPSEPeers()
