@@ -78,6 +78,18 @@ func TestDelegatedSearchAuthenticatedBoundedAndReusable(t *testing.T) {
 	if w := send("POST", `{"media":{"type":"series"}}`, strings.Repeat("a", 64)); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
+	s.Search = func(context.Context, core.SearchRequest) ([]core.Release, error) {
+		return nil, core.ErrBudgetExhausted
+	}
+	if w := send("POST", input, strings.Repeat("a", 64)); w.Code != 429 || w.Header().Get("Retry-After") == "" {
+		t.Fatal("budget", w.Code, w.Header())
+	}
+	s.Search = func(context.Context, core.SearchRequest) ([]core.Release, error) {
+		return nil, core.ErrSourceUnavailable
+	}
+	if w := send("POST", input, strings.Repeat("a", 64)); w.Code != 502 {
+		t.Fatal("upstream", w.Code)
+	}
 	s.searchSlots <- struct{}{}
 	s.searchSlots <- struct{}{}
 	if w := send("POST", input, strings.Repeat("a", 64)); w.Code != 429 {

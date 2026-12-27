@@ -132,23 +132,9 @@ func (a *App) musicDebridResolver(kind string) *music.DebridResolver {
 	return &music.DebridResolver{
 		PlaybackOnly: kind == config.DebridAllDebrid,
 		Provider:     musicDebridName(kind),
-		Finder:       &music.IndexerFinder{Config: a.pseMusicIndexers, HTTP: egress.Client(egress.CapIndexers, 20*time.Second)},
+		Finder:       &music.IndexerFinder{Indexers: a.indexers},
 		Account:      &pseDebridAccount{service: a.debrid, kind: kind, cfg: func() config.Debrid { return a.cfg.Get().Debrid }},
 	}
-}
-
-func (a *App) pseMusicIndexers() music.IndexerConfig {
-	cfg := a.cfg.Get()
-	out := music.IndexerConfig{
-		ProwlarrURL: strings.TrimSpace(cfg.Prowlarr.URL),
-		ProwlarrKey: strings.TrimSpace(cfg.Prowlarr.APIKey),
-	}
-	for _, ix := range cfg.Indexers {
-		if ix.Enabled && ix.Protocol == "torrent" && strings.TrimSpace(ix.URL) != "" {
-			out.Torznab = append(out.Torznab, music.TorznabIndexer{Name: ix.Name, URL: ix.URL, APIKey: ix.APIKey})
-		}
-	}
-	return out
 }
 
 // pseDebridAccount relie le résolveur à un compte du service : celui dont
@@ -339,8 +325,8 @@ func (a *App) testPSEMusicDebrid(ctx context.Context, kind string) (string, erro
 	if kind == config.DebridAllDebrid {
 		return "Compte AllDebrid accessible. Les liens audio sont réservés à la lecture.", nil
 	}
-	if ix := a.pseMusicIndexers(); ix.ProwlarrURL == "" && len(ix.Torznab) == 0 {
-		return "", errors.New("musique : aucun indexeur torrent ni Prowlarr dans Ether (Sources › Indexeurs)")
+	if !a.indexers.HasMusicIndexer() {
+		return "", errors.New("musique : aucun indexeur Torznab actif. Ajoutez-en un ou synchronisez Prowlarr dans Sources › Indexeurs")
 	}
 	dz := music.NewDeezerSource(nil, nil)
 	albums, err := dz.ChartAlbums(ctx, 8)

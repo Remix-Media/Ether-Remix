@@ -160,6 +160,12 @@ func NewManager(db *sql.DB, cfgs []config.Indexer, opts Options) *Manager {
 	return m
 }
 
+// RSSOptions shares pacing, provider quotas and cooldowns without copying
+// indexer credentials or overriding a collection's configured proxy.
+func (m *Manager) RSSOptions() Options {
+	return Options{HostLimiter: m.hosts, ProwlarrURL: m.prowlarrURL()}
+}
+
 func (m *Manager) prowlarrURL() string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -177,6 +183,9 @@ func (m *Manager) Reload(cfgs []config.Indexer) {
 func (m *Manager) reloadLocked(cfgs []config.Indexer) {
 	if m.usageClosing {
 		return
+	}
+	if m.hosts != nil {
+		m.hosts.windows.configure(cfgs)
 	}
 	old := map[string]*Client{}
 	for _, cl := range m.clients {
@@ -516,6 +525,9 @@ func classifySearchOutcomes(ctx context.Context, outcomes []searchOutcome) ([]co
 }
 
 func skipIndexerForRequest(ctx context.Context, req core.SearchRequest, cfg config.Indexer, id string) bool {
+	if restrictedIndexSource(ctx, cfg) {
+		return true
+	}
 	return core.IndexerSkipped(ctx, id) || (core.TorrentOnlySearch(ctx) && !cfg.IsTorrent()) ||
 		(req.UsenetOnly && cfg.IsTorrent() && !cfg.IsAddon() && !cfg.IsStremio())
 }

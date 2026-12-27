@@ -36,7 +36,7 @@ func TestPassiveManualHealthCheck(t *testing.T) {
 	for _, value := range []string{"1", " true ", "YES", "oui", "ON"} {
 		restore := pseenv.Replace(map[string]string{"PSE_INDEXER_PASSIVE": value})
 		manual := core.WithReleaseHealthCheck(t.Context())
-		ok := pseenv.Passive() && !pseenv.PassiveWork(manual) && pseenv.PassiveWork(core.WithUnattendedSearch(manual))
+		ok := pseenv.Passive() && !pseenv.ProtectedWork(manual) && pseenv.ProtectedWork(core.WithUnattendedSearch(manual))
 		restore()
 		if !ok {
 			t.Errorf("unexpected health policy for %q", value)
@@ -60,5 +60,16 @@ func TestRemoteOnlyRefreshSkipsReplacedProvider(t *testing.T) {
 	out, err := h.svc.Refresh(t.Context(), p, true)
 	if err != nil || !out.DebridOnly || out.Provider != "torbox-1" {
 		t.Fatalf("provider=%s remoteOnly=%v err=%v", out.Provider, out.DebridOnly, err)
+	}
+}
+
+func TestStagedPreventsDebrid(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_INDEXER_STAGED": "on"})()
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
+	defer srv.Close()
+	p := newAllDebrid(testKey, fastOpts(srv.URL))
+	if _, err := p.loadList(core.WithUnattendedSearch(t.Context())); err == nil || calls.Load() != 0 {
+		t.Fatal("debrid during indexing")
 	}
 }

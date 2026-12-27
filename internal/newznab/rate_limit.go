@@ -82,11 +82,10 @@ type cooldownAccountKey struct{}
 
 func (c *Client) cooldownAccount() cooldownAccount {
 	cfg := c.Config()
-	id := cfg.ID
-	if id == "" {
-		id = indexerName(cfg)
+	if w := c.prowlarrWindow(cfg); w.key != "" {
+		return cooldownAccount{id: w.key, endpoint: "prowlarr"}
 	}
-	return cooldownAccount{id: id, endpoint: capsEndpointFor(cfg)}
+	return cooldownAccount{id: indexerIDFor(cfg), endpoint: capsEndpointFor(cfg)}
 }
 
 func (c *Client) withCooldownAccount(ctx context.Context) context.Context {
@@ -119,10 +118,26 @@ func (c *Client) rateLimitUntil(ctx context.Context) (time.Time, error) {
 	defer c.rate.mu.Unlock()
 	account := c.selectCooldownAccount()
 	now := c.now()
+	if account.endpoint == "prowlarr" {
+		shared := &c.hosts.windows
+		shared.mu.Lock()
+		c.rate.until = later(c.rate.until, shared.cooldowns[account.id])
+		shared.mu.Unlock()
+	}
 	// A peer may have recorded a pause since our last request.
 	if c.db != nil && !now.Before(c.rate.until) {
 		var at int64
-		err := c.db.QueryRowContext(ctx, `SELECT retry_at_ns FROM newznab_account_cooldowns WHERE indexer_id=? AND endpoint=?`, account.id, account.endpoint).Scan(&at)
+		// Respect an unexpired pause from before Prowlarr aliases shared
+		// a canonical account, without extending it on each restart.
+		tracked := account
+		q := `SELECT indexer_id, endpoint, retry_at_ns FROM newznab_account_cooldowns WHERE indexer_id=? AND endpoint=?`
+		args := []any{account.id, account.endpoint}
+		if account.endpoint == "prowlarr" {
+			cfg := c.Config()
+			q += ` OR (indexer_id=? AND endpoint=?) ORDER BY retry_at_ns DESC LIMIT 1`
+			args = append(args, indexerIDFor(cfg), capsEndpointFor(cfg))
+		}
+		err := c.db.QueryRowContext(ctx, q, args...).Scan(&tracked.id, &tracked.endpoint, &at)
 		if err != nil && err != sql.ErrNoRows {
 			return time.Time{}, err
 		}
@@ -131,7 +146,7 @@ func (c *Client) rateLimitUntil(ctx context.Context) (time.Time, error) {
 			if limit := now.Add(maxRateLimitPause); stored.After(limit) {
 				stored = limit
 				c.queueUsageJob(func(ctx context.Context) error {
-					_, err := c.db.ExecContext(ctx, `UPDATE newznab_account_cooldowns SET retry_at_ns=? WHERE indexer_id=? AND endpoint=? AND retry_at_ns=?`, limit.UnixNano(), account.id, account.endpoint, at)
+					_, err := c.db.ExecContext(ctx, `UPDATE newznab_account_cooldowns SET retry_at_ns=? WHERE indexer_id=? AND endpoint=? AND retry_at_ns=?`, limit.UnixNano(), tracked.id, tracked.endpoint, at)
 					return err
 				})
 			}
@@ -146,7 +161,7 @@ func (c *Client) recordRateLimit(ctx context.Context, retryAfter string, cause e
 	until := retryTime(retryAfter, now)
 	if _, ok := retryafter.Parse(retryAfter, now, maxRateLimitPause); !ok {
 		var ae *APIError
-		prowlarr := strings.HasPrefix(c.indexerID(), "prowlarr-") ||
+		prowlarr := c.requestCooldownAccount(ctx).endpoint == "prowlarr" ||
 			strings.Contains(c.Config().URL, "/api/v1/indexer/") ||
 			strings.HasPrefix(strings.ToLower(c.Name()), "prowlarr / ")
 		if errors.As(cause, &ae) && quotaDescription(ae.Description) {
@@ -181,6 +196,17 @@ func (c *Client) recordRateLimit(ctx context.Context, retryAfter string, cause e
 		}
 	}
 	c.rate.mu.Unlock()
+	// Stop peers in this process immediately, even while a persistent
+	// cooldown write is pending or unavailable.
+	if changed && account.endpoint == "prowlarr" {
+		shared := &c.hosts.windows
+		shared.mu.Lock()
+		if shared.cooldowns == nil {
+			shared.cooldowns = map[string]time.Time{}
+		}
+		shared.cooldowns[account.id] = later(shared.cooldowns[account.id], until)
+		shared.mu.Unlock()
+	}
 	if changed && c.db != nil {
 		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()

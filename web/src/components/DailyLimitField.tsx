@@ -32,6 +32,7 @@ export function prowlarrLimitMatches(
   prowlarrImport: ProwlarrImportProvenance,
 ): boolean {
   return (
+    !prowlarrImport.dailyLimitOverride &&
     dailyLimit === (prowlarrImport.dailyLimit ?? 0) &&
     Boolean(unlimitedDailyLimit) === Boolean(prowlarrImport.unlimitedDailyLimit)
   );

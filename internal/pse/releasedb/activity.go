@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -57,7 +58,7 @@ func (s *Service) Activity() Activity {
 		a.State = "disabled"
 	case s.d.Active != nil && s.d.Active():
 		a.State = "paused"
-	case len(s.sources()) == 0:
+	case !pseenv.Staged() && len(s.sources()) == 0:
 		a.State = "no_sources"
 	}
 	s.activity.mu.Lock()
@@ -174,7 +175,7 @@ func (s *Service) SourceOverview(ctx context.Context) (SourceOverview, error) {
 		order = append(order, id)
 		return v
 	}
-	for _, ix := range s.d.Config().Indexers {
+	for _, ix := range s.d.Config().EffectiveIndexers() {
 		v := get(ix.ID)
 		v.Name = ix.Name
 		v.Enabled = ix.Enabled

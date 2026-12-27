@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -24,6 +25,7 @@ import (
 
 // TorrentHit est un résultat d'indexeur.
 type TorrentHit struct {
+	release  *core.Release // origine vérifiée pour un éventuel téléchargement Torznab
 	Source   string
 	Title    string
 	InfoHash string // hex minuscule ; vide si l'indexeur ne le donne pas
@@ -138,7 +140,7 @@ func (r *DebridResolver) tries() int {
 
 // Resolve trouve le flux d'un titre.
 func (r *DebridResolver) Resolve(ctx context.Context, t Track) (Stream, error) {
-	if r.PlaybackOnly && !core.IsPlaybackDelivery(ctx) {
+	if pseenv.ProtectedWork(ctx) || (r.PlaybackOnly && !core.IsPlaybackDelivery(ctx)) {
 		return Stream{}, core.ErrForegroundOnly
 	}
 	if r.Finder == nil || r.Account == nil {

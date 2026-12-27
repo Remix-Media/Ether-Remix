@@ -250,6 +250,7 @@ func applyProwlarrSync(c *config.Config, cfg config.Prowlarr, found []config.Ind
 	for _, x := range found {
 		kept[x.ID] = true
 		imported := config.IndexerImport{DailyLimit: x.DailyLimit, UnlimitedDailyLimit: x.UnlimitedDailyLimit, DailyGrabs: x.DailyGrabs, Priority: x.Priority, Enabled: x.Enabled, ConnectionKey: linkKey}
+		imported.QueryLimit, imported.GrabLimit, imported.WindowHours = x.ProwlarrWindow()
 		imported.CategoriesKnown = true
 		imported.MovieCategories = slices.Clone(x.MovieCategories)
 		imported.TVCategories = slices.Clone(x.TVCategories)
@@ -294,11 +295,17 @@ func applyProwlarrSync(c *config.Config, cfg config.Prowlarr, found []config.Ind
 // rules match by indexer ID and survive sync automatically.
 func mergeProwlarrIndexer(old, fresh config.Indexer) config.Indexer {
 	prev := old.ProwlarrImport
-	if prev == nil || old.DailyLimit != prev.DailyLimit || old.UnlimitedDailyLimit != prev.UnlimitedDailyLimit {
+	if prev == nil || prev.DailyLimitOverride || old.DailyLimit != prev.DailyLimit || old.UnlimitedDailyLimit != prev.UnlimitedDailyLimit {
+		if fresh.ProwlarrImport != nil {
+			fresh.ProwlarrImport.DailyLimitOverride = old.DailyLimit > 0 && old.DailyLimit == fresh.DailyLimit && old.UnlimitedDailyLimit == fresh.UnlimitedDailyLimit
+		}
 		fresh.DailyLimit = old.DailyLimit
 		fresh.UnlimitedDailyLimit = old.UnlimitedDailyLimit
 	}
-	if prev == nil || old.DailyGrabs != prev.DailyGrabs {
+	if prev == nil || prev.DailyGrabsOverride || old.DailyGrabs != prev.DailyGrabs {
+		if fresh.ProwlarrImport != nil {
+			fresh.ProwlarrImport.DailyGrabsOverride = old.DailyGrabs > 0 && old.DailyGrabs == fresh.DailyGrabs
+		}
 		fresh.DailyGrabs = old.DailyGrabs
 	}
 	if prev == nil || old.Priority != prev.Priority {

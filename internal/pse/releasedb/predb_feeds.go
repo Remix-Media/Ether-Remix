@@ -81,7 +81,7 @@ func LoadPreDBSettingsWith(get func(string) string) PreDBSettings {
 	}
 	for _, l := range strings.Split(strings.ToLower(get("PSE_PREDB_LANGS")), ",") {
 		switch l = strings.TrimSpace(l); l {
-		case "fr", "multi", "vostfr":
+		case "fr", "multi", "vostfr", "vo":
 			s.Langs = append(s.Langs, l)
 		}
 	}

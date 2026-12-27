@@ -68,7 +68,7 @@ Créez une bibliothèque de documentaires, regroupez vos concerts ou réservez l
 
 1. Reprenez le [fichier Compose du guide](docs/pse/GUIDE.fr.md#installation) dans Dockge-Enhanced. Utilisez l’image `ghcr.io/remix-media/ether-remix:latest` et conservez les volumes `/config` et `/cache`.
 2. Ouvrez `http://<adresse-du-serveur>:32400/ether/` et suivez l’assistant. Si Plex occupe déjà le port 32400, choisissez un port libre avec `ETHER_PORT` dans le modèle en mode hôte et adaptez l’adresse.
-3. Dans **Remix → Accueil**, l’[assistant de configuration en bêta](docs/pse/SETUP.fr.md) adapte les étapes à vos contenus et aux services que vous avez déjà. Utilisez le mode guidé pour commencer ou le mode expert pour parcourir tous les outils. Les réglages s’ouvrent dans un autre onglet.
+3. Dans **Remix → Accueil**, l’[assistant de configuration en bêta](docs/pse/SETUP.fr.md) adapte les étapes à vos contenus et aux services que vous avez déjà. Utilisez le mode guidé pour commencer ou le mode expert pour parcourir tous les outils. Pour les vidéos, vérifiez la couverture des Alkodiques puis choisissez les imports seuls ou la recherche des versions manquantes avec des quotas par source. Les réglages s’ouvrent dans un autre onglet.
 4. Réglez les langues, la qualité et l’ordre des sources dans **Lecture**. Activez l’accès à votre lecteur dans **Applications**, puis lancez un premier titre.
 
 Pour un accès depuis Internet, configurez HTTPS. Le [guide d’installation](docs/pse/GUIDE.fr.md) détaille les réglages réseau et les options de transcodage.

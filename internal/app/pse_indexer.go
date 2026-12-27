@@ -6,6 +6,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
+	"github.com/braedonsaunders/ether/internal/reqmemo"
 )
 
 // buildPSEIndexer charge les réglages PSE enregistrés depuis la console puis
@@ -52,6 +53,27 @@ func (a *App) buildPSEIndexer() {
 func (a *App) newPSEIndexer() *releasedb.Service {
 	return releasedb.New(releasedb.Deps{
 		DB: a.db,
+		RSSSourceIDs: func(ctx context.Context) ([]string, error) {
+			if a.collections == nil {
+				return nil, nil
+			}
+			return a.collections.RSSSourceIDs(ctx)
+		},
+		Feed: func(ctx context.Context, req core.SearchRequest) []core.Release {
+			var out []core.Release
+			if a.collections != nil && !pseRuntimeOf(a).associationPending.Load() {
+				key := core.MovieKey(req.IDs.TMDB)
+				if req.Type == core.TypeEpisode {
+					key = core.EpisodeKey(req.IDs.TMDB, req.Season, req.Episode)
+				}
+				// Share the enabled collection list across references for this title.
+				out = a.releaseLibrary().RSSCandidates(reqmemo.With(ctx), key)
+			}
+			if a.availability != nil {
+				out = append(out, a.availability.RetainedRSS(ctx, req)...)
+			}
+			return out
+		},
 		ReferenceReady: func(ctx context.Context, key core.RatingKey) bool {
 			return len(a.releaseLibrary().Candidates(ctx, key)) > 0
 		},

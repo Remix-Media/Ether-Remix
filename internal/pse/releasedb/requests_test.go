@@ -17,7 +17,7 @@ func TestRequestIndex(t *testing.T) {
 	}
 	defer db.Close()
 	cfg := config.Config{Indexers: []config.Indexer{{ID: "idx", Enabled: true}, {ID: "disabled"}, {ID: "seerrcatalog", Enabled: true}}}
-	svc := New(Deps{DB: db, Config: func() config.Config { return cfg }})
+	svc := New(Deps{DB: db, Settings: Settings{PreDB: PreDBSettings{Enabled: true, Public: true}}, Config: func() config.Config { return cfg }})
 	s := svc.Store()
 	a, b, c := core.MovieKey(1), core.ShowKey(2), core.MovieKey(3)
 	if err = s.Save(ctx, []Release{
@@ -26,6 +26,7 @@ func TestRequestIndex(t *testing.T) {
 		{ID: "series", TitleKey: b, Season: 2, Episode: 3, Height: 2160, SourceID: "idx"},
 		{ID: "disabled", TitleKey: c, SourceID: "disabled"},
 		{ID: "old", TitleKey: c, SourceID: "seerrcatalog"},
+		{ID: "pre", TitleKey: c, SourceID: PreDBSourceID, DebridCached: []string{"direct"}},
 	}, time.Now()); err != nil {
 		t.Fatal(err)
 	}

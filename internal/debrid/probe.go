@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 const maxPayloadMetaCache = 4096
@@ -169,6 +170,9 @@ func (s *Service) ProbePayload(ctx context.Context, rel core.Release) ([]byte, b
 	bgCtx := ctx
 	if !core.IsBackgroundCheck(bgCtx) {
 		bgCtx = core.WithBackgroundBudget(bgCtx, func(context.Context, string, string, int64) error { return nil })
+	}
+	if pseenv.ProtectedWork(bgCtx) {
+		return nil, false
 	}
 	if rel.Protocol == core.ProtocolHTTP {
 		if rel.StreamURL == "" || rel.OpensOnDemand() {

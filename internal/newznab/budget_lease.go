@@ -23,7 +23,7 @@ func reapBudgetLeases(ctx context.Context, db *sql.DB, now time.Time) error {
 	return err
 }
 
-func (c *Client) reserveDBBudget(ctx context.Context, ep quotaEndpoint, day, kind string, feed bool, timeout time.Duration, check func(budgetSnapshot) error) (func(bool) (bool, error), error) {
+func (c *Client) reserveDBBudget(ctx context.Context, ep quotaEndpoint, day, kind string, feed bool, timeout time.Duration, check func(budgetSnapshot) error, window prowlarrWindow, background bool) (func(bool) (bool, error), error) {
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -62,6 +62,15 @@ func (c *Client) reserveDBBudget(ctx context.Context, ep quotaEndpoint, day, kin
 		return nil, err
 	}
 	pending := timeout > 0
+	lease := ""
+	if pending || window.key != "" {
+		lease = rand.Text()
+	}
+	if window.key != "" {
+		if err := window.charge(ctx, tx, now, windowEvent{lease, kind, now.UnixNano(), background, 1}); err != nil {
+			return nil, err
+		}
+	}
 	// Save the charge before HTTP can start, along with its provisional
 	// offset. A failed counter update rolls back the whole admission.
 	if err := writeBudgetCharge(ctx, tx, ep.id, day, kind, feed, 1, store.BoolInt(pending)); err != nil {
@@ -70,7 +79,6 @@ func (c *Client) reserveDBBudget(ctx context.Context, ep quotaEndpoint, day, kin
 	if !pending {
 		return func(sent bool) (bool, error) { return sent, nil }, tx.Commit()
 	}
-	lease := rand.Text()
 	expires := now.Add(max(timeout, defaultBudgetLeaseTimeout) + budgetLeaseGrace)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO newznab_budget_leases(id, indexer_id, day, kind, feed, expires_at)
 		VALUES (?, ?, ?, ?, ?, ?)`, lease, ep.id, day, kind, store.BoolInt(feed), expires.UnixNano()); err != nil {
@@ -83,7 +91,7 @@ func (c *Client) reserveDBBudget(ctx context.Context, ep quotaEndpoint, day, kin
 		settle := func(parent context.Context, timeout time.Duration) (bool, error) {
 			wctx, cancel := context.WithTimeout(parent, timeout)
 			defer cancel()
-			return c.settleBudgetLease(wctx, lease, ep.id, day, kind, feed, sent)
+			return c.settleBudgetLease(wctx, lease, ep.id, day, kind, feed, sent, window.key != "")
 		}
 		if !playbackAccounting(ctx) || store.DialectOf(c.db) != store.SQLite {
 			return settle(context.WithoutCancel(ctx), 2*time.Second)
@@ -98,7 +106,7 @@ func (c *Client) reserveDBBudget(ctx context.Context, ep quotaEndpoint, day, kin
 	}, nil
 }
 
-func (c *Client) settleBudgetLease(ctx context.Context, lease, id, day, kind string, feed, sent bool) (bool, error) {
+func (c *Client) settleBudgetLease(ctx context.Context, lease, id, day, kind string, feed, sent, rolling bool) (bool, error) {
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -115,6 +123,11 @@ func (c *Client) settleBudgetLease(ctx context.Context, lease, id, day, kind str
 	}
 	if err != nil {
 		return false, err
+	}
+	if rolling && !sent {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM newznab_prowlarr_events WHERE token=?", lease); err != nil {
+			return false, err
+		}
 	}
 	// A sent request keeps the charge. An unsent request returns it along
 	// with its provisional offset.

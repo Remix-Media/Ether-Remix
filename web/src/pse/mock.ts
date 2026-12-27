@@ -193,6 +193,17 @@ const demoFeatures = [
         "toggle",
         { value: "off", default: "off" },
       ),
+      demoField("PSE_INDEXER_STAGED", "Recherche par étapes", "Staged search", "toggle", {
+        value: "off",
+        default: "off",
+      }),
+      demoField(
+        "PSE_INDEXER_PASSIVE",
+        "Indexation passive sans débrideur",
+        "Passive indexing without debrid",
+        "toggle",
+        { value: "off", default: "off" },
+      ),
       demoField("PSE_INDEXER_SOURCES", "Sources importées", "Imported sources", "multi", {
         options: [],
       }),

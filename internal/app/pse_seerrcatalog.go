@@ -9,6 +9,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
 	"github.com/braedonsaunders/ether/internal/notify"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/pse/requests"
 	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
 	"github.com/braedonsaunders/ether/internal/pse/themes"
@@ -20,6 +21,15 @@ func (a *App) seerrRequestIndex(ctx context.Context, keys []core.RatingKey) (req
 		return nil, errors.New("release association audit pending")
 	}
 	return a.newPSEIndexer().RequestIndex(ctx, keys)
+}
+
+// Both the SeerrCatalog HTTP integration and native requests delegate
+// discovery here. Only native requests carry the unattended flag.
+func (a *App) searchSeerrCatalog(ctx context.Context, req core.SearchRequest) ([]core.Release, error) {
+	if pseenv.Staged() {
+		return a.newPSEIndexer().SearchRequest(ctx, req)
+	}
+	return a.indexers.Search(ctx, req)
 }
 
 func (a *App) startSeerrCatalog() {
@@ -34,11 +44,12 @@ func (a *App) startSeerrCatalog() {
 			key = core.EpisodeKey(req.IDs.TMDB, req.Season, req.Episode)
 		}
 		var out []core.Release
+		indexers := a.cfg.Read().EffectiveIndexers()
 		for _, rel := range a.releaseLibrary().Candidates(ctx, key) {
 			if rel.Protocol != core.ProtocolTorrent || rel.InfoHash == "" || rel.TitleIDsEchoed || strictReferenceAdmission(req, rel) != "" {
 				continue
 			}
-			for _, ix := range a.cfg.Read().Indexers {
+			for _, ix := range indexers {
 				if ix.Enabled && ix.ID == rel.IndexerID {
 					out = append(out, rel)
 					break
@@ -77,7 +88,7 @@ func (a *App) startSeerrCatalog() {
 			}
 			return s.Lookup(ctx, req)
 		})
-		s.Search = a.indexers.Search
+		s.Search = a.searchSeerrCatalog
 	}
 	s.Start()
 	a.closers = append(a.closers, s.Close)

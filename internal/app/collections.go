@@ -60,6 +60,7 @@ func (a *App) collectionOptions(cfg config.Config) []collections.Option {
 	a.cfg.Subscribe(func(c config.Config) { chat.UpdateConfig(c.LLM) })
 	return append([]collections.Option{
 		collections.WithTMDB(a.tmdb),
+		collections.WithRSSIndexers(a.indexers),
 		collections.WithRSSRetain(a.retainRSSReleases),
 		collections.WithRSSPublish(a.publishRSSLibraries),
 		collections.WithArtwork(renderer, a.images),

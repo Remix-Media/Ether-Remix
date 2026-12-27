@@ -183,3 +183,15 @@ it("annonce la bêta après la lecture de la note audio et conserve le repère",
   render(<RemixUpdates version={version} />);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+it("shows the indexing and quota changes after the requester update", async () => {
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.268.1", ids: ["2026-12-26-requester-libraries"] }),
+  );
+  render(<RemixUpdates version={version} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("Prowlarr");
+  expect(dialog).toHaveTextContent("Alkodiques");
+  expect(dialog).not.toHaveTextContent(/A library for each|Une bibliothèque par demandeur/);
+});

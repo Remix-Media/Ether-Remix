@@ -19,6 +19,15 @@ type UsageWindow = {
 };
 type UsageDay = { day: string; hits: number; grabs: number };
 export type IndexerUsage = {
+  prowlarrWindow?: {
+    windowHours: number;
+    queryLimit: number;
+    grabLimit: number;
+    queries: number;
+    grabs: number;
+    backgroundLimit: number;
+    backgroundQueries: number;
+  };
   health?: "ok" | "disabled" | "missing_definition" | "paused" | "rate_limited";
   id: string;
   name: string;

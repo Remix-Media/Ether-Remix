@@ -555,6 +555,11 @@ func validate(fd Field, v string, sources []Option) (string, error) {
 		return "", errors.New("valeur non proposée")
 	case KindMulti:
 		items := splitList(v)
+		// An empty setting means both types to the existing indexer. A
+		// deselection must never widen the scope of automatic searches.
+		if fd.Key == "PSE_INDEXER_TYPES" && len(items) == 0 {
+			return "", errors.New("sélectionnez au moins un type ou désactivez la recherche automatique")
+		}
 		opts := fd.Options
 		if fd.Key == "PSE_INDEXER_SOURCES" {
 			for _, s := range items {
