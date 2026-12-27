@@ -2462,6 +2462,9 @@ func (s *Service) followLibnupClaim(ctx context.Context, key string, q queuedDow
 	data, err := s.acquireLibnup(context.WithValue(ctx, libnupFollowOnly{}, true), rel, nil)
 	if err == nil || errors.Is(err, core.ErrReleaseRejected) && !errors.Is(err, core.ErrSubmissionUncertain) {
 		s.forgetQueuedKey(key, q)
+	} else if q.uncertain && errors.Is(err, core.ErrDownloadQueued) && !errors.Is(err, core.ErrSubmissionUncertain) {
+		q.uncertain = false
+		s.updateQueued(key, q)
 	}
 	return data, err
 }

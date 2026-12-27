@@ -707,3 +707,61 @@ func TestLibnupOppositeAccountOrders(t *testing.T) {
 		t.Fatalf("adds=%d err=%v", adds.Load(), err)
 	}
 }
+
+// A fresh reader on the same database sees the exact state a restart
+// would observe during /user. Only actual submissions need reconciliation.
+func TestLibnupBookPreflightHasNoDurableClaim(t *testing.T) {
+	for _, protocol := range []string{"nzb", "torrent"} {
+		t.Run(protocol, func(t *testing.T) {
+			db, err := store.Open(t.Context(), t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			var reads, adds, prepared atomic.Int32
+			readCount := func() int {
+				var n int
+				if err := db.QueryRow("SELECT COUNT(*) FROM libnup_submissions").Scan(&n); err != nil {
+					t.Error(err)
+				}
+				return n
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/user":
+					if readCount() != 0 || prepared.Load() != 0 {
+						t.Error("unsent transfer fenced before capacity check")
+					}
+					if reads.Add(1) == 1 {
+						http.Error(w, "unavailable", http.StatusBadGateway)
+						return
+					}
+					fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+				case "/add":
+					if readCount() != 1 || prepared.Load() != 1 {
+						t.Error("missing reservation at submission")
+					}
+					adds.Add(1)
+					fmt.Fprint(w, `{"job":{"id":"accepted","status":"queued"}}`)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+			}))
+			defer server.Close()
+			opts := Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: server.URL}}
+			cfg := config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}
+			submit := func() (BookJob, error) {
+				return NewService(cfg, opts).SubmitBook(t.Context(), protocol, 12, []byte("d4:infod6:lengthi12e4:name8:test.mkvee"), func(_ *sql.Tx, _ BookJob) error { prepared.Add(1); return nil })
+			}
+			if _, err := submit(); !errors.Is(err, core.ErrNotSubmitted) || readCount() != 0 || prepared.Load() != 0 {
+				t.Fatal("failed preflight kept a reservation", err)
+			}
+			if job, err := submit(); err != nil || job.ID != "accepted" {
+				t.Fatal("retry after preflight", err)
+			}
+			if job, err := submit(); err != nil || job.ID != "accepted" || reads.Load() != 2 || adds.Load() != 1 {
+				t.Fatalf("reuse: %v checks=%d adds=%d", err, reads.Load(), adds.Load())
+			}
+		})
+	}
+}

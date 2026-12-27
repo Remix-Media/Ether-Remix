@@ -42,16 +42,48 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 			continue
 		}
 		b := BookJob{Protocol: protocol, InfoHash: hash, SourceKey: source}
-		// Deletion and short-lived reservation must not race. Never hold the
-		// maintenance lock during a book transfer or a provider request.
-		if !s.libnupMaintenance.TryLock() {
-			return empty, core.ErrDownloadRefused
+		// A storage check is read-only. Do not persist a pending request
+		// or a provider reservation while it can still be interrupted.
+		// Check for a reusable job first and repeat the lookup under the
+		// same source lock after /user, in case another caller won the race.
+		needStorage := errors.New("book storage check required")
+		reserve := func(storageErr error) (*entry, string, error) {
+			if !s.libnupMaintenance.TryLock() {
+				return nil, "", core.ErrDownloadRefused
+			}
+			defer s.libnupMaintenance.Unlock()
+			return s.reserveLibnup(ctx, entries, candidate, "", source, "", func(tx *sql.Tx, account string, existing bool) error {
+				b.Account = account
+				if !existing && storageErr != nil {
+					return storageErr
+				}
+				return prepare(tx, b)
+			})
 		}
-		e, id, err := s.reserveLibnup(ctx, entries, candidate, "", source, "", func(tx *sql.Tx, account string) error {
-			b.Account = account
-			return prepare(tx, b)
-		})
-		s.libnupMaintenance.Unlock()
+		e, id, err := reserve(needStorage)
+		if err == needStorage {
+			provider := candidate.p.(*libnup)
+			u, checkErr := provider.user(egress.WithSourceProxy(ctx, provider.cfg.Proxy))
+			spaceErr := checkErr
+			if checkErr == nil {
+				spaceErr = checkStorage(u.Storage.Total, u.Storage.Used, size, int64(provider.cfg.Libnup.FreeSpaceGB)*1000000000)
+			} else if !errors.Is(checkErr, ErrStorageFull) {
+				s.observe(candidate, checkErr)
+				return empty, errors.Join(core.ErrNotSubmitted, checkErr)
+			}
+			// A 507 can race an accepted playback submission just like a
+			// successful /user reply. Reconcile locally before applying its
+			// account pause. No further Libnup call is made on this failure.
+			e, id, err = reserve(spaceErr)
+			if checkErr != nil {
+				s.observe(candidate, checkErr)
+			}
+			if errors.Is(err, ErrStorageFull) {
+				// The caller needs the validated hash and source to claim
+				// the Hydranos fallback without an empty Libnup reservation.
+				return b, errors.Join(core.ErrNotSubmitted, err)
+			}
+		}
 		if err != nil {
 			if errors.Is(err, core.ErrSubmissionUncertain) {
 				return empty, err
@@ -67,22 +99,18 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 		}
 		p := e.p.(*libnup)
 		ctx = egress.WithSourceProxy(ctx, p.cfg.Proxy)
-		u, err := p.user(ctx)
-		if err != nil {
-			s.observe(e, err)
-			return release(err)
-		}
-		if err = checkStorage(u.Storage.Total, u.Storage.Used, size, int64(p.cfg.Libnup.FreeSpaceGB)*1000000000); err != nil {
-			return release(err)
-		}
 		job, err := p.add(ctx, protocol, data, "")
 		if err != nil {
-			s.observe(e, err)
+			// A bare ErrTooLarge is a local payload check, before the POST.
+			if err != ErrTooLarge {
+				s.observe(e, err)
+			}
 			if libnupRefused(err) {
 				return release(err)
 			}
 			return empty, errors.Join(core.ErrSubmissionUncertain, err)
 		}
+		s.observe(e, nil)
 		b.ID = job.ID
 		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
@@ -118,13 +146,17 @@ func (s *Service) RecoverBook(ctx context.Context, b BookJob) (BookJob, error) {
 	if b.ID != "" {
 		return b, nil
 	}
-	if b.Protocol == "torrent" && b.InfoHash != "" {
+	if b.Protocol == "torrent" && normalizeBareHash(b.InfoHash) != "" {
 		for _, e := range s.libnupEntries(b.Protocol) {
 			p := e.p.(*libnup)
 			if libnupAccount(p) != b.Account {
 				continue
 			}
+			if err := e.blocked(s.now()); err != nil {
+				return b, err
+			}
 			id, err := p.Find(egress.WithSourceProxy(ctx, p.cfg.Proxy), b.InfoHash)
+			s.observe(e, err)
 			if err != nil {
 				return b, err
 			}
@@ -160,8 +192,18 @@ func (s *Service) OpenBook(ctx context.Context, b BookJob, audio bool) (io.ReadC
 			}
 			b.ID = current
 		}
-		j, err := s.followLibnup(ctx, p, b.ID)
+		if b.ID == "" {
+			return nil, "", 0, core.ErrSubmissionUncertain
+		}
+		if err := e.blocked(s.now()); err != nil {
+			return nil, "", 0, err
+		}
+		j, err := p.job(ctx, b.ID)
+		s.observe(e, err)
 		if err != nil {
+			return nil, "", 0, errors.Join(core.ErrSubmissionUncertain, err)
+		}
+		if err := s.advanceLibnupID(ctx, p, b.ID, j.ID); err != nil {
 			return nil, "", 0, err
 		}
 		if j.Status == "failed" {
@@ -182,7 +224,11 @@ func (s *Service) OpenBook(ctx context.Context, b BookJob, audio bool) (io.ReadC
 		if file.ID == "" || file.Size <= 0 {
 			return nil, "", 0, core.ErrWrongContent
 		}
+		if err := e.blocked(s.now()); err != nil {
+			return nil, "", 0, err
+		}
 		link, err := p.Link(ctx, Handle{FileID: file.ID})
+		s.observe(e, err)
 		if err != nil {
 			return nil, "", 0, err
 		}

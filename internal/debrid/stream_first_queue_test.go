@@ -98,10 +98,20 @@ func TestStreamFirstTitleFencesLibnup(t *testing.T) {
 					if _, err := enqueue(first); !errors.Is(err, core.ErrSubmissionUncertain) || !errors.Is(err, ErrStorageFull) || adds.Load() != 1 {
 						t.Fatalf("status failure after restart: %v, adds %d", err, adds.Load())
 					}
+					if _, err := enqueue(second); !errors.Is(err, core.ErrSubmissionUncertain) {
+						t.Fatalf("other edition before confirmation: %v", err)
+					}
 					storageError.Store(false)
+					// Confirming the original job also settles the title for other editions.
+					for _, rel := range []core.Release{first, second} {
+						_, err := enqueue(rel)
+						if !errors.Is(err, core.ErrDownloadQueued) || errors.Is(err, core.ErrSubmissionUncertain) || adds.Load() != 1 || reads.Load() != 3 {
+							t.Fatalf("confirmed queue for %s: %v, adds %d, reads %d", rel.ID, err, adds.Load(), reads.Load())
+						}
+					}
 					ready.Store(true)
 					payload, err := enqueue(first)
-					if err != nil || len(payload) == 0 || adds.Load() != 1 || reads.Load() != 3 {
+					if err != nil || len(payload) == 0 || adds.Load() != 1 || reads.Load() != 4 {
 						t.Fatalf("read-only resume: %v, adds %d, reads %d", err, adds.Load(), reads.Load())
 					}
 					if _, _, ok := restarted.queuedFor(first); ok {

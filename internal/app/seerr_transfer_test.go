@@ -24,6 +24,10 @@ import (
 // Exercise the actual dispatch, edition selection, confirmation and import.
 // The network peers, synthetic M4B probe and external library publication are stubbed.
 func TestSeerrBookLostHydranosReply(t *testing.T) {
+	t.Run("full at storage check", func(t *testing.T) { checkBookFallback(t, false) })
+	t.Run("full at submission", func(t *testing.T) { checkBookFallback(t, true) })
+}
+func checkBookFallback(t *testing.T, fullAtAdd bool) {
 	a, s := audioFixture(t)
 	ctx := t.Context()
 	root, mount := t.TempDir(), t.TempDir()
@@ -55,12 +59,20 @@ func TestSeerrBookLostHydranosReply(t *testing.T) {
 					t.Error("repeated preflight")
 				}
 			}
+			if fullAtAdd {
+				fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+				return
+			}
 			fmt.Fprintf(w, `{"storage":{"total":100,"used":%d}}`, 100-capacity.Load())
 		case "/check":
 			checks.Add(1)
 			fmt.Fprint(w, `{"results":[]}`)
 		case "/add":
-			adds.Add(1)
+			if adds.Add(1) == 1 && fullAtAdd {
+				w.WriteHeader(http.StatusInsufficientStorage)
+				fmt.Fprint(w, `{"error":{"code":"STORAGE_FULL"}}`)
+				return
+			}
 			fmt.Fprint(w, `{"job":{"id":"duplicate","status":"queued"}}`)
 		case "/api/status":
 			fmt.Fprint(w, `{"version":"4.10.0"}`)
@@ -137,6 +149,12 @@ func TestSeerrBookLostHydranosReply(t *testing.T) {
 			t.Error(err)
 			return
 		}
+		// During /user a restart must leave exactly the initial review
+		// request. No POST was possible yet, even if the process stops here.
+		var claims int
+		if err := worker.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM libnup_submissions").Scan(&claims); err != nil || claims != 0 || row.State != "review" || row.Receipt != "" {
+			t.Errorf("premature reservation: %v claims=%d state=%s", err, claims, row.State)
+		}
 		worker.receiveOneSeerrFile(ctx, c, s, row)
 	}
 	adminTestAudio(t, worker, s, confirm, http.StatusConflict)
@@ -148,11 +166,19 @@ func TestSeerrBookLostHydranosReply(t *testing.T) {
 	if checks.Load() != 0 {
 		t.Error("recovery ran before preflight completed")
 	}
+	var wantAdds int32
+	if fullAtAdd {
+		wantAdds = 1
+	}
+	var claims int
+	if err := worker.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM libnup_submissions").Scan(&claims); err != nil || claims != 0 || adds.Load() != wantAdds {
+		t.Fatalf("fallback left a Libnup reservation: %v claims=%d adds=%d", err, claims, adds.Load())
+	}
 	capacity.Store(100)
 	_, other := request("alias")
 	rr := httptest.NewRecorder()
 	worker.seerrAudioAdmin(rr, httptest.NewRequest("POST", "/requests/audio", strings.NewReader(other)), s)
-	if rr.Code != 409 || adds.Load() != 0 || uploads.Load() != 1 {
+	if rr.Code != 409 || adds.Load() != wantAdds || uploads.Load() != 1 {
 		t.Errorf("duplicate submission: HTTP %d Libnup=%d Hydranos=%d", rr.Code, adds.Load(), uploads.Load())
 	}
 	before := queries.Load()

@@ -31,6 +31,7 @@ func TestBookSubmissionStorageFallback(t *testing.T) {
 		{"ebook", "torrent", 100, 5, 200, "", false, true, true},
 		{"narrated", "nzb", 100, 5, 200, "", false, true, true},
 		{"no space", "torrent", 100, 95, 200, "", true, false, false},
+		{"storage refusal", "torrent", 0, 0, 507, "STORAGE_FULL", true, false, false},
 		{"unknown", "torrent", 0, 0, 200, "", false, false, false},
 		{"quota", "torrent", 100, 5, 507, "QUOTA_EXCEEDED", false, true, false},
 		{"changed", "torrent", 100, 5, 507, "STORAGE_FULL", true, true, false},
@@ -42,6 +43,11 @@ func TestBookSubmissionStorageFallback(t *testing.T) {
 				switch r.URL.Path {
 				case "/user":
 					reads.Add(1)
+					if tc.name == "storage refusal" {
+						w.WriteHeader(tc.code)
+						fmt.Fprintf(w, `{"error":{"code":"%s"}}`, tc.msg)
+						return
+					}
 					fmt.Fprintf(w, `{"storage":{"total":%d,"used":%d}}`, tc.total, tc.used)
 				case "/add":
 					adds.Add(1)
@@ -74,11 +80,114 @@ func TestBookSubmissionStorageFallback(t *testing.T) {
 			if _, err := s.SubmitBook(core.WithUnattendedSearch(t.Context()), tc.protocol, 10, data, prepare); err == nil || reads.Load() != 0 {
 				t.Fatal("background submission")
 			}
+			e := s.active()[0]
+			if tc.success {
+				s.observe(e, ErrTransport)
+				s.observe(e, ErrTransport)
+			}
 			job, err := s.SubmitBook(t.Context(), tc.protocol, 10, data, prepare)
+			if tc.full && !tc.add && (job.SourceKey == "" || job.InfoHash == "") {
+				t.Fatal("missing source for fallback after storage check")
+			}
 			if errors.Is(err, ErrStorageFull) != tc.full || (adds.Load() == 1) != tc.add || (err == nil && job.ID == "saved") != tc.success || reads.Load() != 1 {
 				t.Fatalf("reads=%d adds=%d err=%v", reads.Load(), adds.Load(), err)
 			}
+			if tc.success {
+				s.observe(e, ErrTransport)
+				if err := e.blocked(s.now()); err != nil {
+					t.Fatal("failures separated by a successful add paused the account", err)
+				}
+			}
 		})
+	}
+}
+
+func TestBookProviderPauses(t *testing.T) {
+	for _, tc := range []struct {
+		name, failure string
+		wantCalls     int32
+	}{
+		{"recovery", "/check", 1},
+		{"job", "/jobs/123", 1},
+		{"link", "/dl/f", 2},
+		{"pause during job", "", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			var pause func()
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				switch r.URL.Path {
+				case tc.failure:
+					w.WriteHeader(http.StatusUnauthorized)
+				case "/jobs/123":
+					if tc.failure == "" {
+						pause()
+					}
+					fmt.Fprint(w, `{"job":{"id":"123","status":"completed","files":[{"id":"f","name":"title.m4b","size":4}]}}`)
+				default:
+					t.Errorf("unexpected call %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			opts := Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: "http://" + srv.Listener.Addr().String()}}
+			s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, opts)
+			e := s.active()[0]
+			pause = func() { s.observe(e, ErrAuth) }
+			srv.Start()
+			b := BookJob{Account: libnupAccount(e.p.(*libnup)), SourceKey: "book", Protocol: "torrent", InfoHash: strings.Repeat("a", 40)}
+			if _, err := s.db.ExecContext(t.Context(), `INSERT INTO libnup_submissions(account,source_key) VALUES(?,?)`, b.Account, b.SourceKey); err != nil {
+				t.Fatal(err)
+			}
+			if tc.failure == "/check" {
+				for range 2 {
+					if _, err := s.RecoverBook(t.Context(), b); !errors.Is(err, ErrAuth) {
+						t.Fatal("missing recovery pause", err)
+					}
+				}
+			}
+			b.ID = "123"
+			if err := s.RecordBookID(t.Context(), b); err != nil {
+				t.Fatal(err)
+			}
+			b.ID = ""
+			for range 2 {
+				if _, _, _, err := s.OpenBook(t.Context(), b, true); !errors.Is(err, ErrAuth) {
+					t.Fatal("missing open pause", err)
+				}
+			}
+			if got, err := s.RecoverBook(t.Context(), b); err != nil || got.ID != "123" {
+				t.Fatal("pause prevented local recovery", err)
+			}
+			if calls.Load() != tc.wantCalls {
+				t.Fatalf("got %d provider calls, want %d", calls.Load(), tc.wantCalls)
+			}
+		})
+	}
+}
+
+func TestOpenBookLocalFailureDoesNotPauseProvider(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/jobs/queued" {
+			t.Errorf("unexpected call %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"job":{"id":"replaced","status":"completed"}}`)
+	}))
+	defer srv.Close()
+	s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: srv.URL}})
+	e := s.active()[0]
+	b := BookJob{Account: libnupAccount(e.p.(*libnup)), ID: "queued", Protocol: "torrent"}
+	if err := s.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if _, _, _, err := s.OpenBook(t.Context(), b, true); !errors.Is(err, core.ErrSubmissionUncertain) {
+			t.Fatal("expected ID persistence error", err)
+		}
+	}
+	if err := e.blocked(s.now()); err != nil {
+		t.Fatal("local persistence failure paused the account", err)
 	}
 }
 
@@ -227,5 +336,57 @@ func TestBookSubmissionLostResponse(t *testing.T) {
 	}
 	if adds.Load() != 2 {
 		t.Fatal("repeated add", adds.Load())
+	}
+}
+
+// Playback may reserve the same source while storage is being checked.
+// Neither a full /user response nor an explicit 507 permits a second send.
+func TestBookReusesTransferFoundDuringStorageCheck(t *testing.T) {
+	for _, status := range []int{200, 507} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			db := store.OpenTest(t)
+			data := []byte("d4:infod6:lengthi12e4:name8:test.mkvee")
+			defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+			var reads, adds atomic.Int32
+			var s *Service
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/user":
+					if reads.Add(1) > 1 {
+						fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+						return
+					}
+					rel := core.Release{ID: "playback", Name: "test", Size: 12, Protocol: core.ProtocolTorrent, NZBURL: "descriptor"}
+					_, err := s.acquireLibnup(r.Context(), rel, func(context.Context, core.Release) ([]byte, error) { return data, nil })
+					if !errors.Is(err, core.ErrDownloadQueued) {
+						t.Error("playback", err)
+					}
+					w.WriteHeader(status)
+					if status == 507 {
+						fmt.Fprint(w, `{"error":{"code":"STORAGE_FULL"}}`)
+						return
+					}
+					fmt.Fprint(w, `{"storage":{"total":100,"used":100}}`)
+				case "/jobs":
+					fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+				case "/add":
+					adds.Add(1)
+					fmt.Fprint(w, `{"job":{"id":"playing","status":"queued"}}`)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+			}))
+			defer srv.Close()
+			s = NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: "http://" + srv.Listener.Addr().String()}})
+			srv.Start()
+			claims := 0
+			job, err := s.SubmitBook(t.Context(), "torrent", 12, data, func(*sql.Tx, BookJob) error { claims++; return nil })
+			if err != nil || job.ID != "playing" || claims != 1 || adds.Load() != 1 {
+				t.Fatalf("id=%s claims=%d err=%v", job.ID, claims, err)
+			}
+			if status == 507 && !errors.Is(s.active()[0].blocked(s.now()), ErrQuotaExceeded) {
+				t.Fatal("provider pause lost")
+			}
+		})
 	}
 }

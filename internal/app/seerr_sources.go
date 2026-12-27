@@ -236,6 +236,14 @@ func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, vo
 		if e != nil {
 			return receipt, errors.Join(core.ErrNotSubmitted, e)
 		}
+		// Storage may be full at /user (no claim yet) or refused at
+		// /add (move the existing claim without releasing the source).
+		if hash == "" {
+			hash = receipt.Job.InfoHash
+			if hash == "" || r.InfoHash != "" && !strings.EqualFold(hash, r.InfoHash) {
+				return receipt, errors.Join(core.ErrNotSubmitted, core.ErrWrongContent)
+			}
+		}
 		receipt.Hash, receipt.Hydranos = hash, bookTarget(target)
 		if err := prepare(nil, receipt); err != nil {
 			return receipt, errors.Join(core.ErrNotSubmitted, err)

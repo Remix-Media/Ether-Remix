@@ -99,9 +99,6 @@ func (s *Service) hasLibnup(protocol string) bool {
 // Look for this exact descriptor on the currently eligible accounts before
 // considering another submission, even when the release ID changed.
 func (s *Service) libnupSourceEntry(ctx context.Context, tx *sql.Tx, entries []*entry, source string) (*entry, error) {
-	if len(entries) < 2 {
-		return nil, nil
-	}
 	for _, e := range entries {
 		var exists int
 		err := tx.QueryRowContext(ctx, `SELECT 1 FROM libnup_submissions WHERE account=? AND source_key=?`, libnupAccount(e.p.(*libnup)), source).Scan(&exists)
@@ -350,14 +347,19 @@ func (s *Service) followLibnup(ctx context.Context, p *libnup, id string) (Libnu
 	if err != nil {
 		return j, errors.Join(core.ErrSubmissionUncertain, err)
 	}
-	if j.ID == id || s.db == nil {
-		return j, nil
+	return j, s.advanceLibnupID(ctx, p, id, j.ID)
+}
+
+// Keep local persistence errors separate from provider health observations.
+func (s *Service) advanceLibnupID(ctx context.Context, p *libnup, id, next string) error {
+	if next == id || s.db == nil {
+		return nil
 	}
 	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	tx, err := s.db.BeginTx(save, nil)
 	if err != nil {
-		return j, errors.Join(core.ErrSubmissionUncertain, err)
+		return errors.Join(core.ErrSubmissionUncertain, err)
 	}
 	defer tx.Rollback()
 	account := libnupAccount(p)
@@ -367,14 +369,14 @@ func (s *Service) followLibnup(ctx context.Context, p *libnup, id string) (Libnu
 		// The final ID may refer to a pre-existing, user-owned file.
 		`UPDATE libnup_jobs SET remote_id=?,owned=0 WHERE account=? AND remote_id=?`,
 	} {
-		if _, err = tx.ExecContext(save, q, j.ID, account, id); err != nil {
-			return j, errors.Join(core.ErrSubmissionUncertain, err)
+		if _, err = tx.ExecContext(save, q, next, account, id); err != nil {
+			return errors.Join(core.ErrSubmissionUncertain, err)
 		}
 	}
 	if err = tx.Commit(); err != nil {
-		return j, errors.Join(core.ErrSubmissionUncertain, err)
+		return errors.Join(core.ErrSubmissionUncertain, err)
 	}
-	return j, nil
+	return nil
 }
 
 // A book and a playback request can refer to the same source through
@@ -397,7 +399,7 @@ func libnupRefused(err error) bool {
 
 // Reserve both identities together. If another release already owns the
 // source, only keep our job row when it can follow a known remote ID.
-func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate *entry, key, sourceKey, metadata string, prepare func(*sql.Tx, string) error) (*entry, string, error) {
+func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate *entry, key, sourceKey, metadata string, prepare func(*sql.Tx, string, bool) error) (*entry, string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, "", err
@@ -408,9 +410,12 @@ func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate
 	if err := store.LockKey(ctx, store.DialectOf(s.db), tx, "libnup/"+sourceKey); err != nil {
 		return nil, "", err
 	}
-	prior, err := s.libnupSourceEntry(ctx, tx, entries, sourceKey)
-	if err != nil {
-		return nil, "", err
+	var prior *entry
+	if len(entries) > 1 || prepare != nil {
+		prior, err = s.libnupSourceEntry(ctx, tx, entries, sourceKey)
+		if err != nil {
+			return nil, "", err
+		}
 	}
 	if prior != nil {
 		candidate = prior
@@ -422,7 +427,7 @@ func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate
 	}
 	account := libnupAccount(candidate.p.(*libnup))
 	if prepare != nil {
-		if err := prepare(tx, account); err != nil {
+		if err := prepare(tx, account, prior != nil); err != nil {
 			return nil, "", err
 		}
 	}
@@ -620,6 +625,9 @@ func (s *Service) pollLibnup(ctx context.Context) {
 			_ = json.Unmarshal([]byte(v.snap), &old)
 			if v.id == "" || old.Status == "failed" || old.Status == "completed" && v.file != "" {
 				continue
+			}
+			if e.blocked(s.now()) != nil {
+				break
 			}
 			c, cancel := context.WithTimeout(ctx, 20*time.Second)
 			j, err := s.followLibnup(c, p, v.id)
