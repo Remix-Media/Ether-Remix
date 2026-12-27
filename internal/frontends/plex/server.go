@@ -1183,7 +1183,7 @@ func (s *Server) untitledSectionForCtx(ctx context.Context, t frontend.MediaType
 
 // userSections lists the sections a user may see.
 func (s *Server) userSections(u *frontend.User) []Section {
-	return s.userSectionsCtx(s.ctx, u)
+	return s.userSectionsCtx(frontend.WithCatalogViewer(s.ctx, u), u)
 }
 
 func (s *Server) userSectionsCtx(ctx context.Context, u *frontend.User) []Section {
@@ -1201,7 +1201,7 @@ func (s *Server) userSectionsCtx(ctx context.Context, u *frontend.User) []Sectio
 }
 
 func (s *Server) canSeeSection(u *frontend.User, id int) bool {
-	return s.canSeeSectionCtx(s.ctx, u, id)
+	return s.canSeeSectionCtx(frontend.WithCatalogViewer(s.ctx, u), u, id)
 }
 
 func (s *Server) canSeeSectionCtx(ctx context.Context, u *frontend.User, id int) bool {

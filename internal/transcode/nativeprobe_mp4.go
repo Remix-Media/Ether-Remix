@@ -103,6 +103,13 @@ func (s *nativeSource) mp4ProbeBoxes(kind string, off, end int64, depth int) ([]
 		if err != nil {
 			return nil, err
 		}
+		// The chapter reader needs duration and track metadata, not one
+		// sample size per AAC frame. On long books this table alone
+		// exceeds the entire probe budget. Keep it for video probes.
+		if s.allowAudio && (child == "stsz" || child == "stts") {
+			off += size
+			continue
+		}
 		switch child {
 		case "trak", "mdia", "minf", "stbl", "edts", "tref", "udta":
 			nested, err := s.mp4ProbeBoxes(child, off+header, off+size, depth+1)

@@ -132,6 +132,8 @@ Ether Books 1.1 propose LibriVox. La [version 1.2 en préparation](https://githu
 
 Merci à [Ether](https://github.com/braedonsaunders/ether) pour la résolution, les droits et les tickets de streaming réutilisés, et à [Vox](https://github.com/fspecii/vox-audiobooks) pour la référence fonctionnelle du lecteur. Aucun code client n'est copié et aucun fork de Vox ou VyseTV n'est nécessaire.
 
+Dans Plex, ouvrez la bibliothèque de livres audio avec le profil propriétaire ou un profil autorisé pour le dossier. Dans Remix, choisissez "Ouvrir le lecteur" puis "Écouter / reprendre". Le menu "Chapitres du fichier" suit la lecture et permet de changer de chapitre. Le lecteur ignore les grandes tables de taille des échantillons audio pour lire les chapitres sans télécharger le livre entier.
+
 Les M4B audio seuls avec table de chapitres Nero (`udta/chpl`, notamment les exports FFmpeg du worker) sont lus par le parseur natif borné. Les fichiers ne contenant qu’une piste de chapitres QuickTime, sans cette table, restent lisibles mais leurs chapitres ne sont pas extraits. Les livres locaux ouverts depuis une partie partagent la reprise du livre entier.
 
 ![Navigation réelle dans un M4B synthétique à deux chapitres](../assets/screenshots/audiobook-m4b-chapters.png)

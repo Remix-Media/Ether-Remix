@@ -184,6 +184,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
   if (!book)
     return <p role={error ? "alert" : "status"}>{error || L("Chargement…", "Loading…")}</p>;
   const global = globalPosition(book.parts, part, position);
+  const chapter = chapters.find((c) => c.start <= position && position < c.end);
   return (
     <div className="space-y-4 min-w-0">
       <p>
@@ -324,9 +325,13 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
           {L("Chapitres du fichier", "File chapters")}
           <select
             className="w-full rounded border border-border bg-bg p-2"
-            defaultValue=""
+            value={chapter?.start ?? ""}
+            disabled={busy}
             onChange={(e) => {
-              if (audio.current) audio.current.currentTime = Number(e.target.value);
+              if (!audio.current) return;
+              seek.current = Number(e.target.value);
+              audio.current.currentTime = seek.current;
+              updatePosition();
             }}
           >
             <option value="" disabled>
