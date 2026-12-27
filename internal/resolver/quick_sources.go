@@ -142,7 +142,7 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 				index, payload, err = queuedIndex, queuedPayload, queuedErr
 			}
 		}
-		if errors.Is(err, core.ErrDownloadQueued) || errors.Is(err, context.Canceled) {
+		if errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrDownloadWaiting) || errors.Is(err, core.ErrDownloadQueued) || errors.Is(err, context.Canceled) {
 			return nil, err
 		}
 		if index < 0 && source == "usenet" && pseenv.StreamFirst() && cfg.AllowQueue && core.PlaybackIntent(stage) && !core.NoDownloadQueue(stage) && len(candidates) > 0 {

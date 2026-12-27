@@ -127,7 +127,7 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 				_ = s.db.QueryRowContext(ctx, `SELECT s.remote_id FROM libnup_submissions s JOIN libnup_jobs j ON j.account=s.account AND j.source_key=s.source_key WHERE j.account=? AND j.release_key=?`, account, key).Scan(&remote)
 			}
 			if remote == "" {
-				return nil, errors.New("libnup: submission outcome uncertain; inspect account before retrying")
+				return nil, fmt.Errorf("libnup: %w; inspect account before retrying", core.ErrSubmissionUncertain)
 			}
 			var saved core.Release
 			if err = json.Unmarshal([]byte(meta), &saved); err != nil {
@@ -230,12 +230,7 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 		raw, _ := json.Marshal(saved)
 		// Reserve before POST. A crash or transport failure stays ambiguous rather
 		// than resubmitting a billable add. The unique key also fences other nodes.
-		source := r.InfoHash
-		if source == "" {
-			source = r.IndexerID + "\x00" + r.ID + "\x00" + r.NZBURL + "\x00" + link
-		}
-		sum := sha256.Sum256([]byte(source))
-		sourceKey := hex.EncodeToString(sum[:])
+		sourceKey := libnupSourceKey(protocol, r.InfoHash, payload, r.IndexerID+"\x00"+r.ID+"\x00"+r.NZBURL+"\x00"+link)
 		id, err := s.reserveLibnup(ctx, account, key, sourceKey, string(raw))
 		if err != nil {
 			return nil, err
@@ -262,8 +257,10 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 		if err != nil {
 			// Only a definite refusal releases the reservation. A transport
 			// error or malformed response may follow a successful submission.
-			if errors.Is(err, ErrAuth) || errors.Is(err, ErrQuotaExceeded) || errors.Is(err, ErrTooLarge) || errors.Is(err, ErrRateLimited) || errors.Is(err, ErrDownloadLimit) || errors.Is(err, ErrStorageFull) {
+			if libnupRefused(err) {
 				err = errors.Join(err, s.releaseLibnup(ctx, account, key, sourceKey))
+			} else {
+				err = errors.Join(core.ErrSubmissionUncertain, err)
 			}
 			s.observe(e, err)
 			return nil, err
@@ -285,6 +282,24 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 	return nil, errors.Join(core.ErrNotSubmitted, errors.Join(errs...))
 }
 
+// A book and a playback request can refer to the same source through
+// unrelated request IDs or signed URLs. Preserve the torrent key format.
+func libnupSourceKey(protocol, hash string, payload []byte, fallback string) string {
+	switch {
+	case protocol == "torrent" && hash != "":
+		fallback = strings.ToLower(hash)
+	case protocol == "nzb" && len(payload) > 0:
+		sum := sha256.Sum256(payload)
+		return "nzb:" + hex.EncodeToString(sum[:])
+	}
+	sum := sha256.Sum256([]byte(fallback))
+	return hex.EncodeToString(sum[:])
+}
+
+func libnupRefused(err error) bool {
+	return errors.Is(err, ErrAuth) || errors.Is(err, ErrQuotaExceeded) || errors.Is(err, ErrTooLarge) || errors.Is(err, ErrRateLimited) || errors.Is(err, ErrDownloadLimit) || errors.Is(err, ErrStorageFull)
+}
+
 // Reserve both identities together. If another release already owns the
 // source, only keep our job row when it can follow a known remote ID.
 func (s *Service) reserveLibnup(ctx context.Context, account, key, sourceKey, metadata string) (string, error) {
@@ -293,16 +308,20 @@ func (s *Service) reserveLibnup(ctx context.Context, account, key, sourceKey, me
 		return "", err
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, `INSERT INTO libnup_jobs(account,release_key,source_key,metadata,snapshot,created_at) VALUES(?,?,?,?,'{"status":"submitting"}',?) ON CONFLICT(account,release_key) DO NOTHING`, account, key, sourceKey, metadata, s.now().Unix())
-	if err != nil {
-		return "", err
+	// Book requests use their own receipt, without creating a playback
+	// job or making it eligible for video retention policies.
+	if key != "" {
+		result, err := tx.ExecContext(ctx, `INSERT INTO libnup_jobs(account,release_key,source_key,metadata,snapshot,created_at) VALUES(?,?,?,?,'{"status":"submitting"}',?) ON CONFLICT(account,release_key) DO NOTHING`, account, key, sourceKey, metadata, s.now().Unix())
+		if err != nil {
+			return "", err
+		}
+		if n, err := result.RowsAffected(); err != nil {
+			return "", err
+		} else if n == 0 {
+			return "", core.ErrDownloadQueued
+		}
 	}
-	if n, err := result.RowsAffected(); err != nil {
-		return "", err
-	} else if n == 0 {
-		return "", core.ErrDownloadQueued
-	}
-	result, err = tx.ExecContext(ctx, `INSERT INTO libnup_submissions(account,source_key) VALUES(?,?) ON CONFLICT(account,source_key) DO NOTHING`, account, sourceKey)
+	result, err := tx.ExecContext(ctx, `INSERT INTO libnup_submissions(account,source_key) VALUES(?,?) ON CONFLICT(account,source_key) DO NOTHING`, account, sourceKey)
 	if err != nil {
 		return "", err
 	}
@@ -314,7 +333,7 @@ func (s *Service) reserveLibnup(ctx context.Context, account, key, sourceKey, me
 			return "", err
 		}
 		if id == "" {
-			return "", core.ErrDownloadQueued
+			return "", core.ErrSubmissionUncertain
 		}
 	}
 	return id, tx.Commit()

@@ -21,6 +21,8 @@ Les fichiers torrent sont bornés à 2 Mio, les NZB à 32 Mio. Les refus d'authe
 
 ## Téléchargement et lecture
 
+Sur un même compte, les demandes de livres SeerrNG et la lecture partagent une réservation par empreinte de torrent ou par contenu exact du fichier NZB. Une seconde confirmation retrouve le transfert existant. Si Hydranos ne confirme pas la réception d’un torrent vidéo, Remix suspend les autres tentatives pour ce titre pendant la réservation en mémoire, jusqu’à six heures. Une nouvelle tentative de lecture permet de vérifier si le torrent apparaît chez le client. Vérifiez le client avant de réessayer après un redémarrage.
+
 La base locale garde l'identité du compte, de la release, du média ciblé et du job. Les états `queued`, `downloading`, `processing`, `completed` et `failed`, la progression, la vitesse, l'ETA disponible et le code d'erreur figurent dans le panneau. Le suivi reprend après redémarrage, accepte le changement initial d'identifiant d'un job et associe directement le fichier terminé à la cible sauvegardée. Une réservation unique évite plusieurs envois concurrents du même contenu sur un compte. Si l'acceptation d'un POST est incertaine, le job reste à rapprocher du compte et aucun nouvel envoi automatique n'a lieu.
 
 Trois modes sont proposés :

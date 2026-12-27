@@ -15,7 +15,6 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debrid"
-	"github.com/braedonsaunders/ether/internal/newznab"
 	"github.com/braedonsaunders/ether/internal/pluginitems"
 	"github.com/braedonsaunders/ether/internal/pse/audiobookpath"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
@@ -25,6 +24,7 @@ import (
 )
 
 type bookReceipt struct {
+	Pending     bool `json:",omitempty"`
 	Import      *bookImport
 	Job         debrid.BookJob
 	Hash, Voice string
@@ -156,7 +156,7 @@ func hydraBooks() (torrentclient.ClientConf, *torrentclient.QBittorrent, error) 
 	return c, q, err
 }
 
-func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, voice string) (bookReceipt, error) {
+func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, voice string, prepare func(bookReceipt) error) (bookReceipt, error) {
 	var receipt bookReceipt
 	if !audiobookpath.Downloads() || a.debrid == nil || a.indexers == nil || !bookMatches(b, r.Name) {
 		return receipt, core.ErrDownloadRefused
@@ -176,21 +176,33 @@ func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, vo
 		return receipt, errors.Join(core.ErrNotSubmitted, err)
 	}
 	hash := ""
-	if protocol == "torrent" {
-		meta, err := newznab.ParseTorrent(data)
-		if err != nil || r.InfoHash != "" && !strings.EqualFold(meta.InfoHash, r.InfoHash) {
-			return receipt, errors.Join(core.ErrNotSubmitted, core.ErrWrongContent)
-		}
-		hash = meta.InfoHash
-	}
 	receipt.Voice = voice
-	receipt.Job, err = a.debrid.SubmitBook(ctx, protocol, r.Size, data)
+	receipt.Job, err = a.debrid.SubmitBook(ctx, protocol, r.Size, data, func(job debrid.BookJob) error {
+		if protocol == "torrent" {
+			if r.InfoHash != "" && !strings.EqualFold(job.InfoHash, r.InfoHash) {
+				return core.ErrWrongContent
+			}
+			hash = job.InfoHash
+		}
+		return prepare(bookReceipt{Job: job, Voice: voice})
+	})
+	if err != nil && receipt.Job.ID != "" {
+		// The provider accepted the book but the source ledger write failed.
+		// Keep the acknowledgement independent of the unavailable database.
+		if saveErr := a.saveBookAck(receipt.Job); saveErr != nil {
+			a.log.Error("SeerrNG : reçu Libnup non enregistré, vérifier le transfert", "request", b.ID)
+		}
+		return receipt, core.ErrSubmissionUncertain
+	}
 	if errors.Is(err, debrid.ErrStorageFull) && protocol == "torrent" {
 		_, q, e := hydraBooks()
 		if e != nil {
 			return receipt, errors.Join(core.ErrNotSubmitted, e)
 		}
 		receipt.Hash = hash
+		if err := prepare(receipt); err != nil {
+			return receipt, errors.Join(core.ErrNotSubmitted, err)
+		}
 		return receipt, q.AddBook(ctx, data, "Remix Ebooks", "VPN1", hash)
 	}
 	return receipt, err
@@ -250,7 +262,7 @@ func (a *App) receiveSeerrFile(ctx context.Context, c requests.Config, s *reques
 	if !pseenv.StreamFirst() || !audiobookpath.Downloads() {
 		return
 	}
-	for _, state := range []string{"importing", "acquiring"} {
+	for _, state := range []string{"uncertain", "importing", "acquiring"} {
 		jobs, err := s.AudioList(ctx, c, state)
 		if err != nil {
 			return
@@ -274,6 +286,12 @@ func (a *App) receiveOneSeerrFile(ctx context.Context, c requests.Config, s *req
 	}
 	audio := b.Kind == "audiobook"
 	if audio && !audiobookpath.Local() {
+		return
+	}
+	if b.State == "uncertain" {
+		if receipt.Pending {
+			a.recoverBookTransfer(ctx, c, s, b, receipt)
+		}
 		return
 	}
 	if b.State == "importing" {

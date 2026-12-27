@@ -20,6 +20,8 @@ Torrent uploads are bounded to 2 MiB and NZBs to 32 MiB. Authentication, quotas,
 
 ## Jobs and playback
 
+On the same account, SeerrNG book requests and playback share a reservation by torrent hash or exact NZB content. A second confirmation reuses the existing job. If Hydranos does not acknowledge a video torrent, Remix suspends other attempts for that title while the in-memory reservation lasts, up to six hours. Retrying playback checks whether the torrent appears on the client. Check the client before retrying after a restart.
+
 The database stores account identity, release, target and job. The panel displays `queued`, `downloading`, `processing`, `completed`, `failed`, progress, speed, available ETA and error code. Restart resumes monitoring; initial job-ID changes are followed. Completion associates the remote file directly with the saved target. Unique reservations prevent concurrent duplicate submissions per account/content. An uncertain POST outcome requires reconciliation instead of automatic resubmission.
 
 Playback modes:

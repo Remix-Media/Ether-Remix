@@ -11,38 +11,119 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
+	"github.com/braedonsaunders/ether/internal/newznab"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 // BookJob is stored in the private request table. Never persist URLs or reuse
 // remote identifiers after a provider account change.
-type BookJob struct{ Account, ID, Protocol string }
+type BookJob struct{ Account, ID, Protocol, SourceKey, InfoHash string }
 
-func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, data []byte) (BookJob, error) {
+// SubmitBook stores the account and source on the request before any POST.
+// A concurrent confirmation reuses the remote ID or waits for reconciliation.
+func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, data []byte, prepare func(BookJob) error) (BookJob, error) {
 	var empty BookJob
-	if s.Config().CachedOnly || pseenv.ProtectedWork(ctx) || (protocol != "torrent" && protocol != "nzb") || size <= 0 || len(data) == 0 {
+	if s.db == nil || prepare == nil || s.Config().CachedOnly || pseenv.ProtectedWork(ctx) || (protocol != "torrent" && protocol != "nzb") || size <= 0 || len(data) == 0 {
 		return empty, core.ErrDownloadRefused
+	}
+	var hash string
+	if protocol == "torrent" {
+		meta, err := newznab.ParseTorrent(data)
+		if err != nil {
+			return empty, errors.Join(core.ErrNotSubmitted, core.ErrWrongContent)
+		}
+		hash = meta.InfoHash
 	}
 	for _, e := range s.libnupEntries(protocol) {
 		p := e.p.(*libnup)
 		if p.cfg.Libnup.AvailableOnly {
 			continue
 		}
+		b := BookJob{Account: libnupAccount(p), Protocol: protocol, InfoHash: hash, SourceKey: libnupSourceKey(protocol, hash, data, "")}
+		if err := prepare(b); err != nil {
+			return empty, errors.Join(core.ErrNotSubmitted, err)
+		}
+		id, err := s.reserveLibnup(ctx, b.Account, "", b.SourceKey, "")
+		if err != nil {
+			if errors.Is(err, core.ErrSubmissionUncertain) {
+				return empty, err
+			}
+			return empty, errors.Join(core.ErrNotSubmitted, err)
+		}
+		if id != "" {
+			b.ID = id
+			return b, nil
+		}
+		release := func(err error) (BookJob, error) {
+			return empty, errors.Join(core.ErrNotSubmitted, err, s.releaseLibnup(ctx, b.Account, "", b.SourceKey))
+		}
 		ctx = egress.WithSourceProxy(ctx, p.cfg.Proxy)
 		u, err := p.user(ctx)
 		if err != nil {
-			return empty, errors.Join(core.ErrNotSubmitted, err)
+			return release(err)
 		}
 		if err = checkStorage(u.Storage.Total, u.Storage.Used, size, int64(p.cfg.Libnup.FreeSpaceGB)*1000000000); err != nil {
-			return empty, err
+			return release(err)
 		}
 		job, err := p.add(ctx, protocol, data, "")
 		if err != nil {
-			return empty, err
+			if libnupRefused(err) {
+				return release(err)
+			}
+			return empty, errors.Join(core.ErrSubmissionUncertain, err)
 		}
-		return BookJob{libnupAccount(p), job.ID, protocol}, nil
+		b.ID = job.ID
+		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		return b, s.RecordBookID(save, b)
 	}
 	return empty, ErrNoProvider
+}
+
+// RecordBookID can safely replay a confirmed acknowledgement, never replace it.
+func (s *Service) RecordBookID(ctx context.Context, b BookJob) error {
+	if b.ID == "" || b.SourceKey == "" || b.Account == "" {
+		return core.ErrWrongContent
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE libnup_submissions SET remote_id=? WHERE account=? AND source_key=? AND (remote_id='' OR remote_id=?)`, b.ID, b.Account, b.SourceKey, b.ID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return core.ErrSubmissionUncertain
+	}
+	return nil
+}
+
+// RecoverBook is read-only on the provider. Without a recorded NZB job ID
+// there is no reliable lookup, so never guess using a filename or timestamp.
+func (s *Service) RecoverBook(ctx context.Context, b BookJob) (BookJob, error) {
+	if b.SourceKey == "" || b.Account == "" {
+		return b, core.ErrWrongContent
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=?`, b.Account, b.SourceKey).Scan(&b.ID); err != nil {
+		return b, err
+	}
+	if b.ID != "" {
+		return b, nil
+	}
+	if b.Protocol == "torrent" && b.InfoHash != "" {
+		for _, e := range s.libnupEntries(b.Protocol) {
+			p := e.p.(*libnup)
+			if libnupAccount(p) != b.Account {
+				continue
+			}
+			id, err := p.Find(egress.WithSourceProxy(ctx, p.cfg.Proxy), b.InfoHash)
+			if err != nil {
+				return b, err
+			}
+			if id != "" {
+				b.ID = id
+				return b, s.RecordBookID(ctx, b)
+			}
+		}
+	}
+	return b, core.ErrSubmissionUncertain
 }
 
 // A single unambiguous file only. Archives and multi-part editions require

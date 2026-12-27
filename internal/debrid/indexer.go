@@ -605,11 +605,9 @@ func (x *Indexer) QueueDownload(ctx context.Context, r core.Release) ([]byte, er
 		if !x.svc.hasLibnup("torrent") {
 			return nil, ErrNoProvider
 		}
-		data, err := x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
-		if !errors.Is(err, ErrStorageFull) {
-			return data, err
-		}
-		ctx = context.WithValue(ctx, storageFallback{}, true)
+		// Reserve the title before choosing a provider, including while
+		// checking storage and handing off from Libnup to the VPN client.
+		return x.svc.queueDownload(ctx, r, x.inner.FetchNZB)
 	}
 	return x.svc.QueueDownload(ctx, r)
 }
@@ -1165,6 +1163,15 @@ func (x *Indexer) RecentSourceThroughput(r core.Release) float64 {
 func (x *Indexer) QueueUsenet(ctx context.Context, r core.Release) ([]byte, error) {
 	if !pseenv.StreamFirst() || r.Protocol != core.ProtocolUsenet || core.QuickSource(ctx) != "usenet" || !core.PlaybackIntent(ctx) || core.NoDownloadQueue(ctx) || pseenv.ProtectedWork(ctx) || x.svc.Config().CachedOnly || !x.svc.hasLibnup("nzb") {
 		return nil, core.ErrNotAvailable
+	}
+	if _, claim, ok := x.svc.queuedFor(r); ok {
+		if claim.uncertain {
+			return nil, core.ErrSubmissionUncertain
+		}
+		if claim.provider == "" {
+			return nil, core.ErrDownloadWaiting
+		}
+		return nil, queuedDownloadError(claim.release, claim.providerName, claim.activeDownloads)
 	}
 	return x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
 }

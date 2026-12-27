@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -47,7 +48,8 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 		{"scoped", 0, 0, 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var adds, native atomic.Int32
+			var adds, native, storageChecks atomic.Int32
+			var confirmed atomic.Bool
 			data := []byte("d4:infod6:lengthi12e4:name8:test.mkvee")
 			if tc.name == "private descriptor" {
 				data = []byte("d4:infod6:lengthi12e4:name8:test.mkv7:privatei1eee")
@@ -59,6 +61,10 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/user":
+					if storageChecks.Add(1) > 1 && tc.name == "ambiguous native" {
+						fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+						return
+					}
 					fmt.Fprintf(w, `{"storage":{"total":100,"used":%d}}`, tc.used)
 				case "/jobs":
 					fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
@@ -83,6 +89,10 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 					}
 					fmt.Fprint(w, `{"job":{"id":"1","status":"queued"}}`)
 				case "/api/v2/torrents/info":
+					if confirmed.Load() {
+						fmt.Fprintf(w, `[{"hash":"%s","category":"video","progress":0.1,"state":"downloading"}]`, meta.InfoHash)
+						return
+					}
 					fmt.Fprint(w, "[]")
 				case "/api/status":
 					fmt.Fprint(w, `{"version":"4.10.0"}`)
@@ -157,12 +167,42 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 					failures[0].Source.Release.Magnet = "magnet:?xt=urn:btih:" + strings.Repeat("a", 40)
 					failures[1].Source.Release.Candidate.InfoHash = meta.InfoHash
 				}
-				_, _, err, _ = kr.settleUncachedReleases(withoutReleaseQueueMode(ctx), failures, kindstream.Deps{OpenRelease: kr.openRelease})
+				_, _, err, _ = kr.settleUncachedReleases(withoutReleaseQueueMode(ctx), failures, kindstream.Deps{OpenRelease: func(ctx context.Context, h core.ReleaseHint) (core.MediaSource, error) {
+					if tc.name != "ambiguous native" {
+						return kr.openRelease(ctx, h)
+					}
+					r, e := releaseFromHint(h, "")
+					if e != nil {
+						return nil, e
+					}
+					r.QueueTitleKey = 123
+					return kr.openPreparedRelease(ctx, r)
+				}})
 			} else {
 				_, err = kr.openPreparedRelease(ctx, rel)
 			}
 			if tc.name == "ambiguous native" && (!errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrDownloadRefused)) {
 				t.Fatalf("uncertain submission reclassified: %v", err)
+			}
+			if tc.name == "ambiguous native" {
+				retry := rel
+				retry.QueueTitleKey = 123
+				other := retry
+				other.InfoHash = strings.Repeat("b", 40)
+				if _, e := kr.openPreparedRelease(ctx, other); !errors.Is(e, core.ErrSubmissionUncertain) || errors.Is(e, core.ErrDownloadQueued) || storageChecks.Load() != 1 {
+					t.Fatal("different release reported as queued or submitted", e)
+				}
+				// Look up the original claim by hash after Libnup has recovered.
+				if _, e := kr.openPreparedRelease(ctx, retry); !errors.Is(e, core.ErrSubmissionUncertain) || errors.Is(e, core.ErrDownloadQueued) || storageChecks.Load() != 1 {
+					t.Fatal("resubmitted after ambiguous response", e, storageChecks.Load())
+				}
+				confirmed.Store(true)
+				if _, e := kr.openPreparedRelease(ctx, other); !errors.Is(e, core.ErrDownloadQueued) || errors.Is(e, core.ErrSubmissionUncertain) {
+					t.Fatal("confirmation not reflected on another release", e)
+				}
+				if _, e := kr.openPreparedRelease(ctx, retry); !errors.Is(e, core.ErrDownloadQueued) && !errors.As(e, new(*core.LocalDownloadError)) {
+					t.Fatal("confirmed download not followed", e)
+				}
 			}
 			if tc.name == "mismatch" && (!errors.Is(err, core.ErrWrongContent) || !errors.Is(err, core.ErrNotSubmitted)) {
 				t.Fatalf("hash rejection must permit another release: %v", err)

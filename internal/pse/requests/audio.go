@@ -101,7 +101,14 @@ func (s *Service) MoveAudio(ctx context.Context, c Config, a Audio, state, recei
 		args = append(args, revision+"/"+receipt)
 	}
 	args = append(args, c.dispatchScope(), a.ID, a.State)
-	result, err := s.db.ExecContext(ctx, q+" WHERE scope=? AND id=? AND state=?", args...)
+	q += " WHERE scope=? AND id=? AND state=?"
+	if a.State == "uncertain" && (state == "acquiring" || state == "uncertain") {
+		// A stale poll must not acknowledge an earlier provider after
+		// a preflight refusal switched the request to another destination.
+		q += " AND receipt=?"
+		args = append(args, a.Receipt)
+	}
+	result, err := s.db.ExecContext(ctx, q, args...)
 	if err != nil {
 		if state == "waiting" {
 			var existing int64

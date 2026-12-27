@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/pse/requests"
@@ -333,6 +338,96 @@ func TestSeerrEPUBChoices(t *testing.T) {
 		})
 		if err != nil || tc.direct != direct || tc.legacy != legacy {
 			t.Fatal(tc, err, direct, legacy)
+		}
+	}
+}
+
+func TestSeerrTransferRecovery(t *testing.T) {
+	a, s := audioFixture(t)
+	ctx := t.Context()
+	hash := strings.Repeat("a", 40)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Errorf("recovery attempted %s", r.Method)
+		}
+		switch r.URL.Path {
+		case "/api/status":
+			fmt.Fprint(w, `{"version":"4.10.0"}`)
+		case "/api/categories":
+			fmt.Fprint(w, `[{"name":"Remix Ebooks","targets":["VPN1"]}]`)
+		case "/api/engines":
+			fmt.Fprint(w, `[{"id":"VPN1","bind_interface":"hgvpn1","listening":true}]`)
+		case "/api/v2/torrents/info":
+			fmt.Fprintf(w, `[{"category":"Remix Ebooks","hash":"%s","progress":0.1}]`, hash)
+		default:
+			t.Error("unexpected request", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	vars := pseenv.Snapshot()
+	vars["PSE_TORRENT"] = "on"
+	vars["PSE_TORRENT_CLIENT"] = "hydranos"
+	vars["PSE_TORRENT_URL"] = srv.URL
+	vars["PSE_TORRENT_KEY"] = "test"
+	vars["PSE_STREAM_FIRST"] = "on"
+	defer pseenv.Replace(vars)()
+	c := requests.Load()
+	worker := &App{cfg: a.cfg, opts: a.opts, debrid: debrid.NewService(config.Debrid{}, debrid.Options{DB: a.db})}
+	for _, name := range []string{"ledger", "sealed", "hydranos", "unknown"} {
+		dispatchTestAudio(t, a, "bookorbit/api/v1/book-requests", `{"mediaKind":"ebook","title":"`+name+`","authors":["Test"]}`)
+		rows, err := s.AudioList(ctx, c, "review")
+		if err != nil || len(rows) != 1 {
+			t.Fatal(err)
+		}
+		b := rows[0]
+		job := debrid.BookJob{Account: "test", Protocol: "nzb", SourceKey: name}
+		pending := bookReceipt{Job: job, Pending: true, Voice: "voice"}
+		if name == "hydranos" {
+			pending.Job = debrid.BookJob{}
+			pending.Hash = hash
+		} else {
+			id := ""
+			if name == "ledger" {
+				id = "accepted"
+			}
+			if _, err := a.db.Exec("INSERT INTO libnup_submissions(account,source_key,remote_id) VALUES(?,?,?)", job.Account, job.SourceKey, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		raw, _ := json.Marshal(pending)
+		if err := s.MoveAudio(ctx, c, b, "uncertain", string(raw), ""); err != nil {
+			t.Fatal(err)
+		}
+		b.State, b.Receipt = "uncertain", string(raw)
+		if name == "sealed" {
+			job.ID = "accepted"
+			if err := worker.saveBookAck(job); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(worker.bookAckPath(job))
+			if err != nil || strings.Contains(string(raw), job.ID) {
+				t.Fatal("unsealed receipt", err)
+			}
+		}
+		worker.receiveOneSeerrFile(ctx, c, s, b)
+		row, err := s.AudioItem(ctx, c, b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name == "unknown" {
+			if row.State != "uncertain" {
+				t.Fatal("unconfirmed NZB accepted")
+			}
+			continue
+		}
+		var receipt bookReceipt
+		if row.State != "acquiring" || json.Unmarshal([]byte(row.Receipt), &receipt) != nil || receipt.Pending || receipt.Voice != "voice" || (name == "hydranos" && receipt.Hash != hash) || (name != "hydranos" && receipt.Job.ID != "accepted") {
+			t.Fatal(name, row.State)
+		}
+		if name == "sealed" {
+			if _, err := os.Stat(worker.bookAckPath(job)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("acknowledgement retained")
+			}
 		}
 	}
 }

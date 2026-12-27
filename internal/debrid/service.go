@@ -2063,6 +2063,7 @@ const scopedQueuePrefix = "client-launch|"
 
 type queuedDownload struct {
 	hash, provider     string
+	uncertain          bool   // a POST without a conclusive response
 	providerName       string // display name, for messages
 	torrent            string // the provider's torrent id once added
 	queuedID           string // provider queue id when queued behind active slots (TorBox)
@@ -2177,7 +2178,7 @@ func (s *Service) setQueuedLocked(key string, q queuedDownload) bool {
 		for k, cur := range s.queued {
 			if now.Sub(cur.at) >= queuedTTL {
 				s.deleteQueuedLocked(k, cur.hash)
-			} else if cur.provider != "" && !strings.HasPrefix(k, scopedQueuePrefix) &&
+			} else if cur.provider != "" && !cur.uncertain && !strings.HasPrefix(k, scopedQueuePrefix) &&
 				(oldestKey == "" || cur.at.Before(oldest) || cur.at.Equal(oldest) && k < oldestKey) {
 				oldestKey, oldest = k, cur.at
 			}
@@ -2253,7 +2254,7 @@ func (s *Service) queuedStats(now time.Time) (counts map[string]int, behind map[
 	defer s.queuedMu.Unlock()
 	var versions map[string]uint64
 	for _, q := range s.queued {
-		if q.provider == "" || now.Sub(q.at) >= queuedTTL {
+		if q.provider == "" || q.uncertain || now.Sub(q.at) >= queuedTTL {
 			continue
 		}
 		if counts == nil {
@@ -2315,6 +2316,11 @@ func (s *Service) followQueued(ctx context.Context, rel core.Release, entries []
 	}
 	if core.IsReleaseHealthCheck(ctx) && !canCheckAccount(ctx, e, s.accountTorrents(ctx, entries, base.InfoHash)) {
 		return nil, nil, false
+	}
+	if q.uncertain {
+		if !s.confirmQueued(ctx, key, &q, entries) {
+			return nil, core.ErrSubmissionUncertain, true
+		}
 	}
 	if q.torrent == "" && q.queuedID != "" {
 		if _, canFollow := e.p.(queuedTorrentFollower); canFollow {
@@ -2410,16 +2416,44 @@ func (s *Service) followQueued(ctx context.Context, rel core.Release, entries []
 // download started, and core.ErrDownloadRefused (or core.ErrDownloadLimit)
 // when no provider would take it. Background checks never start downloads.
 func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, error) {
-	if pseenv.ProtectedWork(ctx) || core.QuickSource(ctx) == "debrid" || pseenv.StreamFirst() && !StorageFallback(ctx) {
+	return s.queueDownload(ctx, rel, nil)
+}
+
+// An uncertain native submission may only be confirmed by a read on
+// the original provider. A missing result is not proof of rejection.
+func (s *Service) confirmQueued(ctx context.Context, key string, q *queuedDownload, entries []*entry) bool {
+	for _, e := range entries {
+		if e.config().ID != q.provider || e.config().Kind != "plugin:remix-torrent" || e.blocked(s.now()) != nil {
+			continue
+		}
+		lookup, cancel := context.WithTimeout(ctx, providerOpTimeout)
+		defer cancel()
+		id, err := e.p.Find(lookup, q.hash)
+		if err != nil || !strings.EqualFold(id, q.hash) {
+			return false
+		}
+		q.uncertain, q.torrent = false, id
+		s.updateQueued(key, *q)
+		return true
+	}
+	return false
+}
+
+func (s *Service) queueDownload(ctx context.Context, rel core.Release, fetch func(context.Context, core.Release) ([]byte, error)) ([]byte, error) {
+	if pseenv.ProtectedWork(ctx) || core.QuickSource(ctx) == "debrid" || pseenv.StreamFirst() && fetch == nil && !StorageFallback(ctx) {
 		return nil, core.ErrForegroundOnly
 	}
-	if rel.Private && !core.HasTorrentTrackers(rel.TorrentMagnet()) {
+	privateWithoutTrackers := rel.Private && !core.HasTorrentTrackers(rel.TorrentMagnet())
+	if fetch == nil && privateWithoutTrackers {
 		return nil, core.ErrPrivateUncached
 	}
 	// With cached-only on, only a local BitTorrent client that allows
 	// downloads may take the torrent (Ether-Remix): debrid accounts stay
 	// cached-only.
 	cachedOnly := s.Config().CachedOnly
+	if fetch != nil && cachedOnly {
+		return nil, core.ErrDownloadRefused
+	}
 	if !shadowed(ctx, lane.SiteQueue, lane.Download, lane.CacheChecked, !core.IsBackgroundCheck(ctx)) || (cachedOnly && !s.LocalDownloads()) {
 		return nil, fmt.Errorf("%q: %w", rel.Name, core.ErrNotCached)
 	}
@@ -2434,7 +2468,7 @@ func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, 
 	if cachedOnly {
 		entries = slices.DeleteFunc(entries, func(e *entry) bool { return !localDownloads(e.p) })
 	}
-	if len(entries) == 0 {
+	if len(entries) == 0 && fetch == nil {
 		return nil, ErrNoProvider
 	}
 	if rel.ScopedQueueKey != "" {
@@ -2446,8 +2480,11 @@ func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, 
 	key := queueKey(rel)
 	now := s.now()
 	s.queuedMu.Lock()
-	if _, q, ok := s.queuedForLocked(key, hash, now); ok {
+	if existingKey, q, ok := s.queuedForLocked(key, hash, now); ok {
 		s.queuedMu.Unlock()
+		if q.uncertain && !s.confirmQueued(ctx, existingKey, &q, entries) {
+			return nil, core.ErrSubmissionUncertain
+		}
 		if q.provider == "" {
 			return nil, &core.PreparingError{RetryAfter: time.Second, Err: core.ErrDownloadWaiting}
 		}
@@ -2473,6 +2510,21 @@ func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, 
 	s.queuedMu.Unlock()
 	if !admitted {
 		return nil, &core.PreparingError{RetryAfter: time.Second, Err: core.ErrDownloadWaiting}
+	}
+	if fetch != nil {
+		data, err := s.acquireLibnup(ctx, rel, fetch)
+		if !errors.Is(err, ErrStorageFull) {
+			s.forgetQueuedKey(key, claim)
+			return data, err
+		}
+		if privateWithoutTrackers || len(entries) == 0 {
+			s.forgetQueuedKey(key, claim)
+			if privateWithoutTrackers {
+				return nil, core.ErrPrivateUncached
+			}
+			return nil, ErrNoProvider
+		}
+		ctx = context.WithValue(ctx, storageFallback{}, true)
 	}
 
 	magnet := rel.TorrentMagnet()
@@ -2514,6 +2566,7 @@ func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, 
 		}
 		if errors.Is(err, core.ErrSubmissionUncertain) {
 			// Keep the claim so another play can follow the same hash.
+			claim.uncertain = true
 			claim.provider, claim.providerName = e.config().ID, displayName(e.config())
 			s.updateQueued(key, claim)
 			return nil, err

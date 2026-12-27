@@ -387,3 +387,40 @@ func TestQuickPreflightFallback(t *testing.T) {
 		}
 	}
 }
+
+type uncertainTorrentIndexer struct {
+	fakeIndexer
+	calls int
+}
+
+func (x *uncertainTorrentIndexer) FetchNZB(context.Context, core.Release) ([]byte, error) {
+	return nil, core.ErrNotCached
+}
+func (x *uncertainTorrentIndexer) QueueDownload(context.Context, core.Release) ([]byte, error) {
+	x.calls++
+	return nil, core.ErrSubmissionUncertain
+}
+
+func TestQuickUncertainTorrentStopsFallback(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	cfg := testCfg()
+	cfg.Debrid.CachedOnly = false
+	cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"torrent", "usenet"}}
+	ix := &uncertainTorrentIndexer{}
+	svc := New(ix, fakeHealth{}, nil, cfg, Options{QuickSearch: func(_ context.Context, _ core.SearchRequest, source, _ string) ([]core.Release, error) {
+		if source != "torrent" {
+			t.Error("unexpected fallback", source)
+		}
+		a := torrent(rel("one", "The.Signal.1999.1080p.WEB-DL.H.264-A", 6000))
+		b := torrent(rel("two", "The.Signal.1999.1080p.WEB-DL.H.264-B", 5500))
+		a.InfoHash = "0123456789abcdef0123456789abcdef01234567"
+		b.InfoHash = "0123456789abcdef0123456789abcdef01234568"
+		return []core.Release{a, b}, nil
+	}})
+	defer svc.Close()
+	ctx := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+	_, err := svc.Resolve(ctx, core.ResolveRequest{Title: matrixTitle(), Client: webCaps()})
+	if !errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrDownloadRefused) || ix.calls != 1 {
+		t.Fatal(err, ix.calls)
+	}
+}

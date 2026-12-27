@@ -1,6 +1,7 @@
 package debrid
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
 func TestBookSubmissionStorageFallback(t *testing.T) {
@@ -57,19 +59,21 @@ func TestBookSubmissionStorageFallback(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{ProviderOptions: ProviderOptions{BaseURL: srv.URL}})
+			s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: srv.URL}})
+			data := []byte("d4:infod6:lengthi12e4:name8:test.mkvee")
+			prepare := func(BookJob) error { return nil }
 			cfg := s.Config()
 			cfg.CachedOnly = true
 			s.UpdateConfig(cfg)
-			if _, err := s.SubmitBook(t.Context(), tc.protocol, 10, []byte("file")); !errors.Is(err, core.ErrDownloadRefused) || s.CanSubmitLibnup(tc.protocol) || reads.Load() != 0 || adds.Load() != 0 {
+			if _, err := s.SubmitBook(t.Context(), tc.protocol, 10, data, prepare); !errors.Is(err, core.ErrDownloadRefused) || s.CanSubmitLibnup(tc.protocol) || reads.Load() != 0 || adds.Load() != 0 {
 				t.Fatal("cached-only service allowed book submission")
 			}
 			cfg.CachedOnly = false
 			s.UpdateConfig(cfg)
-			if _, err := s.SubmitBook(core.WithUnattendedSearch(t.Context()), tc.protocol, 10, []byte("file")); err == nil || reads.Load() != 0 {
+			if _, err := s.SubmitBook(core.WithUnattendedSearch(t.Context()), tc.protocol, 10, data, prepare); err == nil || reads.Load() != 0 {
 				t.Fatal("background submission")
 			}
-			job, err := s.SubmitBook(t.Context(), tc.protocol, 10, []byte("file"))
+			job, err := s.SubmitBook(t.Context(), tc.protocol, 10, data, prepare)
 			if errors.Is(err, ErrStorageFull) != tc.full || (adds.Load() == 1) != tc.add || (err == nil && job.ID == "saved") != tc.success || reads.Load() != 1 {
 				t.Fatalf("reads=%d adds=%d err=%v", reads.Load(), adds.Load(), err)
 			}
@@ -108,5 +112,119 @@ func TestOpenBookKeepsMetadataTimeoutOffTransfer(t *testing.T) {
 	defer f.Close()
 	if n != 4 || client.Timeout != 20*time.Second {
 		t.Fatal(n, client.Timeout)
+	}
+}
+
+func TestBookAndPlaybackShareLibnupReservation(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	for _, protocol := range []string{"torrent", "nzb"} {
+		t.Run(protocol, func(t *testing.T) {
+			data := []byte("d4:infod6:lengthi12e4:name8:test.mkvee")
+			if protocol == "nzb" {
+				data = []byte("<nzb>test</nzb>")
+			}
+			var adds atomic.Int32
+			started, release := make(chan struct{}), make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/user":
+					fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+				case "/add":
+					if adds.Add(1) == 1 {
+						close(started)
+						select {
+						case <-release:
+						case <-r.Context().Done():
+							return
+						}
+					}
+					fmt.Fprint(w, `{"job":{"id":"remote","status":"queued"}}`)
+				case "/jobs/remote":
+					fmt.Fprint(w, `{"job":{"id":"remote","status":"queued"}}`)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+			}))
+			defer srv.Close()
+			opts := Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: srv.URL}}
+			cfg := config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}
+			s := NewService(cfg, opts)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			done := make(chan error, 1)
+			prepare := func(BookJob) error { return nil }
+			if _, err := s.SubmitBook(ctx, protocol, 12, data, func(BookJob) error { return errors.New("receipt unavailable") }); !errors.Is(err, core.ErrNotSubmitted) || adds.Load() != 0 {
+				t.Fatal(err)
+			}
+			go func() { _, err := s.SubmitBook(ctx, protocol, 12, data, prepare); done <- err }()
+			select {
+			case <-started:
+			case err := <-done:
+				t.Fatal(err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			var pending BookJob
+			_, err := s.SubmitBook(ctx, protocol, 12, data, func(b BookJob) error { pending = b; return nil })
+			close(release)
+			if !errors.Is(err, core.ErrSubmissionUncertain) {
+				t.Fatal("second confirmation", err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			s = NewService(cfg, opts)
+			recovered, err := s.RecoverBook(ctx, pending)
+			if err != nil || recovered.ID != "remote" {
+				t.Fatal("recovery", err)
+			}
+			job, err := s.SubmitBook(ctx, protocol, 12, data, prepare)
+			if err != nil || job != recovered {
+				t.Fatal("reuse", err)
+			}
+			rel := core.Release{ID: "playback", Name: "test", Size: 12, Protocol: core.ProtocolTorrent, InfoHash: job.InfoHash}
+			if protocol == "nzb" {
+				rel.Protocol = core.ProtocolUsenet
+			}
+			_, err = s.acquireLibnup(ctx, rel, func(context.Context, core.Release) ([]byte, error) { return data, nil })
+			if !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 {
+				t.Fatalf("playback err=%v adds=%d", err, adds.Load())
+			}
+		})
+	}
+}
+
+func TestBookSubmissionLostResponse(t *testing.T) {
+	var adds atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/user":
+			fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+		case "/add":
+			adds.Add(1)
+			fmt.Fprint(w, "{")
+		case "/check":
+			fmt.Fprint(w, `{"results":[{"found":true,"job":{"id":"accepted"}}]}`)
+		default:
+			t.Error("unexpected request")
+		}
+	}))
+	defer srv.Close()
+	s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: srv.URL}})
+	for _, protocol := range []string{"torrent", "nzb"} {
+		var pending BookJob
+		for range 2 {
+			_, err := s.SubmitBook(t.Context(), protocol, 12, []byte("d4:infod6:lengthi12e4:name8:test.mkvee"), func(b BookJob) error { pending = b; return nil })
+			if !errors.Is(err, core.ErrSubmissionUncertain) {
+				t.Fatal(err)
+			}
+		}
+		job, err := s.RecoverBook(t.Context(), pending)
+		if protocol == "torrent" && (err != nil || job.ID != "accepted") || protocol == "nzb" && !errors.Is(err, core.ErrSubmissionUncertain) {
+			t.Fatal(protocol, err)
+		}
+	}
+	if adds.Load() != 2 {
+		t.Fatal("repeated add", adds.Load())
 	}
 }

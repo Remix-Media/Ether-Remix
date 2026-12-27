@@ -215,6 +215,13 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 		defer stop()
 		item.State = "uncertain"
 		if s.MoveAudio(save, c, item, state, receipt, revision) != nil {
+			if state == "acquiring" {
+				// The recovery poll may have acknowledged the same transfer.
+				if row, err := s.AudioItem(save, c, item.ID); err == nil && row.State == state && row.Receipt == receipt {
+					send(true)
+					return
+				}
+			}
 			fail()
 			return
 		}
@@ -236,12 +243,25 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 		return
 	}
 	if pseenv.StreamFirst() && opt.Release != nil && (item.Kind == "audiobook" || item.Kind == "ebook") {
-		if item.Kind == "ebook" && (opt.Voice == "" || opt.Voice != a.localVoice(ctx, tts)) || !reserve() {
+		if item.Kind == "ebook" && (opt.Voice == "" || opt.Voice != a.localVoice(ctx, tts)) {
 			fail()
 			return
 		}
-		receipt, e := a.sendBook(ctx, item, *opt.Release, opt.Voice)
-		if bookRetryable(e) {
+		// Reserve the row and its recoverable identity in one write.
+		prepare := func(pending bookReceipt) error {
+			pending.Pending = true
+			raw, err := json.Marshal(pending)
+			if err != nil {
+				return err
+			}
+			if err := s.MoveAudio(ctx, c, item, "uncertain", string(raw), ""); err != nil {
+				return err
+			}
+			item.State, item.Receipt = "uncertain", string(raw)
+			return nil
+		}
+		receipt, e := a.sendBook(ctx, item, *opt.Release, opt.Voice, prepare)
+		if bookRetryable(e) && item.State == "uncertain" {
 			finish("review", "", "")
 			return
 		}
