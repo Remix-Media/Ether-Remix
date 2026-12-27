@@ -88,6 +88,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
   const load = useCallback(async () => {
     const request = ++loadGeneration.current;
     generation.current++;
+    setBusy(false);
     switching.current = true;
     audio.current?.pause();
     await pending.current;
@@ -105,6 +106,8 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
       setBookmarks(b.state.bookmarks || []);
       setError("");
     } catch (e) {
+      if (request !== loadGeneration.current) return;
+      switching.current = false;
       setError(errorMessage(e));
     }
   }, [itemRef]);
@@ -143,14 +146,18 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
   }, [sleep, save]);
   async function prepare(index: number, offset = 0) {
     if (!book || index < 0 || index >= book.parts.length) return;
-    switching.current = true;
-    audio.current?.pause();
-    await save();
-    if (conflict.current) return;
     const request = ++generation.current;
+    switching.current = true;
     setBusy(true);
-    setError("");
+    audio.current?.pause();
     try {
+      await save();
+      if (request !== generation.current) return;
+      if (conflict.current) {
+        switching.current = false;
+        return;
+      }
+      setError("");
       const result = await apiFetch<{ url: string; chapters: Chapter[] }>(
         path(itemRef, "prepare") + `&part=${index}&chapters=1`,
         { method: "POST" },
@@ -163,7 +170,10 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
       setChapters(result.chapters || []);
       setUrl(result.url);
     } catch (e) {
-      if (request === generation.current) setError(errorMessage(e));
+      if (request !== generation.current) return;
+      // The old audio and its chapters are still available after a failed switch.
+      switching.current = false;
+      setError(errorMessage(e));
     } finally {
       if (request === generation.current) setBusy(false);
     }
@@ -211,6 +221,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
             Number.isFinite(el.duration) ? Math.max(0, el.duration - 0.1) : seek.current,
           );
           switching.current = false;
+          updatePosition();
           el.playbackRate = speed;
           void el.play().catch(() => {});
         }}

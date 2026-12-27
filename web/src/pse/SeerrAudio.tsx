@@ -16,6 +16,7 @@ type Entry = {
 type Choices = {
   requester?: string;
   streamFirst?: boolean;
+  incomplete?: boolean;
   choices: { Label: string; Token: string }[];
   viewers?: { ID: number; Name: string }[];
 };
@@ -89,6 +90,9 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
       }
     } catch {
       set(undefined);
+      // A provider can accept a transfer before its confirmation times out.
+      // Refresh the persisted state without replaying the POST.
+      if (action === "confirm") await refresh();
       fail(
         ["choices", "download", "torrent"].includes(action)
           ? L(
@@ -96,8 +100,8 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
               "Check sources and download permissions. For audiobooks, check hard link support in the local library. For EPUBs, check Piper.",
             )
           : L(
-              "Actualisez la liste et vérifiez le service avant tout nouvel envoi.",
-              "Refresh the list and check the service before sending again.",
+              "Vérifiez la file et le service cible avant tout nouvel envoi. Un autre transfert de cette édition peut déjà être en cours.",
+              "Check the queue and the destination before retrying. This edition may already be transferring.",
             ),
       );
     } finally {
@@ -194,10 +198,15 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
           {options &&
             (options.choices.length === 0 ? (
               <p>
-                {L(
-                  "Aucune correspondance exacte pour ce titre et ce nom. Vérifiez la source ou recherchez manuellement.",
-                  "No exact title and creator match. Check the source or search manually.",
-                )}
+                {options.incomplete
+                  ? L(
+                      "Recherche incomplète. Relancez la recherche des éditions dans quelques instants ou vérifiez les sources audio.",
+                      "Search incomplete. Try finding editions again in a moment or check your audiobook sources.",
+                    )
+                  : L(
+                      "Aucune correspondance exacte pour ce titre et ce nom. Vérifiez la source ou recherchez manuellement.",
+                      "No exact title and creator match. Check the source or search manually.",
+                    )}
               </p>
             ) : (
               <>

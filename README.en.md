@@ -58,7 +58,7 @@ Build a documentary library, group your concerts or share family videos with sel
 - **Music**. Browse the Deezer catalogue, local files and iBroadcast accounts. Play tracks in Plexamp or a Subsonic client, depending on your enabled sources.
 - **Playlists and discovery**. Import lists from Deezer, Spotify or ListenBrainz, discover similar artists and track listening habits with Last.fm. AudioMuse and Digarr offer additional recommendations.
 - **Audiobooks**. The web player remembers your position and supports chapters, bookmarks, playback speed and a sleep timer. Books also appear in Jellyfin and as albums in Plex.
-- **Requests and conversion**. Find books with EbookRequest, ReadMeABook or Shelfmark. Use Piper to turn EPUB files into audiobooks.
+- **Requests and conversion**. For [SeerrNG requests](docs/pse/REQUESTS.en.md#staged-discovery-and-playback), choose a streaming audiobook or an edition to download. To convert an EPUB to an audiobook, confirm the edition and Piper voice in Remix. EbookRequest, ReadMeABook and Shelfmark remain available depending on your settings.
 
 <a id="nav-get-started"></a>
 <a id="get-started"></a>
@@ -96,7 +96,7 @@ Under **Sources**, choose where to look for files and which service can play the
 | Goal | Options |
 | --- | --- |
 | Play your files | Local folders, network mounts, FTP, SFTP and iBroadcast for music |
-| [Seerr and SeerrNG requests](docs/pse/REQUESTS.en.md) | Show availability before requests using emulated Jellyfin without a Plex account, or use Plex with a token verified by Plex.tv. Remix checks its index and groups available items with SeerrCatalog in the Demandes library. On a shared Remix profile, use the Seerr / SeerrNG requester filter to create one library per person. Staged searches check PRE and Alkodiques, then retained RSS entries, and only query Prowlarr if fewer than two distinct releases meet the requested quality. Debrid and addon calls are reserved for playback. SeerrNG can also send albums and books through the emulated DroppedNeedle and BookOrbit endpoints. Confirm a playlist, a French audiobook edition or automatic EPUB conversion with local Piper. |
+| [Seerr and SeerrNG requests](docs/pse/REQUESTS.en.md) | Show availability before requests using emulated Jellyfin without a Plex account, or use Plex with a token verified by Plex.tv. Remix checks its index and groups available items with SeerrCatalog in the Demandes library. On a shared Remix profile, use the Seerr / SeerrNG requester filter to create one library per person. Staged searches check PRE and Alkodiques, then retained RSS entries, and only query Prowlarr if fewer than two distinct releases meet the requested quality. Debrid and addon calls are reserved for playback. SeerrNG can also send albums and books through the emulated DroppedNeedle and BookOrbit endpoints. Confirm the personal playlist, audiobook edition or EPUB conversion with local Piper in Remix. |
 | Populate the catalogue | MDBList lists, RSS feeds, SeerrCatalog, Pre and Stremio catalogues |
 | Find files | Prowlarr, Jackett, NZBHydra2, StreamFusion Reborn and Stremio addons |
 | Stream on demand | Debrid services, Usenet or addons that provide streams. Alkodiques requires AllDebrid and a StreamFusion read key. |

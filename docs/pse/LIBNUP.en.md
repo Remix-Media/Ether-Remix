@@ -20,7 +20,9 @@ Torrent uploads are bounded to 2 MiB and NZBs to 32 MiB. Authentication, quotas,
 
 ## Jobs and playback
 
-On the same account, SeerrNG book requests and playback share a reservation by torrent hash or exact NZB content. A second confirmation reuses the existing job. If Hydranos does not acknowledge a video torrent, Remix suspends other attempts for that title while the in-memory reservation lasts, up to six hours. Retrying playback checks whether the torrent appears on the client. Check the client before retrying after a restart.
+On the same account, SeerrNG books and playback share a Libnup reservation by torrent hash or exact NZB content. Remix keeps the accepted ID even if the player disconnects, then tracks the final transfer ID.
+
+In stream-first mode a queued or unconfirmed video transfer reserves the title and episode in memory for up to six hours. This prevents a second submission when switching between Usenet and BitTorrent. Retry playback of the same edition to check its status. A restart clears the in-memory title reservation. Check Libnup and Hydranos transfers before choosing a different edition.
 
 The database stores account identity, release, target and job. The panel displays `queued`, `downloading`, `processing`, `completed`, `failed`, progress, speed, available ETA and error code. Restart resumes monitoring; initial job-ID changes are followed. Completion associates the remote file directly with the saved target. Unique reservations prevent concurrent duplicate submissions per account/content. An uncertain POST outcome requires reconciliation instead of automatic resubmission.
 
@@ -40,7 +42,7 @@ Usenet defaults to **keep**, with optional deletion after confirmed complete vie
 
 Confirmation requires measured duration, at least 98% actual viewing time and progress, without release failover. Opening, seeking, interruption, estimated duration and imported history are insufficient.
 
-Deletion is restricted to **single-file** items identified as added by Remix. Preexisting content, protected/pinned items, active streams/downloads, packs and other accounts are preserved. Cluster deletion remains disabled until atomic distributed exclusion is available. Content added outside Remix is never deleted.
+Deletion is restricted to **single-file** items identified as added by Remix. If Libnup replaces the original transfer ID, Remix keeps the file because it may have been on the account before submission. Preexisting content, protected/pinned items, active streams/downloads, packs and other accounts are preserved. Cluster deletion remains disabled until atomic distributed exclusion is available. Content added outside Remix is never deleted.
 
 FIFO sorts tracked jobs by addition date, rereads real storage and stops once required space plus the margin is available. Unknown source size never justifies deletion. The account deletion log records date, reason, protocol, media and released size without secrets or signed URLs.
 

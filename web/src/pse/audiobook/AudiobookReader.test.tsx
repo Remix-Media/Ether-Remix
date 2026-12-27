@@ -9,9 +9,13 @@ vi.mock("../../lib/api", () => ({
     if (path.includes("/book?"))
       return {
         title: "Test",
-        parts: [{ name: "Livre", duration: 7200 }],
+        parts: [
+          { name: "Livre", duration: 7200 },
+          { name: "Suite", duration: 30 },
+        ],
         state: { revision: 1, part: 0, position: 0, speed: 1, bookmarks: [] },
       };
+    if (path.includes("/prepare?") && path.includes("part=1")) throw new Error("offline");
     if (path.includes("/prepare?") && path.includes("chapters=1"))
       return {
         url: "/test/audio",
@@ -53,3 +57,27 @@ it.each([false, true])(
     }
   },
 );
+
+it("garde les chapitres de la partie ouverte si la suivante est indisponible", async () => {
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const view = render(<AudiobookReader itemRef="book" onOpenItem={() => {}} />);
+  try {
+    fireEvent.click(screen.getByText("Ouvrir le lecteur"));
+    fireEvent.click(await screen.findByText("Écouter / reprendre"));
+    const select = await screen.findByRole("combobox", { name: /Chapitres du fichier/ });
+    const audio = view.container.querySelector("audio")!;
+    fireEvent.loadedMetadata(audio);
+    fireEvent.change(screen.getByRole("combobox", { name: /Partie/ }), {
+      target: { value: "1" },
+    });
+    await screen.findByText("Erreur");
+    fireEvent.change(select, { target: { value: "3600" } });
+    expect(audio.currentTime).toBe(3600);
+    expect(select).toHaveValue("3600");
+  } finally {
+    view.unmount();
+    pause.mockRestore();
+    play.mockRestore();
+  }
+});
