@@ -34,12 +34,21 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 		}
 		hash = meta.InfoHash
 	}
-	for _, e := range s.libnupEntries(protocol) {
+	entries := s.libnupEntries(protocol)
+	source := libnupSourceKey(protocol, hash, data, "")
+	prior, err := s.libnupSourceEntry(ctx, entries, source)
+	if err != nil {
+		return empty, err
+	}
+	if prior != nil {
+		entries = []*entry{prior}
+	}
+	for _, e := range entries {
 		p := e.p.(*libnup)
 		if p.cfg.Libnup.AvailableOnly {
 			continue
 		}
-		b := BookJob{Account: libnupAccount(p), Protocol: protocol, InfoHash: hash, SourceKey: libnupSourceKey(protocol, hash, data, "")}
+		b := BookJob{Account: libnupAccount(p), Protocol: protocol, InfoHash: hash, SourceKey: source}
 		if err := prepare(b); err != nil {
 			return empty, errors.Join(core.ErrNotSubmitted, err)
 		}
@@ -142,7 +151,14 @@ func (s *Service) OpenBook(ctx context.Context, b BookJob, audio bool) (io.ReadC
 			continue
 		}
 		ctx = egress.WithSourceProxy(ctx, p.cfg.Proxy)
-		j, err := p.job(ctx, b.ID)
+		if b.SourceKey != "" && s.db != nil {
+			var current string
+			if err := s.db.QueryRowContext(ctx, `SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=?`, b.Account, b.SourceKey).Scan(&current); err != nil || current == "" {
+				return nil, "", 0, core.ErrSubmissionUncertain
+			}
+			b.ID = current
+		}
+		j, err := s.followLibnup(ctx, p, b.ID)
 		if err != nil {
 			return nil, "", 0, err
 		}

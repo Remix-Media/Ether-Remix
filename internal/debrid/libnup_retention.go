@@ -102,7 +102,7 @@ func (s *Service) libnupDelete(ctx context.Context, p *libnup, c libnupCandidate
 		if err != nil {
 			return err
 		}
-		if j.Status != "completed" || len(j.Files) != 1 || j.Files[0].Size <= 0 {
+		if j.ID != c.id || j.Status != "completed" || len(j.Files) != 1 || j.Files[0].Size <= 0 {
 			return ErrUnsupported
 		}
 		if reason == "watched" {

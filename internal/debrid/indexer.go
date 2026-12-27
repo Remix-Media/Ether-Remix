@@ -108,7 +108,7 @@ func (x *Indexer) MissingSources() error {
 	if !direct && x.pluginSources != nil {
 		direct = x.pluginSources()
 	}
-	if !direct && x.usenetReady != nil && !x.usenetReady() && x.svc != nil && x.svc.Enabled() && !inv.HasTorrentIndexer() {
+	if !direct && x.usenetReady != nil && !x.usenetReady() && x.svc != nil && x.svc.Enabled() && !inv.HasTorrentIndexer() && !(pseenv.StreamFirst() && x.svc.CanDownloadNZB()) {
 		return core.ErrNoTorrentSources
 	}
 	return nil
@@ -569,11 +569,21 @@ func (x *Indexer) explainUncached(rels []core.Release, cached map[string]bool) i
 	return keepUncached
 }
 
+// Newznab audio categories include audiobooks (3030), the sole audio
+// category for which the owner may enable downloads in stream-first mode.
+func streamQueueAllowed(ctx context.Context, r core.Release) bool {
+	music := r.Category >= 3000 && r.Category < 4000 && r.Category != 3030
+	return !music && r.ScopedQueueKey == "" && core.PlaybackIntent(ctx) && !core.NoDownloadQueue(ctx) && !pseenv.ProtectedWork(ctx)
+}
+
 // QueueDownload sends an uncached torrent release to the owner's debrid
 // service to download (cached-only off); see Service.QueueDownload.
 func (x *Indexer) QueueDownload(ctx context.Context, r core.Release) ([]byte, error) {
 	if r.Protocol != core.ProtocolTorrent || !x.svc.Enabled() {
 		return nil, fmt.Errorf("release %q: %w", r.Name, core.ErrNotCached)
+	}
+	if pseenv.StreamFirst() && (core.QuickSource(ctx) != "torrent" || !streamQueueAllowed(ctx, r) || x.svc.Config().CachedOnly) {
+		return nil, core.ErrDownloadRefused
 	}
 	needsDescriptor := r.InfoHash == "" || r.Private && (r.NZBURL != "" || r.TorrentRef != "") && len(r.TorrentData()) == 0
 	if needsDescriptor && !x.svc.Config().CachedOnly && !core.IsBackgroundCheck(ctx) {
@@ -599,7 +609,7 @@ func (x *Indexer) QueueDownload(ctx context.Context, r core.Release) ([]byte, er
 		}
 	}
 	if pseenv.StreamFirst() && core.QuickSource(ctx) == "torrent" {
-		if !core.PlaybackIntent(ctx) || core.NoDownloadQueue(ctx) || pseenv.ProtectedWork(ctx) || x.svc.Config().CachedOnly || r.Size <= 0 {
+		if !streamQueueAllowed(ctx, r) || r.Size <= 0 {
 			return nil, core.ErrDownloadRefused
 		}
 		if !x.svc.hasLibnup("torrent") {
@@ -721,6 +731,11 @@ func (x *Indexer) SearchRescue(ctx context.Context, req core.SearchRequest) ([]c
 	if !ok {
 		return nil, nil
 	}
+	// Match SearchWith: stream-first addon rescue must not ask debrid
+	// accounts about the torrent hints accompanying HTTP links.
+	if pseenv.StreamFirst() && core.QuickSource(ctx) == "addons" {
+		return rs.SearchRescue(ctx, req)
+	}
 	ctx, gather, owner := core.WithSearchGather(ctx)
 	early := x.earlyCacheChecks(ctx, nil)
 	if early != nil {
@@ -829,11 +844,16 @@ func (x *Indexer) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) 
 	if pseenv.ProtectedWork(ctx) && (r.Protocol == core.ProtocolTorrent || r.Protocol == core.ProtocolHTTP || r.Protocol == core.ProtocolUsenet) {
 		return nil, core.ErrForegroundOnly
 	}
-	if core.QuickSource(ctx) != "usenet" && r.Protocol == core.ProtocolUsenet && x.svc.hasLibnup("nzb") {
+	// Stream-first probes must never create a job, even outside quick mode
+	// (manual playback, plugin lookup, or an earlier saved release).
+	if !pseenv.StreamFirst() && core.QuickSource(ctx) != "usenet" && r.Protocol == core.ProtocolUsenet && x.svc.hasLibnup("nzb") {
 		return x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
 	}
 	if r.Protocol == core.ProtocolHTTP {
 		if r.StreamDebrid == "libnup" && x.svc.hasLibnup("link") {
+			if pseenv.StreamFirst() {
+				return nil, core.ErrNotAvailable
+			}
 			return x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
 		}
 		if r.StreamDebrid != "" {
@@ -849,15 +869,8 @@ func (x *Indexer) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) 
 		if err != nil || r.Target == nil {
 			return data, err
 		}
-		if x.checkUsenetDescriptor != nil && !core.IsOwnerPinnedRelease(ctx, r.ID) {
-			if err := x.checkUsenetDescriptor(r, data); err != nil {
-				return nil, err
-			}
-		}
-		if check, _ := ctx.Value(originalUsenetCheckKey{}).(func(context.Context, core.Release, []byte) error); check != nil {
-			if err := check(ctx, r, data); err != nil {
-				return nil, err
-			}
+		if err := x.checkOriginalNZB(ctx, r, data); err != nil {
+			return nil, err
 		}
 		if r.UsenetEpisodePack() {
 			// A Usenet season or range pack plays as its wanted episode's files only.
@@ -1160,18 +1173,61 @@ func (x *Indexer) RecentSourceThroughput(r core.Release) float64 {
 	return best
 }
 
+func (x *Indexer) checkOriginalNZB(ctx context.Context, r core.Release, data []byte) error {
+	if x.checkUsenetDescriptor != nil && !core.IsOwnerPinnedRelease(ctx, r.ID) {
+		if err := x.checkUsenetDescriptor(r, data); err != nil {
+			return err
+		}
+	}
+	if check, _ := ctx.Value(originalUsenetCheckKey{}).(func(context.Context, core.Release, []byte) error); check != nil {
+		return check(ctx, r, data)
+	}
+	return nil
+}
+
+// QueuedSelection returns a snapshot for ranking only. The queue checks
+// the live reservation again before following a job or submitting a release.
+func (x *Indexer) QueuedSelection(title core.RatingKey) func(core.Release) bool {
+	if title != 0 && x.svc != nil {
+		if _, q, ok := x.svc.queuedFor(core.Release{QueueTitleKey: title}); ok && q.libnupKey != "" {
+			return q.matchesLibnup
+		}
+	}
+	return nil
+}
+
 func (x *Indexer) QueueUsenet(ctx context.Context, r core.Release) ([]byte, error) {
-	if !pseenv.StreamFirst() || r.Protocol != core.ProtocolUsenet || core.QuickSource(ctx) != "usenet" || !core.PlaybackIntent(ctx) || core.NoDownloadQueue(ctx) || pseenv.ProtectedWork(ctx) || x.svc.Config().CachedOnly || !x.svc.hasLibnup("nzb") {
+	if !pseenv.StreamFirst() || r.Protocol != core.ProtocolUsenet || core.QuickSource(ctx) != "usenet" || !streamQueueAllowed(ctx, r) || !x.svc.CanDownloadNZB() {
 		return nil, core.ErrNotAvailable
 	}
-	if _, claim, ok := x.svc.queuedFor(r); ok {
-		if claim.uncertain {
-			return nil, core.ErrSubmissionUncertain
+	// Check and claim under the same lock as the torrent path. NZBs have
+	// no torrent identity and therefore never own a queuedByHash slot.
+	r.InfoHash = ""
+	s := x.svc
+	key, now := queueKey(r), s.now()
+	s.queuedMu.Lock()
+	if existing, q, ok := s.queuedForLocked(key, "", now); ok {
+		s.queuedMu.Unlock()
+		if q.hash != "" && (q.libnupKey != "" || q.provider != "") {
+			// A later stage owns this title. Let it follow its own download.
+			return nil, core.ErrNotSubmitted
 		}
-		if claim.provider == "" {
-			return nil, core.ErrDownloadWaiting
+		if q.libnupKey != "" {
+			return s.followLibnupClaim(ctx, existing, q, r)
 		}
-		return nil, queuedDownloadError(claim.release, claim.providerName, claim.activeDownloads)
+		return nil, core.ErrDownloadWaiting
 	}
-	return x.svc.acquireLibnup(ctx, r, x.inner.FetchNZB)
+	claim := queuedDownload{release: r.Name, at: now}
+	admitted := s.setQueuedLocked(key, claim)
+	s.queuedMu.Unlock()
+	if !admitted {
+		return nil, core.ErrDownloadWaiting
+	}
+	return s.submitLibnupClaim(ctx, key, claim, r, func(ctx context.Context, rel core.Release) ([]byte, error) {
+		data, err := x.inner.FetchNZB(ctx, rel)
+		if err != nil {
+			return nil, err
+		}
+		return data, x.checkOriginalNZB(ctx, rel, data)
+	})
 }

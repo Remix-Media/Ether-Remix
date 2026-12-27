@@ -477,3 +477,115 @@ func TestLibnupNativeUploadRequiresIndexerPayload(t *testing.T) {
 		t.Fatal(err, fetched)
 	}
 }
+
+func TestLibnupPlaybackAcknowledgementSurvivesCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var adds int
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var reply string
+		switch r.URL.Path {
+		case "/jobs":
+			reply = `{"jobs":[{"id":"final"}],"has_more":false}`
+		case "/add":
+			adds++
+			reply = `{"job":{"id":"first","status":"queued"}}`
+			cancel() // the player stopped just as the provider acknowledged the add
+		case "/jobs/first":
+			reply = `{"job":{"id":"final","status":"downloading"}}`
+		case "/jobs/final":
+			reply = `{"job":{"id":"final","status":"queued"}}`
+		default:
+			t.Fatal(r.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply)), Header: make(http.Header)}, nil
+	})}
+	cfg := config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}
+	opts := Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{HTTPClient: client, BaseURL: "https://test.invalid"}}
+	r := core.Release{ID: "first", Name: "Release", Protocol: core.ProtocolUsenet}
+	fetch := func(context.Context, core.Release) ([]byte, error) { return []byte("same descriptor"), nil }
+	_, err := NewService(cfg, opts).acquireLibnup(ctx, r, fetch)
+	if !errors.Is(err, core.ErrDownloadQueued) {
+		t.Fatalf("add accepted but not queued: %v", err)
+	}
+	s := NewService(cfg, opts)
+	s.pollLibnup(t.Context())
+	var owned int
+	if err := opts.DB.QueryRow(`SELECT owned FROM libnup_jobs WHERE remote_id='final'`).Scan(&owned); err != nil || owned != 0 {
+		t.Errorf("final ID was present before submission, automatic deletion must be disabled: owned=%d err=%v", owned, err)
+	}
+	book, err := s.SubmitBook(t.Context(), "nzb", 10, []byte("same descriptor"), func(BookJob) error { return nil })
+	if err != nil || book.ID != "final" || adds != 1 {
+		t.Fatalf("reused id=%q err=%v adds=%d", book.ID, err, adds)
+	}
+}
+
+func TestLibnupBookUsesCurrentJobID(t *testing.T) {
+	var old int
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/jobs/initial":
+			old++
+		case "/jobs/final":
+		default:
+			t.Fatal(r.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"job":{"id":"final","status":"downloading"}}`)), Header: make(http.Header)}, nil
+	})}
+	cfg := libnupConfig()
+	opts := Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: "https://test.invalid", HTTPClient: client}}
+	b := BookJob{Account: libnupAccount(newLibnup(cfg, opts.ProviderOptions)), ID: "initial", Protocol: "torrent", SourceKey: "source"}
+	if _, err := opts.DB.Exec("INSERT INTO libnup_submissions(account,source_key,remote_id) VALUES(?,?,?)", b.Account, b.SourceKey, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		s := NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, opts)
+		if _, _, _, err := s.OpenBook(t.Context(), b, true); !errors.Is(err, core.ErrDownloadQueued) {
+			t.Fatal(err)
+		}
+	}
+	if old != 1 {
+		t.Fatalf("initial ID polled %d times", old)
+	}
+}
+
+func TestLibnupReorderedAccountsFollowOriginal(t *testing.T) {
+	a, b := libnupConfig(), libnupConfig()
+	b.ID, b.APIKey = "ln-2", "second"
+	var adds, reads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+a.APIKey {
+			t.Error("wrong account")
+		}
+		switch r.URL.Path {
+		case "/jobs":
+			fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+		case "/user":
+			fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+		case "/add":
+			adds.Add(1)
+			fmt.Fprint(w, `{"job":{"id":"durable","status":"queued"}}`)
+		case "/jobs/durable":
+			reads.Add(1)
+			fmt.Fprint(w, `{"job":{"id":"durable","status":"downloading"}}`)
+		default:
+			t.Error("unexpected request", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	opts := Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: srv.URL}}
+	s := NewService(config.Debrid{Providers: []config.DebridProvider{a}}, opts)
+	r := core.Release{ID: "first", Name: "Release", Protocol: core.ProtocolUsenet}
+	fetch := func(context.Context, core.Release) ([]byte, error) { return []byte("nzb"), nil }
+	for _, id := range []string{"first", "first", "alias"} {
+		r.ID = id
+		if _, err := s.acquireLibnup(t.Context(), r, fetch); !errors.Is(err, core.ErrDownloadQueued) {
+			t.Fatal(err)
+		}
+		s = NewService(config.Debrid{Providers: []config.DebridProvider{b, a}}, opts)
+	}
+	job, err := s.SubmitBook(t.Context(), "nzb", 10, []byte("nzb"), func(BookJob) error { return nil })
+	if err != nil || job.Account != libnupAccount(newLibnup(a, opts.ProviderOptions)) || adds.Load() != 1 || reads.Load() != 2 {
+		t.Fatalf("adds=%d reads=%d err=%v", adds.Load(), reads.Load(), err)
+	}
+}

@@ -14,7 +14,7 @@ func (a *App) quickSourceReady(source string) bool {
 	case "debrid":
 		return a.debrid != nil && a.debrid.HasRemoteTorrentProvider()
 	case "torrent":
-		return a.pseTorrentProvider() != nil
+		return a.pseTorrentProvider() != nil || pseenv.StreamFirst() && a.debrid.CanSubmitLibnup("torrent")
 	case "usenet":
 		return a.fetcher != nil && a.fetcher.HasUsableProvider() || pseenv.StreamFirst() && a.debrid.CanDownloadNZB()
 	}
@@ -24,10 +24,7 @@ func (a *App) quickSourceReady(source string) bool {
 // Use the existing manager so source caches, budgets, admission, egress and
 // circuit breakers are shared with advanced playback and indexing.
 func (a *App) searchQuickSource(ctx context.Context, req core.SearchRequest, source, seedstremID string) ([]core.Release, error) {
-	if source == "torrent" && a.pseTorrentProvider() == nil {
-		return nil, nil
-	}
-	if source == "usenet" && !a.quickSourceReady(source) {
+	if (source == "torrent" || source == "usenet") && !a.quickSourceReady(source) {
 		return nil, nil
 	}
 	allowed := map[string]bool{}

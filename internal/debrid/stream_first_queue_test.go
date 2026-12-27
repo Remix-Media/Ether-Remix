@@ -1,0 +1,163 @@
+package debrid
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/braedonsaunders/ether/internal/config"
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/store"
+)
+
+func TestStreamFirstTitleFencesLibnup(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	for _, source := range []string{"torrent", "usenet"} {
+		for _, ambiguous := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/ambiguous=%t", source, ambiguous), func(t *testing.T) {
+				var adds, reads atomic.Int32
+				var ready, storageError atomic.Bool
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch r.URL.Path {
+					case "/user":
+						fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+					case "/jobs":
+						fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+					case "/add":
+						adds.Add(1)
+						if ambiguous {
+							fmt.Fprint(w, "{")
+							return
+						}
+						fmt.Fprint(w, `{"job":{"id":"job","status":"queued"}}`)
+					case "/jobs/job":
+						reads.Add(1)
+						if storageError.Load() {
+							w.WriteHeader(http.StatusInsufficientStorage)
+							fmt.Fprint(w, `{"error":{"code":"STORAGE_FULL"}}`)
+							return
+						}
+						if ready.Load() {
+							fmt.Fprint(w, `{"job":{"id":"job","status":"completed","files":[{"id":"f","path":"Movie.mkv","size":1000000000}]}}`)
+							return
+						}
+						fmt.Fprint(w, `{"job":{"id":"job","status":"downloading"}}`)
+					default:
+						t.Errorf("unexpected request %s", r.URL.Path)
+						w.WriteHeader(404)
+					}
+				}))
+				defer server.Close()
+				svc := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{
+					DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()},
+				})
+				defer svc.Close()
+				ix := NewIndexer(&fakeInner{}, svc)
+				play := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+				torrent := core.Release{ID: "first", Name: "Movie", Protocol: core.ProtocolTorrent, InfoHash: strings.Repeat("a", 40), QueueTitleKey: 9, Size: 12}
+				nzb := core.Release{ID: "nzb", Name: "Movie", Protocol: core.ProtocolUsenet, NZBURL: "https://example.invalid", QueueTitleKey: 9, Size: 12}
+				enqueue := func(rel core.Release) ([]byte, error) {
+					if rel.Protocol == core.ProtocolTorrent {
+						return ix.QueueDownload(core.WithQuickSource(play, "torrent", nil), rel)
+					}
+					return ix.QueueUsenet(core.WithQuickSource(play, "usenet", nil), rel)
+				}
+				first, other := torrent, nzb
+				if source == "usenet" {
+					first, other = other, first
+				}
+				want := core.ErrDownloadQueued
+				if ambiguous {
+					want = core.ErrSubmissionUncertain
+				}
+				if _, err := enqueue(first); !errors.Is(err, want) {
+					t.Fatalf("first: %v", err)
+				}
+				second := torrent
+				second.ID, second.InfoHash = "second", strings.Repeat("b", 40)
+				for _, rel := range []core.Release{other, second, first} {
+					_, err := enqueue(rel)
+					if adds.Load() != 1 || (!errors.Is(err, want) && !(rel.Protocol == core.ProtocolUsenet && source == "torrent" && errors.Is(err, core.ErrNotSubmitted))) {
+						t.Fatalf("retry %s: %v, adds %d", rel.ID, err, adds.Load())
+					}
+				}
+				if !ambiguous {
+					// After a restart only the persistent job is available.
+					// A 507 during its status read cannot trigger another add.
+					restarted := NewService(svc.Config(), Options{
+						DB: svc.db, ProviderOptions: ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()},
+					})
+					defer restarted.Close()
+					ix = NewIndexer(&fakeInner{}, restarted)
+					storageError.Store(true)
+					if _, err := enqueue(first); !errors.Is(err, core.ErrSubmissionUncertain) || !errors.Is(err, ErrStorageFull) || adds.Load() != 1 {
+						t.Fatalf("status failure after restart: %v, adds %d", err, adds.Load())
+					}
+					storageError.Store(false)
+					ready.Store(true)
+					payload, err := enqueue(first)
+					if err != nil || len(payload) == 0 || adds.Load() != 1 || reads.Load() != 3 {
+						t.Fatalf("read-only resume: %v, adds %d, reads %d", err, adds.Load(), reads.Load())
+					}
+					if _, _, ok := restarted.queuedFor(first); ok {
+						t.Fatal("completed title still reserved")
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestStreamFirstNoImplicitLibnup(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(400) }))
+	defer server.Close()
+	svc := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()}})
+	defer svc.Close()
+	ix := NewIndexer(&fakeInner{}, svc)
+	play := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+	nzb := core.Release{ID: "nzb", Name: "Movie", Protocol: core.ProtocolUsenet, NZBURL: "https://example.invalid", QueueTitleKey: 9, Size: 12}
+	link := core.Release{ID: "link", Protocol: core.ProtocolHTTP, StreamDebrid: "libnup", StreamURL: "https://example.invalid"}
+	if data, err := ix.FetchNZB(core.WithoutDownloadQueue(play), nzb); err != nil || string(data) != "<nzb/>" {
+		t.Errorf("NZB: %q, %v", data, err)
+	}
+	if _, err := ix.FetchNZB(core.WithoutDownloadQueue(play), link); err == nil {
+		t.Error("submitted link")
+	}
+	torrent := core.Release{ID: "torrent", Name: "Movie", Protocol: core.ProtocolTorrent, InfoHash: strings.Repeat("a", 40), QueueTitleKey: 9, Size: 12}
+	ctx := core.WithQuickSource(play, "torrent", nil)
+	if _, err := ix.FetchNZB(ctx, torrent); !errors.Is(err, core.ErrNotCached) {
+		t.Errorf("no local client prevented Libnup queue: %v", err)
+	}
+	torrent.Category = 3000
+	if _, err := ix.QueueDownload(ctx, torrent); !errors.Is(err, core.ErrDownloadRefused) {
+		t.Errorf("music: %v", err)
+	}
+	nzb.Category = 3000
+	if _, err := ix.QueueUsenet(core.WithQuickSource(play, "usenet", nil), nzb); !errors.Is(err, core.ErrNotAvailable) {
+		t.Errorf("music NZB: %v", err)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("implicit Libnup calls: %d", calls.Load())
+	}
+}
+
+func TestStreamFirstAddonRescueSkipsDebrid(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	h, hinter := newFinishHarness(t)
+	ix := NewIndexer(&gatherInner{final: []core.Release{hintRelease("rescue", 1)}}, h.svc)
+	ctx := core.WithQuickSource(purposeCtx(t), "addons", nil)
+	if _, err := ix.SearchRescue(ctx, finishReq); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.WaitSearchCacheHints()
+	if len(hinter.searchCalls()) != 0 {
+		t.Fatal("addon rescue looked up debrid before its own stage")
+	}
+}

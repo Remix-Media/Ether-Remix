@@ -1,8 +1,11 @@
 package app
 
 import (
-	"github.com/braedonsaunders/ether/internal/config"
 	"testing"
+
+	"github.com/braedonsaunders/ether/internal/config"
+	"github.com/braedonsaunders/ether/internal/debrid"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 func TestQuickSourceInventory(t *testing.T) {
@@ -31,5 +34,21 @@ func TestQuickSourceInventory(t *testing.T) {
 		if len(got) != 1 || got[0] != want {
 			t.Fatalf("%s: %v", source, got)
 		}
+	}
+}
+
+func TestQuickLibnupWithoutLocalClients(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	a := &App{debrid: debrid.NewService(config.Debrid{Providers: []config.DebridProvider{{ID: "test", Kind: "libnup", Enabled: true, APIKey: "test", Libnup: config.LibnupOptions{Usenet: true, Torrent: true}}}}, debrid.Options{})}
+	defer a.debrid.Close()
+	defer pseRuntimes.Delete(a)
+	if !a.quickSourceReady("usenet") || !a.quickSourceReady("torrent") {
+		t.Fatal("Libnup alone must enable the download stages")
+	}
+	cfg := a.debrid.Config()
+	cfg.CachedOnly = true
+	a.debrid.UpdateConfig(cfg)
+	if a.quickSourceReady("usenet") || a.quickSourceReady("torrent") {
+		t.Fatal("no local client and no Libnup downloads allowed")
 	}
 }

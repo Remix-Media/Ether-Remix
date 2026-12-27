@@ -137,6 +137,11 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		// Streaming retains its normal ranking. Only when a queue is needed,
+		// prefer an existing selection that still passes the active filters.
+		if index < 0 && len(candidates) > 1 && (source == "usenet" || source == "torrent") && pseenv.StreamFirst() {
+			s.preferQueuedSelection(req.Title.Key, candidates)
+		}
 		if index < 0 && source == "torrent" && (!cfg.Explicit || cfg.AllowQueue) && core.PlaybackIntent(ctx) && !core.NoDownloadQueue(ctx) { // PSE-HOOK: recherche sans file de téléchargement - voir docs/pse/FORK.fr.md
 			if queuedIndex, queuedPayload, queuedErr, handled := s.uncachedOutcome(stage, candidates, eligible, &trace); handled {
 				index, payload, err = queuedIndex, queuedPayload, queuedErr
@@ -151,11 +156,14 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 			}); ok {
 				rel := candidates[0].rel
 				rel.QueueTitleKey = req.Title.Key
+				if s.releaseHealth != nil && !core.IsOwnerPinnedRelease(stage, rel.ID) {
+					stage = debrid.WithOriginalUsenetCheck(stage, s.checkReleaseChoice)
+				}
 				if data, e := queue.QueueUsenet(stage, rel); e == nil {
 					index, payload, err = 0, data, nil
 				} else if ctx.Err() != nil {
 					return nil, ctx.Err()
-				} else if errors.Is(e, context.Canceled) || errors.Is(e, core.ErrDownloadQueued) || !canSkipUsenet(e) {
+				} else if !canSkipUsenet(e) {
 					return nil, e
 				} else {
 					failures = append(failures, e)
@@ -175,8 +183,33 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 	return nil, errors.Join(append(failures, core.ErrNotAvailable)...)
 }
 
+func (s *Service) preferQueuedSelection(title core.RatingKey, candidates []candidate) {
+	queues, ok := s.indexer.(interface {
+		QueuedSelection(core.RatingKey) func(core.Release) bool
+	})
+	if !ok {
+		return
+	}
+	match := queues.QueuedSelection(title)
+	if match == nil {
+		return
+	}
+	for i, c := range candidates {
+		if match(c.rel) {
+			copy(candidates[1:i+1], candidates[:i])
+			candidates[0] = c
+			return
+		}
+	}
+}
+
 func canSkipUsenet(err error) bool {
-	return errors.Is(err, core.ErrNotSubmitted) || errors.Is(err, core.ErrNotAvailable) || errors.Is(err, core.ErrDownloadRefused) || errors.Is(err, debrid.ErrStorageFull)
+	// Joined errors can carry a provider status from a follow-up GET.
+	// An accepted or ambiguous submission always takes precedence.
+	if errors.Is(err, context.Canceled) || errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrDownloadWaiting) || errors.Is(err, core.ErrDownloadQueued) {
+		return false
+	}
+	return errors.Is(err, core.ErrNotSubmitted) || errors.Is(err, core.ErrNotAvailable) || errors.Is(err, debrid.ErrStorageFull)
 }
 
 // Only use source metadata. An addon URL may contain credentials.

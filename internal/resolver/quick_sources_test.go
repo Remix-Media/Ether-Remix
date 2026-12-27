@@ -3,6 +3,7 @@ package resolver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/store"
 	"github.com/braedonsaunders/ether/internal/stremio"
 )
 
@@ -364,7 +366,7 @@ func (x *quickQueueIndexer) FetchNZB(ctx context.Context, r core.Release) ([]byt
 
 func TestQuickPreflightFallback(t *testing.T) {
 	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
-	for _, err := range []error{errors.Join(core.ErrNotSubmitted, debrid.ErrAuth), core.ErrDownloadQueued, context.Canceled, debrid.ErrTransport} {
+	for _, err := range []error{errors.Join(core.ErrNotSubmitted, debrid.ErrAuth), core.ErrDownloadQueued, context.Canceled, debrid.ErrTransport, errors.Join(core.ErrSubmissionUncertain, debrid.ErrStorageFull), errors.Join(core.ErrSubmissionUncertain, core.ErrNotAvailable)} {
 		cfg := testCfg()
 		cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"usenet", "torrent"}}
 		ix := &quickQueueIndexer{failure: err}
@@ -422,5 +424,79 @@ func TestQuickUncertainTorrentStopsFallback(t *testing.T) {
 	_, err := svc.Resolve(ctx, core.ResolveRequest{Title: matrixTitle(), Client: webCaps()})
 	if !errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrDownloadRefused) || ix.calls != 1 {
 		t.Fatal(err, ix.calls)
+	}
+}
+
+func TestQuickFollowQueuedNZBAfterReorder(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	for _, state := range []string{"completed", "failed"} {
+		t.Run(state, func(t *testing.T) {
+			var adds, reads atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/jobs":
+					fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+				case "/add":
+					n := adds.Add(1)
+					fmt.Fprintf(w, `{"job":{"id":"%d","status":"queued"}}`, n)
+				case "/jobs/1":
+					reads.Add(1)
+					fmt.Fprintf(w, `{"job":{"id":"1","status":"%s","files":[{"id":"f","path":"The.Signal.1999.720p.WEB-DL.H.264.mkv","size":1000000000}]}}`, state)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+					w.WriteHeader(404)
+				}
+			}))
+			defer server.Close()
+			cfg := testCfg()
+			cfg.Debrid = config.Debrid{Providers: []config.DebridProvider{{ID: "test", Kind: "libnup", Enabled: true, APIKey: "test", Libnup: config.LibnupOptions{Usenet: true}}}}
+			cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"usenet"}}
+			deb := debrid.NewService(cfg.Debrid, debrid.Options{DB: store.OpenTest(t), ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()}})
+			defer deb.Close()
+			ix := debrid.NewIndexer(&fakeIndexer{}, deb)
+			ix.SetUsenetReady(func() bool { return false })
+			original := rel("original", "The.Signal.1999.720p.WEB-DL.H.264-A", 3000)
+			better := rel("better", "The.Signal.1999.1080p.WEB-DL.H.264-B", 6000)
+			original.Protocol, better.Protocol = core.ProtocolUsenet, core.ProtocolUsenet
+			original.NZBURL, better.NZBURL = "https://example.invalid/original", "https://example.invalid/better"
+			var searches atomic.Int32
+			svc := New(ix, fakeHealth{}, nil, cfg, Options{QuickSearch: func(context.Context, core.SearchRequest, string, string) ([]core.Release, error) {
+				switch searches.Add(1) {
+				case 1:
+					return []core.Release{original}, nil
+				case 2:
+					// Matching the old ID must not reintroduce a filtered copy.
+					rejected := original
+					rejected.Name = "Wrong.Movie.1999.720p.WEB-DL.H.264-A"
+					return []core.Release{better, rejected}, nil
+				}
+				return []core.Release{better, original}, nil
+			}})
+			defer svc.Close()
+			ctx := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+			req := core.ResolveRequest{Title: matrixTitle(), Client: webCaps()}
+			if _, err := svc.Resolve(ctx, req); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 {
+				t.Fatal("initial queue", err, adds.Load())
+			}
+			if _, err := svc.Resolve(ctx, req); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 || reads.Load() != 0 {
+				t.Fatal("ineligible claim was opened or replaced", err, adds.Load(), reads.Load())
+			}
+			got, err := svc.Resolve(ctx, req)
+			if reads.Load() != 1 || adds.Load() != 1 {
+				t.Fatalf("expected read-only follow-up: reads=%d adds=%d err=%v", reads.Load(), adds.Load(), err)
+			}
+			if state == "completed" {
+				if err != nil || got == nil || got.Release.ID != original.ID {
+					t.Fatalf("wrong winning release: got=%v err=%v", got, err)
+				}
+				return
+			}
+			if !errors.Is(err, core.ErrReleaseRejected) {
+				t.Fatalf("failed job hidden: %v", err)
+			}
+			if _, err := svc.Resolve(ctx, req); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 2 {
+				t.Fatal("failed job still holds title", err, adds.Load())
+			}
+		})
 	}
 }

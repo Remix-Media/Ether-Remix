@@ -84,6 +84,7 @@ const (
 )
 
 type releaseQueueModeKey struct{}
+type releaseQueueTitleKey struct{}
 
 func withReleaseQueueMode(ctx context.Context) context.Context {
 	return context.WithValue(ctx, releaseQueueModeKey{}, true)
@@ -3043,6 +3044,18 @@ func (r *KindResolver) kindstreamDeps(ctx context.Context, rec pluginitems.KindR
 	}
 	defaultMIME := kindDefaultMIMEForLevel(rec.Decl, item.Level)
 	defaultCategory := kindDefaultCategoryForLevel(rec.Decl, item.Level)
+	// Plugin release hints identify a candidate, not its catalogue item.
+	// Keep every edition of that item under the same queue reservation.
+	queueTitle := func(ctx context.Context) context.Context {
+		if !isReleaseQueueMode(ctx) || !pseenv.StreamFirst() {
+			return ctx
+		}
+		key := item.PartKey
+		if key == 0 {
+			key = item.Key
+		}
+		return context.WithValue(ctx, releaseQueueTitleKey{}, key)
+	}
 	var sourceRouter kindstream.SourceRouter
 	if r.resolver != nil {
 		sourceRouter = r.resolver
@@ -3096,10 +3109,10 @@ func (r *KindResolver) kindstreamDeps(ctx context.Context, rec pluginitems.KindR
 		HTTP:  r.http,
 		Cache: ns,
 		OpenRelease: func(octx context.Context, hint core.ReleaseHint) (core.MediaSource, error) {
-			return r.openReleaseWithCategory(octx, hint, defaultCategory)
+			return r.openReleaseWithCategory(queueTitle(octx), hint, defaultCategory)
 		},
 		OpenReleaseSource: func(octx context.Context, src core.PlayableSource) (core.MediaSource, error) {
-			return r.openReleaseForSourcePart(octx, src, defaultMIME, defaultCategory, partIdx, secretFn)
+			return r.openReleaseForSourcePart(queueTitle(octx), src, defaultMIME, defaultCategory, partIdx, secretFn)
 		},
 		DefaultReleaseMIME:   defaultMIME,
 		CandidateOpenTimeout: r.candidateOpenTimeout,
@@ -3737,6 +3750,9 @@ func (r *KindResolver) settleUncachedReleases(ctx context.Context, failures []ki
 		}
 		if ctx.Err() != nil {
 			return nil, core.PlayableSource{}, ctx.Err(), true
+		}
+		if errors.Is(qerr, core.ErrSubmissionUncertain) {
+			return nil, core.PlayableSource{}, qerr, true
 		}
 		if errors.Is(qerr, core.ErrDownloadQueued) {
 			return nil, core.PlayableSource{}, preparingQueuedError(qerr), true
@@ -4919,6 +4935,9 @@ func (r *KindResolver) openPreparedRelease(ctx context.Context, rel core.Release
 			err     error
 		)
 		if queueMode {
+			if key, _ := ctx.Value(releaseQueueTitleKey{}).(core.RatingKey); key != 0 {
+				rel.QueueTitleKey = key
+			}
 			payload, err = queue.QueueDownload(acqCtx, rel)
 			if err != nil {
 				if r.log != nil {

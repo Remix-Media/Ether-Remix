@@ -1649,6 +1649,11 @@ func (s *Service) Acquire(ctx context.Context, rel core.Release) ([]byte, error)
 			}
 		}
 		entries = filtered
+		// With Libnup alone the local cache is empty, but the explicit
+		// download stage is still usable after all streams have failed.
+		if len(entries) == 0 && pseenv.StreamFirst() && s.CanSubmitLibnup("torrent") && strings.TrimSpace(rel.InfoHash) != "" {
+			return nil, core.ErrNotCached
+		}
 	}
 	if len(entries) == 0 {
 		return nil, ErrNoProvider
@@ -2063,6 +2068,7 @@ const scopedQueuePrefix = "client-launch|"
 
 type queuedDownload struct {
 	hash, provider     string
+	libnupKey          string // identifies the persisted Libnup selection on retry
 	uncertain          bool   // a POST without a conclusive response
 	providerName       string // display name, for messages
 	torrent            string // the provider's torrent id once added
@@ -2140,6 +2146,9 @@ func queueKey(rel core.Release) string {
 	}
 	if name := strings.ToLower(strings.Join(strings.Fields(title), " ")); name != "" {
 		return fmt.Sprintf("%s|name|%q|%d%s", kind, name, year, coordinates)
+	}
+	if rel.Protocol == core.ProtocolUsenet {
+		return "nzb|" + payloadKey(rel)
 	}
 	return "hash|" + strings.ToLower(strings.TrimSpace(rel.InfoHash))
 }
@@ -2419,6 +2428,43 @@ func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, 
 	return s.queueDownload(ctx, rel, nil)
 }
 
+// Libnup persists each source. Keep a separate title claim as well: after a
+// queued or ambiguous POST a retry may rank another release or protocol first.
+func (s *Service) submitLibnupClaim(ctx context.Context, key string, q queuedDownload, rel core.Release, fetch func(context.Context, core.Release) ([]byte, error)) ([]byte, error) {
+	data, err := s.acquireLibnup(ctx, rel, fetch)
+	switch {
+	case errors.Is(err, core.ErrSubmissionUncertain), errors.Is(err, core.ErrDownloadQueued):
+		q.libnupKey = libnupProtocol(rel) + "|" + payloadKey(rel)
+		q.uncertain = errors.Is(err, core.ErrSubmissionUncertain)
+		s.updateQueued(key, q)
+	case rel.Protocol == core.ProtocolTorrent && errors.Is(err, ErrStorageFull):
+		// Keep the reservation until the native fallback has answered.
+	default:
+		s.forgetQueuedKey(key, q)
+	}
+	return data, err
+}
+
+func (q queuedDownload) matchesLibnup(rel core.Release) bool {
+	return q.libnupKey == libnupProtocol(rel)+"|"+payloadKey(rel) &&
+		(rel.Protocol == core.ProtocolUsenet || q.hash == strings.ToLower(strings.TrimSpace(rel.InfoHash)))
+}
+
+func (s *Service) followLibnupClaim(ctx context.Context, key string, q queuedDownload, rel core.Release) ([]byte, error) {
+	if !q.matchesLibnup(rel) {
+		if q.uncertain {
+			return nil, core.ErrSubmissionUncertain
+		}
+		return nil, core.ErrDownloadQueued
+	}
+	// A missing row, changed account or timeout cannot authorize a fresh POST.
+	data, err := s.acquireLibnup(context.WithValue(ctx, libnupFollowOnly{}, true), rel, nil)
+	if err == nil || errors.Is(err, core.ErrReleaseRejected) && !errors.Is(err, core.ErrSubmissionUncertain) {
+		s.forgetQueuedKey(key, q)
+	}
+	return data, err
+}
+
 // An uncertain native submission may only be confirmed by a read on
 // the original provider. A missing result is not proof of rejection.
 func (s *Service) confirmQueued(ctx context.Context, key string, q *queuedDownload, entries []*entry) bool {
@@ -2482,6 +2528,9 @@ func (s *Service) queueDownload(ctx context.Context, rel core.Release, fetch fun
 	s.queuedMu.Lock()
 	if existingKey, q, ok := s.queuedForLocked(key, hash, now); ok {
 		s.queuedMu.Unlock()
+		if q.libnupKey != "" {
+			return s.followLibnupClaim(ctx, existingKey, q, rel)
+		}
 		if q.uncertain && !s.confirmQueued(ctx, existingKey, &q, entries) {
 			return nil, core.ErrSubmissionUncertain
 		}
@@ -2512,9 +2561,8 @@ func (s *Service) queueDownload(ctx context.Context, rel core.Release, fetch fun
 		return nil, &core.PreparingError{RetryAfter: time.Second, Err: core.ErrDownloadWaiting}
 	}
 	if fetch != nil {
-		data, err := s.acquireLibnup(ctx, rel, fetch)
-		if !errors.Is(err, ErrStorageFull) {
-			s.forgetQueuedKey(key, claim)
+		data, err := s.submitLibnupClaim(ctx, key, claim, rel, fetch)
+		if !errors.Is(err, ErrStorageFull) || errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrDownloadQueued) {
 			return data, err
 		}
 		if privateWithoutTrackers || len(entries) == 0 {

@@ -1,7 +1,6 @@
 package adapters
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +15,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/kindstream"
 	"github.com/braedonsaunders/ether/internal/newznab"
+	"github.com/braedonsaunders/ether/internal/pluginitems"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/pse/torrentclient"
 	"github.com/braedonsaunders/ether/internal/store"
@@ -130,6 +130,7 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 				DB:              store.OpenTest(t),
 				ProviderOptions: debrid.ProviderOptions{BaseURL: srv.URL, HTTPClient: srv.Client()},
 			})
+			defer svc.Close()
 			svc.RegisterPluginProvider(torrentclient.ProviderID, "local", &torrentclient.Provider{
 				Settings: torrentclient.Settings{Category: "video", Download: true, MaxPerDay: 1},
 				Slots:    []*torrentclient.Slot{{Client: q, Conf: torrentclient.ClientConf{SavePath: "/downloads"}}},
@@ -167,17 +168,17 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 					failures[0].Source.Release.Magnet = "magnet:?xt=urn:btih:" + strings.Repeat("a", 40)
 					failures[1].Source.Release.Candidate.InfoHash = meta.InfoHash
 				}
-				_, _, err, _ = kr.settleUncachedReleases(withoutReleaseQueueMode(ctx), failures, kindstream.Deps{OpenRelease: func(ctx context.Context, h core.ReleaseHint) (core.MediaSource, error) {
-					if tc.name != "ambiguous native" {
-						return kr.openRelease(ctx, h)
+				deps := kr.kindstreamDeps(ctx, pluginitems.KindRecord{}, core.Library{}, core.KindItem{Key: 123}, nil, nil)
+				_, _, err, _ = kr.settleUncachedReleases(withoutReleaseQueueMode(ctx), failures, deps)
+				if tc.name == "magnet" || tc.name == "ambiguous" {
+					want := core.ErrDownloadQueued
+					if tc.name == "ambiguous" {
+						want = core.ErrSubmissionUncertain
 					}
-					r, e := releaseFromHint(h, "")
-					if e != nil {
-						return nil, e
+					if _, e := deps.OpenRelease(ctx, *failures[1].Source.Release); !errors.Is(e, want) || adds.Load() != 1 {
+						t.Fatalf("new release for same plugin item: %v, adds %d", e, adds.Load())
 					}
-					r.QueueTitleKey = 123
-					return kr.openPreparedRelease(ctx, r)
-				}})
+				}
 			} else {
 				_, err = kr.openPreparedRelease(ctx, rel)
 			}
@@ -214,5 +215,51 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 				t.Fatalf("err=%v libnup=%d hydra=%d fetches=%d", err, adds.Load(), native.Load(), inner.fetchNZBCalls)
 			}
 		})
+	}
+}
+
+// The production chain wraps the actual indexer with StreamSources before
+// handing it to the debrid indexer. A Libnup-only owner has no NNTP server.
+func TestStreamFirstNZBWithoutNNTP(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	var adds atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/jobs":
+			fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+		case "/add":
+			adds.Add(1)
+			if raw, err := io.ReadAll(r.Body); err != nil || string(raw) != "<nzb/>" {
+				t.Errorf("original descriptor missing: %q, %v", raw, err)
+			}
+			fmt.Fprint(w, `{"job":{"id":"1","status":"queued"}}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	svc := debrid.NewService(config.Debrid{Providers: []config.DebridProvider{{ID: "test", Kind: "libnup", Enabled: true, APIKey: "test", Libnup: config.LibnupOptions{Usenet: true}}}}, debrid.Options{
+		DB: store.OpenTest(t), ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()},
+	})
+	defer svc.Close()
+	r := core.Release{ID: "nzb", Protocol: core.ProtocolUsenet, NZBURL: "https://example.invalid", QueueTitleKey: 9}
+	raw := &releaseFilesIndexer{nzbs: map[string][]byte{r.NZBURL: []byte("<nzb/>")}}
+	ss := NewStreamSources(raw)
+	ss.SetUsenetReady(func() bool { return false })
+	ix := debrid.NewIndexer(ss, svc)
+	ix.SetUsenetReady(func() bool { return false })
+	ctx := core.WithQuickSource(core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback), "usenet", nil)
+	if _, err := ix.FetchNZB(ctx, r); !errors.Is(err, core.ErrNotAvailable) || raw.fetchNZBCalls != 0 {
+		t.Fatal("NNTP probe unexpectedly fetched descriptor", err)
+	}
+	blocked := errors.New("descriptor blocked")
+	ix.SetUsenetDescriptorCheck(func(core.Release, []byte) error { return blocked })
+	if _, err := ix.QueueUsenet(ctx, r); !errors.Is(err, blocked) || !errors.Is(err, core.ErrNotSubmitted) || adds.Load() != 0 {
+		t.Fatal("descriptor blocklist not applied", err, adds.Load())
+	}
+	ix.SetUsenetDescriptorCheck(nil)
+	if _, err := ix.QueueUsenet(ctx, r); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 || raw.fetchNZBCalls != 2 {
+		t.Fatal("Libnup-only queue failed", err, adds.Load(), raw.fetchNZBCalls)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,6 +95,30 @@ func (s *Service) hasLibnup(protocol string) bool {
 	return s != nil && len(s.libnupEntries(protocol)) > 0
 }
 
+// An owner may change account priority while a transfer is in progress.
+// Look for this exact descriptor on the currently eligible accounts before
+// considering another submission, even when the release ID changed.
+func (s *Service) libnupSourceEntry(ctx context.Context, entries []*entry, source string) (*entry, error) {
+	if len(entries) < 2 {
+		return nil, nil
+	}
+	for _, e := range entries {
+		var exists int
+		err := s.db.QueryRowContext(ctx, `SELECT 1 FROM libnup_submissions WHERE account=? AND source_key=?`, libnupAccount(e.p.(*libnup)), source).Scan(&exists)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if e.p.(*libnup).cfg.Libnup.AvailableOnly || e.blocked(s.now()) != nil {
+			return nil, core.ErrSubmissionUncertain
+		}
+		return e, nil
+	}
+	return nil, nil
+}
+
 // Native submissions fetch the selected descriptor from its original indexer,
 // never send indexer URLs to Libnup, and never run during background search.
 func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(context.Context, core.Release) ([]byte, error)) ([]byte, error) {
@@ -105,26 +130,25 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 	}
 	protocol := libnupProtocol(r)
 	entries := s.libnupEntries(protocol)
-	if len(entries) == 0 {
+	followOnly := ctx.Value(libnupFollowOnly{}) == true
+	if len(entries) == 0 && !followOnly {
 		return nil, ErrNoProvider
 	}
-	var errs []error
+	if id, _ := ctx.Value(libnupSelectedAccount{}).(string); id != "" {
+		entries = slices.DeleteFunc(entries, func(e *entry) bool { return e.config().ID != id })
+	}
+	key := payloadKey(r)
+	// First look for a durable job on every eligible account. This must
+	// precede any network call, even when its provider is in cooldown.
 	for _, e := range entries {
-		if id, _ := ctx.Value(libnupSelectedAccount{}).(string); id != "" && e.config().ID != id {
-			continue
-		}
-		if err := e.blocked(s.now()); err != nil {
-			errs = append(errs, err)
-			continue
-		}
 		p := e.p.(*libnup)
-		account := libnupAccount(p)
-		key := payloadKey(r)
-		var remote, meta, snap string
-		err := s.db.QueryRowContext(ctx, `SELECT remote_id,metadata,snapshot FROM libnup_jobs WHERE account=? AND release_key=?`, account, key).Scan(&remote, &meta, &snap)
+		var remote, meta string
+		err := s.db.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(j.remote_id,''),s.remote_id,''),j.metadata
+			FROM libnup_jobs j LEFT JOIN libnup_submissions s ON j.account=s.account AND j.source_key=s.source_key
+			WHERE j.account=? AND j.release_key=?`, libnupAccount(p), key).Scan(&remote, &meta)
 		if err == nil {
-			if remote == "" {
-				_ = s.db.QueryRowContext(ctx, `SELECT s.remote_id FROM libnup_submissions s JOIN libnup_jobs j ON j.account=s.account AND j.source_key=s.source_key WHERE j.account=? AND j.release_key=?`, account, key).Scan(&remote)
+			if err := e.blocked(s.now()); err != nil {
+				return nil, errors.Join(core.ErrSubmissionUncertain, err)
 			}
 			if remote == "" {
 				return nil, fmt.Errorf("libnup: %w; inspect account before retrying", core.ErrSubmissionUncertain)
@@ -133,7 +157,7 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 			if err = json.Unmarshal([]byte(meta), &saved); err != nil {
 				return nil, err
 			}
-			j, jerr := p.job(ctx, remote)
+			j, jerr := s.followLibnup(ctx, p, remote)
 			if jerr != nil {
 				return nil, jerr
 			}
@@ -142,6 +166,19 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
+	}
+	if followOnly {
+		return nil, core.ErrSubmissionUncertain
+	}
+	var errs []error
+	for _, e := range entries {
+		if err := e.blocked(s.now()); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		p := e.p.(*libnup)
+		account := libnupAccount(p)
+		var err error
 		// Available-only never submits; /check supports torrents and links, not NZBs.
 		if p.cfg.Libnup.AvailableOnly {
 			if protocol != "torrent" || normalizeBareHash(r.InfoHash) == "" {
@@ -231,12 +268,21 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 		// Reserve before POST. A crash or transport failure stays ambiguous rather
 		// than resubmitting a billable add. The unique key also fences other nodes.
 		sourceKey := libnupSourceKey(protocol, r.InfoHash, payload, r.IndexerID+"\x00"+r.ID+"\x00"+r.NZBURL+"\x00"+link)
+		prior, err := s.libnupSourceEntry(ctx, entries, sourceKey)
+		if err != nil {
+			return nil, err
+		}
+		if prior != nil {
+			e = prior
+			p = e.p.(*libnup)
+			account = libnupAccount(p)
+		}
 		id, err := s.reserveLibnup(ctx, account, key, sourceKey, string(raw))
 		if err != nil {
 			return nil, err
 		}
 		if id != "" {
-			j, err := p.job(ctx, id)
+			j, err := s.followLibnup(ctx, p, id)
 			if err != nil {
 				return nil, err
 			}
@@ -258,28 +304,84 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 			// Only a definite refusal releases the reservation. A transport
 			// error or malformed response may follow a successful submission.
 			if libnupRefused(err) {
-				err = errors.Join(err, s.releaseLibnup(ctx, account, key, sourceKey))
+				err = errors.Join(core.ErrNotSubmitted, err, s.releaseLibnup(ctx, account, key, sourceKey))
 			} else {
 				err = errors.Join(core.ErrSubmissionUncertain, err)
 			}
 			s.observe(e, err)
 			return nil, err
 		}
-		owned := 0
-		if !existing[j.ID] {
-			owned = 1
+		if err := s.ackLibnup(ctx, account, sourceKey, j.ID, !existing[j.ID]); err != nil {
+			return nil, errors.Join(core.ErrSubmissionUncertain, err)
 		}
-		_, err = s.db.ExecContext(ctx, `UPDATE libnup_jobs SET owned=? WHERE account=? AND source_key=?`, owned, account, sourceKey)
-		if err != nil {
-			return nil, err
-		}
-		_, err = s.db.ExecContext(ctx, `UPDATE libnup_submissions SET remote_id=? WHERE account=? AND source_key=?`, j.ID, account, sourceKey)
-		if err != nil {
-			return nil, err
+		if j.Status == "" {
+			return nil, core.ErrDownloadQueued
 		}
 		return s.finishLibnup(ctx, p, key, saved, j)
 	}
 	return nil, errors.Join(core.ErrNotSubmitted, errors.Join(errs...))
+}
+
+type libnupFollowOnly struct{}
+
+// The provider has already accepted the transfer. Finish the two local
+// writes together even if the player disconnected while reading the reply.
+func (s *Service) ackLibnup(ctx context.Context, account, source, id string, owned bool) error {
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	tx, err := s.db.BeginTx(save, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(save, `UPDATE libnup_submissions SET remote_id=? WHERE account=? AND source_key=? AND (remote_id='' OR remote_id=?)`, id, account, source, id)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return core.ErrSubmissionUncertain
+	}
+	if _, err = tx.ExecContext(save, `UPDATE libnup_jobs SET remote_id=?,owned=? WHERE account=? AND source_key=? AND remote_id=''`, id, owned, account, source); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// A queued ID can be replaced by the final ID. Advance all references
+// together, so a restart or another edition never follows the obsolete ID.
+func (s *Service) followLibnup(ctx context.Context, p *libnup, id string) (LibnupJob, error) {
+	if id == "" {
+		return LibnupJob{}, core.ErrSubmissionUncertain
+	}
+	j, err := p.job(ctx, id)
+	if err != nil {
+		return j, errors.Join(core.ErrSubmissionUncertain, err)
+	}
+	if j.ID == id || s.db == nil {
+		return j, nil
+	}
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	tx, err := s.db.BeginTx(save, nil)
+	if err != nil {
+		return j, errors.Join(core.ErrSubmissionUncertain, err)
+	}
+	defer tx.Rollback()
+	account := libnupAccount(p)
+	for _, q := range []string{
+		`UPDATE libnup_submissions SET remote_id=? WHERE account=? AND remote_id=?`,
+		// Only the initial ID was compared with the pre-submit inventory.
+		// The final ID may refer to a pre-existing, user-owned file.
+		`UPDATE libnup_jobs SET remote_id=?,owned=0 WHERE account=? AND remote_id=?`,
+	} {
+		if _, err = tx.ExecContext(save, q, j.ID, account, id); err != nil {
+			return j, errors.Join(core.ErrSubmissionUncertain, err)
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return j, errors.Join(core.ErrSubmissionUncertain, err)
+	}
+	return j, nil
 }
 
 // A book and a playback request can refer to the same source through
@@ -335,6 +437,14 @@ func (s *Service) reserveLibnup(ctx context.Context, account, key, sourceKey, me
 		if id == "" {
 			return "", core.ErrSubmissionUncertain
 		}
+		if key != "" {
+			_, err = tx.ExecContext(ctx, `UPDATE libnup_jobs SET remote_id=?,owned=CASE WHEN EXISTS(
+				SELECT 1 FROM libnup_jobs WHERE account=? AND source_key=? AND remote_id=? AND owned=1
+			) THEN 1 ELSE 0 END WHERE account=? AND release_key=?`, id, account, sourceKey, id, account, key)
+			if err != nil {
+				return "", err
+			}
+		}
 	}
 	return id, tx.Commit()
 }
@@ -371,11 +481,17 @@ func (s *Service) finishLibnup(ctx context.Context, p *libnup, key string, r cor
 	if j.ID == "" || j.Status == "" {
 		return nil, errors.New("libnup: incomplete job snapshot")
 	}
-	_, _ = s.db.ExecContext(ctx, `UPDATE libnup_jobs SET owned=1 WHERE account=? AND release_key=? AND source_key IN (SELECT source_key FROM libnup_jobs WHERE account=? AND owned=1)`, libnupAccount(p), key, libnupAccount(p))
 	snapshot, _ := json.Marshal(libnupSnapshot(j, r))
-	_, err := s.db.ExecContext(ctx, `UPDATE libnup_jobs SET remote_id=?,snapshot=? WHERE account=? AND release_key=?`, j.ID, string(snapshot), libnupAccount(p), key)
+	account := libnupAccount(p)
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	res, err := s.db.ExecContext(save, `UPDATE libnup_jobs SET remote_id=?,snapshot=?
+		WHERE account=? AND release_key=? AND (remote_id='' OR remote_id=?)`, j.ID, string(snapshot), account, key, j.ID)
+	cancel()
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(core.ErrSubmissionUncertain, err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return nil, core.ErrSubmissionUncertain
 	}
 	acq, err := p.fromJob(j, func(files []File) (File, error) { return chooseReleaseFile(files, r) })
 	if err != nil {
@@ -490,7 +606,7 @@ func (s *Service) pollLibnup(ctx context.Context) {
 				continue
 			}
 			c, cancel := context.WithTimeout(ctx, 20*time.Second)
-			j, err := p.job(c, v.id)
+			j, err := s.followLibnup(c, p, v.id)
 			if err == nil {
 				var r core.Release
 				if json.Unmarshal([]byte(v.meta), &r) == nil {
