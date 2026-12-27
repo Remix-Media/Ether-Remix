@@ -23,6 +23,18 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/requests"
 )
 
+func TestSeerrEPUBMatchesLocalWorkerLimit(t *testing.T) {
+	b := requests.Audio{Kind: "ebook", Title: "Volume", Creator: "Author"}
+	r := core.Release{Protocol: core.ProtocolTorrent, Name: "Author.Volume.EPUB", NZBURL: "descriptor", Size: 25 << 20}
+	if !bookEdition(b, r) {
+		t.Fatal("valid EPUB excluded")
+	}
+	r.Size++
+	if bookEdition(b, r) {
+		t.Fatal("worker cannot process an EPUB over 25 MiB")
+	}
+}
+
 func TestSeerrBookIdentity(t *testing.T) {
 	b := requests.Audio{Title: "Vingt mille lieues sous les mers", Creator: "Jules Verne"}
 	if !bookMatches(b, "Jules.Verne.Vingt.mille.lieues.sous.les.mers.EPUB") || bookMatches(b, "Vingt mille lieues sous les mers.EPUB") || bookMatches(b, "Jules Verne - Vingt mille lieues sous les mersantilles") {

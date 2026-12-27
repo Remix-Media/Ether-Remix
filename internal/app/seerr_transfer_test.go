@@ -210,3 +210,47 @@ func TestSeerrBookEditionRejectsMusic(t *testing.T) {
 		}
 	}
 }
+
+func TestSeerrActiveBookProtectsLibnup(t *testing.T) {
+	a, s := audioFixture(t)
+	ctx, c := t.Context(), requests.Load()
+	dispatchTestAudio(t, a, "bookorbit/api/v1/book-requests", `{"mediaKind":"audiobook","title":"Volume","authors":["Test"],"providerID":"shared"}`)
+	rows, err := s.AudioList(ctx, c, "review")
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("review rows %d err %v", len(rows), err)
+	}
+	b := rows[0]
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	raw, err := json.Marshal(bookReceipt{Job: debrid.BookJob{Account: "account", SourceKey: "source"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := string(raw)
+	if err = s.ReserveTransfer(ctx, tx, c, b, "source", receipt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO libnup_submissions(account,source_key,remote_id) VALUES('account','source','job'),('other','source','job')`); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"uncertain", "acquiring", "importing", "local"} {
+		if state != "uncertain" {
+			if err = s.MoveAudio(ctx, c, b, state, receipt, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.State, b.Receipt = state, receipt
+		for _, account := range []string{"account", "other"} {
+			busy, err := a.libnupBookInUse(ctx, account, "job")
+			if err != nil || busy != (state != "local" && account == "account") {
+				t.Fatalf("%s %s busy=%v err=%v", state, account, busy, err)
+			}
+		}
+	}
+}

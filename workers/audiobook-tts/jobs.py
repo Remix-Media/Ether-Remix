@@ -5,6 +5,7 @@ import json
 import hashlib
 import math
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -26,6 +27,10 @@ def remote_fingerprint():
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+class JobIDConflict(ValueError):
+    """The ID already belongs to a job, a retired job or an existing folder."""
+
+
 class Jobs:
     def __init__(self, root, engines=None):
         self.root = Path(root)
@@ -40,6 +45,8 @@ class Jobs:
         self.db.executescript("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,title TEXT,author TEXT,language TEXT,engine TEXT,voice TEXT,consent INTEGER,status TEXT,created REAL,updated REAL,budget REAL,spent REAL DEFAULT 0,error TEXT DEFAULT '',remote_fingerprint TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS job_ids(id TEXT PRIMARY KEY) WITHOUT ROWID;
+        INSERT OR IGNORE INTO job_ids(id) SELECT id FROM jobs;
         CREATE TABLE IF NOT EXISTS segments(job TEXT,idx INTEGER,chapter INTEGER,title TEXT,text TEXT,start INTEGER,end INTEGER,status TEXT,duration REAL DEFAULT 0,priority INTEGER DEFAULT 0,PRIMARY KEY(job,idx));
         CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY CHECK(id=1),reserved REAL NOT NULL);
         INSERT OR IGNORE INTO ledger VALUES(1,0);
@@ -77,7 +84,16 @@ class Jobs:
             )
         return rate / 1_000_000
 
-    def create(self, data, engine, voice, consent=False, budget=0, book=None):
+    def create(
+        self, data, engine, voice, consent=False, budget=0, book=None, *, requested_id=None
+    ):
+        if requested_id is not None and (
+            engine != "piper"
+            or consent is not False
+            or not isinstance(requested_id, str)
+            or not re.fullmatch(r"[a-f0-9]{32}", requested_id)
+        ):
+            raise ValueError("Invalid local Piper job ID or settings")
         self.engines.validate(engine, voice, consent)
         book = book or parse(data)
         if engine == "compatible":
@@ -90,9 +106,16 @@ class Jobs:
             self.capacity(
                 len(data) + sum(len(c["text"].encode()) for c in book["chapters"]) * 2
             )
-            ident = uuid.uuid4().hex
+            ident = requested_id if requested_id is not None else uuid.uuid4().hex
             now = time.time()
             with self.db:
+                # Keep only the opaque ID after cleanup. A delayed request
+                # must never recreate a deleted job under its old identity.
+                reserved = self.db.execute(
+                    "INSERT OR IGNORE INTO job_ids(id) VALUES(?)", (ident,)
+                )
+                if reserved.rowcount != 1:
+                    raise JobIDConflict("Job ID already used")
                 self.db.execute(
                     "INSERT INTO jobs(id,title,author,language,engine,voice,consent,status,created,updated,budget,remote_fingerprint) VALUES(?,?,?,?,?,?,?,'queued',?,?,?,?)",
                     (
@@ -117,7 +140,12 @@ class Jobs:
                             (ident, idx, chapter, c["title"], text, start, end),
                         )
                         idx += 1
-            (self.root / ident).mkdir()
+                # Exclusive creation before commit also rejects existing files
+                # and symlinks. A conflict rolls back the job and its segments.
+                try:
+                    (self.root / ident).mkdir()
+                except FileExistsError as exc:
+                    raise JobIDConflict("Job ID already used") from exc
             self.wake.set()
             return self.get(ident)
 

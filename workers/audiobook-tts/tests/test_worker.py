@@ -5,12 +5,13 @@ import tempfile
 import unittest
 import wave
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from epub import parse, segments, safe_path
-from jobs import Jobs
+from jobs import JobIDConflict, Jobs
 
 
 def fixture(text="Bonjour. This is a lawful synthetic test.", href="c.xhtml"):
@@ -107,6 +108,64 @@ class WorkerTests(unittest.TestCase):
             pass
         self.assertEqual(self.engine.calls.count("Beta"), 1)
         self.assertEqual(self.jobs.get(job["id"])["status"], "complete")
+
+    def test_concurrent_submissions_reserve_one_job(self):
+        ident = "cd" * 16
+        raw = fixture()
+
+        def submit(voice):
+            try:
+                return self.jobs.create(raw, "piper", voice, requested_id=ident)
+            except JobIDConflict:
+                return None
+
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            jobs = list(executor.map(submit, ("one", "two", "three", "four")))
+        accepted = [job for job in jobs if job is not None]
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(self.jobs.get(ident)["voice"], accepted[0]["voice"])
+        self.assertEqual(len(self.jobs.list()), 1)
+
+    def test_existing_job_ids_reserved_on_upgrade(self):
+        original = self.jobs.create(fixture(), "piper", "one")
+        self.assertRegex(original["id"], r"^[a-f0-9]{32}$")
+        # Simulate the worker schema before Remix-assigned IDs.
+        with self.jobs.db:
+            self.jobs.db.execute("DROP TABLE job_ids")
+        self.jobs.db.close()
+        self.jobs = Jobs(self.tmp.name, self.engine)
+        self.assertEqual(self.jobs.get(original["id"])["voice"], "one")
+        self.jobs.delete(original["id"])
+        with self.assertRaises(JobIDConflict):
+            self.jobs.create(fixture(), "piper", "two", requested_id=original["id"])
+
+    def test_reserved_job_id_survives_restart_and_cleanup(self):
+        ident = "ab" * 16
+        self.jobs.create(fixture(), "piper", "one", requested_id=ident)
+        self.jobs.db.close()
+        self.jobs = Jobs(self.tmp.name, self.engine)
+        with self.assertRaises(JobIDConflict):
+            self.jobs.create(fixture("Different"), "piper", "two", requested_id=ident)
+        self.assertEqual(self.jobs.get(ident)["voice"], "one")
+        self.jobs.delete(ident)
+        self.jobs.db.close()
+        self.jobs = Jobs(self.tmp.name, self.engine)
+        with self.assertRaises(JobIDConflict):
+            self.jobs.create(fixture(), "piper", "one", requested_id=ident)
+        self.assertEqual(self.jobs.list(), [])
+
+    def test_existing_job_folder_rejects_submission_without_orphan(self):
+        ident = "12" * 16
+        directory = Path(self.tmp.name) / ident
+        directory.mkdir()
+        original = directory / "keep"
+        original.write_bytes(b"untouched")
+        with self.assertRaises(JobIDConflict):
+            self.jobs.create(fixture(), "piper", "one", requested_id=ident)
+        self.assertEqual(original.read_bytes(), b"untouched")
+        self.assertEqual(self.jobs.list(), [])
+        count = self.jobs.db.execute("SELECT COUNT(*) FROM segments").fetchone()[0]
+        self.assertEqual(count, 0)
 
     def test_voice_change_keeps_old_job(self):
         job = self.jobs.create(fixture(), "piper", "one")

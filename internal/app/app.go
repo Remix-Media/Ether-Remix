@@ -1026,6 +1026,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.bindRestart(ctx, cancel)
 	if a.debrid != nil {
 		a.debrid.SetLibnupSessions(a.playback.Sessions)
+		a.debrid.SetLibnupBookGuard(a.libnupBookInUse)
 		a.debrid.SetLibnupStremio(a.libnupStremio)
 		stop := a.debrid.StartLibnup(ctx)
 		defer stop()

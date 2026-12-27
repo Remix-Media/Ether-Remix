@@ -98,13 +98,13 @@ func (s *Service) hasLibnup(protocol string) bool {
 // An owner may change account priority while a transfer is in progress.
 // Look for this exact descriptor on the currently eligible accounts before
 // considering another submission, even when the release ID changed.
-func (s *Service) libnupSourceEntry(ctx context.Context, entries []*entry, source string) (*entry, error) {
+func (s *Service) libnupSourceEntry(ctx context.Context, tx *sql.Tx, entries []*entry, source string) (*entry, error) {
 	if len(entries) < 2 {
 		return nil, nil
 	}
 	for _, e := range entries {
 		var exists int
-		err := s.db.QueryRowContext(ctx, `SELECT 1 FROM libnup_submissions WHERE account=? AND source_key=?`, libnupAccount(e.p.(*libnup)), source).Scan(&exists)
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM libnup_submissions WHERE account=? AND source_key=?`, libnupAccount(e.p.(*libnup)), source).Scan(&exists)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -268,19 +268,12 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 		// Reserve before POST. A crash or transport failure stays ambiguous rather
 		// than resubmitting a billable add. The unique key also fences other nodes.
 		sourceKey := libnupSourceKey(protocol, r.InfoHash, payload, r.IndexerID+"\x00"+r.ID+"\x00"+r.NZBURL+"\x00"+link)
-		prior, err := s.libnupSourceEntry(ctx, entries, sourceKey)
+		e, id, err := s.reserveLibnup(ctx, entries, e, key, sourceKey, string(raw), nil)
 		if err != nil {
 			return nil, err
 		}
-		if prior != nil {
-			e = prior
-			p = e.p.(*libnup)
-			account = libnupAccount(p)
-		}
-		id, err := s.reserveLibnup(ctx, account, key, sourceKey, string(raw))
-		if err != nil {
-			return nil, err
-		}
+		p = e.p.(*libnup)
+		account = libnupAccount(p)
 		if id != "" {
 			j, err := s.followLibnup(ctx, p, id)
 			if err != nil {
@@ -404,49 +397,72 @@ func libnupRefused(err error) bool {
 
 // Reserve both identities together. If another release already owns the
 // source, only keep our job row when it can follow a known remote ID.
-func (s *Service) reserveLibnup(ctx context.Context, account, key, sourceKey, metadata string) (string, error) {
+func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate *entry, key, sourceKey, metadata string, prepare func(*sql.Tx, string) error) (*entry, string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	defer tx.Rollback()
+	// Different requests may hold opposite snapshots of account order.
+	// Serialize selection and reservation by descriptor across all nodes.
+	if err := store.LockKey(ctx, store.DialectOf(s.db), tx, "libnup/"+sourceKey); err != nil {
+		return nil, "", err
+	}
+	prior, err := s.libnupSourceEntry(ctx, tx, entries, sourceKey)
+	if err != nil {
+		return nil, "", err
+	}
+	if prior != nil {
+		candidate = prior
+	}
+	// Check the selected account. A newly preferred but paused account
+	// must not block reuse of a transfer held on another active account.
+	if err := candidate.blocked(s.now()); err != nil {
+		return nil, "", err
+	}
+	account := libnupAccount(candidate.p.(*libnup))
+	if prepare != nil {
+		if err := prepare(tx, account); err != nil {
+			return nil, "", err
+		}
+	}
 	// Book requests use their own receipt, without creating a playback
 	// job or making it eligible for video retention policies.
 	if key != "" {
 		result, err := tx.ExecContext(ctx, `INSERT INTO libnup_jobs(account,release_key,source_key,metadata,snapshot,created_at) VALUES(?,?,?,?,'{"status":"submitting"}',?) ON CONFLICT(account,release_key) DO NOTHING`, account, key, sourceKey, metadata, s.now().Unix())
 		if err != nil {
-			return "", err
+			return nil, "", err
 		}
 		if n, err := result.RowsAffected(); err != nil {
-			return "", err
+			return nil, "", err
 		} else if n == 0 {
-			return "", core.ErrDownloadQueued
+			return nil, "", core.ErrDownloadQueued
 		}
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO libnup_submissions(account,source_key) VALUES(?,?) ON CONFLICT(account,source_key) DO NOTHING`, account, sourceKey)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	var id string
 	if n, err := result.RowsAffected(); err != nil {
-		return "", err
+		return nil, "", err
 	} else if n == 0 {
 		if err := tx.QueryRowContext(ctx, `SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=?`, account, sourceKey).Scan(&id); err != nil {
-			return "", err
+			return nil, "", err
 		}
 		if id == "" {
-			return "", core.ErrSubmissionUncertain
+			return nil, "", core.ErrSubmissionUncertain
 		}
 		if key != "" {
 			_, err = tx.ExecContext(ctx, `UPDATE libnup_jobs SET remote_id=?,owned=CASE WHEN EXISTS(
 				SELECT 1 FROM libnup_jobs WHERE account=? AND source_key=? AND remote_id=? AND owned=1
 			) THEN 1 ELSE 0 END WHERE account=? AND release_key=?`, id, account, sourceKey, id, account, key)
 			if err != nil {
-				return "", err
+				return nil, "", err
 			}
 		}
 	}
-	return id, tx.Commit()
+	return candidate, id, tx.Commit()
 }
 
 // A cancelled preflight never submitted anything. Removing only one row

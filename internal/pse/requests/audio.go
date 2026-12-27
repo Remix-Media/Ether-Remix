@@ -85,11 +85,11 @@ func (s *Service) AudioItem(ctx context.Context, c Config, id int64) (Audio, err
 // ReserveTransfer uses the same scoped uniqueness constraint as EbookRequest.
 // Two BookOrbit IDs can select the same descriptor. Keep the claim while
 // switching from Libnup to Hydranos, including across a lost reply or restart.
-func (s *Service) ReserveTransfer(ctx context.Context, c Config, a Audio, source, receipt string) error {
-	if a.State != "review" || (a.Kind != "ebook" && a.Kind != "audiobook") || source == "" || receipt == "" || Load() != c || !c.AudioEnabled() {
+func (s *Service) ReserveTransfer(ctx context.Context, tx *sql.Tx, c Config, a Audio, source, receipt string) error {
+	if tx == nil || a.State != "review" || (a.Kind != "ebook" && a.Kind != "audiobook") || source == "" || receipt == "" || Load() != c || !c.AudioEnabled() {
 		return invalid
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE pse_request_audio SET state='uncertain',receipt=?,epub=?
+	res, err := tx.ExecContext(ctx, `UPDATE pse_request_audio SET state='uncertain',receipt=?,epub=?
 		WHERE scope=? AND id=? AND state='review'`, receipt, "direct/"+source, c.dispatchScope(), a.ID)
 	if err != nil {
 		return err
@@ -130,6 +130,10 @@ func (s *Service) MoveAudio(ctx context.Context, c Config, a Audio, state, recei
 		// a preflight refusal switched the request to another destination.
 		q += " AND receipt=?"
 		args = append(args, a.Receipt)
+		if strings.HasPrefix(a.Revision, "piper/") {
+			q += " AND revision=?"
+			args = append(args, a.Revision)
+		}
 	}
 	result, err := s.db.ExecContext(ctx, q, args...)
 	if err != nil {

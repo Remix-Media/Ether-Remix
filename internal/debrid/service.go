@@ -98,6 +98,7 @@ type Options struct {
 type Service struct {
 	libnupFallback    func(context.Context, config.DebridProvider, core.Release, File) (Payload, error)
 	libnupSessions    func() []*core.PlaySession
+	libnupBookInUse   func(context.Context, string, string) (bool, error)
 	libnupIdle        func(string, string, func() error) error
 	libnupMaintenance sync.Mutex
 	vault             vault.Store

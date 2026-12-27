@@ -38,11 +38,55 @@ class HTTPTests(unittest.TestCase):
         r = self.client.post("/jobs?voice=test", content=fixture(), headers=h)
         self.assertEqual(r.status_code, 200)
         ident = r.json()["id"]
+        self.assertRegex(ident, r"^[a-f0-9]{32}$")
+        self.assertIn("segments", r.json())
         self.server.JOBS.process_one()
         r = self.client.get(f"/jobs/{ident}/segments/0", headers=h)
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.content.startswith(b"RIFF"))
         self.assertEqual(self.client.get(f"/jobs/{ident}/segments/0").status_code, 401)
+
+    def test_job_id_only_on_local_piper(self):
+        ident = "0123456789abcdef" * 2
+        auth = {"Authorization": "Bearer " + os.environ["TTS_TOKEN"]}
+        header = "X-Remix-Job-ID"
+
+        def post(value, query="", duplicate=False):
+            headers = list(auth.items()) + [(header, value)]
+            if duplicate:
+                headers.append((header, value))
+            return self.client.post(
+                "/jobs?voice=test" + query, content=fixture(), headers=headers
+            )
+
+        # A caller cannot turn the standalone HTTP server into the local worker.
+        self.assertEqual(post(ident).status_code, 400)
+        with patch.object(self.server.app.state, "remix_local", True, create=True):
+            for value in (
+                "", ident.upper(), ident[:-1], ident + "1", "../" + ident, "g" * 32
+            ):
+                with self.subTest(value=value):
+                    self.assertEqual(post(value).status_code, 400)
+            self.assertEqual(post(ident, duplicate=True).status_code, 400)
+            for query in ("&engine=kokoro", "&engine=compatible", "&remoteConsent=true"):
+                self.assertEqual(post(ident, query).status_code, 400)
+            self.assertEqual(
+                self.client.get(f"/jobs/{ident}", headers=auth).status_code, 404
+            )
+            reply = post(ident, "&engine=piper&remoteConsent=false")
+            self.assertEqual(reply.status_code, 200)
+            self.assertEqual(
+                reply.json(), {"id": ident, "engine": "piper", "voice": "test"}
+            )
+            self.assertEqual(post(ident).status_code, 409)
+            job = self.client.get(f"/jobs/{ident}", headers=auth).json()
+            self.assertEqual(
+                (job["id"], job["engine"], job["voice"]), (ident, "piper", "test")
+            )
+            self.assertEqual(
+                self.client.delete(f"/jobs/{ident}", headers=auth).status_code, 200
+            )
+            self.assertEqual(post(ident).status_code, 409)
 
     def test_remote_requires_operator_and_job_consent(self):
         engines = Engines()

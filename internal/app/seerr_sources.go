@@ -19,6 +19,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/pluginitems"
 	"github.com/braedonsaunders/ether/internal/pse/audiobookpath"
+	"github.com/braedonsaunders/ether/internal/pse/audiobooktts"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/pse/requests"
 	"github.com/braedonsaunders/ether/internal/pse/torrentclient"
@@ -116,7 +117,7 @@ func bookEdition(b requests.Audio, r core.Release) bool {
 	}
 	if b.Kind == "ebook" {
 		return r.Protocol == core.ProtocolTorrent && (r.Category == 0 || r.Category == 7000 || r.Category == 7020) &&
-			r.Size <= 128<<20 && strings.Contains(strings.ToLower(r.Name), "epub")
+			r.Size <= audiobooktts.MaxEPUBBytes && strings.Contains(strings.ToLower(r.Name), "epub")
 	}
 	if b.Kind != "audiobook" || (r.Protocol != core.ProtocolUsenet && r.Protocol != core.ProtocolTorrent) {
 		return false
@@ -193,7 +194,7 @@ func hydraBooks() (torrentclient.ClientConf, *torrentclient.QBittorrent, error) 
 	return c, q, err
 }
 
-func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, voice string, prepare func(bookReceipt) error) (bookReceipt, error) {
+func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, voice string, prepare func(*sql.Tx, bookReceipt) error) (bookReceipt, error) {
 	var receipt bookReceipt
 	if !audiobookpath.Downloads() || a.debrid == nil || a.indexers == nil || !bookEdition(b, r) ||
 		!slices.Contains(a.bookIndexers(r.Protocol == core.ProtocolTorrent), r.IndexerID) {
@@ -213,14 +214,14 @@ func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, vo
 	}
 	hash := ""
 	receipt.Voice = voice
-	receipt.Job, err = a.debrid.SubmitBook(ctx, protocol, r.Size, data, func(job debrid.BookJob) error {
+	receipt.Job, err = a.debrid.SubmitBook(ctx, protocol, r.Size, data, func(tx *sql.Tx, job debrid.BookJob) error {
 		if protocol == "torrent" {
 			if r.InfoHash != "" && !strings.EqualFold(job.InfoHash, r.InfoHash) {
 				return core.ErrWrongContent
 			}
 			hash = job.InfoHash
 		}
-		return prepare(bookReceipt{Job: job, Voice: voice})
+		return prepare(tx, bookReceipt{Job: job, Voice: voice})
 	})
 	if err != nil && receipt.Job.ID != "" {
 		// The provider accepted the book but the source ledger write failed.
@@ -236,7 +237,7 @@ func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, vo
 			return receipt, errors.Join(core.ErrNotSubmitted, e)
 		}
 		receipt.Hash, receipt.Hydranos = hash, bookTarget(target)
-		if err := prepare(receipt); err != nil {
+		if err := prepare(nil, receipt); err != nil {
 			return receipt, errors.Join(core.ErrNotSubmitted, err)
 		}
 		return receipt, q.AddBook(ctx, data, "Remix Ebooks", "VPN1", hash)
@@ -363,7 +364,7 @@ func (a *App) receiveOneSeerrFile(ctx context.Context, c requests.Config, s *req
 		return
 	}
 	defer reader.Close()
-	if size <= 0 || size > 4<<30 || !audio && size > 128<<20 {
+	if size <= 0 || size > 4<<30 || !audio && size > audiobooktts.MaxEPUBBytes {
 		_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
 		return
 	}
@@ -381,12 +382,8 @@ func (a *App) receiveOneSeerrFile(ctx context.Context, c requests.Config, s *req
 		return
 	}
 	worker, transport, err := a.audiobookLocal.Ensure(ctx)
-	if err != nil || s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "") != nil {
-		return
-	}
-	job, err := queueSeerrEPUB(ctx, worker, transport, receipt.Voice, data)
 	if err == nil {
-		a.saveSeerrConversion(ctx, s, c, b, job, receipt.Voice)
+		a.startSeerrConversion(ctx, s, c, b, worker, transport, receipt.Voice, data)
 	}
 }
 

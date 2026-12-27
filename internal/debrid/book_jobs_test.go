@@ -2,6 +2,7 @@ package debrid
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -61,7 +62,7 @@ func TestBookSubmissionStorageFallback(t *testing.T) {
 			defer srv.Close()
 			s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: srv.URL}})
 			data := []byte("d4:infod6:lengthi12e4:name8:test.mkvee")
-			prepare := func(BookJob) error { return nil }
+			prepare := func(*sql.Tx, BookJob) error { return nil }
 			cfg := s.Config()
 			cfg.CachedOnly = true
 			s.UpdateConfig(cfg)
@@ -152,8 +153,8 @@ func TestBookAndPlaybackShareLibnupReservation(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			done := make(chan error, 1)
-			prepare := func(BookJob) error { return nil }
-			if _, err := s.SubmitBook(ctx, protocol, 12, data, func(BookJob) error { return errors.New("receipt unavailable") }); !errors.Is(err, core.ErrNotSubmitted) || adds.Load() != 0 {
+			prepare := func(*sql.Tx, BookJob) error { return nil }
+			if _, err := s.SubmitBook(ctx, protocol, 12, data, func(*sql.Tx, BookJob) error { return errors.New("receipt unavailable") }); !errors.Is(err, core.ErrNotSubmitted) || adds.Load() != 0 {
 				t.Fatal(err)
 			}
 			go func() { _, err := s.SubmitBook(ctx, protocol, 12, data, prepare); done <- err }()
@@ -165,7 +166,7 @@ func TestBookAndPlaybackShareLibnupReservation(t *testing.T) {
 				t.Fatal(ctx.Err())
 			}
 			var pending BookJob
-			_, err := s.SubmitBook(ctx, protocol, 12, data, func(b BookJob) error { pending = b; return nil })
+			_, err := s.SubmitBook(ctx, protocol, 12, data, func(_ *sql.Tx, b BookJob) error { pending = b; return nil })
 			close(release)
 			if !errors.Is(err, core.ErrSubmissionUncertain) {
 				t.Fatal("second confirmation", err)
@@ -214,7 +215,7 @@ func TestBookSubmissionLostResponse(t *testing.T) {
 	for _, protocol := range []string{"torrent", "nzb"} {
 		var pending BookJob
 		for range 2 {
-			_, err := s.SubmitBook(t.Context(), protocol, 12, []byte("d4:infod6:lengthi12e4:name8:test.mkvee"), func(b BookJob) error { pending = b; return nil })
+			_, err := s.SubmitBook(t.Context(), protocol, 12, []byte("d4:infod6:lengthi12e4:name8:test.mkvee"), func(_ *sql.Tx, b BookJob) error { pending = b; return nil })
 			if !errors.Is(err, core.ErrSubmissionUncertain) {
 				t.Fatal(err)
 			}

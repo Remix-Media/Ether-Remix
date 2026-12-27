@@ -84,3 +84,34 @@ func (a *App) recoverBookTransfer(ctx context.Context, c requests.Config, s *req
 		_ = s.MoveAudio(ctx, c, b, "acquiring", string(raw), "")
 	}
 }
+
+// Check every scope, even when dispatch was disabled or ownership changed.
+// MoveAudio releases the direct source claim only after import or cancellation.
+func (a *App) libnupBookInUse(ctx context.Context, account, id string) (bool, error) {
+	rows, err := a.db.QueryContext(ctx, `SELECT a.receipt FROM pse_request_audio a
+		JOIN libnup_submissions s ON a.epub=('direct/' || s.source_key)
+		WHERE s.account=? AND s.remote_id=? AND a.state IN ('uncertain','acquiring','importing')`, account, id)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return false, err
+		}
+		var r bookReceipt
+		if json.Unmarshal([]byte(raw), &r) != nil {
+			return true, nil
+		}
+		if r.Hydranos != "" && r.Hash != "" {
+			continue
+		}
+		// Different accounts may contain copies of the same source.
+		// If we cannot identify the account, retain the file.
+		if r.Job.Account == "" || r.Job.Account == account {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}

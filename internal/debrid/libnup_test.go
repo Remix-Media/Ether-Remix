@@ -2,6 +2,7 @@ package debrid
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -297,6 +298,19 @@ func TestLibnupRetentionProtectsPacksAndPins(t *testing.T) {
 	}
 	_, _ = db.Exec(`UPDATE libnup_jobs SET owned=1`)
 	_, _ = db.Exec(`INSERT INTO libnup_watched(account,remote_id,file_id) VALUES(?,'job','f')`, account)
+	active := true
+	svc.SetLibnupBookGuard(func(_ context.Context, acct, id string) (bool, error) {
+		if acct != account || id != c.id {
+			t.Fatal("wrong transfer")
+		}
+		return active, nil
+	})
+	for _, reason := range []string{"storage_fifo", "watched"} {
+		if err := svc.libnupDelete(t.Context(), p, c, reason); !errors.Is(err, ErrUnsupported) || deletes.Load() != 0 {
+			t.Fatal("deleted active book", reason, err)
+		}
+	}
+	active = false
 	if err = svc.libnupDelete(context.Background(), p, c, "watched"); err != nil {
 		t.Fatal(err)
 	}
@@ -514,7 +528,7 @@ func TestLibnupPlaybackAcknowledgementSurvivesCancellation(t *testing.T) {
 	if err := opts.DB.QueryRow(`SELECT owned FROM libnup_jobs WHERE remote_id='final'`).Scan(&owned); err != nil || owned != 0 {
 		t.Errorf("final ID was present before submission, automatic deletion must be disabled: owned=%d err=%v", owned, err)
 	}
-	book, err := s.SubmitBook(t.Context(), "nzb", 10, []byte("same descriptor"), func(BookJob) error { return nil })
+	book, err := s.SubmitBook(t.Context(), "nzb", 10, []byte("same descriptor"), func(*sql.Tx, BookJob) error { return nil })
 	if err != nil || book.ID != "final" || adds != 1 {
 		t.Fatalf("reused id=%q err=%v adds=%d", book.ID, err, adds)
 	}
@@ -584,8 +598,112 @@ func TestLibnupReorderedAccountsFollowOriginal(t *testing.T) {
 		}
 		s = NewService(config.Debrid{Providers: []config.DebridProvider{b, a}}, opts)
 	}
-	job, err := s.SubmitBook(t.Context(), "nzb", 10, []byte("nzb"), func(BookJob) error { return nil })
+	paused := s.entryByID(b.ID)
+	paused.mu.Lock()
+	paused.state, paused.until = "auth_failed", time.Now().Add(time.Hour)
+	paused.mu.Unlock()
+	job, err := s.SubmitBook(t.Context(), "nzb", 10, []byte("nzb"), func(*sql.Tx, BookJob) error { return nil })
 	if err != nil || job.Account != libnupAccount(newLibnup(a, opts.ProviderOptions)) || adds.Load() != 1 || reads.Load() != 2 {
 		t.Fatalf("adds=%d reads=%d err=%v", adds.Load(), reads.Load(), err)
+	}
+}
+
+func TestLibnupBookRespectsCooldown(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("contacted blocked account") }))
+	defer srv.Close()
+	s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: srv.URL}})
+	e := s.entryByID("ln")
+	e.mu.Lock()
+	e.state, e.until = "auth_failed", time.Now().Add(time.Hour)
+	e.mu.Unlock()
+	_, err := s.SubmitBook(t.Context(), "nzb", 10, []byte("nzb"), func(*sql.Tx, BookJob) error { t.Fatal("reserved blocked account"); return nil })
+	if !errors.Is(err, ErrAuth) || !errors.Is(err, core.ErrNotSubmitted) {
+		t.Fatal(err)
+	}
+}
+
+func TestLibnupOppositeAccountOrders(t *testing.T) {
+	a, b := libnupConfig(), libnupConfig()
+	b.ID, b.APIKey = "ln-2", "second"
+	var adds atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+a.APIKey {
+			t.Error("wrong account")
+		}
+		switch r.URL.Path {
+		case "/jobs":
+			fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+		case "/user":
+			fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+		case "/add":
+			adds.Add(1)
+			fmt.Fprint(w, `{"job":{"id":"durable","status":"queued"}}`)
+		case "/jobs/durable":
+			fmt.Fprint(w, `{"job":{"id":"durable","status":"downloading"}}`)
+		default:
+			t.Error("unexpected request", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	// Independent readers must see the old account snapshot while the
+	// writer is still in prepare. An in-memory test DB has one connection.
+	db, err := store.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	opts := Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: srv.URL}}
+	books := NewService(config.Debrid{Providers: []config.DebridProvider{a, b}}, opts)
+	video := NewService(config.Debrid{Providers: []config.DebridProvider{b, a}}, opts)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	held, resume := make(chan struct{}), make(chan struct{})
+	bookDone, videoDone := make(chan error, 1), make(chan error, 1)
+	go func() {
+		_, err := books.SubmitBook(ctx, "nzb", 10, []byte("nzb"), func(*sql.Tx, BookJob) error {
+			close(held)
+			select {
+			case <-resume:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+		bookDone <- err
+	}()
+	select {
+	case <-held:
+	case err := <-bookDone:
+		t.Fatalf("no reservation %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	r := core.Release{ID: "first", Name: "Release", Protocol: core.ProtocolUsenet}
+	started := make(chan struct{})
+	var once sync.Once
+	fetch := func(context.Context, core.Release) ([]byte, error) {
+		once.Do(func() { close(started) })
+		return []byte("nzb"), nil
+	}
+	go func() {
+		_, err := video.acquireLibnup(ctx, r, fetch)
+		videoDone <- err
+	}()
+	select {
+	case <-started:
+	case err := <-videoDone:
+		t.Fatalf("video failed before fetching: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	close(resume)
+	if err := <-bookDone; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-videoDone; !errors.Is(err, core.ErrSubmissionUncertain) && !errors.Is(err, core.ErrDownloadQueued) {
+		t.Fatal(err)
+	}
+	if _, err := video.acquireLibnup(ctx, r, fetch); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 {
+		t.Fatalf("adds=%d err=%v", adds.Load(), err)
 	}
 }

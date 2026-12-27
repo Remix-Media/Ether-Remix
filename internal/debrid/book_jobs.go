@@ -2,6 +2,7 @@ package debrid
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"net/http"
@@ -21,7 +22,7 @@ type BookJob struct{ Account, ID, Protocol, SourceKey, InfoHash string }
 
 // SubmitBook stores the account and source on the request before any POST.
 // A concurrent confirmation reuses the remote ID or waits for reconciliation.
-func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, data []byte, prepare func(BookJob) error) (BookJob, error) {
+func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, data []byte, prepare func(*sql.Tx, BookJob) error) (BookJob, error) {
 	var empty BookJob
 	if s.db == nil || prepare == nil || s.Config().CachedOnly || pseenv.ProtectedWork(ctx) || (protocol != "torrent" && protocol != "nzb") || size <= 0 || len(data) == 0 {
 		return empty, core.ErrDownloadRefused
@@ -36,23 +37,21 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 	}
 	entries := s.libnupEntries(protocol)
 	source := libnupSourceKey(protocol, hash, data, "")
-	prior, err := s.libnupSourceEntry(ctx, entries, source)
-	if err != nil {
-		return empty, err
-	}
-	if prior != nil {
-		entries = []*entry{prior}
-	}
-	for _, e := range entries {
-		p := e.p.(*libnup)
-		if p.cfg.Libnup.AvailableOnly {
+	for _, candidate := range entries {
+		if candidate.p.(*libnup).cfg.Libnup.AvailableOnly {
 			continue
 		}
-		b := BookJob{Account: libnupAccount(p), Protocol: protocol, InfoHash: hash, SourceKey: source}
-		if err := prepare(b); err != nil {
-			return empty, errors.Join(core.ErrNotSubmitted, err)
+		b := BookJob{Protocol: protocol, InfoHash: hash, SourceKey: source}
+		// Deletion and short-lived reservation must not race. Never hold the
+		// maintenance lock during a book transfer or a provider request.
+		if !s.libnupMaintenance.TryLock() {
+			return empty, core.ErrDownloadRefused
 		}
-		id, err := s.reserveLibnup(ctx, b.Account, "", b.SourceKey, "")
+		e, id, err := s.reserveLibnup(ctx, entries, candidate, "", source, "", func(tx *sql.Tx, account string) error {
+			b.Account = account
+			return prepare(tx, b)
+		})
+		s.libnupMaintenance.Unlock()
 		if err != nil {
 			if errors.Is(err, core.ErrSubmissionUncertain) {
 				return empty, err
@@ -66,9 +65,11 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 		release := func(err error) (BookJob, error) {
 			return empty, errors.Join(core.ErrNotSubmitted, err, s.releaseLibnup(ctx, b.Account, "", b.SourceKey))
 		}
+		p := e.p.(*libnup)
 		ctx = egress.WithSourceProxy(ctx, p.cfg.Proxy)
 		u, err := p.user(ctx)
 		if err != nil {
+			s.observe(e, err)
 			return release(err)
 		}
 		if err = checkStorage(u.Storage.Total, u.Storage.Used, size, int64(p.cfg.Libnup.FreeSpaceGB)*1000000000); err != nil {
@@ -76,6 +77,7 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 		}
 		job, err := p.add(ctx, protocol, data, "")
 		if err != nil {
+			s.observe(e, err)
 			if libnupRefused(err) {
 				return release(err)
 			}

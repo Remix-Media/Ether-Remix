@@ -11,6 +11,12 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 )
 
+// SetLibnupBookGuard is installed before maintenance starts. A video and
+// an active book request may share a single remote transfer.
+func (s *Service) SetLibnupBookGuard(inUse func(context.Context, string, string) (bool, error)) {
+	s.libnupBookInUse = inUse
+}
+
 // SetLibnupSessions is called before the worker starts. Timeline evidence comes
 // from actual sessions, never a file read, byte counter, seek or imported history.
 func (s *Service) SetLibnupSessions(list func() []*core.PlaySession) { s.libnupSessions = list }
@@ -97,6 +103,15 @@ func (s *Service) libnupDelete(ctx context.Context, p *libnup, c libnupCandidate
 		}
 		if owned == 0 || protected != 0 || remixOwned == 0 {
 			return ErrUnsupported
+		}
+		if s.libnupBookInUse != nil {
+			busy, err := s.libnupBookInUse(ctx, libnupAccount(p), c.id)
+			if err != nil {
+				return err
+			}
+			if busy {
+				return ErrUnsupported
+			}
 		}
 		j, err := p.job(ctx, c.id)
 		if err != nil {
