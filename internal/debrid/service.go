@@ -2512,6 +2512,12 @@ func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, 
 			s.emitDebridCached(e, rel, hash, p.Size, s.now().Sub(started))
 			return p.Encode(), nil
 		}
+		if errors.Is(err, core.ErrSubmissionUncertain) {
+			// Keep the claim so another play can follow the same hash.
+			claim.provider, claim.providerName = e.config().ID, displayName(e.config())
+			s.updateQueued(key, claim)
+			return nil, err
+		}
 		if ctx.Err() != nil {
 			s.forgetQueuedKey(key, claim)
 			if errors.Is(err, core.ErrDebridThrottled) {

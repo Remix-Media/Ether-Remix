@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -106,6 +107,9 @@ func (a *App) bookReleases(ctx context.Context, b requests.Audio, torrent bool) 
 	if !audiobookpath.Downloads() || a.indexers == nil || a.debrid == nil {
 		return nil
 	}
+	if torrent && !a.debrid.CanSubmitLibnup("torrent") || !torrent && !a.debrid.CanDownloadNZB() {
+		return nil
+	}
 	category := "3030"
 	if b.Kind == "ebook" {
 		category = "7020"
@@ -162,6 +166,9 @@ func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, vo
 		protocol = "torrent"
 		ctx = core.WithTorrentUpload(ctx)
 	} else if r.Protocol != core.ProtocolUsenet || b.Kind != "audiobook" {
+		return receipt, core.ErrDownloadRefused
+	}
+	if !a.debrid.CanSubmitLibnup(protocol) || b.Kind == "audiobook" && !a.bookImportReady(ctx) {
 		return receipt, core.ErrDownloadRefused
 	}
 	data, err := a.indexers.FetchNZB(ctx, r)
@@ -312,8 +319,31 @@ func (a *App) receiveOneSeerrFile(ctx context.Context, c requests.Config, s *req
 	}
 	job, err := queueSeerrEPUB(ctx, worker, transport, receipt.Voice, data)
 	if err == nil {
-		saveSeerrConversion(ctx, s, c, b, job, receipt.Voice)
+		a.saveSeerrConversion(ctx, s, c, b, job, receipt.Voice)
 	}
+}
+
+// Probe the actual destination before committing to a remote download.
+// A writable network mount does not necessarily allow hard links.
+func (a *App) bookImportReady(ctx context.Context) bool {
+	root := filepath.Clean(pseenv.Get("PSE_BOOK_AUDIO_ROOT"))
+	if !audiobookpath.Local() || !filepath.IsAbs(root) {
+		return false
+	}
+	var id string
+	if a.db.QueryRowContext(ctx, "SELECT id FROM pse_local_roots WHERE path=? AND kind='audiobook'", root).Scan(&id) != nil {
+		return false
+	}
+	probe, err := os.CreateTemp(root, ".link-test-")
+	if err != nil {
+		return false
+	}
+	defer os.Remove(probe.Name())
+	link := probe.Name() + ".link"
+	if probe.Close() != nil || os.Link(probe.Name(), link) != nil {
+		return false
+	}
+	return os.Remove(link) == nil
 }
 
 // Persist the publication intent before linking the completed file. A later
@@ -368,6 +398,14 @@ func bookFilename(id int64, ext string) string { return fmt.Sprintf("SeerrNG-%d%
 
 var errBookFilesMissing = errors.New("both staged and published book files are missing")
 
+var errBookLinkUnsupported = errors.New("audiobook library does not support hard links")
+
+func permanentBookLinkError(err error) bool {
+	return errors.Is(err, os.ErrPermission) || errors.Is(err, errors.ErrUnsupported) ||
+		errors.Is(err, syscall.EOPNOTSUPP) || errors.Is(err, syscall.ENOSYS) ||
+		errors.Is(err, syscall.EXDEV) || errors.Is(err, syscall.EROFS)
+}
+
 // publish links a completed transfer without overwriting an existing file.
 // The same operation runs on first publication and on crash recovery.
 func (p bookImport) publish(root, name string) error {
@@ -395,6 +433,9 @@ func (p bookImport) publish(root, name string) error {
 			}
 			// A previous run may have linked the file just before stopping.
 			if err = dir.Link(p.Staged, name); err != nil && !errors.Is(err, os.ErrExist) && !errors.Is(err, os.ErrNotExist) {
+				if permanentBookLinkError(err) {
+					return errors.Join(errBookLinkUnsupported, err)
+				}
 				return err
 			}
 		}
@@ -442,7 +483,7 @@ func (a *App) finishBookImport(ctx context.Context, c requests.Config, s *reques
 			if raw, e := json.Marshal(receipt); e == nil {
 				_ = s.MoveAudio(ctx, c, b, "acquiring", string(raw), "")
 			}
-		} else if errors.Is(err, core.ErrWrongContent) || errors.Is(err, errBookFilesMissing) {
+		} else if errors.Is(err, core.ErrWrongContent) || errors.Is(err, errBookFilesMissing) || errors.Is(err, errBookLinkUnsupported) {
 			_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
 		}
 		return
@@ -460,11 +501,28 @@ func (a *App) finishBookImport(ctx context.Context, c requests.Config, s *reques
 	}
 }
 
-func (a *App) bookChoices(ctx context.Context, b requests.Audio, stage string, add func(string, audioChoice) error) bool {
-	if !pseenv.StreamFirst() || b.Kind == "music" {
+// Neither a configured EbookRequest account nor a direct EPUB release
+// takes precedence over the other. The owner chooses exactly one.
+func addSeerrEPUBChoices(voice, revision string, releases []core.Release, add func(string, audioChoice) error) error {
+	if voice == "" {
+		return nil
+	}
+	for _, r := range releases {
+		if err := add("Libnup / VPN1 · "+r.Name+" · Piper · "+voice, audioChoice{Release: &r, Voice: voice}); err != nil {
+			return err
+		}
+	}
+	if revision != "" {
+		return add("EbookRequest · EPUB · Piper · "+voice, audioChoice{Voice: voice, Revision: revision})
+	}
+	return nil
+}
+
+func (a *App) audiobookChoices(ctx context.Context, b requests.Audio, stage string, add func(string, audioChoice) error) bool {
+	if !pseenv.StreamFirst() || b.Kind != "audiobook" {
 		return false
 	}
-	if b.Kind == "audiobook" && stage == "choices" {
+	if stage == "choices" {
 		list, pending := a.bookStreams(ctx, b)
 		for _, hit := range list {
 			label := "Streaming · " + hit.Title + " · " + b.Creator
@@ -478,14 +536,7 @@ func (a *App) bookChoices(ctx context.Context, b requests.Audio, stage string, a
 			return true
 		}
 	}
-	voice := ""
-	if b.Kind == "ebook" {
-		voice = a.localVoice(ctx, a.audioBooks())
-		if voice == "" {
-			return true
-		}
-	}
-	if b.Kind == "audiobook" && stage != "torrent" {
+	if stage != "torrent" {
 		if releases := a.bookReleases(ctx, b, false); len(releases) > 0 {
 			for _, r := range releases {
 				_ = add("Usenet · Libnup · "+r.Name, audioChoice{Release: &r})
@@ -495,7 +546,7 @@ func (a *App) bookChoices(ctx context.Context, b requests.Audio, stage string, a
 	}
 	if releases := a.bookReleases(ctx, b, true); len(releases) > 0 {
 		for _, r := range releases {
-			_ = add("Libnup / VPN1 · "+r.Name, audioChoice{Release: &r, Voice: voice})
+			_ = add("Libnup / VPN1 · "+r.Name, audioChoice{Release: &r})
 		}
 		return true
 	}

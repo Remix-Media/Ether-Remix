@@ -74,10 +74,15 @@ func (s *Service) libnupEntries(protocol string) []*entry {
 	return out
 }
 func (s *Service) CanDownloadNZB() bool {
+	return s.CanSubmitLibnup("nzb")
+}
+
+// CanSubmitLibnup checks both the global cache policy and per-account opt-in.
+func (s *Service) CanSubmitLibnup(protocol string) bool {
 	if s == nil || s.Config().CachedOnly {
 		return false
 	}
-	for _, e := range s.libnupEntries("nzb") {
+	for _, e := range s.libnupEntries(protocol) {
 		if !e.p.(*libnup).cfg.Libnup.AvailableOnly {
 			return true
 		}
@@ -182,12 +187,13 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 				return nil, core.ErrPrivateUncached
 			}
 			if hash == "" || r.InfoHash != "" && normalizeBareHash(r.InfoHash) != hash {
-				return nil, core.ErrWrongContent
+				return nil, errors.Join(core.ErrNotSubmitted, core.ErrWrongContent)
 			}
 		} else {
 			// A resolved plugin reference drops its URL and keeps the original
 			// metainfo in memory. Validate it just like a fresh descriptor.
-			if protocol == "torrent" {
+			inMemory := protocol == "torrent" && r.NZBURL == ""
+			if inMemory {
 				payload = r.TorrentData()
 			}
 			if len(payload) == 0 {
@@ -199,10 +205,16 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 			if protocol == "torrent" {
 				meta, err := newznab.ParseTorrent(payload)
 				if err != nil {
-					return nil, err
+					return nil, errors.Join(core.ErrNotSubmitted, err)
+				}
+				// A plugin descriptor is not an explicit native indexer upload.
+				// It may contain private tracker credentials even if the hint
+				// omitted the private flag.
+				if inMemory && (r.Private || meta.Private || core.PrivateHashSeen(meta.InfoHash)) {
+					return nil, errors.Join(core.ErrNotSubmitted, core.ErrPrivateUncached)
 				}
 				if r.InfoHash != "" && !strings.EqualFold(r.InfoHash, meta.InfoHash) {
-					return nil, core.ErrWrongContent
+					return nil, errors.Join(core.ErrNotSubmitted, core.ErrWrongContent)
 				}
 				r.InfoHash = meta.InfoHash
 			}
@@ -218,43 +230,17 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 		raw, _ := json.Marshal(saved)
 		// Reserve before POST. A crash or transport failure stays ambiguous rather
 		// than resubmitting a billable add. The unique key also fences other nodes.
-		result, err := s.db.ExecContext(ctx, `INSERT INTO libnup_jobs(account,release_key,metadata,snapshot,created_at) VALUES(?,?,?,'{"status":"submitting"}',?) ON CONFLICT(account,release_key) DO NOTHING`, account, key, string(raw), s.now().Unix())
-		if err != nil {
-			return nil, err
-		}
-		n, err := result.RowsAffected()
-		if err != nil {
-			return nil, err
-		}
-		if n == 0 {
-			return nil, core.ErrDownloadQueued
-		}
 		source := r.InfoHash
 		if source == "" {
 			source = r.IndexerID + "\x00" + r.ID + "\x00" + r.NZBURL + "\x00" + link
 		}
 		sum := sha256.Sum256([]byte(source))
 		sourceKey := hex.EncodeToString(sum[:])
-		_, err = s.db.ExecContext(ctx, `UPDATE libnup_jobs SET source_key=? WHERE account=? AND release_key=?`, sourceKey, account, key)
+		id, err := s.reserveLibnup(ctx, account, key, sourceKey, string(raw))
 		if err != nil {
 			return nil, err
 		}
-		reservation, err := s.db.ExecContext(ctx, `INSERT INTO libnup_submissions(account,source_key) VALUES(?,?) ON CONFLICT(account,source_key) DO NOTHING`, account, sourceKey)
-		if err != nil {
-			return nil, err
-		}
-		reserved, err := reservation.RowsAffected()
-		if err != nil {
-			return nil, err
-		}
-		if reserved == 0 {
-			var id string
-			if err = s.db.QueryRowContext(ctx, `SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=?`, account, sourceKey).Scan(&id); err != nil {
-				return nil, err
-			}
-			if id == "" {
-				return nil, core.ErrDownloadQueued
-			}
+		if id != "" {
 			j, err := p.job(ctx, id)
 			if err != nil {
 				return nil, err
@@ -266,25 +252,18 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 			required = r.Size
 		}
 		if err = s.libnupSpace(ctx, p, required); err != nil {
-			_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_submissions WHERE account=? AND source_key=? AND remote_id=''`, account, sourceKey)
-			_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_jobs WHERE account=? AND release_key=? AND remote_id=''`, account, key)
-			return nil, errors.Join(core.ErrNotSubmitted, err)
+			return nil, errors.Join(core.ErrNotSubmitted, err, s.releaseLibnup(ctx, account, key, sourceKey))
 		}
 		existing, err := p.jobInventory(ctx)
 		if err != nil {
-			_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_submissions WHERE account=? AND source_key=? AND remote_id=''`, account, sourceKey)
-			_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_jobs WHERE account=? AND release_key=? AND remote_id=''`, account, key)
-			return nil, errors.Join(core.ErrNotSubmitted, err)
+			return nil, errors.Join(core.ErrNotSubmitted, err, s.releaseLibnup(ctx, account, key, sourceKey))
 		}
 		j, err := p.add(ctx, protocol, payload, link)
 		if err != nil {
-			// A definite HTTP refusal is safe to retry later. Network/invalid-response
-			// failures might have accepted the add and keep the reservation intact.
-			if errors.Is(err, ErrAuth) || errors.Is(err, ErrQuotaExceeded) || errors.Is(err, ErrTooLarge) || errors.Is(err, ErrRateLimited) || errors.Is(err, ErrDownloadLimit) {
-				_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_jobs WHERE account=? AND release_key=? AND remote_id=''`, account, key)
-			}
-			if errors.Is(err, ErrAuth) || errors.Is(err, ErrQuotaExceeded) || errors.Is(err, ErrTooLarge) || errors.Is(err, ErrRateLimited) || errors.Is(err, ErrDownloadLimit) {
-				_, _ = s.db.ExecContext(ctx, `DELETE FROM libnup_submissions WHERE account=? AND source_key=? AND remote_id=''`, account, sourceKey)
+			// Only a definite refusal releases the reservation. A transport
+			// error or malformed response may follow a successful submission.
+			if errors.Is(err, ErrAuth) || errors.Is(err, ErrQuotaExceeded) || errors.Is(err, ErrTooLarge) || errors.Is(err, ErrRateLimited) || errors.Is(err, ErrDownloadLimit) || errors.Is(err, ErrStorageFull) {
+				err = errors.Join(err, s.releaseLibnup(ctx, account, key, sourceKey))
 			}
 			s.observe(e, err)
 			return nil, err
@@ -305,6 +284,61 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 	}
 	return nil, errors.Join(core.ErrNotSubmitted, errors.Join(errs...))
 }
+
+// Reserve both identities together. If another release already owns the
+// source, only keep our job row when it can follow a known remote ID.
+func (s *Service) reserveLibnup(ctx context.Context, account, key, sourceKey, metadata string) (string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `INSERT INTO libnup_jobs(account,release_key,source_key,metadata,snapshot,created_at) VALUES(?,?,?,?,'{"status":"submitting"}',?) ON CONFLICT(account,release_key) DO NOTHING`, account, key, sourceKey, metadata, s.now().Unix())
+	if err != nil {
+		return "", err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return "", err
+	} else if n == 0 {
+		return "", core.ErrDownloadQueued
+	}
+	result, err = tx.ExecContext(ctx, `INSERT INTO libnup_submissions(account,source_key) VALUES(?,?) ON CONFLICT(account,source_key) DO NOTHING`, account, sourceKey)
+	if err != nil {
+		return "", err
+	}
+	var id string
+	if n, err := result.RowsAffected(); err != nil {
+		return "", err
+	} else if n == 0 {
+		if err := tx.QueryRowContext(ctx, `SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=?`, account, sourceKey).Scan(&id); err != nil {
+			return "", err
+		}
+		if id == "" {
+			return "", core.ErrDownloadQueued
+		}
+	}
+	return id, tx.Commit()
+}
+
+// A cancelled preflight never submitted anything. Removing only one row
+// would leave the next play blocked or allow conflicting reservations.
+func (s *Service) releaseLibnup(ctx context.Context, account, key, sourceKey string) error {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	tx, err := s.db.BeginTx(cleanup, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(cleanup, `DELETE FROM libnup_jobs WHERE account=? AND release_key=? AND source_key=? AND remote_id=''`, account, key, sourceKey); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(cleanup, `DELETE FROM libnup_submissions WHERE account=? AND source_key=? AND remote_id=''`, account, sourceKey); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func libnupSnapshot(j LibnupJob, r core.Release) LibnupJob {
 	j.Name = r.Name
 	j.CreatedAt = ""

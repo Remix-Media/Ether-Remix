@@ -29,9 +29,13 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 	}{
 		{"magnet", 0, 1, 0, true},
 		{"ambiguous", 0, 1, 0, false},
+		{"ambiguous native", 99, 0, 1, false},
+		{"private descriptor", 0, 0, 0, false},
+		{"private hint", 0, 0, 0, false},
 		{"addons", 0, 0, 0, false},
 		{"private", 0, 0, 0, false},
 		{"mismatch", 0, 0, 0, false},
+		{"next after mismatch", 0, 1, 0, true},
 		{"descriptor", 0, 1, 0, true},
 		{"full", 99, 0, 1, true},
 		{"unbound", 99, 0, 0, false},
@@ -45,6 +49,9 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var adds, native atomic.Int32
 			data := []byte("d4:infod6:lengthi12e4:name8:test.mkvee")
+			if tc.name == "private descriptor" {
+				data = []byte("d4:infod6:lengthi12e4:name8:test.mkv7:privatei1eee")
+			}
 			meta, err := newznab.ParseTorrent(data)
 			if err != nil {
 				t.Fatal(err)
@@ -87,6 +94,10 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 					native.Add(1)
 					if r.FormValue("engine") != "VPN1" || !strings.Contains(r.FormValue("urls"), meta.InfoHash) {
 						t.Error("wrong native target")
+					}
+					if tc.name == "ambiguous native" {
+						fmt.Fprint(w, "unreadable")
+						return
 					}
 					fmt.Fprint(w, "Ok.")
 				default:
@@ -132,18 +143,32 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 				rel.ScopedQueueKey = "ticket"
 			case "music":
 				rel.Category = 3000
-			case "descriptor":
+			case "descriptor", "private descriptor", "private hint":
+				rel.Private = tc.name == "private hint"
 				rel.SetTorrentSource("magnet:?xt=urn:btih:"+rel.InfoHash, data)
 			}
-			if tc.name == "magnet" || tc.name == "ambiguous" {
+			if tc.name == "magnet" || tc.name == "next after mismatch" || strings.HasPrefix(tc.name, "ambiguous") {
 				var failures []kindstream.SourceFailure
 				for _, hash := range []string{meta.InfoHash, strings.Repeat("b", 40)} {
 					hint := &core.ReleaseHint{Candidate: &core.SourceCandidate{Title: "test", InfoHash: hash, Size: 12, Category: 2000}}
 					failures = append(failures, kindstream.SourceFailure{Source: core.PlayableSource{Release: hint}, Err: core.ErrNotCached})
 				}
+				if tc.name == "next after mismatch" {
+					failures[0].Source.Release.Magnet = "magnet:?xt=urn:btih:" + strings.Repeat("a", 40)
+					failures[1].Source.Release.Candidate.InfoHash = meta.InfoHash
+				}
 				_, _, err, _ = kr.settleUncachedReleases(withoutReleaseQueueMode(ctx), failures, kindstream.Deps{OpenRelease: kr.openRelease})
 			} else {
 				_, err = kr.openPreparedRelease(ctx, rel)
+			}
+			if tc.name == "ambiguous native" && (!errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrDownloadRefused)) {
+				t.Fatalf("uncertain submission reclassified: %v", err)
+			}
+			if tc.name == "mismatch" && (!errors.Is(err, core.ErrWrongContent) || !errors.Is(err, core.ErrNotSubmitted)) {
+				t.Fatalf("hash rejection must permit another release: %v", err)
+			}
+			if strings.HasPrefix(tc.name, "private") && !errors.Is(err, core.ErrPrivateUncached) {
+				t.Fatalf("private release: %v", err)
 			}
 			if err == nil || errors.Is(err, core.ErrDownloadQueued) != tc.queued || int(adds.Load()) != tc.libnup || int(native.Load()) != tc.hydra || inner.fetchNZBCalls != 0 {
 				t.Fatalf("err=%v libnup=%d hydra=%d fetches=%d", err, adds.Load(), native.Load(), inner.fetchNZBCalls)

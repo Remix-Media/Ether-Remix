@@ -224,6 +224,10 @@ func DownloadQueuedDetail(err error) string {
 	return ""
 }
 
+// ErrSubmissionUncertain means the provider may already have accepted the
+// download. Do not retry with another provider or release.
+var ErrSubmissionUncertain = errors.New("download submission outcome uncertain")
+
 // ErrNotSubmitted marks a failed preflight before any submission was sent.
 // A transport error during a POST must never carry this marker.
 var ErrNotSubmitted = errors.New("download not submitted")

@@ -279,7 +279,7 @@ func (p *Provider) add(ctx context.Context, hash, magnet string, music bool) err
 		ratio, seed := p.Settings.Limits(s.Conf, magnet)
 		err := s.Client.Add(ctx, AddOptions{Engine: engine, Magnet: magnet, Category: p.Settings.Category, SavePath: s.Conf.SavePath,
 			Ratio: ratio, SeedTime: seed})
-		if errors.Is(err, errUncertainAdd) {
+		if errors.Is(err, core.ErrSubmissionUncertain) {
 			// A second submission could create a duplicate on another client.
 			return err
 		}

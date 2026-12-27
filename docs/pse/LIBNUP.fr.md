@@ -6,7 +6,7 @@ Le panneau Libnup est réservé au propriétaire de Remix : stockage, quotas, t�
 
 ## Le rôle des indexeurs
 
-Prowlarr, Jackett et NZBHydra2 restent les sources des releases, `.torrent` et `.nzb`. Remix sélectionne une release, récupère son fichier auprès de l'instance ou de la source d'origine, puis envoie ce **payload** à Libnup avec `POST /add`. Libnup télécharge et conserve les fichiers distants ; il ne remplace aucun indexeur. Les URL d'indexeurs contenant leurs clés ne sont pas envoyées à Libnup. Un torrent privé peut néanmoins contenir des identifiants de tracker : son upload est un choix explicite du compte Libnup activé.
+Prowlarr, Jackett et NZBHydra2 restent les sources des releases, `.torrent` et `.nzb`. Remix sélectionne une release, récupère son fichier auprès de l'instance ou de la source d'origine, puis envoie ce **payload** à Libnup avec `POST /add`. Libnup télécharge et conserve les fichiers distants ; il ne remplace aucun indexeur. Les URL d'indexeurs contenant leurs clés ne sont pas envoyées à Libnup. Un torrent privé peut néanmoins contenir des identifiants de tracker : son envoi depuis un indexeur natif est un choix explicite du compte Libnup activé. En mode streaming prioritaire, Remix refuse les fichiers torrent privés fournis par les plugins.
 
 Les autres débrideurs conservent leur règle de cache pour les torrents privés. La priorité habituelle des comptes s'applique aux torrents. Usenet peut passer par Libnup sans compte NNTP local. Les magnets publics et les liens DDL sont également pris en charge ; l'envoi DDL est disponible dans le panneau du compte.
 

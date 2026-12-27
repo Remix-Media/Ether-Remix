@@ -7,7 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
@@ -44,6 +47,12 @@ func TestSeerrImportRequiresCatalogAndRecoversAfterScanFailure(t *testing.T) {
 	l := pseRuntimeOf(a).local
 	if err = l.Add(ctx, localmedia.Root{Name: "Books", Path: dir, Kind: "audiobook"}); err != nil {
 		t.Fatal(err)
+	}
+	if !a.bookImportReady(ctx) {
+		t.Fatal("registered local library rejected")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatal("hard link probe left files", err)
 	}
 	for _, title := range []string{"Rejected", "Accepted", "Staged", "Missing"} {
 		dispatchTestAudio(t, a, "bookorbit/api/v1/book-requests", `{"mediaKind":"audiobook","title":"`+title+`","authors":["Test"]}`)
@@ -200,9 +209,130 @@ func TestSeerrConversionSurvivesPollCancellation(t *testing.T) {
 	}
 	poll, cancel := context.WithCancel(t.Context())
 	cancel()
-	saveSeerrConversion(poll, s, cfg, b, "job-123", "voice")
+	a.saveSeerrConversion(poll, s, cfg, b, "job-123", "voice")
 	row, err := s.AudioItem(t.Context(), cfg, b.ID)
 	if err != nil || row.State != "conversion" || row.Receipt != "job-123" || row.Revision != "voice" {
 		t.Fatal(err, row.State)
+	}
+}
+
+func TestSeerrConversionRestoresFailedAcknowledgement(t *testing.T) {
+	a, s := audioFixture(t)
+	dispatchTestAudio(t, a, "bookorbit/api/v1/book-requests", `{"mediaKind":"ebook","title":"Volume","authors":["Test"]}`)
+	ctx, c := t.Context(), requests.Load()
+	rows, err := s.AudioList(ctx, c, "review")
+	if err != nil || len(rows) != 1 {
+		t.Fatal(err, rows)
+	}
+	b := rows[0]
+	b.Receipt = "provider-receipt"
+	if err := s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`CREATE TRIGGER reject_conversion BEFORE UPDATE ON pse_request_audio WHEN NEW.state='conversion' BEGIN SELECT RAISE(FAIL,'unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	job := strings.Repeat("a", 32)
+	a.saveSeerrConversion(ctx, s, c, b, job, "voice")
+	dir := filepath.Join(a.opts.DataDir, "seerr-conversions")
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 1 {
+		t.Fatal("missing acknowledgement", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, files[0].Name()))
+	if err != nil || strings.Contains(string(raw), job) || strings.Contains(string(raw), b.Receipt) {
+		t.Fatal("unsealed receipt", err)
+	}
+	a.restoreSeerrConversions(ctx, c, s)
+	if _, err := a.db.Exec("DROP TRIGGER reject_conversion"); err != nil {
+		t.Fatal(err)
+	}
+	other := c
+	other.Base += "/other"
+	a.restoreSeerrConversions(ctx, other, s)
+	if row, e := s.AudioItem(ctx, c, b.ID); e != nil || row.State != "uncertain" {
+		t.Fatal(e, row.State)
+	}
+	a.restoreSeerrConversions(ctx, c, s)
+	if row, e := s.AudioItem(ctx, c, b.ID); e != nil || row.State != "conversion" || row.Receipt != job || row.Revision != "voice" {
+		t.Fatal(e, row.State)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatal("acknowledgement retained", err)
+	}
+}
+
+func TestSeerrBookLinkFailure(t *testing.T) {
+	for _, e := range []error{syscall.EPERM, syscall.EOPNOTSUPP, syscall.EROFS, errors.ErrUnsupported} {
+		if !permanentBookLinkError(&os.LinkError{Op: "link", Err: e}) {
+			t.Fatal(e)
+		}
+	}
+	if permanentBookLinkError(syscall.EINTR) || permanentBookLinkError(os.ErrExist) {
+		t.Fatal("transient or existing link treated as permanent")
+	}
+}
+
+func TestSeerrBookPollingIndependent(t *testing.T) {
+	a, _ := audioFixture(t)
+	transfer := make(chan struct{})
+	converted := make(chan struct{})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		a.seerrAudioLoop(func(ctx context.Context, _ requests.Config, _ *requests.Service) {
+			close(transfer)
+			<-ctx.Done()
+		})(ctx)
+	})
+	select {
+	case <-transfer:
+	case <-ctx.Done():
+		t.Fatal("transfer did not start")
+	}
+	wg.Go(func() {
+		a.seerrAudioLoop(func(context.Context, requests.Config, *requests.Service) { close(converted) })(ctx)
+	})
+	select {
+	case <-converted:
+	case <-ctx.Done():
+		t.Fatal("conversion blocked")
+	}
+	cancel()
+	wg.Wait()
+}
+
+func TestSeerrEPUBChoices(t *testing.T) {
+	for _, tc := range []struct {
+		voice, revision string
+		direct, legacy  bool
+	}{
+		{"voice", "rev", true, true},
+		{"voice", "rev", false, true},
+		{"voice", "", true, false},
+		{"", "rev", false, false},
+	} {
+		var releases []core.Release
+		if tc.direct || tc.voice == "" {
+			releases = []core.Release{{Name: "Edition"}}
+		}
+		var direct, legacy bool
+		err := addSeerrEPUBChoices(tc.voice, tc.revision, releases, func(label string, opt audioChoice) error {
+			if opt.Voice != "voice" {
+				t.Fatal("missing voice")
+			}
+			if opt.Release != nil && opt.Revision == "" && opt.Release.Name == "Edition" {
+				direct = true
+			} else if opt.Release == nil && opt.Revision == "rev" && strings.HasPrefix(label, "EbookRequest") {
+				legacy = true
+			} else {
+				t.Fatal("invalid choice")
+			}
+			return nil
+		})
+		if err != nil || tc.direct != direct || tc.legacy != legacy {
+			t.Fatal(tc, err, direct, legacy)
+		}
 	}
 }

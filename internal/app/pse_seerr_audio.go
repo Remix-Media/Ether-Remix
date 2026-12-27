@@ -134,7 +134,7 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 			}
 			return err
 		}
-		if a.bookChoices(ctx, item, cmd.Action, add) {
+		if item.Kind == "audiobook" && a.audiobookChoices(ctx, item, cmd.Action, add) {
 			send(map[string]any{"choices": options, "viewers": viewers, "streamFirst": pseenv.StreamFirst()})
 			return
 		}
@@ -178,8 +178,16 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 			}
 		case "ebook":
 			voice := a.localVoice(ctx, tts)
+			// Read the local confirmation before any slow indexer query.
 			rev, err := tts.EbookConfirmation(ctx)
-			if err != nil || voice == "" || add("EPUB · Piper · "+voice, audioChoice{Voice: voice, Revision: rev}) != nil {
+			if err != nil {
+				rev = ""
+			}
+			var releases []core.Release
+			if voice != "" && pseenv.StreamFirst() {
+				releases = a.bookReleases(ctx, item, true)
+			}
+			if addSeerrEPUBChoices(voice, rev, releases, add) != nil || len(options) == 0 {
 				fail()
 				return
 			}
@@ -324,23 +332,30 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 	}
 }
 
-// One completed-list read per interval while EPUBs are outstanding. Even
-// after a restart the original account, book, author and voice must match.
-func (a *App) seerrAudioLoop(ctx context.Context) {
-	for {
-		c := requests.Load()
-		if c.AudioEnabled() {
-			run, stop := context.WithTimeout(ctx, 2*time.Minute)
-			a.convertSeerrBook(run, c, pseRuntimeOf(a).requests)
-			stop()
-			a.receiveSeerrFile(ctx, c, pseRuntimeOf(a).requests)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(time.Duration(c.Minutes) * time.Minute):
+// Each worker has a single serial loop and shares the application lifecycle.
+func (a *App) seerrAudioLoop(poll func(context.Context, requests.Config, *requests.Service)) func(context.Context) {
+	return func(ctx context.Context) {
+		for ctx.Err() == nil {
+			c := requests.Load()
+			if c.AudioEnabled() {
+				poll(ctx, c, pseRuntimeOf(a).requests)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Duration(c.Minutes) * time.Minute):
+			}
 		}
 	}
+}
+
+// One completed-list read per interval while EPUBs are outstanding. Even
+// after a restart the original account, book, author and voice must match.
+func (a *App) pollSeerrConversions(ctx context.Context, c requests.Config, s *requests.Service) {
+	run, stop := context.WithTimeout(ctx, 2*time.Minute)
+	defer stop()
+	a.restoreSeerrConversions(run, c, s)
+	a.convertSeerrBook(run, c, s)
 }
 
 func (a *App) convertSeerrBook(ctx context.Context, c requests.Config, s *requests.Service) {
@@ -389,20 +404,11 @@ func (a *App) convertSeerrBook(ctx context.Context, c requests.Config, s *reques
 			}
 			job, err := queueSeerrEPUB(ctx, worker, transport, voice, data)
 			if err == nil {
-				saveSeerrConversion(ctx, s, c, item, job, revision)
+				a.saveSeerrConversion(ctx, s, c, item, job, revision)
 			}
 			return
 		}
 	}
-}
-
-// Piper has already accepted the conversion. Do not lose its ID when
-// the polling deadline expires between the response and the database write.
-func saveSeerrConversion(ctx context.Context, s *requests.Service, c requests.Config, b requests.Audio, job, revision string) {
-	b.State = "uncertain"
-	save, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer stop()
-	_ = s.MoveAudio(save, c, b, "conversion", job, revision)
 }
 
 func sameSeerrBook(item requests.Audio, b audiobooktts.EPUB, voice string) bool {

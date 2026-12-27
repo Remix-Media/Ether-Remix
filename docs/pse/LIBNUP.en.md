@@ -6,7 +6,7 @@ The Libnup panel is restricted to the Remix owner: storage, quotas, downloads, D
 
 ## Indexer workflow
 
-Prowlarr, Jackett and NZBHydra2 remain the sources of releases, `.torrent` and `.nzb` files. Remix selects a release, retrieves its file from the original instance/source and uploads that **payload** to Libnup using `POST /add`. Libnup downloads and stores the remote content; it does not replace an indexer. Indexer download URLs containing API keys are not forwarded. A private torrent may itself contain tracker credentials, so uploading it is an explicit choice when enabling the Libnup account.
+Prowlarr, Jackett and NZBHydra2 remain the sources of releases, `.torrent` and `.nzb` files. Remix selects a release, retrieves its file from the original instance/source and uploads that **payload** to Libnup using `POST /add`. Libnup downloads and stores the remote content; it does not replace an indexer. Indexer download URLs containing API keys are not forwarded. A private torrent may itself contain tracker credentials, so uploading it from a native indexer is an explicit choice when enabling the Libnup account. In stream-first mode, Remix rejects private torrent files supplied by plugins.
 
 Other debrid providers retain their existing private-torrent cache restrictions. Torrent account priority is preserved. Usenet works through Libnup without a local NNTP provider. Public magnets and DDL links are also supported; DDL submission is available in the account panel.
 

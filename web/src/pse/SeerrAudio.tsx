@@ -47,8 +47,8 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
     review: L("À confirmer", "Review required"),
     cancelled: L("Annulée", "Cancelled"),
     uncertain: L(
-      "Envoi à vérifier dans le service cible. Aucun renvoi automatique.",
-      "Check the destination before retrying. No automatic resend.",
+      "Vérifiez le service cible et, pour un import, la bibliothèque locale. Aucun renvoi automatique.",
+      "Check the destination service and, for imports, the local library. No automatic resend.",
     ),
     waiting: L(
       "EPUB en attente. Conservez la connexion EbookRequest et la voix choisie.",
@@ -92,8 +92,8 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
       fail(
         ["choices", "download", "torrent"].includes(action)
           ? L(
-              "Vérifiez la source, les autorisations de téléchargement et, pour les EPUB, l’installation de Piper local.",
-              "Check the source, download permissions and local Piper installation for EPUBs.",
+              "Vérifiez les sources et les droits de téléchargement. Pour un livre audio, vérifiez les liens physiques dans la bibliothèque locale. Pour un EPUB, vérifiez Piper.",
+              "Check sources and download permissions. For audiobooks, check hard link support in the local library. For EPUBs, check Piper.",
             )
           : L(
               "Actualisez la liste et vérifiez le service avant tout nouvel envoi.",
@@ -209,8 +209,8 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
                       )
                     : ebook
                       ? L(
-                          "Vérifiez la source et la voix. Le téléchargement démarre après confirmation. Si aucune release ne correspond, fournissez le fichier dans EbookRequest. Piper lit le texte localement.",
-                          "Check the source and voice. Confirm to start a download. If no release matches, supply the EPUB in EbookRequest. Piper runs locally.",
+                          "Choisissez une édition ou EbookRequest selon les options disponibles. Vérifiez la voix avant de confirmer. Piper lit le texte localement.",
+                          "Choose an edition or EbookRequest from the available options. Check the voice before confirming. Piper runs locally.",
                         )
                       : L(
                           "Vérifiez la langue et le narrateur. Une fiche ne garantit pas de flux. Confirmez une release uniquement si vous souhaitez la télécharger.",

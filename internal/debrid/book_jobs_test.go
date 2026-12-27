@@ -58,6 +58,14 @@ func TestBookSubmissionStorageFallback(t *testing.T) {
 			}))
 			defer srv.Close()
 			s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{ProviderOptions: ProviderOptions{BaseURL: srv.URL}})
+			cfg := s.Config()
+			cfg.CachedOnly = true
+			s.UpdateConfig(cfg)
+			if _, err := s.SubmitBook(t.Context(), tc.protocol, 10, []byte("file")); !errors.Is(err, core.ErrDownloadRefused) || s.CanSubmitLibnup(tc.protocol) || reads.Load() != 0 || adds.Load() != 0 {
+				t.Fatal("cached-only service allowed book submission")
+			}
+			cfg.CachedOnly = false
+			s.UpdateConfig(cfg)
 			if _, err := s.SubmitBook(core.WithUnattendedSearch(t.Context()), tc.protocol, 10, []byte("file")); err == nil || reads.Load() != 0 {
 				t.Fatal("background submission")
 			}

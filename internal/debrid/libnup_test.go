@@ -16,6 +16,8 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/newznab"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -397,5 +399,81 @@ func TestLibnupInventoryFailurePrecedesSubmission(t *testing.T) {
 	_, err := svc.acquireLibnup(t.Context(), r, func(context.Context, core.Release) ([]byte, error) { return []byte("nzb"), nil })
 	if !errors.Is(err, core.ErrNotSubmitted) {
 		t.Fatalf("missing preflight evidence %v", err)
+	}
+}
+
+func TestLibnupCancelledPreflightReleasesBothReservations(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	for _, path := range []string{"/user", "/jobs"} {
+		t.Run(path, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var adds atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == path && ctx.Err() == nil {
+					cancel()
+					<-r.Context().Done()
+					return
+				}
+				switch r.URL.Path {
+				case "/user":
+					fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+				case "/jobs":
+					fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+				case "/add":
+					adds.Add(1)
+					fmt.Fprint(w, `{"job":{"id":"1","status":"queued"}}`)
+				default:
+					t.Error(r.URL.Path)
+				}
+			}))
+			defer server.Close()
+			db := store.OpenTest(t)
+			svc := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: server.URL}})
+			rel := core.Release{ID: "test", InfoHash: strings.Repeat("c", 40), Name: "test", Protocol: core.ProtocolTorrent, Size: 12}
+			if _, err := svc.acquireLibnup(ctx, rel, nil); !errors.Is(err, core.ErrNotSubmitted) || ctx.Err() == nil || adds.Load() != 0 {
+				t.Fatal(err, ctx.Err(), adds.Load())
+			}
+			var left int
+			if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM libnup_jobs)+(SELECT COUNT(*) FROM libnup_submissions)`).Scan(&left); err != nil || left != 0 {
+				t.Fatal("reservations remain", left, err)
+			}
+			if _, err := svc.acquireLibnup(t.Context(), rel, nil); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 {
+				t.Fatal(err, adds.Load())
+			}
+		})
+	}
+}
+
+func TestLibnupNativeUploadRequiresIndexerPayload(t *testing.T) {
+	// Native private uploads are an explicit Libnup option. Even a release
+	// with in-memory metadata must use the original indexer in that case.
+	data := []byte("d4:infod6:lengthi12e4:name8:test.mkv7:privatei1eee")
+	meta, err := newznab.ParseTorrent(data)
+	if err != nil || !meta.Private {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/jobs":
+			fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+		case "/add":
+			raw, err := io.ReadAll(r.Body)
+			if err != nil || string(raw) != string(data) {
+				t.Error("wrong descriptor")
+			}
+			fmt.Fprint(w, `{"job":{"id":"1","status":"queued"}}`)
+		default:
+			t.Error(r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	svc := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: server.URL}})
+	rel := core.Release{ID: "native", Name: "test", NZBURL: "https://indexer.invalid/descriptor", Private: true, InfoHash: meta.InfoHash, Protocol: core.ProtocolTorrent, Size: 12}
+	rel.SetTorrentSource("", []byte("untrusted"))
+	fetched := false
+	_, err = svc.acquireLibnup(t.Context(), rel, func(context.Context, core.Release) ([]byte, error) { fetched = true; return data, nil })
+	if !errors.Is(err, core.ErrDownloadQueued) || !fetched {
+		t.Fatal(err, fetched)
 	}
 }

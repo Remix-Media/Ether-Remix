@@ -20,7 +20,7 @@ type BookJob struct{ Account, ID, Protocol string }
 
 func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, data []byte) (BookJob, error) {
 	var empty BookJob
-	if pseenv.ProtectedWork(ctx) || (protocol != "torrent" && protocol != "nzb") || size <= 0 || len(data) == 0 {
+	if s.Config().CachedOnly || pseenv.ProtectedWork(ctx) || (protocol != "torrent" && protocol != "nzb") || size <= 0 || len(data) == 0 {
 		return empty, core.ErrDownloadRefused
 	}
 	for _, e := range s.libnupEntries(protocol) {

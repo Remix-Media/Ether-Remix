@@ -95,8 +95,6 @@ func (q *QBittorrent) AddBook(ctx context.Context, data []byte, category, engine
 	return q.addGuarded(ctx, url.Values{"category": {category}, "engine": {engine}}, data)
 }
 
-var errUncertainAdd = errors.New("hydranos: submission outcome uncertain")
-
 // Hydranos 4.10 requires multipart even for a magnet. Both forms carry
 // the explicit engine in the same request as the category and payload.
 func (q *QBittorrent) addGuarded(ctx context.Context, form url.Values, data []byte) error {
@@ -131,7 +129,7 @@ func (q *QBittorrent) addGuarded(ctx context.Context, form url.Values, data []by
 	q.origin(req)
 	res, err := q.hc.Do(req)
 	if err != nil {
-		return errUncertainAdd
+		return core.ErrSubmissionUncertain
 	}
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, 256))
@@ -139,7 +137,7 @@ func (q *QBittorrent) addGuarded(ctx context.Context, form url.Values, data []by
 		return core.ErrDownloadRefused
 	}
 	if err != nil || res.StatusCode != 200 || !strings.EqualFold(strings.TrimSpace(string(b)), "Ok.") {
-		return errUncertainAdd
+		return core.ErrSubmissionUncertain
 	}
 	return nil
 }
