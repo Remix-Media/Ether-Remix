@@ -1132,6 +1132,17 @@ func (s *Server) sectionByID(id int) (Section, bool) {
 	return s.sectionByIDCtx(s.ctx, id)
 }
 
+// Private libraries are published for their viewer. Resolve and authorize
+// against the same catalogue, including calls outside an HTTP request.
+func (s *Server) visibleSectionByID(ctx context.Context, u *frontend.User, id int) (Section, bool) {
+	ctx = frontend.WithCatalogViewer(ctx, u)
+	sec, ok := s.sectionByIDCtx(ctx, id)
+	if !ok || !s.canSeeSectionCtx(ctx, u, id) {
+		return Section{}, false
+	}
+	return sec, true
+}
+
 func (s *Server) sectionByIDCtx(ctx context.Context, id int) (Section, bool) {
 	for _, sec := range s.withLibraryTitles(s.getSectionsCtx(ctx)) {
 		if sec.ID == id {
