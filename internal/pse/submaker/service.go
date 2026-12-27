@@ -236,7 +236,13 @@ func Canonical(s string) string {
 // providers usually report ISO or regional codes ("fre", "fr-CA").
 func hasLanguage(target string, languages []string) bool {
 	for _, language := range languages {
-		if langtag.MatchTier(target, language) > 0 || releaseparse.LanguageName(language) == releaseparse.LanguageName(target) {
+		if langtag.MatchTier(target, language) > 0 {
+			return true
+		}
+		// Normalize preserves a region only when it distinguishes variants,
+		// including zh-Hant and zh-Hans. LanguageName would collapse both
+		// to "chinese". Keep the fallback for parser names and aliases (VFF).
+		if !strings.Contains(langtag.Normalize(language), "-") && releaseparse.LanguageName(language) == releaseparse.LanguageName(target) {
 			return true
 		}
 	}

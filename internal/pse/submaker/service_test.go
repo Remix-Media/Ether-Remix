@@ -243,3 +243,25 @@ func TestFrenchFallbackRequiresSubmakerMiss(t *testing.T) {
 		t.Fatal("transcription outside enabled scope")
 	}
 }
+
+func TestSubmakerPreservesRegionalLanguageDistinctions(t *testing.T) {
+	for _, tc := range []struct {
+		target, track string
+		match         bool
+	}{
+		{"zh-tw", "zh-cn", false},
+		{"zh-cn", "zh-Hant", false},
+		{"zh-tw", "zh-Hans", false},
+		{"zh-tw", "zh-Hant", true},
+		{"zh-tw", "zh", true},
+		{"zh", "chinese", true},
+		{"pt-pt", "pt-br", false},
+		{"pt-br", "portuguese-brazil", true},
+		{"fr", "french", true},
+		{"fr", "VFF", true},
+	} {
+		if got := hasLanguage(tc.target, []string{tc.track}); got != tc.match {
+			t.Errorf("hasLanguage(%q, %q) = %t, want %t", tc.target, tc.track, got, tc.match)
+		}
+	}
+}
