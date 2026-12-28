@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -167,6 +168,152 @@ func TestBookRetryRequiresDefiniteRefusal(t *testing.T) {
 	transport := errors.New("connection lost")
 	if bookRetryable(errors.Join(core.ErrSubmissionUncertain, core.ErrDownloadRefused)) || bookRetryable(transport) || !bookRetryable(errors.Join(core.ErrNotSubmitted, transport)) || !bookRetryable(core.ErrDownloadRefused) {
 		t.Fatal("unsafe retry classification")
+	}
+}
+
+type interruptedBookReader struct {
+	reader io.Reader
+	stop   func()
+}
+
+func (r *interruptedBookReader) Read(dst []byte) (int, error) {
+	if r.stop != nil {
+		r.stop()
+		r.stop = nil
+	}
+	return r.reader.Read(dst)
+}
+
+func TestSeerrImportInterruptedCopy(t *testing.T) {
+	a, s := audioFixture(t)
+	dir := t.TempDir()
+	vars := pseenv.Snapshot()
+	vars["PSE_STREAM_FIRST"], vars["PSE_BOOK_AUDIO_ROOT"] = "on", dir
+	defer pseenv.Replace(vars)()
+	c := requests.Load()
+	owner, err := a.users.Authenticate(t.Context(), "test-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := core.WithCatalogViewer(t.Context(), owner)
+	a.ownedMedia()
+	if err := pseRuntimeOf(a).local.Add(ctx, localmedia.Root{Name: "Books", Path: dir, Kind: "audiobook"}); err != nil {
+		t.Fatal(err)
+	}
+	dispatchTestAudio(t, a, "bookorbit/api/v1/book-requests", `{"mediaKind":"audiobook","title":"Interrupted","authors":["Test"]}`)
+	review, err := s.AudioList(ctx, c, "review")
+	if err != nil || len(review) != 1 {
+		t.Fatal("expected one request", err)
+	}
+	b := review[0]
+	original := bookReceipt{Job: debrid.BookJob{Account: "account", ID: "remote", SourceKey: "source"}}
+	raw, _ := json.Marshal(original)
+	if err := s.MoveAudio(ctx, c, b, "acquiring", string(raw), ""); err != nil {
+		t.Fatal(err)
+	}
+	read := func(state string) (requests.Audio, bookReceipt) {
+		t.Helper()
+		row, err := s.AudioItem(ctx, c, b.ID)
+		var r bookReceipt
+		if err != nil || row.State != state || json.Unmarshal([]byte(row.Receipt), &r) != nil || r.Job != original.Job {
+			t.Fatalf("lost provider receipt or state, got %s want %s: %v", row.State, state, err)
+		}
+		return row, r
+	}
+	unrelated := filepath.Join(dir, ".partial-123")
+	if err := os.WriteFile(unrelated, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for i, data := range []string{"ab", "abcd", "abc"} {
+		row, r := read("acquiring")
+		if r.Import != nil {
+			t.Fatal("stale stage remained in receipt")
+		}
+		// Interrupt before the final metadata write. Both partial and
+		// full-length uncommitted copies must be recovered, never published.
+		run, cancel := context.WithCancel(ctx)
+		reader := &interruptedBookReader{reader: strings.NewReader(data), stop: func() {
+			defer cancel()
+			_, persisted := read("importing")
+			if persisted.Import == nil || !persisted.Import.Copying || !persisted.Import.hasOwnerLink() {
+				t.Fatal("stage was not reserved before the first byte")
+			}
+		}}
+		a.importSeerrAudio(run, c, s, row, r, "test.m4b", 4, reader)
+		cancel()
+		pending, r := read("importing")
+		if r.Import == nil || !r.Import.Copying {
+			t.Fatal("cancellation lost the in-progress stage")
+		}
+		stage := filepath.Join(dir, r.Import.Staged)
+		if got, err := os.ReadFile(stage); err != nil || string(got) != data {
+			t.Fatal("missing interrupted stage", err)
+		}
+		if i == 2 {
+			if err := os.Remove(stage); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(stage, []byte("other"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			a.receiveOneSeerrFile(ctx, c, s, pending)
+			read("uncertain")
+			if got, err := os.ReadFile(stage); err != nil || string(got) != "other" {
+				t.Fatal("foreign replacement removed", err)
+			}
+			break
+		}
+		a.receiveOneSeerrFile(ctx, c, s, pending)
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(unrelated) {
+			t.Fatal("partial files accumulated or unrelated file removed", err)
+		}
+	}
+}
+
+func TestBookStageRejectsSymlinkAndResumesPublication(t *testing.T) {
+	dir := t.TempDir()
+	p := bookImport{Staged: ".partial-rmx-" + strings.Repeat("A", 26), Copying: true, Size: 4}
+	if err := p.discardPartial(dir); err != nil {
+		t.Fatal("crash before stage creation", err)
+	}
+	stage := filepath.Join(dir, p.Staged)
+	if err := os.WriteFile(stage, []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(stage, stage+".owner"); err == nil {
+		if err = p.discardPartial(dir); !errors.Is(err, core.ErrWrongContent) {
+			t.Fatal("symlink accepted as proof of ownership", err)
+		}
+		if err = os.Remove(stage + ".owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Link(stage, stage+".owner"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Modified = st.ModTime().UnixNano()
+	if err := p.publish(dir, "title.m4b"); !errors.Is(err, core.ErrWrongContent) {
+		t.Fatal("publish accepted uncommitted content", err)
+	}
+	p.Copying = false
+	// Stop after publication and ownership link cleanup, before stage unlink.
+	if err = os.Link(stage, filepath.Join(dir, "title.m4b")); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(stage + ".owner"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := p.publish(dir, "title.m4b"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 || entries[0].Name() != "title.m4b" {
+		t.Fatal("stage not reclaimed after publication", err)
 	}
 }
 

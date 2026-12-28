@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -24,6 +25,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/requests"
 	"github.com/braedonsaunders/ether/internal/pse/torrentclient"
 	"github.com/braedonsaunders/ether/internal/releaseparse"
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
 type bookReceipt struct {
@@ -345,6 +347,20 @@ func (a *App) receiveOneSeerrFile(ctx context.Context, c requests.Config, s *req
 		}
 		return
 	}
+	if audio {
+		// Another poll must not reclaim a live copy. PostgreSQL may have
+		// several workers, while SQLite runs a single transfer loop.
+		unlock, acquired, err := store.TrySessionLock(ctx, a.db, fmt.Sprintf("seerr-audio-import/%d", b.ID))
+		if err != nil || !acquired {
+			return
+		}
+		if unlock != nil {
+			defer unlock()
+		}
+		if current, err := s.AudioItem(ctx, c, b.ID); err != nil || current.State != b.State || current.Receipt != b.Receipt {
+			return
+		}
+	}
 	if b.State == "importing" {
 		if audio {
 			a.finishBookImport(ctx, c, s, b, receipt)
@@ -418,52 +434,136 @@ func (a *App) bookImportReady(ctx context.Context) bool {
 	return os.Remove(link) == nil
 }
 
-// Persist the publication intent before linking the completed file. A later
-// poll can finish the scan and acknowledgement without contacting the provider.
+// Reserve the stage before creating it. A crash during the bounded copy
+// leaves the provider receipt and both names needed to reclaim the file.
 func (a *App) importSeerrAudio(ctx context.Context, c requests.Config, s *requests.Service, b requests.Audio, receipt bookReceipt, name string, size int64, reader io.Reader) {
 	root := filepath.Clean(pseenv.Get("PSE_BOOK_AUDIO_ROOT"))
-	if !filepath.IsAbs(root) || !debrid.BookFile(name, true) {
+	if !filepath.IsAbs(root) || !debrid.BookFile(name, true) || size <= 0 || size > 4<<30 || b.State != "acquiring" {
 		return
 	}
 	var rootID string
 	if a.db.QueryRowContext(ctx, "SELECT id FROM pse_local_roots WHERE path=? AND kind='audiobook'", root).Scan(&rootID) != nil {
 		return
 	}
-	temp, err := os.CreateTemp(root, ".partial-")
+	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return
 	}
-	pending := false
-	defer func() {
-		if !pending {
-			_ = os.Remove(temp.Name())
-		}
-	}()
-	n, err := io.Copy(temp, io.LimitReader(reader, size+1))
-	if err == nil && n == size {
-		err = temp.Sync()
-	}
-	if closeErr := temp.Close(); err != nil || closeErr != nil || n != size {
-		return
-	}
-	st, err := os.Stat(temp.Name())
-	if err != nil || !audiobookpath.Local() || !audiobookpath.Downloads() || !pseenv.StreamFirst() {
-		return
-	}
-	receipt.Import = &bookImport{Staged: filepath.Base(temp.Name()), Root: rootID, Ext: filepath.Ext(name), Size: n, Modified: st.ModTime().UnixNano()}
+	defer dir.Close()
+	p := &bookImport{Staged: ".partial-rmx-" + rand.Text(), Root: rootID, Ext: filepath.Ext(name), Size: size, Copying: true}
+	receipt.Import = p
 	raw, err := json.Marshal(receipt)
 	if err != nil || s.MoveAudio(ctx, c, b, "importing", string(raw), "") != nil {
 		return
 	}
-	// The receipt now owns the staged file, including across restarts.
-	pending = true
 	b.State, b.Receipt = "importing", string(raw)
+	st, err := p.copyStage(dir, reader)
+	if errors.Is(err, os.ErrExist) || errors.Is(err, errBookStageChanged) {
+		_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
+		return
+	}
+	if err != nil {
+		a.finishBookImport(ctx, c, s, b, receipt)
+		return
+	}
+	if !audiobookpath.Local() || !audiobookpath.Downloads() || !pseenv.StreamFirst() {
+		return
+	}
+	p.Copying, p.Modified = false, st.ModTime().UnixNano()
+	raw, err = json.Marshal(receipt)
+	if err != nil || s.MoveAudio(ctx, c, b, "importing", string(raw), "") != nil {
+		return
+	}
+	b.Receipt = string(raw)
 	a.finishBookImport(ctx, c, s, b, receipt)
 }
 
 type bookImport struct {
 	Root, Ext, Staged string
 	Size, Modified    int64
+	Copying           bool `json:",omitempty"`
+}
+
+// Old stages had a decimal suffix from os.CreateTemp. New stages have an
+// independent hard link as ownership evidence even while size/mtime change.
+func (p bookImport) hasOwnerLink() bool {
+	suffix, ok := strings.CutPrefix(p.Staged, ".partial-rmx-")
+	return ok && len(suffix) >= 26 && strings.Trim(suffix, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == ""
+}
+
+func (p bookImport) copyStage(dir *os.Root, reader io.Reader) (info os.FileInfo, err error) {
+	f, err := dir.OpenFile(p.Staged, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+	}()
+	if err = dir.Link(p.Staged, p.Staged+".owner"); err != nil {
+		return nil, err
+	}
+	info, err = f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if err = checkBookLink(dir, p.Staged+".owner", info); err != nil {
+		return nil, err
+	}
+	n, err := io.Copy(f, io.LimitReader(reader, p.Size+1))
+	if err != nil || n != p.Size {
+		return nil, core.ErrWrongContent
+	}
+	if err = f.Sync(); err != nil {
+		return nil, err
+	}
+	if err = checkBookLink(dir, p.Staged+".owner", info); err != nil {
+		return nil, err
+	}
+	return f.Stat()
+}
+
+var errBookStageChanged = fmt.Errorf("audiobook stage no longer matches its owner link: %w", core.ErrWrongContent)
+
+func checkBookLink(dir *os.Root, name string, expected os.FileInfo) error {
+	current, err := dir.Lstat(name)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if current == nil || !current.Mode().IsRegular() || !os.SameFile(expected, current) {
+		return errBookStageChanged
+	}
+	return nil
+}
+
+func (p bookImport) discardPartial(root string) error {
+	if !p.hasOwnerLink() {
+		return core.ErrWrongContent
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	stage, err := dir.Lstat(p.Staged)
+	owner, other := dir.Lstat(p.Staged + ".owner")
+	if errors.Is(err, os.ErrNotExist) && errors.Is(other, os.ErrNotExist) {
+		return nil // stopped before creation or after cleanup
+	}
+	if (err != nil && !errors.Is(err, os.ErrNotExist)) || (other != nil && !errors.Is(other, os.ErrNotExist)) {
+		return errors.Join(err, other)
+	}
+	if stage == nil || owner == nil || !stage.Mode().IsRegular() || !os.SameFile(stage, owner) {
+		return core.ErrWrongContent
+	}
+	if err := dir.Remove(p.Staged); err != nil {
+		return err
+	}
+	if err := checkBookLink(dir, p.Staged+".owner", stage); err != nil {
+		return err
+	}
+	return dir.Remove(p.Staged + ".owner")
 }
 
 func bookFilename(id int64, ext string) string { return fmt.Sprintf("SeerrNG-%d%s", id, ext) }
@@ -481,6 +581,9 @@ func permanentBookLinkError(err error) bool {
 // publish links a completed transfer without overwriting an existing file.
 // The same operation runs on first publication and on crash recovery.
 func (p bookImport) publish(root, name string) error {
+	if p.Copying {
+		return core.ErrWrongContent
+	}
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return err
@@ -490,14 +593,31 @@ func (p bookImport) publish(root, name string) error {
 		return st.Mode().IsRegular() && st.Size() == p.Size && st.ModTime().UnixNano() == p.Modified
 	}
 	var staged os.FileInfo
+	var owner os.FileInfo
 	if p.Staged != "" {
 		suffix, ok := strings.CutPrefix(p.Staged, ".partial-")
-		if !ok || suffix == "" || strings.Trim(suffix, "0123456789") != "" {
+		if !p.hasOwnerLink() && (!ok || suffix == "" || strings.Trim(suffix, "0123456789") != "") {
 			return core.ErrWrongContent
 		}
 		staged, err = dir.Lstat(p.Staged)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
+		}
+		if p.hasOwnerLink() {
+			owner, err = dir.Lstat(p.Staged + ".owner")
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if owner != nil && (staged == nil || !os.SameFile(staged, owner)) {
+				return core.ErrWrongContent
+			}
+			if staged != nil && owner == nil {
+				// Removing the proof is safe only once the final link exists.
+				target, err := dir.Lstat(name)
+				if err != nil || !os.SameFile(staged, target) {
+					return core.ErrWrongContent
+				}
+			}
 		}
 		if staged != nil {
 			if !matches(staged) {
@@ -523,6 +643,17 @@ func (p bookImport) publish(root, name string) error {
 		return core.ErrWrongContent
 	}
 	if staged != nil {
+		if owner != nil {
+			if err = checkBookLink(dir, p.Staged+".owner", st); err != nil {
+				return err
+			}
+			if err = dir.Remove(p.Staged + ".owner"); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+		if err = checkBookLink(dir, p.Staged, st); err != nil {
+			return err
+		}
 		if err = dir.Remove(p.Staged); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -545,6 +676,19 @@ func (a *App) finishBookImport(ctx context.Context, c requests.Config, s *reques
 	}
 	name := bookFilename(b.ID, p.Ext)
 	if ctx.Err() != nil {
+		return
+	}
+	if p.Copying {
+		if err := p.discardPartial(root); err != nil {
+			if errors.Is(err, core.ErrWrongContent) {
+				_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
+			}
+			return
+		}
+		receipt.Import = nil
+		if raw, err := json.Marshal(receipt); err == nil {
+			_ = s.MoveAudio(ctx, c, b, "acquiring", string(raw), "")
+		}
 		return
 	}
 	if err := p.publish(root, name); err != nil {
