@@ -220,6 +220,8 @@ it("shows the M4B and subtitle changes after the plugin compatibility update", a
   render(<RemixUpdates version={version} />);
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent("PSE_STREAM_FIRST=on");
+  expect(dialog).toHaveTextContent("HiFi");
+  expect(dialog).toHaveTextContent("NZB");
   expect(dialog).toHaveTextContent("SeerrNG");
   expect(dialog).toHaveTextContent("M4B");
   expect(dialog).toHaveTextContent("whisper.cpp");

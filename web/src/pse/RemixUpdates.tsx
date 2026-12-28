@@ -43,12 +43,12 @@ export const REMIX_UPDATES = [
         "Remix and SeerrCatalog share a search budget. To supplement local results, select the allowed Prowlarr indexers and set the daily budget per source. Remix skips indexers with unknown search quotas.",
       ],
       [
-        "Activez PSE_STREAM_FIRST=on pour privilégier le streaming. Pour télécharger une vidéo, Libnup passe avant Hydranos 4.10.0 ou plus récent sur VPN1. Seul un manque de place confirmé déclenche ce repli. En cas de doute, vérifiez la file avant de réessayer. La musique reste en streaming.",
-        "Enable PSE_STREAM_FIRST=on to try streams first. Video downloads go to Libnup and only fall back to Hydranos 4.10.0 or later on VPN1 when storage is confirmed full. Check the queue before retrying an uncertain transfer. Music is streaming only.",
+        "Avec PSE_STREAM_FIRST=on, la musique reste en streaming. Remix utilise HiFi si c’est la seule source active. Pour les vidéos, un manque de place confirmé sur Libnup permet le repli sur Hydranos 4.10.0 ou plus récent via VPN1. Un NZB déjà suivi reste lisible en mode cache uniquement.",
+        "With PSE_STREAM_FIRST=on, music is streaming only. Remix uses HiFi if it is the only active source. Video downloads fall back to Hydranos 4.10.0 or later over VPN1 only when Libnup storage is confirmed full. Tracked NZBs remain playable in cache-only mode.",
       ],
       [
-        "Pour une demande SeerrNG, choisissez dans Remix un livre audio en streaming ou une édition à télécharger. Pour un EPUB de 25 Mio maximum, sélectionnez une édition ou EbookRequest et confirmez la voix de Piper local. Si la réponse se perd, Remix vérifie la file locale sans relancer la conversion.",
-        "For a SeerrNG request, choose a streaming audiobook or an edition to download in Remix. For EPUBs up to 25 MiB, select an edition or EbookRequest and confirm the local Piper voice. If the reply is lost, Remix checks the local queue without submitting the book again.",
+        "Pour une demande SeerrNG, choisissez dans Remix un livre audio en streaming ou une édition à télécharger. Pour un EPUB de 25 Mio maximum, sélectionnez une édition ou EbookRequest et confirmez la voix de Piper local. Après une coupure, Remix vérifie la copie du livre et la file de Piper. Une conversion déjà acceptée ne sera pas relancée.",
+        "For a SeerrNG request, choose a streaming audiobook or an edition to download in Remix. For EPUBs up to 25 MiB, select an edition or EbookRequest and confirm the local Piper voice. After an interruption, Remix checks the staged book and the Piper queue. It never resubmits an accepted conversion.",
       ],
       [
         "Retrouvez vos M4B locaux sur l’accueil Plex et dans vos playlists. Dans le lecteur Remix, lancez le livre pour parcourir les chapitres intégrés. Le chapitre en cours reste sélectionné même si plusieurs chapitres se chevauchent.",
