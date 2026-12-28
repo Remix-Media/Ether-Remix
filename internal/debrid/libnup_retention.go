@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"net/url"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
+
+// A manual pin is 1. Only a successful book guard may clear this automatic pin.
+const libnupBookProtection = 2
 
 // SetLibnupBookGuard is installed before maintenance starts. A video and
 // an active book request may share a single remote transfer.
@@ -80,9 +83,53 @@ func (s *Service) libnupCandidates(ctx context.Context, p *libnup) ([]libnupCand
 		if j.Status != "completed" {
 			continue
 		}
-		out = append(out, libnupCandidate{id: id, media: r.Name, protocol: libnupProtocol(r), created: at, size: j.Size, protected: protected != 0})
+		// Allow libnupDelete to recheck temporary pins under the maintenance lock.
+		pinned := protected != 0 && (protected != libnupBookProtection || s.libnupBookInUse == nil)
+		out = append(out, libnupCandidate{id: id, media: r.Name, protocol: libnupProtocol(r), created: at, size: j.Size, protected: pinned})
 	}
 	return out, rows.Err()
+}
+
+func (s *Service) libnupRetentionAllowed(ctx context.Context, account, id string) error {
+	var protected int
+	readPolicy := func() error {
+		var owned int
+		err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(protected),0),COALESCE(MIN(owned),0)
+			FROM libnup_jobs WHERE account=? AND remote_id=?`, account, id).Scan(&protected, &owned)
+		if err != nil {
+			return err
+		}
+		if owned != 1 {
+			return ErrUnsupported
+		}
+		return nil
+	}
+	if err := readPolicy(); err != nil {
+		return err
+	}
+	if s.libnupBookInUse != nil && (protected == 0 || protected == libnupBookProtection) {
+		busy, err := s.libnupBookInUse(ctx, account, id)
+		if err != nil {
+			return err
+		}
+		if busy {
+			return ErrUnsupported
+		}
+		if protected == libnupBookProtection {
+			if _, err := s.db.ExecContext(ctx, `UPDATE libnup_jobs SET protected=0
+				WHERE account=? AND remote_id=? AND protected=?`, account, id, libnupBookProtection); err != nil {
+				return err
+			}
+			// A second release may still hold a manual pin on this remote item.
+			if err := readPolicy(); err != nil {
+				return err
+			}
+		}
+	}
+	if protected != 0 {
+		return ErrUnsupported
+	}
+	return nil
 }
 
 // libnupDelete revalidates the remote item and every local protection just
@@ -97,21 +144,8 @@ func (s *Service) libnupDelete(ctx context.Context, p *libnup, c libnupCandidate
 		return ErrUnsupported
 	}
 	return s.libnupIdle(p.cfg.ID, c.id, func() error {
-		var protected, owned, remixOwned int
-		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(MAX(protected),0),COALESCE(MIN(owned),0) FROM libnup_jobs WHERE account=? AND remote_id=?`, libnupAccount(p), c.id).Scan(&owned, &protected, &remixOwned); err != nil {
+		if err := s.libnupRetentionAllowed(ctx, libnupAccount(p), c.id); err != nil {
 			return err
-		}
-		if owned == 0 || protected != 0 || remixOwned == 0 {
-			return ErrUnsupported
-		}
-		if s.libnupBookInUse != nil {
-			busy, err := s.libnupBookInUse(ctx, libnupAccount(p), c.id)
-			if err != nil {
-				return err
-			}
-			if busy {
-				return ErrUnsupported
-			}
 		}
 		j, err := p.job(ctx, c.id)
 		if err != nil {

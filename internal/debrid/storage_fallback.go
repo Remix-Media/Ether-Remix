@@ -41,7 +41,7 @@ func SubmitStorageFallback(ctx context.Context, hash, destination string, add fu
 	db := a.s.db
 	id := rand.Text()
 	if err := a.reserve(ctx, destination, id); err != nil {
-		return errors.Join(core.ErrSubmissionUncertain, err)
+		return err
 	}
 	err := add()
 	if errors.Is(err, core.ErrSubmissionUncertain) {
@@ -70,26 +70,35 @@ func SubmitStorageFallback(ctx context.Context, hash, destination string, add fu
 func (a fallbackAttempt) reserve(ctx context.Context, destination, id string) error {
 	tx, err := a.s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return errors.Join(core.ErrNotSubmitted, err)
 	}
 	defer tx.Rollback()
 	source := libnupSourceKey("torrent", a.hash, nil, "")
-	if err := store.LockKey(ctx, store.DialectOf(a.s.db), tx, "libnup/"+source); err != nil {
-		return err
+	if err := a.s.lockTransferSource(ctx, tx, source); err != nil {
+		return errors.Join(core.ErrNotSubmitted, err)
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM debrid_storage_fallbacks WHERE confirmed_until>0 AND confirmed_until<=?", a.s.now().Unix()); err != nil {
-		return err
+		return errors.Join(core.ErrNotSubmitted, err)
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO debrid_storage_fallbacks(title_key,info_hash,source_key,destination,attempt,confirmed_until)
 		SELECT ?,?,?,?,?,0 WHERE NOT EXISTS (SELECT 1 FROM libnup_submissions WHERE source_key=?)
 		ON CONFLICT DO NOTHING`, fallbackTitle(a.key), a.hash, source, destination, id, source)
 	if err != nil {
-		return err
+		return errors.Join(core.ErrNotSubmitted, err)
 	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return errors.Join(core.ErrNotSubmitted, err)
+	}
+	// A conflict can mean another node already submitted. A failed commit
+	// can leave a durable reservation. Neither permits a blind retry.
+	if n != 1 {
 		return core.ErrSubmissionUncertain
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return errors.Join(core.ErrSubmissionUncertain, err)
+	}
+	return nil
 }
 
 func (s *Service) confirmFallback(ctx context.Context, id string) {

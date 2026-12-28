@@ -217,6 +217,60 @@ func TestAudiobookImportFillsOnlyMissingTags(t *testing.T) {
 	}
 }
 
+func TestAudiobookImportProbeFailureKeepsCachedBookForRetry(t *testing.T) {
+	ctx := core.WithCatalogViewer(t.Context(), &core.User{ID: 1})
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "book.m4b"), []byte("book"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var probeErr error
+	published := 0
+	l := &Library{
+		DB: store.OpenTest(t),
+		Probe: func(context.Context, *os.File, string) (File, error) {
+			return File{Duration: 12, BookTagVersion: 1}, probeErr
+		},
+		Publish: func(context.Context, Root, []File) error {
+			published++
+			return nil
+		},
+	}
+	if err := l.Add(ctx, Root{Name: "Books", Path: dir, Kind: "audiobook"}); err != nil {
+		t.Fatal(err)
+	}
+	read := func() File {
+		t.Helper()
+		files, err := l.Files(ctx, "audiobook")
+		if err != nil || len(files) != 1 {
+			t.Fatal(files, err)
+		}
+		return files[0]
+	}
+	if err := l.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	hint := read()
+	hint.Name, hint.Author = "Requested title", "Author"
+	probeErr = errors.New("temporary probe failure")
+	if err := l.ScanImportedBook(ctx, hint); !errors.Is(err, probeErr) {
+		t.Fatalf("expected the import probe error, got %v", err)
+	}
+	if f := read(); f.Name != "book" || f.Author != "" || published != 1 || l.Status().Errors != 1 {
+		t.Fatalf("failed import changed the catalogue or counted errors twice: %+v published=%d status=%+v", f, published, l.Status())
+	}
+	// A regular scan still uses the cached entry. The import must probe again.
+	if err := l.Scan(ctx); err != nil || l.Status().Errors != 0 || published != 2 {
+		t.Fatalf("regular scan: %v published=%d status=%+v", err, published, l.Status())
+	}
+	probeErr = nil
+	if err := l.ScanImportedBook(ctx, hint); err != nil {
+		t.Fatal(err)
+	}
+	if f := read(); f.Name != hint.Name || f.Author != hint.Author || published != 3 {
+		t.Fatalf("retry did not publish the requested metadata: %+v published=%d", f, published)
+	}
+}
+
 func TestAudiobookLocalPathCanBeDisabledWithoutRemovingFiles(t *testing.T) {
 	db := store.OpenTest(t)
 	dir := t.TempDir()

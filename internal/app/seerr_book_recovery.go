@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -114,6 +115,29 @@ func (a *App) recoverBookTransfer(ctx context.Context, c requests.Config, s *req
 	if raw, err := json.Marshal(r); err == nil {
 		_ = s.MoveAudio(ctx, c, b, "acquiring", string(raw), "")
 	}
+}
+
+// Hydranos transfers have no Libnup submission. The direct claim is
+// independent of the current scope and survives restarts and lost replies.
+// MoveAudio frees it once the import is complete or the owner cancels.
+func hydranosBookInUse(ctx context.Context, tx *sql.Tx, source string) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT receipt FROM pse_request_audio
+		WHERE epub=? AND state IN ('uncertain','acquiring','importing')`, "direct/"+source)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return false, err
+		}
+		var r bookReceipt
+		if json.Unmarshal([]byte(raw), &r) != nil || r.Hash != "" || r.Hydranos != "" {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 // Check every scope, even when dispatch was disabled or ownership changed.

@@ -260,7 +260,10 @@ func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, vo
 			}
 		}
 		receipt.Hash, receipt.Hydranos = hash, bookTarget(target)
-		if err := prepare(nil, receipt); err != nil {
+		if err := a.debrid.ReserveBookFallback(ctx, hash, func(tx *sql.Tx, source string) error {
+			receipt.Job.SourceKey = source
+			return prepare(tx, receipt)
+		}); err != nil {
 			return receipt, errors.Join(core.ErrNotSubmitted, err)
 		}
 		return receipt, q.AddBook(ctx, data, "Remix Ebooks", "VPN1", hash)
@@ -496,6 +499,7 @@ type bookImport struct {
 	Size, Modified    int64
 	Copying           bool           `json:",omitempty"`
 	Named             bool           `json:",omitempty"`
+	ProbeRetried      bool           `json:",omitempty"`
 	Cleanup           *bookPartialID `json:",omitempty"`
 }
 
@@ -793,7 +797,19 @@ func (a *App) finishBookImport(ctx context.Context, c requests.Config, s *reques
 	}
 	a.ownedMedia()
 	hint := localmedia.File{RootID: rootID, Path: name, Name: b.Title, Author: b.Creator, Size: p.Size, Modified: p.Modified}
-	if pseRuntimeOf(a).local.ScanImportedBook(ctx, hint) != nil {
+	if err := pseRuntimeOf(a).local.ScanImportedBook(ctx, hint); err != nil {
+		// Retry this file on the next poll without resubmitting the transfer.
+		// A repeated probe failure needs inspection, not an endless rescan.
+		if errors.Is(err, localmedia.ErrBookProbe) && ctx.Err() == nil {
+			if p.ProbeRetried {
+				_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
+			} else {
+				p.ProbeRetried = true
+				if raw, e := json.Marshal(receipt); e == nil {
+					_ = s.MoveAudio(ctx, c, b, "importing", string(raw), "")
+				}
+			}
+		}
 		return
 	}
 	var id int64

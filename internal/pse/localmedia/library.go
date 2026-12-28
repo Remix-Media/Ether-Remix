@@ -230,6 +230,10 @@ func (l *Library) ScanRoot(ctx context.Context, id string) error {
 	return l.scanRoots(ctx, id, nil)
 }
 
+// ErrBookProbe identifies a failed analysis of the exact imported file.
+// A busy scan, failed publication or unavailable root is a separate failure.
+var ErrBookProbe = errors.New("analyse du livre audio impossible")
+
 // ScanImportedBook supplies missing tags for exactly the published file.
 // A scan racing publication may have already cached a filename-only title.
 func (l *Library) ScanImportedBook(ctx context.Context, book File) error {
@@ -259,6 +263,9 @@ func (l *Library) scanRoots(ctx context.Context, id string, book *File) error {
 			l.mu.Lock()
 			l.status.Errors++
 			l.status.LastError = r.Name + " : " + err.Error()
+			if errors.Is(err, ErrBookProbe) {
+				l.status.LastError = r.Name + " : " + ErrBookProbe.Error()
+			}
 			l.mu.Unlock()
 		}
 	}
@@ -271,6 +278,7 @@ func (l *Library) scanRoot(ctx context.Context, r Root, book *File) error {
 	}
 	defer root.Close()
 	files := []File{}
+	var importProbeErr error
 	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -325,6 +333,12 @@ func (l *Library) scanRoot(ctx context.Context, r Root, book *File) error {
 		f, err = probe(ctx, fh, ext)
 		fh.Close()
 		if err != nil {
+			if imported {
+				// Retaining an earlier scan's cached row would make the caller
+				// mark the import complete without applying the requested tags.
+				importProbeErr = errors.Join(ErrBookProbe, err)
+				return err
+			}
 			l.mu.Lock()
 			l.status.Errors++
 			l.status.LastError = "Fichier illisible : " + filepath.Base(path)
@@ -355,6 +369,9 @@ func (l *Library) scanRoot(ctx context.Context, r Root, book *File) error {
 		files = append(files, f)
 		return nil
 	})
+	if importProbeErr != nil {
+		return importProbeErr
+	}
 	if err != nil {
 		return errors.New("analyse interrompue ; catalogue précédent conservé")
 	}

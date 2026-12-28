@@ -426,7 +426,7 @@ func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate
 	defer tx.Rollback()
 	// Different requests may hold opposite snapshots of account order.
 	// Serialize selection and reservation by descriptor across all nodes.
-	if err := store.LockKey(ctx, store.DialectOf(s.db), tx, "libnup/"+sourceKey); err != nil {
+	if err := s.lockTransferSource(ctx, tx, sourceKey); err != nil {
 		return nil, "", err
 	}
 	// A pending native fallback also owns this torrent if the owner

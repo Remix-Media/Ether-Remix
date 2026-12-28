@@ -265,21 +265,8 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 			if err != nil {
 				return err
 			}
-			if item.State == "review" {
-				// No Libnup ledger is created on a failed storage check.
-				// Reserve the source directly for the confirmed fallback.
-				if tx == nil && pending.Hash != "" && pending.Hydranos != "" {
-					local, beginErr := a.db.BeginTx(ctx, nil)
-					if beginErr != nil {
-						return beginErr
-					}
-					defer local.Rollback()
-					if err = s.ReserveTransfer(ctx, local, c, item, pending.Job.SourceKey, string(raw)); err == nil {
-						err = local.Commit()
-					}
-				} else {
-					err = s.ReserveTransfer(ctx, tx, c, item, pending.Job.SourceKey, string(raw))
-				}
+			if tx != nil {
+				err = s.ReserveTransfer(ctx, tx, c, item, pending.Job.SourceKey, string(raw))
 			} else {
 				err = s.MoveAudio(ctx, c, item, "uncertain", string(raw), "")
 			}

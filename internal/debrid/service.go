@@ -87,6 +87,9 @@ type Options struct {
 	// hosts onto local servers); nil uses a zero safefetch.Guard.
 	DirectGuard   *safefetch.Guard
 	IsIndexerHost func(string) bool
+	// HydranosBookInUse checks the durable book receipt while holding the
+	// same source lock as native playback. Only the app owns the request schema.
+	HydranosBookInUse func(context.Context, *sql.Tx, string) (bool, error)
 	// OnChange is notified when provider configuration or breaker state changes.
 	OnChange func()
 	// Events receives non-blocking provider.* domain events when set.

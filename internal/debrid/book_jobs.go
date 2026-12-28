@@ -73,9 +73,18 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 				if existing {
 					// Keep cleanup from deleting a reused claim between reading
 					// its identity and testing the unique key in reserveLibnup.
-					query := `SELECT book_token FROM libnup_submissions WHERE account=? AND source_key=?` + store.ForUpdate(store.DialectOf(s.db))
-					if err := tx.QueryRowContext(ctx, query, account, source).Scan(&b.Token); err != nil {
+					var remoteID string
+					query := `SELECT book_token,remote_id FROM libnup_submissions WHERE account=? AND source_key=?` + store.ForUpdate(store.DialectOf(s.db))
+					if err := tx.QueryRowContext(ctx, query, account, source).Scan(&b.Token, &remoteID); err != nil {
 						return "", errors.Join(core.ErrSubmissionUncertain, err)
+					}
+					// Persist the pin with the receipt. Older versions only know
+					// about video retention and respect any nonzero protection.
+					if remoteID != "" {
+						if _, err := tx.ExecContext(ctx, `UPDATE libnup_jobs SET protected=?
+							WHERE account=? AND remote_id=? AND owned=1 AND protected=0`, libnupBookProtection, account, remoteID); err != nil {
+							return "", err
+						}
 					}
 				} else {
 					b.Token = rand.Text()
@@ -306,4 +315,52 @@ func (s *Service) OpenBook(ctx context.Context, b BookJob, audio bool) (io.ReadC
 		return res.Body, file.Name, file.Size, nil
 	}
 	return nil, "", 0, ErrNoProvider
+}
+
+// Serialize the three writers (Libnup, native fallback and book fallback).
+// A check outside this transaction would leave a race after a storage refusal.
+func (s *Service) lockTransferSource(ctx context.Context, tx *sql.Tx, source string) error {
+	if err := store.LockKey(ctx, store.DialectOf(s.db), tx, "libnup/"+source); err != nil {
+		return err
+	}
+	if s.opts.HydranosBookInUse != nil {
+		busy, err := s.opts.HydranosBookInUse(ctx, tx, source)
+		if err != nil {
+			return err
+		}
+		if busy {
+			return core.ErrDownloadQueued
+		}
+	}
+	return nil
+}
+
+// ReserveBookFallback commits the request's source claim before AddBook.
+// No remote call runs under the lock. A lost reply leaves that claim intact.
+func (s *Service) ReserveBookFallback(ctx context.Context, hash string, prepare func(*sql.Tx, string) error) error {
+	if s.db == nil || s.opts.HydranosBookInUse == nil || prepare == nil || normalizeBareHash(hash) == "" {
+		return core.ErrDownloadRefused
+	}
+	source := libnupSourceKey("torrent", hash, nil, "")
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := s.lockTransferSource(ctx, tx, source); err != nil {
+		return err
+	}
+	var busy bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM libnup_submissions WHERE source_key=?)
+		OR EXISTS (SELECT 1 FROM debrid_storage_fallbacks WHERE source_key=? AND (confirmed_until=0 OR confirmed_until>?))`,
+		source, source, s.now().Unix()).Scan(&busy); err != nil {
+		return err
+	}
+	if busy {
+		return core.ErrDownloadQueued
+	}
+	if err := prepare(tx, source); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

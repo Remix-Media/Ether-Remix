@@ -2,6 +2,7 @@ package debrid
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"testing"
@@ -69,7 +70,82 @@ func TestStorageFallbackReservations(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := submit("other", b, nil); !errors.Is(err, core.ErrSubmissionUncertain) || sent != 3 {
+	if err := submit("other", b, nil); !errors.Is(err, core.ErrNotSubmitted) || errors.Is(err, core.ErrSubmissionUncertain) || sent != 3 {
 		t.Fatal("submitted without persistence", sent, err)
+	}
+}
+
+func TestStorageFallbackPreCommitFailure(t *testing.T) {
+	db := store.OpenTest(t)
+	attempt := fallbackAttempt{s: &Service{db: db, now: time.Now}, key: "title", hash: strings.Repeat("a", 40)}
+	ctx := context.WithValue(t.Context(), storageFallback{}, attempt)
+	sent := 0
+	submit := func() error {
+		return SubmitStorageFallback(ctx, attempt.hash, "vpn", func() error {
+			sent++
+			return nil
+		})
+	}
+	// Break the INSERT's source check after the transaction and lock succeed.
+	if _, err := db.Exec("ALTER TABLE libnup_submissions RENAME TO unavailable_submissions"); err != nil {
+		t.Fatal(err)
+	}
+	if err := submit(); !errors.Is(err, core.ErrNotSubmitted) || errors.Is(err, core.ErrSubmissionUncertain) || sent != 0 {
+		t.Fatal("failed reservation must allow a retry without a POST", sent, err)
+	}
+	if _, err := db.Exec("ALTER TABLE unavailable_submissions RENAME TO libnup_submissions"); err != nil {
+		t.Fatal(err)
+	}
+	if err := submit(); err != nil || sent != 1 {
+		t.Fatal("reservation did not recover", sent, err)
+	}
+}
+
+func TestStorageFallbackRacesBook(t *testing.T) {
+	db := store.OpenTest(t)
+	ctx := t.Context()
+	if _, err := db.Exec(`CREATE TABLE book_claims(source_key TEXT PRIMARY KEY)`); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{db: db, now: time.Now}
+	svc.opts.HydranosBookInUse = func(ctx context.Context, tx *sql.Tx, source string) (bool, error) {
+		var n int
+		err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM book_claims WHERE source_key=?", source).Scan(&n)
+		return n > 0, err
+	}
+	reserve := func(hash string) error {
+		return svc.ReserveBookFallback(ctx, hash, func(tx *sql.Tx, source string) error {
+			_, err := tx.ExecContext(ctx, "INSERT INTO book_claims VALUES(?)", source)
+			return err
+		})
+	}
+	video := func(hash string) error {
+		a := fallbackAttempt{s: svc, key: "video", hash: hash}
+		return a.reserve(ctx, "vpn", "playback")
+	}
+	hash := strings.Repeat("a", 40)
+	start := make(chan struct{})
+	done := make(chan error, 2)
+	for _, f := range []func(string) error{reserve, video} {
+		go func() { <-start; done <- f(hash) }()
+	}
+	close(start)
+	a, b := <-done, <-done
+	if (a == nil) == (b == nil) {
+		t.Fatalf("want exactly one winner, got %v and %v", a, b)
+	}
+	// The losing node must still be blocked after reconnecting.
+	if err := reserve(hash); !errors.Is(err, core.ErrDownloadQueued) {
+		t.Fatal("book retry ignored source", err)
+	}
+	if err := video(hash); !errors.Is(err, core.ErrDownloadQueued) && !errors.Is(err, core.ErrSubmissionUncertain) {
+		t.Fatal("native retry ignored source", err)
+	}
+	other := strings.Repeat("b", 40)
+	if _, err := db.Exec("INSERT INTO libnup_submissions(account,source_key) VALUES(?,?)", "account", libnupSourceKey("torrent", other, nil, "")); err != nil {
+		t.Fatal(err)
+	}
+	if err := reserve(other); !errors.Is(err, core.ErrDownloadQueued) {
+		t.Fatal("book ignored competing Libnup submission", err)
 	}
 }

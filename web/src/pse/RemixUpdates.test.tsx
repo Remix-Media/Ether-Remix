@@ -239,6 +239,10 @@ it("indique les trois réglages de la recherche par étapes dans les deux langue
   const en = update.items.map(([, text]) => text).join(" ");
   expect(fr).toContain("reprendre la traduction");
   expect(en).toContain("resume translation");
+  expect(fr).toContain("six heures");
+  expect(en).toContain("six hours");
+  expect(fr).toContain("second envoi à Libnup");
+  expect(en).toContain("second submission to Libnup");
   expect(fr).toContain("Indexation → Réglages");
   expect(fr).toContain("indexeurs Prowlarr");
   expect(fr).toContain("quota de recherche");

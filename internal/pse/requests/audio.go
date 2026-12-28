@@ -23,6 +23,7 @@ func init() {
 CREATE TABLE pse_request_audio(scope TEXT NOT NULL,id INTEGER NOT NULL,digest TEXT NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,creator TEXT NOT NULL,source TEXT NOT NULL,state TEXT NOT NULL,receipt TEXT NOT NULL,revision TEXT NOT NULL,epub TEXT,created INTEGER NOT NULL,PRIMARY KEY(scope,id),UNIQUE(scope,digest),UNIQUE(scope,epub));
 CREATE INDEX pse_request_audio_pending ON pse_request_audio(scope,state,created);
 `)
+	store.Register("pse_requests", 9, `CREATE INDEX pse_request_audio_transfer ON pse_request_audio(epub,state);`)
 }
 
 var audioKey = regexp.MustCompile("^bok_[A-Za-z0-9]{49}$")
@@ -86,11 +87,19 @@ func (s *Service) AudioItem(ctx context.Context, c Config, id int64) (Audio, err
 // Two BookOrbit IDs can select the same descriptor. Keep the claim while
 // switching from Libnup to Hydranos, including across a lost reply or restart.
 func (s *Service) ReserveTransfer(ctx context.Context, tx *sql.Tx, c Config, a Audio, source, receipt string) error {
-	if tx == nil || a.State != "review" || (a.Kind != "ebook" && a.Kind != "audiobook") || source == "" || receipt == "" || Load() != c || !c.AudioEnabled() {
+	if tx == nil || (a.State != "review" && a.State != "uncertain") || (a.Kind != "ebook" && a.Kind != "audiobook") || source == "" || receipt == "" || Load() != c || !c.AudioEnabled() {
 		return invalid
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE pse_request_audio SET state='uncertain',receipt=?,epub=?
-		WHERE scope=? AND id=? AND state='review'`, receipt, "direct/"+source, c.dispatchScope(), a.ID)
+	q := `UPDATE pse_request_audio SET state='uncertain',receipt=?,epub=?
+		WHERE scope=? AND id=? AND state=?`
+	args := []any{receipt, "direct/" + source, c.dispatchScope(), a.ID, a.State}
+	if a.State == "uncertain" {
+		// Move only this exact Libnup intent following a confirmed refusal.
+		// Never replace a different source or a concurrently reconciled job.
+		q += " AND receipt=? AND epub=?"
+		args = append(args, a.Receipt, "direct/"+source)
+	}
+	res, err := tx.ExecContext(ctx, q, args...)
 	if err != nil {
 		return err
 	}

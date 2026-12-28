@@ -47,16 +47,16 @@ export const REMIX_UPDATES = [
         "With PSE_STREAM_FIRST=on, music is streaming only. Remix uses HiFi if it is the only active source. Video downloads fall back to Hydranos 4.10.0 or later over VPN1 only when Libnup storage is confirmed full. Tracked NZBs remain playable in cache-only mode.",
       ],
       [
-        "Pour une demande SeerrNG, choisissez dans Remix un livre audio en streaming ou une édition à télécharger. Pour un EPUB de 25 Mio maximum, sélectionnez une édition ou EbookRequest et confirmez la voix de Piper local. Après une coupure, Remix vérifie la copie du livre et la file de Piper. Une conversion déjà acceptée ne sera pas relancée.",
-        "For a SeerrNG request, choose a streaming audiobook or an edition to download in Remix. For EPUBs up to 25 MiB, select an edition or EbookRequest and confirm the local Piper voice. After an interruption, Remix checks the staged book and the Piper queue. It never resubmits an accepted conversion.",
+        "Pour une demande SeerrNG, choisissez dans Remix un livre audio en streaming ou une édition à télécharger. Pour un EPUB de 25 Mio maximum, sélectionnez une édition ou EbookRequest et confirmez la voix de Piper local. Un transfert de livre en cours sur Hydranos bloque un second envoi à Libnup. Après une coupure, Remix vérifie la copie du livre et la file de Piper. Une conversion déjà acceptée ne sera pas relancée.",
+        "For a SeerrNG request, choose a streaming audiobook or an edition to download in Remix. For EPUBs up to 25 MiB, select an edition or EbookRequest and confirm the local Piper voice. An active book transfer on Hydranos prevents a second submission to Libnup. After an interruption, Remix checks the staged book and the Piper queue. It never resubmits an accepted conversion.",
       ],
       [
         "Retrouvez vos M4B locaux sur l’accueil Plex et dans vos playlists. Dans le lecteur Remix, lancez le livre pour parcourir les chapitres intégrés. Le chapitre en cours reste sélectionné même si plusieurs chapitres se chevauchent.",
         "Find local M4Bs on Plex Home and in playlists. Start a book in the Remix player to browse embedded chapters. The current chapter stays selected even when chapters overlap.",
       ],
       [
-        "En option, whisper.cpp transcrit la VO sur votre serveur si SubMaker ne trouve pas de piste adaptée. OpenRouter reçoit le texte à traduire. Si le quota est épuisé, relancez la même vidéo après son renouvellement pour reprendre la traduction. Rouvrez-la pour afficher les sous-titres terminés.",
-        "Optionally, whisper.cpp transcribes dialogue on your server if SubMaker finds no match. OpenRouter receives the text for translation. If the quota runs out, play the same video after the quota resets to resume translation. Reopen it to load the finished subtitles.",
+        "En option, whisper.cpp transcrit la VO sur votre serveur si SubMaker ne trouve pas de piste adaptée. OpenRouter reçoit le texte à traduire. Si le quota est épuisé, attendez son renouvellement et la fin du délai de six heures depuis le début de la dernière tentative sur ce fichier. Relancez ensuite la même vidéo pour reprendre la traduction. Rouvrez-la pour afficher les sous-titres terminés.",
+        "Optionally, whisper.cpp transcribes dialogue on your server if SubMaker finds no match. OpenRouter receives the text for translation. If the quota runs out, wait until it resets and six hours have passed since the last attempt started for that file. Then play the same video again to resume translation. Reopen it to load the finished subtitles.",
       ],
     ],
   },

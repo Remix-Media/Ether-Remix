@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -151,7 +152,7 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 	manager := newznab.NewManager(a.db, indexers, newznab.Options{})
 	defer manager.Close()
 	cfg := config.Debrid{Providers: []config.DebridProvider{{ID: "ln", Kind: "libnup", Enabled: true, APIKey: "test", Libnup: config.LibnupOptions{Torrent: true}}}}
-	worker := &App{db: a.db, cfg: settings, opts: a.opts, users: a.users, indexers: manager, debrid: debrid.NewService(cfg, debrid.Options{DB: a.db, ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL}})}
+	worker := &App{db: a.db, cfg: settings, opts: a.opts, users: a.users, indexers: manager, debrid: debrid.NewService(cfg, debrid.Options{DB: a.db, HydranosBookInUse: hydranosBookInUse, ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL}})}
 	worker.ownedMedia()
 	defer pseRuntimes.Delete(worker)
 	local := pseRuntimeOf(worker).local
@@ -237,6 +238,18 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 		t.Fatalf("fallback left a Libnup reservation: %v claims=%d adds=%d", err, claims, adds.Load())
 	}
 	capacity.Store(100)
+	// A second node switches off stream-first while Hydranos owns this book.
+	// Even a different release ID with fresh Libnup storage must not POST.
+	off := pseenv.Snapshot()
+	off["PSE_STREAM_FIRST"] = "off"
+	restoreMode := pseenv.Replace(off)
+	video := debrid.NewService(cfg, debrid.Options{DB: a.db, HydranosBookInUse: hydranosBookInUse, ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL}})
+	rel := core.Release{ID: "video", IndexerID: "prowlarr-books", Protocol: core.ProtocolTorrent, InfoHash: meta.InfoHash, NZBURL: server.URL + "/descriptor", Size: 4, Name: "Other release"}
+	_, playbackErr := debrid.NewIndexer(manager, video).FetchNZB(ctx, rel)
+	restoreMode()
+	if !errors.Is(playbackErr, core.ErrDownloadQueued) || adds.Load() != wantAdds {
+		t.Fatalf("playback competed with book: %v, adds=%d", playbackErr, adds.Load())
+	}
 	_, other := request("alias")
 	rr := httptest.NewRecorder()
 	worker.seerrAudioAdmin(rr, httptest.NewRequest("POST", "/requests/audio", strings.NewReader(other)), s)
@@ -274,6 +287,15 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 	row, err := s.AudioItem(ctx, c, b.ID)
 	if err != nil || row.State != "local" {
 		t.Fatal("local import", row.State, err, local.Status())
+	}
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	busy, err := hydranosBookInUse(ctx, tx, receipt.Job.SourceKey)
+	_ = tx.Rollback()
+	if err != nil || busy || receipt.Job.SourceKey == "" {
+		t.Fatalf("import did not release its source: busy=%v err=%v", busy, err)
 	}
 	for range 2 {
 		files, err := local.Files(ctx, "audiobook")

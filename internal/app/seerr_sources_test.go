@@ -94,7 +94,7 @@ func TestSeerrImportRequiresCatalogAndRecoversAfterScanFailure(t *testing.T) {
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatal("hard link probe left files", err)
 	}
-	for _, title := range []string{"Rejected", "Accepted", "Staged", "Missing"} {
+	for _, title := range []string{"Rejected", "Retry", "Accepted", "Staged", "Missing"} {
 		dispatchTestAudio(t, a, "bookorbit/api/v1/book-requests", `{"mediaKind":"audiobook","title":"`+title+`","authors":["Test"]}`)
 		pending, err := s.AudioList(ctx, c, "review")
 		if err != nil || len(pending) != 1 {
@@ -113,8 +113,9 @@ func TestSeerrImportRequiresCatalogAndRecoversAfterScanFailure(t *testing.T) {
 				t.Fatalf("%s: got %s want %s, err=%v, scan=%+v", title, row.State, expected, e, l.Status())
 			}
 		}
+		failProbe := title == "Rejected" || title == "Retry"
 		l.Probe = func(context.Context, *os.File, string) (localmedia.File, error) {
-			if title == "Rejected" {
+			if failProbe {
 				return localmedia.File{}, errors.New("bad container")
 			}
 			return localmedia.File{Duration: 3, BookTagVersion: 1}, nil
@@ -174,11 +175,22 @@ func TestSeerrImportRequiresCatalogAndRecoversAfterScanFailure(t *testing.T) {
 		a.importSeerrAudio(ctx, c, s, b, bookReceipt{}, "test.m4b", 4, strings.NewReader("abc"))
 		check("acquiring")
 		a.importSeerrAudio(ctx, c, s, b, bookReceipt{}, "test.m4b", 4, strings.NewReader("abcd"))
-		if title == "Rejected" {
-			check("uncertain")
+		check("importing")
+		if failProbe {
+			row, err := s.AudioItem(ctx, c, b.ID)
+			var pending bookReceipt
+			if err != nil || json.Unmarshal([]byte(row.Receipt), &pending) != nil || pending.Import == nil || !pending.Import.ProbeRetried {
+				t.Fatalf("missing durable probe retry for %s: %v", title, err)
+			}
+			failProbe = title == "Rejected"
+			a.receiveOneSeerrFile(ctx, c, s, row)
+			if failProbe {
+				check("uncertain")
+			} else {
+				check("local")
+			}
 			continue
 		}
-		check("importing")
 		l.Publish = nil
 		row, _ := s.AudioItem(ctx, c, b.ID)
 		a.receiveOneSeerrFile(ctx, c, s, row)
@@ -310,6 +322,71 @@ func TestSeerrImportInterruptedCopy(t *testing.T) {
 		read("acquiring")
 		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(unrelated) {
 			t.Fatal("partial files accumulated or unrelated file removed", err)
+		}
+	}
+}
+
+func TestSeerrImportInterruptedBeforeOwnerLink(t *testing.T) {
+	a, s := audioFixture(t)
+	a.background.Close() // Drive both recovery polls explicitly.
+	dir := t.TempDir()
+	vars := pseenv.Snapshot()
+	vars["PSE_STREAM_FIRST"], vars["PSE_BOOK_AUDIO_ROOT"] = "on", dir
+	defer pseenv.Replace(vars)()
+	c := requests.Load()
+	owner, err := a.users.Authenticate(t.Context(), "test-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := core.WithCatalogViewer(t.Context(), owner)
+	a.ownedMedia()
+	lib := pseRuntimeOf(a).local
+	if err := lib.Add(ctx, localmedia.Root{Name: "Books", Path: dir, Kind: "audiobook"}); err != nil {
+		t.Fatal(err)
+	}
+	roots, err := lib.Roots(ctx)
+	if err != nil || len(roots) != 1 {
+		t.Fatal("expected one book root", err)
+	}
+	dispatchTestAudio(t, a, "bookorbit/api/v1/book-requests", `{"mediaKind":"audiobook","title":"Interrupted","authors":["Test"]}`)
+	review, err := s.AudioList(ctx, c, "review")
+	if err != nil || len(review) != 1 {
+		t.Fatal("expected one request", err)
+	}
+	b := review[0]
+	receipt := bookReceipt{
+		Job:    debrid.BookJob{Account: "account", ID: "remote", SourceKey: "source"},
+		Import: &bookImport{Root: roots[0].ID, Staged: ".partial-rmx-" + strings.Repeat("A", 26), Ext: ".m4b", Size: 4, Copying: true, Named: true},
+	}
+	raw, err := json.Marshal(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MoveAudio(ctx, c, b, "importing", string(raw), ""); err != nil {
+		t.Fatal(err)
+	}
+	// Crash after exclusive creation, before the .owner link or first byte.
+	// An empty file at the reserved path still does not prove ownership.
+	stage := filepath.Join(dir, receipt.Import.Staged)
+	if err := os.WriteFile(stage, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Lstat(stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for poll := 1; poll <= 2; poll++ {
+		a.receiveSeerrFile(ctx, c, s)
+		row, err := s.AudioItem(ctx, c, b.ID)
+		if err != nil || row.State != "uncertain" || row.Receipt != string(raw) {
+			t.Fatalf("poll %d: lost receipt or manual review, state=%s err=%v", poll, row.State, err)
+		}
+		st, err := os.Lstat(stage)
+		if err != nil || !os.SameFile(before, st) || st.Size() != 0 || !st.ModTime().Equal(before.ModTime()) {
+			t.Fatalf("poll %d: unverified stage removed or changed: %v", poll, err)
+		}
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+			t.Fatalf("poll %d: unexpected publication, ownership link or second stage: %v %v", poll, entries, err)
 		}
 	}
 }
