@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -12,6 +13,137 @@ import captions
 
 
 class CaptionsTest(unittest.TestCase):
+    @staticmethod
+    def translation(lines):
+        body = {"choices": [{"message": {"content": json.dumps(lines)}}]}
+        return io.BytesIO(json.dumps(body).encode())
+
+    def test_long_movie_resumes_across_daily_quota(self):
+        # 49 three-minute chunks with a single cue apiece. All media and
+        # translation requests are local fixtures.
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch("os.umask"),
+            patch.object(captions, "root", Path(d, "voice")),
+            patch("subprocess.Popen") as source,
+            patch.object(captions, "recognize") as recognize,
+            patch("urllib.request.build_opener") as client,
+        ):
+            base = Path(d)
+            (base / "router.key").write_text("private-key")
+            job = {
+                "test": True,
+                "id": "a" * 64,
+                "cache": d,
+                "url": "private-url",
+                "ffmpeg": "fixture",
+            }
+            dst = base / (job["id"] + ".srt")
+            chunk = bytes(180 * 32000)
+            now = captions.time.time()
+            recognize.return_value = (
+                "en",
+                [{"offsets": {"from": 0, "to": 500}, "text": "private-original"}],
+            )
+            source.return_value.wait.return_value = 0
+            http = client.return_value.open
+            http.side_effect = lambda *a, **k: self.translation({"L001": "Bonjour"})
+
+            def run(at, length=49):
+                source.return_value.stdout.read.side_effect = [chunk] * length + [b""]
+                with (
+                    patch.object(captions.sys, "stdin", io.StringIO(json.dumps(job))),
+                    patch("time.time", return_value=at),
+                ):
+                    captions.run()
+
+            with self.assertRaisesRegex(ValueError, "daily limit"):
+                run(now)
+            self.assertEqual(http.call_count, 48)
+            self.assertFalse(dst.exists())
+            (state,) = base.glob(".progress-*")
+            self.assertEqual(state.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn(b"private-", state.read_bytes())
+            self.assertEqual(len(json.loads((base / "requests").read_bytes())), 48)
+            for retry in (now - 1, now + 86399):
+                with self.assertRaisesRegex(ValueError, "daily limit"):
+                    run(retry)
+            self.assertEqual(source.call_count, 1)
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                run(now + 86401, length=47)
+            self.assertFalse(dst.exists())
+            self.assertEqual(http.call_count, 48)
+            run(now + 86401)
+            self.assertEqual(http.call_count, 49)
+            self.assertEqual(recognize.call_count, 50)
+            srt = dst.read_text()
+            self.assertEqual(srt.count("Bonjour"), 49)
+            self.assertIn("49\n02:24:00,000 --> 02:24:00,500\nBonjour", srt)
+            self.assertFalse(state.exists())
+
+    def test_partial_batch_saves_only_validated_lines(self):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch.object(captions, "recognize") as recognize,
+            patch("urllib.request.build_opener") as client,
+        ):
+            base = Path(d)
+            state = base / (".progress-" + "a" * 64 + ".state")
+            now = captions.time.time()
+            (base / "requests").write_text(json.dumps([now] * 47))
+            recognize.return_value = (
+                "en",
+                [
+                    {"offsets": {"from": 0, "to": 100}, "text": "One"},
+                    {"offsets": {"from": 100, "to": 200}, "text": "Two"},
+                ],
+            )
+            http = client.return_value.open
+            http.side_effect = [
+                self.translation({"L001": "Un"}),
+                self.translation({"L001": "Deux"}),
+            ]
+            with self.assertRaisesRegex(ValueError, "daily limit"):
+                captions.process_chunk(b"audio", d, 0, 0, [], state, "fixture")
+            other = base / (".progress-" + "b" * 64 + ".state")
+            other.write_bytes(state.read_bytes())
+            other.chmod(0o600)
+            with self.assertRaisesRegex(ValueError, "damaged"):
+                captions.read_progress(other)
+            with patch("time.time", return_value=now + 86401):
+                parts = captions.read_progress(state)
+                captions.process_chunk(b"audio", d, 0, 0, parts, state, "fixture")
+            sent = json.loads(http.call_args.args[0].data)["messages"][1]["content"]
+            self.assertEqual(json.loads(sent), {"L001": "Two"})
+            self.assertEqual(parts[0]["rows"], [[0, 100, "Un"], [100, 200, "Deux"]])
+            # Same release ID with different audio must not reuse stale cues.
+            recognize.return_value = (
+                "fr",
+                [{"offsets": {"from": 0, "to": 200}, "text": "Autre"}],
+            )
+            captions.process_chunk(b"other", d, 0, 0, parts, state, "fixture")
+            self.assertEqual(parts[0]["rows"], [[0, 200, "Autre"]])
+            os.utime(other, (0, 0))
+            captions.clean_progress(base)
+            self.assertFalse(other.exists())
+            self.assertTrue(state.exists())
+            self.assertTrue((base / "requests").exists())
+
+    def test_interrupted_checkpoint_preserves_previous_batch(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            state = base / (".progress-" + "c" * 64 + ".state")
+            saved = [{"rows": [[0, 100, "Bonjour"]]}]
+            captions.save_progress(state, saved)
+            with (
+                patch.object(Path, "replace", side_effect=OSError("interrupted")),
+                self.assertRaises(OSError),
+            ):
+                captions.save_progress(state, saved + [{"rows": []}])
+            self.assertEqual(captions.read_progress(state), saved)
+            captions.clean_progress(base)
+            self.assertEqual(list(base.iterdir()), [state])
+
     def test_timing_and_overlap(self):
         def cue(start, end, text="Hi"):
             return {"offsets": {"from": start, "to": end}, "text": text}

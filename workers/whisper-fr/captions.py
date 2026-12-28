@@ -1,17 +1,21 @@
 """One session at a time. Only timed text leaves the server."""
 
 import fcntl
+import hashlib
 import html
 import json
+import math
 import os
 import pathlib
 import re
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
+import wave
 
 root = pathlib.Path(__file__).resolve().parent
 
@@ -20,19 +24,45 @@ class InvalidTranslation(ValueError):
     pass
 
 
-def request_translation(lines, key, folder):
-    budget = folder / "requests"
+def write_private(path, data):
+    # One writer holds worker.lock. A killed worker can leave the staging
+    # file, but never a half-written quota or checkpoint at the final path.
+    tmp = path.with_suffix(".tmp")
+    tmp.unlink(missing_ok=True)
+    with os.fdopen(
+        os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
+    ) as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(path)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def next_request_times(budget):
     now = time.time()
-    times = [
-        x
-        for x in (json.loads(budget.read_text()) if budget.exists() else [])
-        if 0 <= now - x < 86400
-    ]
+    try:
+        times = json.loads(budget.read_bytes())
+    except FileNotFoundError:
+        times = []
+    if not isinstance(times, list) or not all(
+        isinstance(t, (int, float)) and math.isfinite(t) for t in times
+    ):
+        raise ValueError("invalid request budget")
+    # A clock moving backwards must not restore spent requests.
+    times = [t for t in times if now - t < 86400]
     if len(times) >= 48:
         raise ValueError("daily limit")
-    tmp = budget.with_suffix(".tmp")
-    tmp.write_text(json.dumps(times + [now]))
-    tmp.replace(budget)
+    return times + [now]
+
+
+def request_translation(lines, key, folder):
+    budget = folder / "requests"
+    write_private(budget, json.dumps(next_request_times(budget)).encode())
     indexed = {f"L{i:03d}": text for i, text in enumerate(lines, 1)}
     data = {
         "models": [
@@ -98,7 +128,7 @@ def request_translation(lines, key, folder):
     return [clean(result.get(k)) for k in indexed]
 
 
-def translate(lines, key, folder, depth=0):
+def translate(lines, key, folder, depth=0, record=None):
     # Re-request missing IDs only. A malformed batch is retried in smaller
     # groups. All attempts count against the same daily budget.
     try:
@@ -114,6 +144,8 @@ def translate(lines, key, folder, depth=0):
             values = request_translation(lines, key, folder)
     except InvalidTranslation:
         values = [None] * len(lines)
+    if record and any(values):
+        record(values)
     missing = [i for i, v in enumerate(values) if not v]
     if not missing:
         return values
@@ -122,9 +154,15 @@ def translate(lines, key, folder, depth=0):
     limit = max(1, min(8, len(lines) // 2))
     for pos in range(0, len(missing), limit):
         indices = missing[pos : pos + limit]
-        replacements = translate([lines[i] for i in indices], key, folder, depth + 1)
-        for i, value in zip(indices, replacements, strict=True):
-            values[i] = value
+
+        def partial(replacements, indices=indices):
+            for i, value in zip(indices, replacements, strict=True):
+                if value:
+                    values[i] = value
+            if record:
+                record(values)
+
+        translate([lines[i] for i in indices], key, folder, depth + 1, partial)
     return values
 
 
@@ -145,6 +183,45 @@ def stamp(ms):
     return f"{h:02}:{m:02}:{s // 1000:02},{s % 1000:03}"
 
 
+def clean_progress(cache):
+    expired = time.time() - 7 * 86400
+    for path in cache.glob(".progress-*"):
+        match = re.fullmatch(r"\.progress-([a-f0-9]{64})\.(state|tmp)", path.name)
+        if match and (
+            match[2] == "tmp"
+            or path.lstat().st_mtime < expired
+            or (cache / (match[1] + ".srt")).exists()
+        ):
+            path.unlink(missing_ok=True)
+
+
+def save_progress(path, chunks):
+    # Store only translated cues and fingerprints, never raw dialogue,
+    # audio, local stream URLs or credentials.
+    raw = json.dumps(chunks, ensure_ascii=False, separators=(",", ":")).encode()
+    if len(raw) > 4_000_000:
+        raise ValueError("progress too large")
+    digest = hashlib.sha256(path.name.encode() + raw).hexdigest()
+    write_private(path, digest.encode() + b"\n" + raw)
+
+
+def read_progress(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return []
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_size > 4_000_065
+        or info.st_mode & 0o077
+    ):
+        raise ValueError("unsafe progress file")
+    digest, _, raw = path.read_bytes().partition(b"\n")
+    if digest != hashlib.sha256(path.name.encode() + raw).hexdigest().encode():
+        raise ValueError("damaged progress file")
+    return json.loads(raw)
+
+
 def run():
     os.umask(0o077)
     x = json.load(sys.stdin)
@@ -159,7 +236,101 @@ def run():
     cache.mkdir(exist_ok=True, mode=0o700)
     with (cache / "worker.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        clean_progress(cache)
         transcribe(x, cache)
+
+
+def recognize(chunk, td):
+    wav = pathlib.Path(td) / "source.wav"
+    with wave.open(str(wav), "wb") as w:
+        w.setparams((1, 2, 16000, 0, "NONE", ""))
+        w.writeframes(chunk)
+    transcript = pathlib.Path(td) / "out.json"
+    transcript.unlink(missing_ok=True)
+    subprocess.run(
+        [
+            str(root / "whisper-cli"),
+            "-m",
+            str(root / "ggml-small-q5_1.bin"),
+            "-f",
+            str(wav),
+            "-l",
+            "auto",
+            "-t",
+            "2",
+            "-oj",
+            "-of",
+            td + "/out",
+            "-np",
+            "-ml",
+            "58",
+            "-sow",
+            "-sns",
+        ],
+        check=True,
+        timeout=720,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    data = json.loads(transcript.read_text())
+    return data["result"]["language"], list(timed_cues(data, len(chunk) // 32))
+
+
+def process_chunk(chunk, td, offset, index, chunks, progress, key):
+    # Re-decode from zero for exact timeline alignment. A matching PCM
+    # fingerprint lets us skip Whisper and every translation for this chunk.
+    digest = hashlib.sha256(chunk).hexdigest()
+    old = chunks[index] if index < len(chunks) else None
+    if old and old["audio"] != digest:
+        if len(chunk) < old["size"]:
+            raise ValueError("shorter audio chunk")
+        del chunks[index:]
+        old = None
+    if old and all(row[2] for row in old["rows"]):
+        return
+
+    language, cues = recognize(chunk, td)
+    fingerprint = hashlib.sha256(
+        json.dumps([language, cues], ensure_ascii=False, sort_keys=True).encode()
+    ).hexdigest()
+    if not old or old["transcript"] != fingerprint:
+        del chunks[index:]
+        rows = [
+            [offset + cue["offsets"]["from"], offset + cue["offsets"]["to"], None]
+            for cue in cues
+        ]
+        if language == "fr":
+            for row, cue in zip(rows, cues, strict=True):
+                row[2] = html.escape(" ".join(cue["text"].split()), quote=False)
+        chunks.append(
+            {
+                "audio": digest,
+                "size": len(chunk),
+                "transcript": fingerprint,
+                "rows": rows,
+            }
+        )
+        save_progress(progress, chunks)
+    rows = chunks[index]["rows"]
+    for start in range(0, len(rows), 32):
+        missing = [
+            i for i in range(start, min(start + 32, len(rows))) if not rows[i][2]
+        ]
+        if not missing:
+            continue
+
+        def record(values, missing=missing):
+            for i, line in zip(missing, values, strict=True):
+                if line:
+                    rows[i][2] = line
+            save_progress(progress, chunks)
+
+        translate(
+            [cues[i]["text"].strip() for i in missing],
+            key,
+            progress.parent,
+            record=record,
+        )
 
 
 def transcribe(x, cache):
@@ -168,6 +339,10 @@ def transcribe(x, cache):
     dst = cache / (x["id"] + ".srt")
     if dst.exists():
         return
+    progress = cache / (".progress-" + x["id"] + ".state")
+    chunks = read_progress(progress)
+    if chunks and any(not row[2] for row in chunks[-1]["rows"]):
+        next_request_times(cache / "requests")  # Avoid rereading a long film too early.
     ff = x["ffmpeg"] if test else "/usr/lib/ether/ffmpeg"
     cmd = [
         ff,
@@ -201,75 +376,30 @@ def transcribe(x, cache):
     ]
     audio = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
-        import wave
-
         with tempfile.TemporaryDirectory(dir=x.get("work", cache)) as td:
             out = pathlib.Path(td) / "result.srt"
-            wav = pathlib.Path(td) / "source.wav"
             offset = 0
-            count = 0
-            while True:
-                chunk = audio.stdout.read(180 * 32000)
-                if not chunk:
-                    break
-                with wave.open(str(wav), "wb") as w:
-                    w.setparams((1, 2, 16000, 0, "NONE", ""))
-                    w.writeframes(chunk)
-                transcript = pathlib.Path(td) / "out.json"
-                transcript.unlink(missing_ok=True)
-                subprocess.run(
-                    [
-                        str(root / "whisper-cli"),
-                        "-m",
-                        str(root / "ggml-small-q5_1.bin"),
-                        "-f",
-                        str(wav),
-                        "-l",
-                        "auto",
-                        "-t",
-                        "2",
-                        "-oj",
-                        "-of",
-                        td + "/out",
-                        "-np",
-                        "-ml",
-                        "58",
-                        "-sow",
-                        "-sns",
-                    ],
-                    check=True,
-                    timeout=720,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                data = json.loads(transcript.read_text())
-                cues = list(timed_cues(data, len(chunk) // 32))
-                with out.open("a") as f:
-                    for idx in range(0, len(cues), 32):
-                        block = cues[idx : idx + 32]
-                        lines = [c["text"].strip() for c in block]
-                        if data["result"]["language"] == "fr":
-                            translated = [
-                                html.escape(" ".join(s.split()), quote=False)
-                                for s in lines
-                            ]
-                        else:
-                            translated = translate(lines, key, cache)
-                        for c, line in zip(block, translated, strict=True):
-                            count += 1
-                            a, b = [
-                                stamp(offset + c["offsets"][k]) for k in ["from", "to"]
-                            ]
-                            f.write(f"{count}\n{a} --> {b}\n{line}\n\n")
+            index = 0
+            while chunk := audio.stdout.read(180 * 32000):
+                process_chunk(chunk, td, offset, index, chunks, progress, key)
                 offset += len(chunk) // 32
-            if (
-                audio.wait() != 0
-                or not count
-                or out.stat().st_size > 2000000
-                or offset >= 14400000
-            ):
+                index += 1
+            if audio.wait() != 0 or index != len(chunks) or offset >= 14400000:
+                raise ValueError("incomplete")
+            count = 0
+            with out.open("w", encoding="utf-8") as f:
+                for part in chunks:
+                    for start, end, line in part["rows"]:
+                        if not line:
+                            raise ValueError("missing translation")
+                        count += 1
+                        f.write(f"{count}\n{stamp(start)} --> {stamp(end)}\n{line}\n\n")
+                f.flush()
+                os.fsync(f.fileno())
+            if not count or out.stat().st_size > 2000000:
                 raise ValueError("incomplete")
             out.replace(dst)
+            progress.unlink(missing_ok=True)
             print("ok", count, offset, flush=True)
     finally:
         audio.stdout.close()

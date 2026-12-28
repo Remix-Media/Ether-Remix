@@ -212,7 +212,7 @@ func TestFrenchFallbackRequiresSubmakerMiss(t *testing.T) {
 		t.Fatal("no job should permit transcription")
 	}
 	for _, state := range []string{"queued", "running", "ready", "failed", "interrupted", "cancelled"} {
-		if _, err := s.DB.ExecContext(ctx, "INSERT OR REPLACE INTO remix_submaker_jobs(id,title_key,release_name,state,language,updated,created) VALUES(?,?,?,?,'fr',1,1)", fingerprint(Load(), req, rel), Key(req), rel.Name, state); err != nil {
+		if _, err := s.DB.ExecContext(ctx, "INSERT INTO remix_submaker_jobs(id,title_key,release_name,state,language,updated,created) VALUES(?,?,?,?,'fr',1,1) ON CONFLICT(id) DO UPDATE SET state=excluded.state", fingerprint(Load(), req, rel), Key(req), rel.Name, state); err != nil {
 			t.Fatal(err)
 		}
 		want := state == "failed" || state == "interrupted" || state == "cancelled"

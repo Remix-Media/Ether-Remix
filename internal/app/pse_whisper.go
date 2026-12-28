@@ -91,7 +91,7 @@ func (a *App) whisperLoop(ctx context.Context) {
 	}
 	timer := time.NewTicker(20 * time.Second)
 	defer timer.Stop()
-	done := map[string]time.Time{}
+	done := whisperAttempts{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -130,23 +130,13 @@ func (a *App) whisperLoop(ctx context.Context) {
 				continue
 			}
 			req := pseSubmakerRequest(t)
-			svc := a.pseSubmaker()
-			if svc == nil || !svc.AllowFrenchFallback(ctx, req, r) {
+			allowed := whisperEligibility(a.pseSubmaker(), req, r)
+			if sourceCtx.Err() != nil || !allowed(ctx) {
 				continue
 			}
-			if sourceCtx.Err() != nil {
-				continue
-			}
-			done[id] = time.Now()
-			run, cancel := context.WithTimeout(ctx, 4*time.Hour)
-			stop := context.AfterFunc(sourceCtx, cancel)
-			err = watchWhisper(run, timer.C, func() bool {
-				return whisperEnabled() && svc.Allowed(run, req)
-			}, func(worker context.Context) error {
+			err = done.attempt(ctx, sourceCtx, timer.C, id, allowed, func(worker context.Context) error {
 				return runWhisper(worker, id, url)
 			})
-			stop()
-			cancel()
 			if err != nil {
 				a.log.Warn("Whisper FR: transcription interrompue, aucun sous-titre incomplet publié")
 			} else {
@@ -155,6 +145,33 @@ func (a *App) whisperLoop(ctx context.Context) {
 			break
 		}
 	}
+}
+
+type whisperAttempts map[string]time.Time
+
+func whisperEligibility(svc *submaker.Service, req core.SearchRequest, rel core.Release) func(context.Context) bool {
+	return func(ctx context.Context) bool {
+		return whisperEnabled() && svc != nil && svc.AllowFrenchFallback(ctx, req, rel)
+	}
+}
+
+// The loop is serial. Only charge the six-hour cooldown once the worker
+// exits, so another session can resume a retired source immediately.
+func (done whisperAttempts) attempt(ctx, source context.Context, ticks <-chan time.Time, id string, allowed func(context.Context) bool, worker func(context.Context) error) error {
+	started := time.Now()
+	run, cancel := context.WithTimeout(ctx, 4*time.Hour)
+	defer cancel()
+	stop := context.AfterFunc(source, cancel)
+	defer stop()
+	eligible := true
+	err := watchWhisper(run, ticks, func() bool {
+		eligible = allowed(run)
+		return eligible
+	}, worker)
+	if err == nil || (source.Err() == nil && eligible) {
+		done[id] = started
+	}
+	return err
 }
 
 // A long film can take hours to process. Stop sending new dialogue if the
