@@ -69,6 +69,9 @@ func TestSeerrBookFilename(t *testing.T) {
 
 func TestSeerrImportRequiresCatalogAndRecoversAfterScanFailure(t *testing.T) {
 	a, s := audioFixture(t)
+	// This test drives each poll and replaces the probe and publisher.
+	// Wait for the startup scan and transfer loop before taking control.
+	a.background.Close()
 	dir := t.TempDir()
 	vars := pseenv.Snapshot()
 	vars["PSE_STREAM_FIRST"] = "on"
@@ -107,7 +110,7 @@ func TestSeerrImportRequiresCatalogAndRecoversAfterScanFailure(t *testing.T) {
 			t.Helper()
 			row, e := s.AudioItem(ctx, c, b.ID)
 			if e != nil || row.State != expected {
-				t.Fatalf("%s: got %s want %s, err=%v", title, row.State, expected, e)
+				t.Fatalf("%s: got %s want %s, err=%v, scan=%+v", title, row.State, expected, e, l.Status())
 			}
 		}
 		l.Probe = func(context.Context, *os.File, string) (localmedia.File, error) {
