@@ -25,6 +25,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/lane"
 	"github.com/braedonsaunders/ether/internal/lru"
 	"github.com/braedonsaunders/ether/internal/nzb"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/ramcache"
 	"github.com/braedonsaunders/ether/internal/retryafter"
 	"github.com/braedonsaunders/ether/internal/safefetch"
@@ -671,6 +672,9 @@ func (e *Engine) acquireFile(ctx context.Context, releaseID string, payload []by
 	p, err := DecodePayload(payload)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", core.ErrReleaseRejected, err)
+	}
+	if !p.MediaLink && pseenv.ProtectedWork(ctx) {
+		return nil, core.ErrForegroundOnly
 	}
 	if (p.Kind == "alldebrid" || p.AllDebridStream || strings.EqualFold(p.StreamProvider, "alldebrid")) && !adPlayback(ctx) {
 		return nil, core.ErrForegroundOnly

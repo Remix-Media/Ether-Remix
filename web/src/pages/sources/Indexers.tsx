@@ -1,3 +1,4 @@
+import { isProwlarr, quotaInfo, prowlarrTestNote } from "../../pse/indexingPlan";
 import { indexerOrigin } from "../../pse/indexerOrigin";
 import { AddonProxyFields } from "../../pse/AddonProxyFields"; // PSE-HOOK: proxy unique d’un addon Stremio — voir docs/pse/FORK.fr.md
 import { SourceConnection } from "../../components/ProxyRules";
@@ -919,6 +920,11 @@ export function IndexerList({
                               .filter(Boolean)
                               .join(" · ")}
                           </p>
+                          {isProwlarr(ix) && (
+                            <p className="text-xs text-fg-muted">
+                              Prowlarr · {quotaInfo(ix).remote}
+                            </p>
+                          )}
                           {usage?.last24Hours ? (
                             <IndexerRequestSummary
                               usage={usage}
@@ -1389,6 +1395,11 @@ export function IndexerList({
                         )
                 }
               >
+                {isProwlarr(draft) && (
+                  <p className="text-xs text-fg-muted">
+                    Prowlarr · {quotaInfo(draft).remote}. {prowlarrTestNote()}
+                  </p>
+                )}
                 <DailyLimitField
                   dailyLimit={draft.dailyLimit}
                   unlimitedDailyLimit={draft.unlimitedDailyLimit}

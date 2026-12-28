@@ -1390,7 +1390,7 @@ func (s *Service) checkCachedDetail(ctx context.Context, hashes []string, refres
 }
 
 func (s *Service) checkCachedProviders(ctx context.Context, hashes []string, refresh bool, entries []*entry) (map[string]bool, map[string][]core.DebridServiceRef, bool) {
-	if pseenv.PassiveWork(ctx) {
+	if pseenv.ProtectedWork(ctx) {
 		return map[string]bool{}, map[string][]core.DebridServiceRef{}, false
 	}
 	out := map[string]bool{}
@@ -1631,7 +1631,7 @@ func (c *cacheCheckErrors) err(s *Service) error {
 // download queued by QueueDownload (cached-only off) is the exception it
 // follows, by torrent id, until it plays: core.ErrDownloadQueued meanwhile.
 func (s *Service) Acquire(ctx context.Context, rel core.Release) ([]byte, error) {
-	if pseenv.PassiveWork(ctx) {
+	if pseenv.ProtectedWork(ctx) {
 		return nil, core.ErrForegroundOnly
 	}
 	start := time.Now()
@@ -2411,7 +2411,7 @@ func (s *Service) followQueued(ctx context.Context, rel core.Release, entries []
 // download started, and core.ErrDownloadRefused (or core.ErrDownloadLimit)
 // when no provider would take it. Background checks never start downloads.
 func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, error) {
-	if pseenv.PassiveWork(ctx) || core.QuickSource(ctx) == "debrid" {
+	if pseenv.ProtectedWork(ctx) || core.QuickSource(ctx) == "debrid" {
 		return nil, core.ErrForegroundOnly
 	}
 	if rel.Private && !core.HasTorrentTrackers(rel.TorrentMagnet()) {

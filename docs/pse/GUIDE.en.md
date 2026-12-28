@@ -97,7 +97,8 @@ References from searches and imports are automatically stored in a shared index,
 | --- | --- | --- |
 | `PSE_NOTIFY_LANGUAGE` | `fr` | Language of owner notifications. `en` keeps Ether's English text. |
 | `PSE_INDEXER` | `off` | `on` automatically searches for releases. `off` keeps the index and its use during playback. |
-| `PSE_INDEXER_SOURCES` | *(all enabled Stremio addons)* | Comma-separated indexer IDs to query. The only way to include a Prowlarr/Jackett/NZBHydra2 indexer. |
+| `PSE_INDEXER_STAGED` | `off` | `on` enables staged searches when automatic search is active and passive mode is off. See [Prowlarr quotas](SETUP.en.md#prowlarr-quotas). |
+| `PSE_INDEXER_SOURCES` | empty | Comma-separated IDs. Empty uses enabled Stremio addons in classic mode and no indexers in staged mode. `__none__` disables per-source search. |
 | `PSE_INDEXER_DAILY` | `1000` | Maximum requests per source per day (UTC). |
 | `PSE_INDEXER_PACE` | `10s` | Minimum delay between two titles (at least `2s`). |
 | `PSE_INDEXER_TYPES` | `movie,show` | Indexed types (`movie`, `show`). A show is searched through its first episode. |
@@ -309,7 +310,7 @@ Music sources identify public instances and link to available self-hosting proje
 Indexers (Prowlarr, Jackett, NZBHydra2) find releases. Configure the appropriate playback path: a debrid account, a BitTorrent client or a Stremio addon such as Seedstrem. Seedstrem uses its own torrent client. For Usenet, Remix reads through its NNTP engine and your Usenet providers; SABnzbd/NZBGet are not integrated external download clients.
 
 - **Sources**: one entry for accounts, Stremio addons, BitTorrent/Usenet indexers, Usenet providers, IPTV and music sources. Ether components and configurations are retained. Indexers can be filtered by Prowlarr/Jackett instance or manual origin, with one shared configuration.
-- **Indexing → Settings**: enablement, budgets, pace and source selection: Automatic for enabled Stremio addons, or Custom, including no sources. This does not disable playback sources. Priority titles show catalogue, searched, with-release and shown counts for each library or collection; groups can overlap.
+- **Indexing → Settings**: enablement, budgets, pace and source selection: staged for selected Prowlarr indexers, classic Automatic for enabled Stremio addons, or Custom, including no sources. This does not disable playback sources. Priority titles show catalogue, searched, with-release and shown counts for each library or collection; groups can overlap.
 - **Start, Diagnostics and assistant** (Simple mode): first steps, installation check and guided setup.
 - **Overview**: quick start, Remix indexing activity plus Ether’s Sources and Usage dashboards.
 - **Playback → Priorities**: optional quick setup with a strict, freely reorderable source order ([guide](QUICK_SOURCES.en.md)). When disabled, advanced preferences still rank equivalent-quality sources and do not make searches sequential.

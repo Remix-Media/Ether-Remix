@@ -99,7 +99,8 @@ Les références issues des recherches et imports sont conservées automatiqueme
 | --- | --- | --- |
 | `PSE_NOTIFY_LANGUAGE` | `fr` | Langue des notifications du propriétaire. `en` conserve les textes anglais d'Ether. |
 | `PSE_INDEXER` | `off` | `on` recherche automatiquement des releases. `off` conserve l’index et son utilisation à la lecture. |
-| `PSE_INDEXER_SOURCES` | *(tous les addons Stremio activés)* | Identifiants des indexeurs à interroger, séparés par des virgules. Seule façon d'inclure un indexeur Prowlarr/Jackett/NZBHydra2. |
+| `PSE_INDEXER_STAGED` | `off` | `on` recherche les versions par étapes avec la recherche automatique active et le passif désactivé. Voir les [quotas Prowlarr](SETUP.fr.md#quotas-prowlarr). |
+| `PSE_INDEXER_SOURCES` | vide | Identifiants séparés par des virgules. Vide active les addons Stremio en mode classique et aucun indexeur par étapes. `__none__` désactive toute recherche par source. |
 | `PSE_INDEXER_DAILY` | `1000` | Requêtes maximum par source et par jour (UTC). |
 | `PSE_INDEXER_PACE` | `10s` | Délai minimum entre deux titres (minimum `2s`). |
 | `PSE_INDEXER_TYPES` | `movie,show` | Types indexés (`movie`, `show`). Une série est cherchée via son premier épisode. |
@@ -311,7 +312,7 @@ Les sources musicales identifient les instances publiques et proposent les liens
 Les indexeurs (Prowlarr, Jackett, NZBHydra2) trouvent les releases. Pour les lire, configurez la voie adaptée : compte débrideur, client BitTorrent ou addon Stremio comme Seedstrem. Seedstrem utilise son propre client torrent. Pour Usenet, Remix lit via son moteur NNTP et vos fournisseurs Usenet ; SABnzbd/NZBGet ne sont pas des clients externes intégrés.
 
 - **Sources** : accès unique aux comptes, addons Stremio, indexeurs BitTorrent/Usenet, fournisseurs Usenet, IPTV et sources musicales. Les composants et configurations Ether sont conservés. Les indexeurs peuvent être filtrés par instance Prowlarr/Jackett ou par provenance manuelle. Leur configuration reste unique.
-- **Indexation → Réglages** : activation, quotas, rythme et choix des sources : Automatique pour les addons Stremio activés, ou Personnalisé, y compris aucune source. Ce choix ne désactive pas les sources à la lecture. Les titres à indexer en priorité présentent les compteurs catalogue, recherchés, avec release et affichés par bibliothèque ou collection ; les groupes peuvent se recouper.
+- **Indexation → Réglages** : activation, quotas, rythme et choix des sources : par étapes pour les indexeurs Prowlarr cochés, Automatique en mode classique pour les addons Stremio activés, ou Personnalisé, y compris aucune source. Ce choix ne désactive pas les sources à la lecture. Les titres à indexer en priorité présentent les compteurs catalogue, recherchés, avec release et affichés par bibliothèque ou collection ; les groupes peuvent se recouper.
 - **Accueil, Diagnostic et assistant** (mode Simple) : premières étapes, contrôle de l’installation et configuration guidée.
 - **Vue d’ensemble** : démarrage rapide, activité de l’indexation Remix, tableaux de bord Sources et Utilisation hérités d’Ether.
 - **Lecture → Priorités** : configuration rapide facultative à ordre strict et librement modifiable ([guide](QUICK_SOURCES.fr.md)). Désactivé, les préférences avancées restent à qualité équivalente et ne rendent pas les recherches successives.

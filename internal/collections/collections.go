@@ -39,6 +39,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/flight"
 	"github.com/braedonsaunders/ether/internal/httpclient"
 	"github.com/braedonsaunders/ether/internal/lifecycle"
+	"github.com/braedonsaunders/ether/internal/newznab"
 )
 
 var (
@@ -133,8 +134,9 @@ type Service struct {
 type scorerBox struct{ s core.PersonalScorer }
 
 type options struct {
-	rssPublish func(context.Context, core.CollectionSpec) error
-	rssRetain  func(context.Context, core.Title, []core.Release) error
+	rssIndexers *newznab.Manager
+	rssPublish  func(context.Context, core.CollectionSpec) error
+	rssRetain   func(context.Context, core.Title, []core.Release) error
 
 	tmdb       TMDB
 	httpClient *http.Client

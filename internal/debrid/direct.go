@@ -18,6 +18,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/egress"
 	"github.com/braedonsaunders/ether/internal/httpclient"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/safefetch"
 )
 
@@ -164,6 +165,9 @@ func prepareDirect(req *http.Request, p Payload) *http.Request {
 // the response's status URL if available and hold this candidate until
 // media is ready, playback is cancelled, or its deadline expires.
 func (s *Service) DirectPayload(ctx context.Context, rel core.Release) ([]byte, error) {
+	if pseenv.ProtectedWork(ctx) {
+		return nil, core.ErrForegroundOnly
+	}
 	return s.directPayload(ctx, rel, false)
 }
 

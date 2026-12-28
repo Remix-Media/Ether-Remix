@@ -146,6 +146,8 @@ func TestConsoleValidation(t *testing.T) {
 		`{"values":{"PSE_MUSIC_HIFI_URL":"file:///etc/passwd"}}`,
 		`{"values":{"PSE_MUSIC_QUALITY":"MP3"}}`,
 		`{"values":{"PSE_INDEXER_SOURCES":"a b"}}`,
+		`{"values":{"PSE_INDEXER_TYPES":""}}`,
+		`{"values":{"PSE_INDEXER":"on","PSE_INDEXER_TYPES":" , "}}`,
 		`{"autre":1}`,
 	} {
 		code, out := do(t, h, "PUT", "/", body)

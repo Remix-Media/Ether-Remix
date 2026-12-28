@@ -36,7 +36,7 @@ func (f Filter) Match(r Release) bool {
 	if len(f.VideoCodecs) > 0 && !contains(f.VideoCodecs, strings.ToLower(r.VideoCodec)) {
 		return false
 	}
-	if f.CachedOnly && len(r.DebridCached) == 0 {
+	if f.CachedOnly && (r.SourceID == PreDBSourceID || len(r.DebridCached) == 0) {
 		return false
 	}
 	return true

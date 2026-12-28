@@ -17,9 +17,10 @@ func Passive() bool {
 
 // PassiveWork preserves viewer playback and explicit administrative actions.
 func PassiveWork(ctx context.Context) bool {
-	if !Passive() {
-		return false
-	}
+	return Passive() && backgroundWork(ctx)
+}
+
+func backgroundWork(ctx context.Context) bool {
 	if core.IsBackgroundAnalysis(ctx) || core.IsUnattendedSearch(ctx) || core.IsSpeculative(ctx) || core.IsBackgroundCheck(ctx) || core.PSEAvailabilityCheck(ctx) {
 		return true
 	}
@@ -33,4 +34,13 @@ func PassiveWork(ctx context.Context) bool {
 		return !core.PlaybackIntent(ctx)
 	}
 	return false
+}
+
+// Staged separates metadata discovery from playback-only providers.
+func Staged() bool { return strings.EqualFold(strings.TrimSpace(Get("PSE_INDEXER_STAGED")), "on") }
+
+// ProtectedWork also applies when title searches are enabled. Only actual
+// playback may cross the boundary from an observation to a debrid operation.
+func ProtectedWork(ctx context.Context) bool {
+	return (Passive() || Staged()) && backgroundWork(ctx)
 }

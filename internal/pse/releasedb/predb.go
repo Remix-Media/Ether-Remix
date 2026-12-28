@@ -18,12 +18,8 @@ import (
 )
 
 // Index des « pre » (annonces de releases de la scène) : option désactivée
-// par défaut. Une pre ne contient ni lien ni empreinte ; Remix part du
-// principe qu'une release française annoncée est disponible, sous une
-// heure, sur les sources habituelles (debrid, BitTorrent, Usenet). Elle est
-// donc comptée comme release indexée, et son média est ajouté au catalogue
-// sans attendre qu'il y arrive par TMDB. La lecture passe toujours par les
-// sources : une pre ne sert jamais de lien.
+// par défaut. Une annonce enrichit le catalogue sans fournir de lien,
+// de hash ni de preuve de disponibilité chez un débrideur.
 
 const (
 	// PreDBSourceID identifie les pre dans pse_releases.
@@ -40,7 +36,6 @@ const (
 	preDBResolveMax   = 40                  // titres résolus au plus par passage
 	preDBMaxTries     = 6                   // essais avant d'abandonner une pre sans média
 	preDBKeep         = 30 * 24 * time.Hour // mémoire des pre traitées
-	preDBMarker       = "direct"            // même repère que les flux directs : « disponible sans attente »
 )
 
 // Flux publics lus quand l'option est active.
@@ -79,6 +74,7 @@ func (s PreDBSettings) Active() bool {
 var (
 	preFrench = regexp.MustCompile(`(?i)(^|[^a-z0-9])(french|truefrench|vff|vfq|vfi|vf2|vf|vof)([^a-z0-9]|$)`)
 	preMulti  = regexp.MustCompile(`(?i)(^|[^a-z0-9])multi[a-z]*([^a-z0-9]|$)`)
+	preVO     = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vo|original|english)([^a-z0-9]|$)`)
 	preVOSTFR = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vostfr|subfrench|subfr)([^a-z0-9]|$)`)
 	// Une release « autre langue + MULTi » n'est pas retenue.
 	preForeignMulti = regexp.MustCompile(`(?i)(^|[^a-z0-9])(spanish|italian|german|dutch|polish|russian|swedish|norwegian|danish|finnish|portuguese|czech|hungarian|turkish|greek|korean|japanese|chinese|hindi)[._ -]+multi`)
@@ -100,6 +96,10 @@ func preLangOK(name string, langs []string) bool {
 			}
 		case "multi":
 			if preMulti.MatchString(name) {
+				return true
+			}
+		case "vo":
+			if preVO.MatchString(name) {
 				return true
 			}
 		case "vostfr":
@@ -510,7 +510,7 @@ func (s *Service) preSave(ctx context.Context, name string, info core.ReleaseInf
 		}
 	}
 	rel := core.Release{ID: "pre:" + strings.ToLower(name), Name: name, Indexer: preDBName, Protocol: core.ProtocolTorrent, Info: info}
-	saved := FromCore(t, season, episode, PreDBSourceID, rel, []string{preDBMarker})
+	saved := FromCore(t, season, episode, PreDBSourceID, rel, nil)
 	if err := s.st.Save(ctx, []Release{saved}, now); err != nil {
 		return err
 	}

@@ -26,14 +26,37 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-27-plugin-min-ether",
+    id: "2026-12-28-plugin-min-ether",
     version: "current",
-    date: "2026-12-27",
-    title: ["Plugins de nouveau installables", "Plugins install again"],
+    date: "2026-12-28",
+    title: ["Compatibilité des plugins avec Ether", "Plugin compatibility with Ether"],
     items: [
       [
-        "Un plugin qui demande une version minimale d’Ether est comparé à la version d’Ether intégrée à Remix et non plus au numéro de Remix. Relancez l’installation d’un plugin refusé pour cette raison.",
-        "A plugin that needs a minimum Ether version is now checked against the Ether release built into Remix, not the Remix number. Retry any plugin that was refused for this reason.",
+        "Remix vérifie désormais la version minimale requise par chaque plugin en utilisant la version d’Ether intégrée. Si une installation a été refusée pour ce motif, relancez-la uniquement si la version intégrée satisfait ce minimum. Sinon, attendez une mise à jour de Remix qui intègre la version requise.",
+        "Remix now checks each plugin’s minimum version against the version of Ether it includes. If installation failed for this reason, retry only if the included version meets the minimum. Otherwise, wait for a Remix update that includes the required version of Ether.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-27-assistant-quotas",
+    version: "0.2.37-remix.269.1",
+    date: "2026-12-27",
+    title: [
+      "Indexation sans débrideur et quotas Prowlarr",
+      "Debrid-free indexing and Prowlarr quotas",
+    ],
+    items: [
+      [
+        "Dans Accueil puis Mes réglages, comptez les titres déjà couverts par les Alkodiques. Choisissez les imports seuls ou préparez une recherche par étapes. Vérifiez la proposition dans Indexation avant d’enregistrer.",
+        "In Start, open Preferences to count titles covered by Alkodiques. Choose imports only or prepare a staged search. Review the proposal in Indexing before saving.",
+      ],
+      [
+        "Remix et SeerrCatalog partagent le budget de recherche. Après les PRE, les Alkodiques et le stock RSS, seuls les indexeurs Prowlarr cochés avec une limite connue peuvent être interrogés. Deux noms distincts suffisent à la veille. Une PRE seule ne valide ni le cache ni une demande de fichier. Pour la 4K, seuls les résultats UHD comptent.",
+        "Remix and SeerrCatalog share a search budget. After PRE, Alkodiques and saved RSS results, only selected Prowlarr indexers with known limits may be queried. Two different names suffice for monitoring. A PRE alone cannot prove cache availability or satisfy a file request. Only UHD results count for 4K.",
+      ],
+      [
+        "Resynchronisez Prowlarr pour importer les limites horaires ou journalières de chaque indexeur. Les recherches et la veille RSS partagent leur compteur. Les grabs ont le leur. Ces limites s’appliquent aussi à la musique.",
+        "Sync Prowlarr again to import hourly or daily limits for each indexer. Searches and RSS polling share a counter. Grabs have a separate counter. Music uses the same limits.",
       ],
     ],
   },

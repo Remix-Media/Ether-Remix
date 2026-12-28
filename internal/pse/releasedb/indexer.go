@@ -12,10 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/braedonsaunders/ether/internal/pse/pseenv"
-
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
 	"github.com/braedonsaunders/ether/internal/releaseparse"
 )
@@ -25,13 +24,13 @@ type Settings struct {
 	// Enabled : PSE_INDEXER=on. Désactivé par défaut.
 	Enabled bool
 	// Sources : PSE_INDEXER_SOURCES, identifiants d'indexeurs séparés par
-	// des virgules. Vide : tous les addons Stremio activés. Un indexeur
+	// des virgules. Vide : aucun appel par étapes, sinon les addons Stremio activés. Un indexeur
 	// Newznab/Torznab n'est interrogé que s'il est listé ici.
 	Sources []string
 	// Daily : PSE_INDEXER_DAILY, requêtes maximum par source et par jour
 	// UTC (défaut 1000). Pour un indexeur Newznab/Torznab, la limite est
 	// aussi plafonnée à 5 % de sa limite quotidienne déclarée (50 si
-	// inconnue), en plus de la part que la veille d'Ether s'accorde.
+	// inconnue hors Prowlarr). Une limite Prowlarr inconnue bloque le fond.
 	Daily int
 	// Pace : PSE_INDEXER_PACE, délai minimum entre deux requêtes (défaut
 	// 10 s, minimum 2 s).
@@ -84,6 +83,8 @@ func LoadSettings() Settings {
 // Deps relie l'indexeur à l'application.
 type Deps struct {
 	DB             *sql.DB
+	Feed           func(context.Context, core.SearchRequest) []core.Release
+	RSSSourceIDs   func(context.Context) ([]string, error)
 	Remember       func(context.Context, core.RatingKey, []core.Release)
 	ReferenceReady func(context.Context, core.RatingKey) bool
 	Config         func() config.Config
@@ -254,7 +255,7 @@ func (s *Service) activeSourceIDs() []string {
 		return nil
 	}
 	ids := []string{}
-	for _, ix := range s.d.Config().Indexers {
+	for _, ix := range s.d.Config().EffectiveIndexers() {
 		if ix.Enabled && ix.ID != "" {
 			ids = append(ids, ix.ID)
 		}
@@ -271,11 +272,24 @@ func (s *Service) activeSourceIDs() []string {
 	return ids
 }
 
+func (s *Service) observationSources(ctx context.Context) ([]string, error) {
+	ids := s.activeSourceIDs()
+	if s.d.RSSSourceIDs == nil {
+		return ids, nil
+	}
+	rss, err := s.d.RSSSourceIDs(ctx)
+	return append(ids, rss...), err
+}
+
 // maintain purge les observations expirées et applique la liste des
 // sources actives (freshness.go).
 func (s *Service) maintain(ctx context.Context) {
 	_, _ = s.st.db.ExecContext(ctx, "DELETE FROM pse_index_activity WHERE day<?", s.d.Now().UTC().AddDate(0, 0, -7).Format("2006-01-02"))
-	res, err := s.st.Maintain(ctx, s.d.Now(), s.activeSourceIDs(), Playable())
+	ids, err := s.observationSources(ctx)
+	if err != nil {
+		return
+	}
+	res, err := s.st.Maintain(ctx, s.d.Now(), ids, Playable())
 	if err != nil {
 		if ctx.Err() == nil {
 			s.d.Logger.Warn("pse release maintenance failed", "err", err)
@@ -309,7 +323,7 @@ func (s *Service) Step(ctx context.Context) error {
 		return ErrIndexerOff
 	}
 	sources := s.sources()
-	if len(sources) == 0 {
+	if len(sources) == 0 && !pseenv.Staged() {
 		return errNothingToDo
 	}
 	t, err := s.next(ctx)
@@ -331,30 +345,38 @@ func (s *Service) sources() []source {
 		return nil
 	}
 	cfg := s.d.Config()
+	staged := pseenv.Staged()
 	explicit := map[string]bool{}
 	for _, id := range s.d.Settings.Sources {
 		explicit[id] = true
 	}
 	var out []source
-	for _, ix := range cfg.Indexers {
+	for _, ix := range cfg.EffectiveIndexers() {
 		if !ix.Enabled || ix.ID == "" {
 			continue
 		}
 		if ix.ID == core.SFRSearchIndexerID && s.d.Settings.SFR.API {
 			continue // lue en direct, jamais copiée release par release
 		}
+		if staged && (!ix.IsProwlarr() || ix.UsesBackend() || ix.IsAddon() || ix.IsStremio()) {
+			continue
+		}
 		stremio := ix.Kind == config.IndexerKindStremio
 		if len(explicit) > 0 && !explicit[ix.ID] {
 			continue
 		}
-		if len(explicit) == 0 && !stremio {
+		if len(explicit) == 0 && (staged || !stremio || ix.IsProwlarr()) {
 			continue
 		}
 		limit := s.d.Settings.Daily
-		if !stremio {
+		if ix.IsProwlarr() {
+			// Le transport applique aussi la fenêtre glissante de l'indexeur.
+			// Ne jamais extrapoler une limite horaire sur 24 heures.
+			limit = min(limit, ix.ProwlarrBackgroundLimit())
+		} else if !stremio {
 			share := 50
 			if ix.DailyLimit > 0 {
-				share = max(1, ix.DailyLimit*5/100)
+				share = ix.DailyLimit / 20
 			}
 			limit = min(limit, share)
 		}
@@ -511,6 +533,26 @@ func (s *Service) fill(ctx context.Context, typ core.MediaType) error {
 // IndexTitle interroge chaque source pour un titre et enregistre ce qui
 // est trouvé.
 func (s *Service) IndexTitle(ctx context.Context, t core.Title, sources []source) error {
+	return s.indexTitle(ctx, t, sources, nil)
+}
+
+// SearchRequest uses the same ordering, admission rules and counters as the
+// scheduled scan. PRE metadata is never returned as a playback URL.
+func (s *Service) SearchRequest(ctx context.Context, req core.SearchRequest) ([]core.Release, error) {
+	if !s.d.Settings.Enabled || !pseenv.Staged() || req.IDs.TMDB <= 0 || s.d.Active != nil && s.d.Active() {
+		return nil, core.ErrBudgetExhausted
+	}
+	key := core.MovieKey(req.IDs.TMDB)
+	if req.Type == core.TypeEpisode {
+		key = core.EpisodeKey(req.IDs.TMDB, req.Season, req.Episode)
+	}
+	t := core.Title{Key: key, Type: req.Type, IDs: req.IDs, Title: req.Title, OriginalTitle: req.OriginalTitle, AlternativeTitles: req.AlternativeTitles, Year: req.Year, Season: req.Season, Episode: req.Episode}
+	var results []core.Release
+	err := s.indexTitle(ctx, t, s.sources(), &results)
+	return results, err
+}
+
+func (s *Service) indexTitle(ctx context.Context, t core.Title, sources []source, results *[]core.Release) error {
 	if pseenv.Passive() {
 		return ErrIndexerOff
 	}
@@ -539,11 +581,31 @@ func (s *Service) IndexTitle(ctx context.Context, t core.Title, sources []source
 	// résultat), partielle (erreur avec des résultats), en panne ou sans
 	// budget. Seule une recherche réussie efface les releases disparues.
 	found, asked, denied, failed, partial := 0, 0, 0, 0, 0
+	seen := map[string]bool{}
+	rss := map[string][]Release{}
+	if pseenv.Staged() {
+		if err := s.localStages(ctx, t, req, seen, rss, results); err != nil {
+			return err
+		}
+		found = len(seen)
+		if found > 0 || (results == nil && len(sources) == 0) {
+			asked++
+		}
+	}
 	for _, src := range sources {
+		if pseenv.Staged() && len(seen) >= 2 {
+			break
+		}
 		event := s.beginSearch(t, src)
 		sctx, cancel := context.WithTimeout(s.budgetContext(ctx, src), sourceTimeout)
+		sctx, coverage := core.WithSearchCoverage(sctx)
 		rels, err := s.d.Search(sctx, req)
 		cancel()
+		// The manager may merge partial answers and return a nil error.
+		// Such an answer cannot invalidate previously indexed observations.
+		if err == nil && coverage.Incomplete() {
+			err = core.ErrSourceUnavailable
+		}
 		if ctx.Err() != nil {
 			s.finishSearch(ctx, event, len(rels), ctx.Err())
 		} else {
@@ -567,7 +629,7 @@ func (s *Service) IndexTitle(ctx context.Context, t core.Title, sources []source
 		for _, r := range rels {
 			marks = marks || len(r.DebridCached) > 0 || len(r.DebridUncached) > 0
 		}
-		var batch []Release
+		batch := rss[src.id]
 		var references []core.Release
 		for _, r := range rels {
 			if releaseparse.AssociationReason(req, r) != "" || releaseparse.ReferenceReason(r) != "" {
@@ -588,6 +650,14 @@ func (s *Service) IndexTitle(ctx context.Context, t core.Title, sources []source
 				r.IndexerID = src.id
 			}
 			references = append(references, r)
+			if pseenv.Staged() {
+				if name := releaseparse.NormalizeTitle(r.Name); name != "" && qualifiesStage(ctx, r.Name, r.Info.Height) {
+					seen[name] = true
+				}
+			}
+			if results != nil {
+				*results = append(*results, r)
+			}
 		}
 		if err != nil {
 			// Résultats partiels : on garde aussi les anciennes releases.
@@ -598,14 +668,12 @@ func (s *Service) IndexTitle(ctx context.Context, t core.Title, sources []source
 		} else if _, err := s.st.Replace(ctx, Scope{SourceID: src.id, TitleKey: t.Key, Season: season, Episode: episode}, batch, now); err != nil {
 			return err
 		}
-		if s.d.Remember != nil && LibraryEnabled() && len(references) > 0 {
-			key := t.Key
-			if t.Type == core.TypeShow {
-				key = core.EpisodeKey(t.Key.TMDB(), season, episode)
-			}
-			s.d.Remember(ctx, key, references)
+		s.rememberStage(ctx, t, req, references)
+		if pseenv.Staged() {
+			found = len(seen)
+		} else {
+			found += len(batch)
 		}
-		found += len(batch)
 	}
 	refkey := t.Key
 	if t.Type == core.TypeShow {
@@ -649,6 +717,12 @@ func (s *Service) IndexTitle(ctx context.Context, t core.Title, sources []source
 	if asked == 0 {
 		status = "failed"
 	}
+	if results != nil {
+		if failed > 0 || partial > 0 || denied > 0 || asked == 0 || (len(seen) > 0 && len(*results) == 0) {
+			core.NoteSearchIncomplete(ctx)
+		}
+		return nil
+	}
 	if err := s.st.markIndexed(ctx, t, found, status, now, next); err != nil {
 		return err
 	}
@@ -679,22 +753,7 @@ func (s *Service) budgetContext(ctx context.Context, src source) context.Context
 	ctx = core.WithRemixSourceSearch(ctx)
 	ctx = core.WithUnattendedSearch(ctx)
 	ctx = core.WithIndexerPurpose(ctx, core.IndexerPurposeAvailability)
-	return core.WithQuotaBudget(ctx, func(ctx context.Context, resource, sourceID string, n int64) error {
-		if resource != "hit" {
-			return core.ErrBudgetExhausted
-		}
-		if sourceID != "" && sourceID != src.id {
-			return core.ErrBudgetExhausted
-		}
-		ok, err := s.st.spend(ctx, src.id, int(n), src.limit, s.d.Now())
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return core.ErrBudgetExhausted
-		}
-		return nil
-	})
+	return s.withHitQuota(ctx, map[string]int{src.id: src.limit})
 }
 
 // cachedHints renvoie les services debrid qui ont la release en cache,
@@ -711,7 +770,7 @@ func cachedHints(r core.Release) []string {
 // RequestContext shares the opt-in, source selection and daily counters
 // of unattended indexing. Local index and cache reads do not need admission.
 func (s *Service) RequestContext(ctx context.Context) (context.Context, error) {
-	if !s.d.Settings.Enabled || s.d.Active != nil && s.d.Active() {
+	if pseenv.Passive() || !s.d.Settings.Enabled || s.d.Active != nil && s.d.Active() {
 		return ctx, core.ErrBudgetExhausted
 	}
 	allowed := map[string]int{}
@@ -724,10 +783,16 @@ func (s *Service) RequestContext(ctx context.Context) (context.Context, error) {
 			skip[ix.ID] = true
 		}
 	}
-	if len(allowed) == 0 {
+	if len(allowed) == 0 && !pseenv.Staged() {
 		return ctx, core.ErrBudgetExhausted
 	}
 	ctx = core.WithIndexerSkip(ctx, skip)
+	return s.withHitQuota(ctx, allowed), nil
+}
+
+// Scheduled and delegated searches share the same daily ledger. Refund an
+// unused reservation on the day it was charged, even after midnight UTC.
+func (s *Service) withHitQuota(ctx context.Context, allowed map[string]int) context.Context {
 	return core.WithQuotaBudget(ctx, func(ctx context.Context, resource, id string, n int64) error {
 		limit := allowed[id]
 		if resource != "hit" || limit <= 0 || n == 0 || n > int64(limit) || n < -int64(limit) {
@@ -752,5 +817,5 @@ func (s *Service) RequestContext(ctx context.Context) (context.Context, error) {
 		}
 		receipt.Charged(now.UTC().Format(time.DateOnly), id, n)
 		return nil
-	}), nil
+	})
 }

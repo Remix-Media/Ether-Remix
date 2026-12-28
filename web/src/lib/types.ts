@@ -23,6 +23,11 @@ export interface UsenetProvider {
 }
 
 export interface ProwlarrImportProvenance {
+  dailyLimitOverride?: boolean;
+  dailyGrabsOverride?: boolean;
+  queryLimit?: number;
+  grabLimit?: number;
+  windowHours?: number;
   connectionKey?: boolean;
   dailyLimit?: number;
   unlimitedDailyLimit?: boolean;
@@ -52,6 +57,7 @@ export interface Indexer {
   /** Per-request HTTP timeout in seconds; 0 or omitted uses the automatic default (30s, or 60s for Prowlarr). */
   timeoutSeconds?: number;
   prowlarrImport?: ProwlarrImportProvenance;
+  prowlarrTagStopped?: boolean;
   priority: number;
   enabled: boolean;
   movieCategories: number[] | null;

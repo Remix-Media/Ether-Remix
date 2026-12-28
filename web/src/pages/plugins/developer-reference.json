@@ -4653,7 +4653,7 @@
   },
   {
     "path": "internal/plugins/manifest.go#integratedEther",
-    "code": "// integratedEther is the Ether release this build contains. The Remix build\n// number (0.2.37-remix.N) says nothing about it. PSE-HOOK: version Ether\n// intégrée pour les plugins — voir docs/pse/FORK.fr.md\nvar integratedEther = sync.OnceValue(func() string {\n\tif v := etherversion.Latest(releasenotes.Files()); v != \"\" {\n\t\treturn v\n\t}\n\treturn updater.Version\n})"
+    "code": "// integratedEther is the Ether release this build contains. The Remix build\n// number (0.2.37-remix.N) says nothing about it. PSE-HOOK: version Ether\n// intégrée pour les plugins - voir docs/pse/FORK.fr.md\nvar integratedEther = sync.OnceValue(func() string {\n\tif v := etherversion.Latest(releasenotes.Files()); v != \"\" {\n\t\treturn v\n\t}\n\treturn updater.Version\n})"
   },
   {
     "path": "internal/plugins/manifest.go#CheckMinEther",

@@ -78,6 +78,10 @@ func validatedRetryAfter(v string) string {
 }
 
 type prowlarrIndexer struct {
+	Fields []struct {
+		Name  string          `json:"name"`
+		Value json.RawMessage `json:"value"`
+	} `json:"fields"`
 	ID           int             `json:"id"`
 	Name         string          `json:"name"`
 	Enable       *bool           `json:"enable"`
@@ -162,6 +166,9 @@ func DiscoverProwlarrReport(ctx context.Context, cfg config.Prowlarr, opts Optio
 			continue
 		}
 		c := config.Indexer{ID: id, Name: "Prowlarr / " + item.Name + " [" + scope + ":" + strconv.Itoa(item.ID) + "]", URL: base.String() + "/" + strconv.Itoa(item.ID), APIKey: cfg.APIKey, DailyLimit: cfg.DailyLimit, UnlimitedDailyLimit: cfg.UnlimitedDailyLimit, DailyGrabs: cfg.DailyGrabs, Priority: cfg.Priority + item.Priority, Enabled: true}
+		// Read only the quota settings. Other fields can contain upstream credentials.
+		limits := item.window()
+		c.ProwlarrImport = &limits
 		if torrent {
 			c.Protocol = "torrent"
 		}
@@ -275,4 +282,42 @@ func prowlarrGET(ctx context.Context, rawURL, apiKey, what string, opts Options)
 		return nil, fmt.Errorf("prowlarr: response exceeds 4 MiB")
 	}
 	return data, nil
+}
+
+// Prowlarr's client schema flattens nested fields as baseSettings.<name>.
+// Accept numeric strings and legacy unprefixed field names too. Zero is a
+// valid unit (day), so missing and malformed values must remain distinct.
+func (i prowlarrIndexer) window() config.IndexerImport {
+	var out config.IndexerImport
+	for _, f := range i.Fields {
+		name := strings.TrimPrefix(strings.ToLower(f.Name), "basesettings.")
+		switch name {
+		case "querylimit", "grablimit", "limitsunit":
+		default:
+			continue
+		}
+		raw := strings.TrimSpace(string(f.Value))
+		if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
+			raw = strings.TrimSpace(raw[1 : len(raw)-1])
+		}
+		if name == "limitsunit" {
+			switch strings.ToLower(raw) {
+			case "0", "day":
+				out.WindowHours = 24
+			case "1", "hour":
+				out.WindowHours = 1
+			}
+			continue
+		}
+		n, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil || n <= 0 {
+			continue
+		}
+		if name == "querylimit" {
+			out.QueryLimit = lowerLimit(out.QueryLimit, int(n))
+		} else {
+			out.GrabLimit = lowerLimit(out.GrabLimit, int(n))
+		}
+	}
+	return out
 }

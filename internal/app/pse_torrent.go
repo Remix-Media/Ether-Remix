@@ -150,7 +150,7 @@ func (a *App) musicTorrentSource() music.DebridSource {
 	return music.DebridSource{Kind: music.TorrentSource, Name: "Client torrent",
 		Resolver: &music.DebridResolver{
 			Provider: "Client torrent",
-			Finder:   &music.IndexerFinder{Config: a.pseMusicIndexers, HTTP: egress.Client(egress.CapIndexers, 20*time.Second)},
+			Finder:   &music.IndexerFinder{Indexers: a.indexers},
 			Account:  &pseTorrentMusicAccount{a: a},
 		},
 		NoAccount: a.pseTorrentProvider() == nil}

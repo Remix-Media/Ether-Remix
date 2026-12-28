@@ -29744,7 +29744,7 @@ func (e *EtherVersionError) Error() string {
 ``````
 // integratedEther is the Ether release this build contains. The Remix build
 // number (0.2.37-remix.N) says nothing about it. PSE-HOOK: version Ether
-// intégrée pour les plugins — voir docs/pse/FORK.fr.md
+// intégrée pour les plugins - voir docs/pse/FORK.fr.md
 var integratedEther = sync.OnceValue(func() string {
 	if v := etherversion.Latest(releasenotes.Files()); v != "" {
 		return v

@@ -155,7 +155,15 @@ type LibraryEntry struct {
 }
 
 func (l Library) Entries(ctx context.Context, key core.RatingKey) ([]LibraryEntry, error) {
-	rows, err := l.Store.db.QueryContext(ctx, `SELECT payload,first_seen,last_seen,expires,failed,source_signature FROM pse_release_library WHERE title_key=? ORDER BY last_seen DESC`, int64(key))
+	return l.entries(ctx, key, false)
+}
+
+func (l Library) entries(ctx context.Context, key core.RatingKey, rssOnly bool) ([]LibraryEntry, error) {
+	query := `SELECT payload,first_seen,last_seen,expires,failed,source_signature FROM pse_release_library WHERE title_key=?`
+	if rssOnly {
+		query += ` AND source_id LIKE 'rss:%'`
+	}
+	rows, err := l.Store.db.QueryContext(ctx, query+" ORDER BY last_seen DESC", int64(key))
 	if err != nil {
 		return nil, err
 	}
@@ -197,16 +205,33 @@ func (l Library) Entries(ctx context.Context, key core.RatingKey) ([]LibraryEntr
 	return out, nil
 }
 func (l Library) Candidates(ctx context.Context, key core.RatingKey) []core.Release {
+	return l.candidates(ctx, key, false)
+}
+
+// RSSCandidates applies the same source, policy and expiry checks as playback
+// without opening unrelated encrypted descriptors during staged indexing.
+func (l Library) RSSCandidates(ctx context.Context, key core.RatingKey) []core.Release {
+	return l.candidates(ctx, key, true)
+}
+
+func (l Library) candidates(ctx context.Context, key core.RatingKey, rssOnly bool) []core.Release {
 	if !LibraryEnabled() {
 		return nil
 	}
-	entries, err := l.Entries(ctx, key)
+	entries, err := l.entries(ctx, key, rssOnly)
 	if err != nil {
+		if rssOnly {
+			core.NoteSearchIncomplete(ctx)
+		}
 		return nil
 	}
+	now := l.now()
 	var out []core.Release
 	for _, e := range entries {
-		if e.Current && !e.Failed && e.Expires > l.now().Unix() {
+		if rssOnly && (!strings.HasPrefix(e.Release.IndexerID, "rss:") || e.LastSeen < now.Add(-MaxAge).Unix()) {
+			continue
+		}
+		if e.Current && !e.Failed && e.Expires > now.Unix() {
 			out = append(out, e.Release)
 		}
 	}

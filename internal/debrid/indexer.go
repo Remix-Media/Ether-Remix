@@ -293,7 +293,7 @@ func (x *Indexer) filterFinishedSearch(ctx context.Context, res core.IndexerSear
 // Start shared, bounded account reads only as a viewer searches. Matching
 // inventory remains advisory and is validated at acquisition.
 func (x *Indexer) warmAccountLists(ctx context.Context, req core.SearchRequest) {
-	if pseenv.PassiveWork(ctx) {
+	if pseenv.ProtectedWork(ctx) {
 		return
 	}
 	if req.UsenetOnly || x.svc == nil || ctx.Err() != nil {
@@ -815,7 +815,7 @@ func WithOriginalUsenetCheck(ctx context.Context, check func(context.Context, co
 // payload of the release's main video file (or the wanted episode of a
 // season pack); for anything else, the inner indexer's NZB.
 func (x *Indexer) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) {
-	if pseenv.PassiveWork(ctx) && (r.Protocol == core.ProtocolTorrent || r.Protocol == core.ProtocolHTTP || r.Protocol == core.ProtocolUsenet) {
+	if pseenv.ProtectedWork(ctx) && (r.Protocol == core.ProtocolTorrent || r.Protocol == core.ProtocolHTTP || r.Protocol == core.ProtocolUsenet) {
 		return nil, core.ErrForegroundOnly
 	}
 	if core.QuickSource(ctx) != "usenet" && r.Protocol == core.ProtocolUsenet && x.svc.hasLibnup("nzb") {

@@ -133,11 +133,12 @@ func (s *Service) sealRSSSources(sp core.CollectionSpec) (core.CollectionSpec, e
 	return sp, nil
 }
 
-// Resolve retained links only while the same enabled source and route exist.
-func (s *Service) rssOrigin(ctx context.Context, id string) (config.Indexer, core.RSSProxy, bool) {
+// Shared between playback and background indexing. Only enabled, server-owned
+// collections may supply retained references. The route is part of each ID.
+func (s *Service) walkRSSOrigins(ctx context.Context, visit func(config.Indexer, core.RSSProxy) bool) error {
 	rows, err := s.loadRows(ctx)
 	if err != nil {
-		return config.Indexer{}, core.RSSProxy{}, false
+		return err
 	}
 	for _, row := range rows {
 		if bool(row.spec.Disabled) || row.owner != 0 {
@@ -156,12 +157,35 @@ func (s *Service) rssOrigin(ctx context.Context, id string) (config.Indexer, cor
 				continue
 			}
 			cfg := rssRoutedIndexer(raw, src.Label, proxy)
-			if cfg.ID == id {
-				return cfg, proxy, true
+			if !visit(cfg, proxy) {
+				return nil
 			}
 		}
 	}
-	return config.Indexer{}, core.RSSProxy{}, false
+	return nil
+}
+
+// RSSSourceIDs exposes opaque identities only, never the URLs or proxy settings.
+func (s *Service) RSSSourceIDs(ctx context.Context) ([]string, error) {
+	var ids []string
+	err := s.walkRSSOrigins(ctx, func(cfg config.Indexer, _ core.RSSProxy) bool {
+		ids = append(ids, cfg.ID)
+		return true
+	})
+	return ids, err
+}
+
+func (s *Service) rssOrigin(ctx context.Context, id string) (config.Indexer, core.RSSProxy, bool) {
+	var origin config.Indexer
+	var route core.RSSProxy
+	_ = s.walkRSSOrigins(ctx, func(cfg config.Indexer, proxy core.RSSProxy) bool {
+		if cfg.ID != id {
+			return true
+		}
+		origin, route = cfg, proxy
+		return false
+	})
+	return origin, route, origin.ID != ""
 }
 
 func (s *Service) RSSIndexer(ctx context.Context, id string) (config.Indexer, bool) {
@@ -175,7 +199,21 @@ func (s *Service) RSSClient(ctx context.Context, id string) *newznab.Client {
 	if !ok {
 		return nil
 	}
-	return newznab.New(cfg, s.db, newznab.Options{HTTPClient: s.opts.httpClient, RSSProxy: proxy})
+	return s.newRSSClient(cfg, proxy)
+}
+
+// WithRSSIndexers shares upstream limits with feeds configured as collections.
+func WithRSSIndexers(m *newznab.Manager) Option {
+	return func(s *Service) { s.opts.rssIndexers = m }
+}
+
+func (s *Service) newRSSClient(cfg config.Indexer, proxy core.RSSProxy) *newznab.Client {
+	var opts newznab.Options
+	if m := s.opts.rssIndexers; m != nil {
+		opts = m.RSSOptions()
+	}
+	opts.HTTPClient, opts.RSSProxy = s.opts.httpClient, proxy
+	return newznab.New(cfg, s.db, opts)
 }
 func rssIndexer(raw, label string) config.Indexer {
 	if strings.TrimSpace(label) == "" {
@@ -197,7 +235,7 @@ func (rssKind) Gather(g *Gather) {
 		g.Fail(err)
 		return
 	}
-	client := newznab.New(rssRoutedIndexer(raw, g.Src.Label, proxy), g.Svc.db, newznab.Options{HTTPClient: g.Svc.opts.httpClient, RSSProxy: proxy})
+	client := g.Svc.newRSSClient(rssRoutedIndexer(raw, g.Src.Label, proxy), proxy)
 	rs, err := client.ReadRSS(g.Ctx)
 	if err != nil {
 		g.Fail(err)

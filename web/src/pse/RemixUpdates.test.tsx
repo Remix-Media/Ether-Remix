@@ -183,3 +183,31 @@ it("annonce la bêta après la lecture de la note audio et conserve le repère",
   render(<RemixUpdates version={version} />);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+it("shows the indexing and quota changes after the requester update", async () => {
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.268.1", ids: ["2026-12-26-requester-libraries"] }),
+  );
+  render(<RemixUpdates version={version} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("Prowlarr");
+  expect(dialog).toHaveTextContent("Alkodiques");
+  expect(dialog).not.toHaveTextContent(/A library for each|Une bibliothèque par demandeur/);
+});
+
+it("précise quand réessayer un plugin après la lecture de la note sur les quotas", async () => {
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.269.1", ids: ["2026-12-27-assistant-quotas"] }),
+  );
+  const first = render(<RemixUpdates version={version} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent(/retry only if|relancez-la uniquement si/i);
+  expect(dialog).toHaveTextContent(/wait for a Remix update|attendez une mise à jour de Remix/i);
+  expect(dialog).not.toHaveTextContent("Prowlarr");
+  dismiss();
+  first.unmount();
+  render(<RemixUpdates version={version} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

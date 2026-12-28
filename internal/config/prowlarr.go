@@ -55,3 +55,30 @@ func NormalizeProwlarrTags(ids []int) []int {
 	slices.Sort(out)
 	return out
 }
+
+// ProwlarrWindow returns the remote caps independently of local UTC-day settings.
+// A missing field is unknown. An absent unit must not imply a daily allowance.
+func (ix Indexer) ProwlarrWindow() (queries, grabs, hours int) {
+	p := ix.ProwlarrImport
+	if p == nil {
+		return 0, 0, 0
+	}
+	if p.WindowHours == 1 || p.WindowHours == 24 {
+		hours = p.WindowHours
+	}
+	return max(0, p.QueryLimit), max(0, p.GrabLimit), hours
+}
+
+// ProwlarrBackgroundLimit is the rolling search share for unattended work.
+// Never round a fractional request up or infer a tracker quota from an
+// import-wide default. Interactive playback can still use the remaining quota.
+func (ix Indexer) ProwlarrBackgroundLimit() int {
+	q, _, hours := ix.ProwlarrWindow()
+	if q == 0 || hours == 0 {
+		return 0
+	}
+	if !ix.UnlimitedDailyLimit && ix.DailyLimit > 0 {
+		q = min(ix.DailyLimit, q)
+	}
+	return q / 20
+}

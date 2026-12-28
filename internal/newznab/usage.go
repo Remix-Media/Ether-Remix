@@ -548,6 +548,7 @@ func (m *Manager) TestIndexerDetailed(ctx context.Context, cfg config.Indexer, p
 	return TestDetailedWithOptions(core.WithIndexerPurpose(ctx, core.IndexerPurposeTest), cfg, Options{
 		ClientIdentity: policy,
 		ProwlarrURL:    m.prowlarrURL(),
+		HostLimiter:    m.hosts,
 		testDB:         m.db,
 		onEvent:        m.emitEvent,
 	})
@@ -559,6 +560,7 @@ func (m *Manager) TestIndexerCaps(ctx context.Context, cfg config.Indexer, polic
 	return TestCapsWithOptions(core.WithIndexerPurpose(ctx, core.IndexerPurposeTest), cfg, Options{
 		ClientIdentity: policy,
 		ProwlarrURL:    m.prowlarrURL(),
+		HostLimiter:    m.hosts,
 		testDB:         m.db,
 		onEvent:        m.emitEvent,
 	})
@@ -570,6 +572,7 @@ func (m *Manager) TestIndexerCapsDetailed(ctx context.Context, cfg config.Indexe
 	return TestCapsDetailedWithOptions(core.WithIndexerPurpose(ctx, core.IndexerPurposeTest), cfg, Options{
 		ClientIdentity: policy,
 		ProwlarrURL:    m.prowlarrURL(),
+		HostLimiter:    m.hosts,
 		testDB:         m.db,
 		onEvent:        m.emitEvent,
 	})
@@ -605,25 +608,38 @@ type RequestUsage struct {
 	Background int64 `json:"background"`
 }
 
+// ProwlarrWindowUsage counts Remix reservations for this upstream feed,
+// including aliases and in-flight requests. Other applications are invisible.
+type ProwlarrWindowUsage struct {
+	WindowHours       int `json:"windowHours"`
+	QueryLimit        int `json:"queryLimit"`
+	GrabLimit         int `json:"grabLimit"`
+	Queries           int `json:"queries"`
+	Grabs             int `json:"grabs"`
+	BackgroundLimit   int `json:"backgroundLimit"`
+	BackgroundQueries int `json:"backgroundQueries"`
+}
+
 type IndexerUsage struct {
-	Health              string       `json:"health"`
-	ID                  string       `json:"id"`
-	Name                string       `json:"name"`
-	Enabled             bool         `json:"enabled"`
-	Torrent             bool         `json:"torrent"`
-	DailyLimit          int          `json:"dailyLimit"`
-	UnlimitedDailyLimit bool         `json:"unlimitedDailyLimit,omitempty"`
-	TotalCap            int          `json:"totalCap"`
-	ResetAt             int64        `json:"resetAt"`
-	Last24Hours         RequestUsage `json:"last24Hours"`
-	DailyGrabs          int          `json:"dailyGrabs"`
-	RetryAt             int64        `json:"retryAt,omitempty"`
-	PausedUntil         int64        `json:"pausedUntil,omitempty"`
-	MissingDefinition   bool         `json:"missingDefinition,omitempty"`
-	Today               UsageWindow  `json:"today"`
-	Week                UsageWindow  `json:"week"`
-	Month               UsageWindow  `json:"month"`
-	Days                []UsageDay   `json:"days"`
+	ProwlarrWindow      *ProwlarrWindowUsage `json:"prowlarrWindow,omitempty"`
+	Health              string               `json:"health"`
+	ID                  string               `json:"id"`
+	Name                string               `json:"name"`
+	Enabled             bool                 `json:"enabled"`
+	Torrent             bool                 `json:"torrent"`
+	DailyLimit          int                  `json:"dailyLimit"`
+	UnlimitedDailyLimit bool                 `json:"unlimitedDailyLimit,omitempty"`
+	TotalCap            int                  `json:"totalCap"`
+	ResetAt             int64                `json:"resetAt"`
+	Last24Hours         RequestUsage         `json:"last24Hours"`
+	DailyGrabs          int                  `json:"dailyGrabs"`
+	RetryAt             int64                `json:"retryAt,omitempty"`
+	PausedUntil         int64                `json:"pausedUntil,omitempty"`
+	MissingDefinition   bool                 `json:"missingDefinition,omitempty"`
+	Today               UsageWindow          `json:"today"`
+	Week                UsageWindow          `json:"week"`
+	Month               UsageWindow          `json:"month"`
+	Days                []UsageDay           `json:"days"`
 }
 
 // UsageReport is every configured indexer's usage. Days are UTC.
@@ -769,6 +785,16 @@ FROM newznab_request_usage WHERE at>? GROUP BY indexer_id`, t.Add(-24*time.Hour)
 			PausedUntil:       cl.br.pausedUntil(clNow),
 			MissingDefinition: cl.missingDefinition(),
 			Days:              []UsageDay{},
+		}
+		if w := cl.effectiveWindow(cfg); w.key != "" {
+			n, err := cl.windowUsage(ctx, w, clNow)
+			if err != nil {
+				return rep, err
+			}
+			u.ProwlarrWindow = &ProwlarrWindowUsage{
+				WindowHours: w.hours, QueryLimit: w.queries, GrabLimit: w.grabs, Queries: n.hits, Grabs: n.grabs,
+				BackgroundLimit: w.share, BackgroundQueries: n.background,
+			}
 		}
 		if until, err := cl.rateLimitUntil(ctx); err == nil && clNow.Before(until) {
 			u.RetryAt = deadlineSeconds(until)

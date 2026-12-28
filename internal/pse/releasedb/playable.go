@@ -156,7 +156,7 @@ func NewPlayable(min int, filter string, pending bool) PlayableSettings {
 // le seuil Min.
 func (p PlayableSettings) signature() string {
 	f := p.Filter
-	return strings.Join([]string{"v2", strings.Join(f.Languages, ","), strconv.Itoa(f.MinHeight), strconv.Itoa(f.MaxHeight), strings.Join(f.VideoCodecs, ","), strconv.FormatBool(f.CachedOnly)}, "|")
+	return strings.Join([]string{"v3", strings.Join(f.Languages, ","), strconv.Itoa(f.MinHeight), strconv.Itoa(f.MaxHeight), strings.Join(f.VideoCodecs, ","), strconv.FormatBool(f.CachedOnly)}, "|")
 }
 
 var (
@@ -371,7 +371,7 @@ func (s *Store) countPlayableReleases(ctx context.Context, key core.RatingKey, p
 				continue
 			}
 		}
-		if !counts(r, now) {
+		if r.SourceID == PreDBSourceID || !counts(r, now) {
 			continue
 		}
 		all[strings.ToLower(r.Name)] = true

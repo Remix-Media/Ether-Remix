@@ -355,7 +355,7 @@ func (s *Service) playableGateActive(cfg config.Availability) bool {
 }
 
 func (s *Service) checksEnabled(cfg config.Availability) bool {
-	if pseenv.Passive() {
+	if pseenv.Passive() || pseenv.Staged() {
 		return false
 	}
 	return cfg.Verify || (cfg.Monitor && s.playableGateActive(cfg))

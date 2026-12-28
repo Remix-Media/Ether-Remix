@@ -3,14 +3,16 @@ package requests
 import (
 	"context"
 	"fmt"
-	"github.com/braedonsaunders/ether/internal/core"
-	"github.com/braedonsaunders/ether/internal/langtag"
-	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/langtag"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/pse/seerrcatalog"
 )
 
 type Evidence struct {
@@ -356,6 +358,15 @@ func (b *cycle) check(ctx context.Context, j *Job, now int64) error {
 	return nil
 }
 
+type uhdRequestKey struct{}
+
+// WithUHDRequest carries the quality constraint through delegated discovery.
+func WithUHDRequest(ctx context.Context) context.Context {
+	return context.WithValue(ctx, uhdRequestKey{}, true)
+}
+
+func RequiresUHD(ctx context.Context) bool { return ctx.Value(uhdRequestKey{}) == true }
+
 // Prefer French audio but keep qualifying cached subtitles until the next check.
 func (b *cycle) discover(ctx context.Context, j *Job, input seerrcatalog.SearchInput, prior, local Evidence, now int64) (Evidence, error) {
 	if local.Language == "VF" {
@@ -364,6 +375,14 @@ func (b *cycle) discover(ctx context.Context, j *Job, input seerrcatalog.SearchI
 	}
 	var err error = core.ErrBudgetExhausted
 	if !b.cacheOnly {
+		if j.Request.Is4k {
+			ctx = WithUHDRequest(ctx)
+		}
+		// Mark configured searches before adding our own unattended flag.
+		// WithRemixSourceSearch preserves a cache-only parent by design.
+		if pseenv.Staged() {
+			ctx = core.WithRemixSourceSearch(ctx)
+		}
 		out, code := b.search.Discover(core.WithUnattendedSearch(ctx), input, true)
 		if code == 429 {
 			b.cacheOnly = true

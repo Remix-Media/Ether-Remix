@@ -1,8 +1,13 @@
 # Changelog
 
+## Ether-Remix - 2026-12-28
+
+- Remix vérifie désormais la version minimale requise par chaque plugin en utilisant la version d’Ether intégrée. Si une installation a été refusée pour ce motif, relancez-la uniquement si la version intégrée satisfait ce minimum. Sinon, attendez une mise à jour de Remix qui intègre la version requise.
+
 ## Ether-Remix - 2026-12-27
 
-- Les plugins qui demandent une version minimale d’Ether s’installent de nouveau. Remix compare cette exigence à la version d’Ether qu’il intègre et non plus à son propre numéro de publication. Relancez l’installation d’un plugin refusé avec « This plugin needs Ether … or later ».
+- [Assistant de configuration](docs/pse/SETUP.fr.md#choisir-comment-indexer-les-releases). Vérifiez la couverture locale des Alkodiques et préparez les imports seuls ou une recherche par étapes. Les choix de sources et de protocoles suivent chaque usage, y compris les configurations mixtes. Les annonces PRE ne suffisent plus à valider un cache, une lecture ou une demande.
+- [Quotas par indexeur Prowlarr](docs/pse/SETUP.fr.md#quotas-prowlarr). Les limites glissantes de recherche et de grab complètent les plafonds locaux. Les recherches musicales respectent les sources actives et les pauses. Une sélection vide par étapes ou un budget inconnu bloque les appels de fond à Prowlarr. Les sondes de liens débridés sont suspendues en mode passif ou par étapes.
 
 ## Ether-Remix - 2026-12-26
 

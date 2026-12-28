@@ -482,6 +482,10 @@ func (a *App) pseHandlers(m map[string]http.Handler) {
 			http.StripPrefix("/music/lastfm", lastfm).ServeHTTP(w, r)
 			return
 		}
+		if r.URL.Path == "/indexer/coverage" {
+			a.pseIndexCoverage(w, r)
+			return
+		}
 		if r.URL.Path == "/indexer/activity" {
 			indexActivity.ServeHTTP(w, r)
 			return
@@ -593,4 +597,22 @@ func (a *App) pseViewers(ctx context.Context) ([]music.Viewer, error) {
 		out = append(out, music.Viewer{ID: u.ID, Name: name})
 	}
 	return out, nil
+}
+
+func (a *App) pseIndexCoverage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "méthode non prise en charge", http.StatusMethodNotAllowed)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	coverage, err := releasedb.NewStore(a.db).Coverage(ctx)
+	if err != nil {
+		http.Error(w, "couverture du catalogue indisponible", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(coverage)
 }

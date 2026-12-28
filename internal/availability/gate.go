@@ -674,3 +674,69 @@ func (s *Service) matchRetainedAndOpenGate(ctx context.Context, titles map[core.
 func observationKey(id string, key core.RatingKey, source string) string {
 	return id + "\x00" + strconv.FormatInt(int64(key), 10) + "\x00" + source
 }
+
+// RetainedRSS uses the existing encrypted feed store without fetching a feed
+// or scheduling cache probes. Reject changed or disabled sources.
+func (s *Service) RetainedRSS(ctx context.Context, req core.SearchRequest) []core.Release {
+	names := []string{}
+	for _, name := range append([]string{req.Title, req.OriginalTitle}, req.AlternativeTitles...) {
+		if n := releaseparse.NormalizeTitle(name); n != "" && !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+		if len(names) >= 32 {
+			break
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	if s.d.Feeds == nil {
+		return nil
+	}
+	_, cfg := s.discoverySnap()
+	args := make([]any, 0, len(names)+1)
+	for _, n := range names {
+		args = append(args, n)
+	}
+	args = append(args, s.retentionCutoff().Unix())
+	// Only current (source, generation) pairs may occupy a slot in the
+	// bounded result set. A changed or deselected feed can have many rows.
+	var pairs []string
+	for _, f := range s.d.Feeds.FeedSources() {
+		if f.Supported && f.ID != "" && f.Generation != "" && selected(cfg.IndexerIDs, f.ID) {
+			pairs = append(pairs, "(CAST(? AS TEXT),CAST(? AS TEXT))")
+			args = append(args, f.ID, f.Generation)
+		}
+	}
+	if len(pairs) == 0 {
+		return nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT source_id,payload FROM availability_feed_items
+		WHERE match_title IN (`+store.Placeholders(len(names))+`) AND seen_at>=?
+		AND (source_id,generation) IN (VALUES `+strings.Join(pairs, ",")+`)
+		ORDER BY seen_at DESC, source_id, id LIMIT 500`, args...)
+	if err != nil {
+		core.NoteSearchIncomplete(ctx)
+		return nil
+	}
+	defer rows.Close()
+	var out []core.Release
+	for rows.Next() {
+		var id, raw string
+		if rows.Scan(&id, &raw) != nil {
+			core.NoteSearchIncomplete(ctx)
+			continue
+		}
+		r, e := s.decode(raw)
+		if e != nil || r.Name == "" {
+			continue
+		}
+		r.Info = releaseparse.Parse(r.Name)
+		r.IndexerID = id
+		out = append(out, r)
+	}
+	if rows.Err() != nil {
+		core.NoteSearchIncomplete(ctx)
+	}
+	return out
+}

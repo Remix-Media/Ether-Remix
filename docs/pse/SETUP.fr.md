@@ -42,7 +42,7 @@ Les intentions non sensibles sont mémorisées dans ce navigateur. Les modificat
 | Profils / critères simples | Les profils remplacent les critères simples ; le seuil minimum reste actif. Les préférences audio du lecteur s’ajoutent. |
 | Règles globales / type / bibliothèque / collection | Portées distinctes : une règle locale ne doit pas être interprétée comme une préférence globale. Vérifier le mode de remplacement des règles. |
 | VO, sous-titres et audio FR obligatoire | SubMaker ne rend pas compatible une release rejetée pour sa langue audio. Une traduction en attente n’est pas encore disponible. |
-| Pre / catalogue lisible | Les annonces comptent actuellement dans les releases indexées sans fournir de lien. L’assistant avertit ; il ne modifie pas ce comportement historique. |
+| PRE / catalogue lisible | Une annonce reste indexée. Elle ne confirme ni le cache ni la disponibilité d’un fichier. |
 | RSS pre / addon RSS Catalog | Les premiers importent des annonces de releases ; le second fournit des listes de découverte. Ils ne sont pas interchangeables. |
 | SeerrCatalog / connexion et partage Seerr | Plusieurs rôles distincts ; ne pas les supprimer comme doublons sans vérifier leurs usages. |
 | Ordre rapide / priorités avancées | L’ordre rapide concerne certaines sources vidéo ; il ne représente pas tous les chemins locaux ou musicaux. |
@@ -54,6 +54,25 @@ Les routes authentifiées `GET /ether/api/pse/setup`, `POST /ether/api/pse/setup
 Le périmètre est volontairement borné : `PSE_FRENCH`, `PSE_FRENCH_RELEASES`, `PSE_PLAYABLE`, `PSE_PLAYABLE_MIN`, `PSE_PLAYABLE_SINGLE`, `PSE_PLAYABLE_PENDING`, `PSE_INDEXER`, `PSE_INDEXER_PASSIVE`, `PSE_PREDB`, `PSE_LIBRARY_SORT`, `PSE_POSTER_REFRESH_HOURS`. Aucun secret, manifeste, réglage réseau, activation de fournisseur ou permission de téléchargement n’est accepté.
 
 Cette API est une base pour de futurs outils MCP. Aucun connecteur Claude, ChatGPT ou Codex n’est livré ici. Il reste à définir les permissions spécifiques, la gestion des secrets, les brouillons durables, la planification des bibliothèques et les règles par contenu/client. Les comptes et offres des fournisseurs d’IA seront à vérifier lors de cette intégration.
+
+## Choisir comment indexer les releases
+
+Dans **Remix → Accueil → Mes réglages**, ce choix apparaît pour les vidéos à regarder en ligne ou à télécharger. Les fichiers déjà stockés, la musique et les livres audio suivent leurs propres parcours. L’assistant conserve les choix par usage dans le navigateur. Les réglages d’indexation s’appliquent au serveur entier.
+
+1. Cliquez sur **Compter les titres du catalogue**. Le calcul lit le catalogue navigable avant les filtres de bibliothèque et les références Alkodiques retenues. Il compte chaque titre une fois. Les animés peuvent aussi apparaître dans les films ou les séries. Une série avec un épisode référencé peut être incomplète. Les épisodes manquants sont comptés uniquement si l’inventaire hors spéciaux est fiable. Une couverture inconnue ne vaut ni zéro ni 100 %.
+2. En cas de doute, choisissez **Imports seuls**. Les Alkodiques utilisent la clé de lecture de StreamFusion Reborn pour importer leurs références. AllDebrid sert à lire ces liens. Les PRE annoncent des sorties sans fournir de fichiers. Un abonnement à un débrideur seul nécessite une source de recherche compatible au moment de la lecture.
+3. Pour compléter les manques, choisissez **Compléter les manques**. La veille examine les PRE et les références Alkodiques, puis les données RSS conservées et enfin les indexeurs Prowlarr autorisés. Elle s’arrête après deux noms distincts. Une demande de fichier poursuit la recherche si elle ne dispose que d’annonces. Les demandes 4K exigent des résultats UHD. L’indexeur peut commencer une série par son premier épisode.
+4. Cliquez sur **Ouvrir les réglages d’indexation**, puis **Préparer ces réglages** dans le nouvel onglet. Le mode passif arrête aussi la recherche automatique dans cette proposition. Le mode par étapes prépare une sélection vide. Cochez individuellement les indexeurs souhaités, vérifiez les types, la cadence et les exclusions puis enregistrez. Les animés partagent les catégories films et séries. Aucun profil de bibliothèque ni droit de transfert ne change.
+5. Revenez dans l’assistant pour relire l’état enregistré. Consultez **Statistiques → Recherches** et les compteurs avant de tester. La lecture, les tests explicites et les services tiers peuvent effectuer leurs propres appels. Réglez séparément **Lecture → Priorités**, les replis et l’autorisation des téléchargements.
+
+## Quotas Prowlarr
+
+Dans **Sources → Indexeurs**, resynchronisez Prowlarr pour récupérer les limites déclarées par chaque indexeur. Un test ou une recherche réelle peut consommer du quota. La synchronisation lit la configuration.
+
+- Recherches et relèves RSS partagent une fenêtre glissante de 1 h ou 24 h. Les grabs, qui récupèrent le torrent ou le NZB, ont un compteur distinct. Les limites locales de Remix restent calculées par jour UTC. Une limite locale illimitée ne supprime pas le plafond distant. Les autres applications du compte restent invisibles à ces compteurs.
+- La part de fond vaut au plus 5 % de la limite la plus stricte, arrondie vers le bas. Avec 200 recherches par jour, cela fait au plus 10. Avec 10 par heure, aucune recherche de fond. Une limite de recherche ou une fenêtre inconnue bloque le fond. Le plafond quotidien d’indexation reste applicable sans multiplication des limites horaires.
+- Par étapes, une sélection vide ou `__none__` laisse les étapes locales actives sans lancer de recherche ni de relève Prowlarr. La lecture du stock RSS est locale. La relève des flux configurés est une opération distincte. Un flux de collection qui pointe vers le même indexeur Prowlarr partage ses quotas et ses pauses, y compris lors de la récupération d’un NZB. La recherche classique peut utiliser des addons connectés à vos comptes.
+- Une réponse HTTP 429 impose une pause. La recherche musicale emprunte les mêmes compteurs, uniquement sur les sources Torznab actives. Un échec ne déclenche pas de recherche globale Prowlarr.
 
 ## Indexation passive
 

@@ -1,3 +1,4 @@
+import { eligibleGateway, isProwlarr, quotaInfo } from "./indexingPlan";
 import { indexerOrigin } from "./indexerOrigin";
 import { Button, Checkbox, Select } from "@braedonsaunders/appkit-ui";
 import { useState } from "react";
@@ -8,10 +9,14 @@ const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
 type Option = { value: string; label: { fr: string; en: string } };
 export function ImportedSources({
   value,
+  staged = false,
+  daily,
   options,
   onChange,
 }: {
   value: string;
+  staged?: boolean;
+  daily?: number;
   options: Option[];
   onChange: (value: string) => void;
 }) {
@@ -19,8 +24,11 @@ export function ImportedSources({
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState<"name" | "category" | "content">("category");
   const [content, setContent] = useState("all");
-  const automatic = value.trim() === "";
-  const selected = value.split(",").filter((id) => id && id !== "__none__");
+  const automatic = !staged && value.trim() === "";
+  const selected = value
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => id && id !== "__none__");
   const choices: Option[] = cfg.data?.indexers
     ? [
         ...cfg.data.indexers.map((ix) => ({
@@ -34,33 +42,47 @@ export function ImportedSources({
           ),
       ]
     : options;
-  const allRows = choices.map((o) => {
-    const ix = cfg.data?.indexers?.find((ix) => ix.id === o.value);
-    const name = ix?.name || (getLocale().startsWith("fr") ? o.label.fr : o.label.en);
-    const category =
-      ix?.kind === "stremio" || /stremio/i.test(name)
-        ? "Stremio"
-        : ix?.protocol === "torrent"
-          ? "BitTorrent"
-          : ix
-            ? "Usenet"
-            : L("Autres indexeurs", "Other indexers");
-    const contents = ["movie", "show", "anime", ...(category === "BitTorrent" ? ["music"] : [])];
-    const contentLabel =
-      L("Films · Séries · Animes", "Movies · Shows · Anime") +
-      (contents.includes("music") ? L(" · Albums via debrid", " · Albums via debrid") : "");
-    return {
-      ...o,
-      name,
-      category,
-      contents,
-      contentLabel,
-      origin: ix ? indexerOrigin(ix).label : "",
-      enabled: ix?.enabled ?? true,
-    };
-  });
+  const allRows = choices
+    .map((o) => {
+      const ix = cfg.data?.indexers?.find((ix) => ix.id === o.value);
+      const name = ix?.name || (getLocale().startsWith("fr") ? o.label.fr : o.label.en);
+      const category =
+        ix?.kind === "stremio" || /stremio/i.test(name)
+          ? "Stremio"
+          : ix?.protocol === "torrent"
+            ? "BitTorrent"
+            : ix
+              ? "Usenet"
+              : L("Autres indexeurs", "Other indexers");
+      const contents = [
+        "movie",
+        "show",
+        "anime",
+        ...(!staged && category === "BitTorrent" ? ["music"] : []),
+      ];
+      const contentLabel =
+        L("Films · Séries · Animes", "Movies · Shows · Anime") +
+        (contents.includes("music") ? L(" · Albums via debrid", " · Albums via debrid") : "");
+      const quota = ix && isProwlarr(ix) ? quotaInfo(ix, daily) : null;
+      const available =
+        !!ix?.enabled && !ix.prowlarrTagStopped && !(quota && cfg.data?.prowlarr?.disabled);
+      return {
+        eligible: !!ix && eligibleGateway(ix),
+        addon: ix?.kind === "stremio" && !quota,
+        quota,
+        available,
+        ...o,
+        name,
+        category,
+        contents,
+        contentLabel,
+        origin: ix ? indexerOrigin(ix).label : "",
+        enabled: available && (!quota || quota.cap > 0),
+      };
+    })
+    .filter((row) => !staged || row.eligible);
   const effective = automatic
-    ? allRows.filter((r) => r.enabled && r.category === "Stremio").map((r) => r.value)
+    ? allRows.filter((r) => r.enabled && r.addon).map((r) => r.value)
     : selected;
   const saveSelection = (ids: string[]) => onChange(ids.length ? ids.join(",") : "__none__");
   const rows = allRows
@@ -79,18 +101,27 @@ export function ImportedSources({
     );
   return (
     <div className="w-full space-y-3">
-      <Select
-        aria-label={L("Mode de sélection", "Selection mode")}
-        value={automatic ? "auto" : "custom"}
-        onChange={(e) => (e.target.value === "auto" ? onChange("") : saveSelection(effective))}
-      >
-        <option value="auto">
-          {L("Automatique — addons Stremio activés", "Automatic — enabled Stremio addons")}
-        </option>
-        <option value="custom">
-          {L("Personnalisé — choisir mes sources", "Custom — choose my sources")}
-        </option>
-      </Select>
+      {staged ? (
+        <p className="text-sm">
+          {L(
+            "Recherche par étapes. Cochez uniquement les indexeurs Prowlarr à consulter après les annonces, les Alkodiques et le stock RSS. Sans sélection, aucune requête Prowlarr. Les recherches et les relèves RSS partagent la limite. Un grab récupère un NZB ou un torrent.",
+            "Staged search. Select Prowlarr indexers to query after announcements, Alkodiques and retained RSS. No selection means no Prowlarr requests. Searches and RSS polling share a limit. A grab retrieves an NZB or torrent.",
+          )}
+        </p>
+      ) : (
+        <Select
+          aria-label={L("Mode de sélection", "Selection mode")}
+          value={automatic ? "auto" : "custom"}
+          onChange={(e) => (e.target.value === "auto" ? onChange("") : saveSelection(effective))}
+        >
+          <option value="auto">
+            {L("Automatique - addons Stremio activés", "Automatic - enabled Stremio addons")}
+          </option>
+          <option value="custom">
+            {L("Personnalisé - choisir mes sources", "Custom - choose my sources")}
+          </option>
+        </Select>
+      )}
       <p className="text-sm">
         {L(
           `${allRows.filter((r) => r.enabled && effective.includes(r.value)).length} source(s) active(s) utilisée(s) pour l’indexation`,
@@ -106,13 +137,15 @@ export function ImportedSources({
         </p>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => saveSelection(allRows.filter((r) => r.enabled).map((r) => r.value))}
-          >
-            {L("Toutes les sources actuelles", "All current sources")}
-          </Button>
+          {!staged && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => saveSelection(allRows.filter((r) => r.enabled).map((r) => r.value))}
+            >
+              {L("Toutes les sources actuelles", "All current sources")}
+            </Button>
+          )}
           <Button size="sm" variant="outline" onClick={() => saveSelection([])}>
             {L("Aucune source", "No sources")}
           </Button>
@@ -149,10 +182,17 @@ export function ImportedSources({
           <option value="movie">{L("Films", "Movies")}</option>
           <option value="show">{L("Séries", "Shows")}</option>
           <option value="anime">{L("Animes", "Anime")}</option>
-          <option value="music">{L("Albums via debrid", "Albums via debrid")}</option>
+          {!staged && <option value="music">{L("Albums via debrid", "Albums via debrid")}</option>}
         </Select>
       </div>
-      {choices.length === 0 ? (
+      {staged && !allRows.length ? (
+        <p>
+          {L(
+            "Aucun indexeur Prowlarr importé. La recherche restera locale.",
+            "No imported Prowlarr indexers. Searches will stay local.",
+          )}
+        </p>
+      ) : choices.length === 0 ? (
         <p className="text-sm text-fg-muted">
           {L(
             "Aucun indexeur configuré. Ajoutez vos addons ou indexeurs dans les autres catégories de Sources.",
@@ -176,20 +216,27 @@ export function ImportedSources({
                   <label className="flex items-center gap-2">
                     <Checkbox
                       checked={effective.includes(row.value)}
-                      disabled={automatic || !row.enabled}
+                      disabled={automatic || (!row.enabled && !selected.includes(row.value))}
                       onChange={(event) => {
                         const next = event.currentTarget.checked
                           ? [...selected, row.value]
                           : selected.filter((id) => id !== row.value);
                         saveSelection(
-                          choices.map((o) => o.value).filter((id) => next.includes(id)),
+                          allRows.map((o) => o.value).filter((id) => next.includes(id)),
                         );
                       }}
                     />
                     {row.name}
                   </label>
                   <span className="text-xs text-fg-muted">{row.origin}</span>
-                  {!row.enabled ? (
+                  {row.quota && (
+                    <div className="text-xs">
+                      <div>{row.quota.remote}</div>
+                      <div>{row.quota.local}</div>
+                      <div>{row.quota.detail}</div>
+                    </div>
+                  )}
+                  {!row.available ? (
                     <span className="text-xs text-fg-muted">
                       {L("Désactivée dans les sources", "Disabled in sources")}
                     </span>
