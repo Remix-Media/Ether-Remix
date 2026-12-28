@@ -56,6 +56,41 @@ func TestPSEMusicStreamFirstUsesSharedIndexersWithoutDownloadClients(t *testing.
 	}
 }
 
+func TestPSEMusicStreamFirstKeepsHiFi(t *testing.T) {
+	a := musicAccountsApp(t, nil)
+	settings := map[string]string{
+		"PSE_STREAM_FIRST": "off", "PSE_INDEXER_STAGED": "on",
+		"PSE_MUSIC_HIFI_URL": "https://hifi.invalid",
+		"PSE_TORRENT":        "on", "PSE_TORRENT_URL": "https://torrent.invalid", "PSE_TORRENT_MUSIC": "on",
+		"PSE_SLSKD": "on", "PSE_SLSKD_URL": "https://peer.invalid", "PSE_SLSKD_KEY": "test", "PSE_SLSKD_ROOT": t.TempDir(),
+	}
+	defer pseenv.Replace(settings)()
+	before := music.LoadSettings()
+	if !before.Torrent || !before.Peers || before.Mode() != "debrid" {
+		t.Fatal("staged indexing alone must not disable download clients")
+	}
+	settings["PSE_STREAM_FIRST"] = "on"
+	defer pseenv.Replace(settings)()
+	cfg := music.LoadSettings()
+	if cfg == before || cfg.Torrent || cfg.Peers || !cfg.Enabled() || cfg.Mode() != "hifi" {
+		t.Fatal("stream-first must invalidate the previous settings and leave HiFi active")
+	}
+	if _, ok := cfg.NewSource(a.newPSEMusicDebrid()).(*music.HiFiSource); !ok {
+		t.Fatal("expected HiFi instead of an empty resolver chain")
+	}
+	settings["PSE_MUSIC_HIFI_URL"] = ""
+	defer pseenv.Replace(settings)()
+	if disabled := music.LoadSettings(); disabled.Enabled() || disabled.Mode() != "" || disabled.NewSource(a.newPSEMusicDebrid()) != nil {
+		t.Fatal("filtered clients must not enable an empty remote catalogue")
+	}
+	settings["PSE_STREAM_FIRST"] = "off"
+	settings["PSE_MUSIC_HIFI_URL"] = before.HiFiURL
+	defer pseenv.Replace(settings)()
+	if restored := music.LoadSettings(); restored != before {
+		t.Fatal("download clients did not return after disabling stream-first")
+	}
+}
+
 // Plusieurs comptes d'un même service : un résolveur par compte, dans
 // l'ordre des priorités ; les services suivent leur meilleur compte.
 func TestPSEMusicDebridAccountsOrder(t *testing.T) {

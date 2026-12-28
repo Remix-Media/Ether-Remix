@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
@@ -23,7 +24,14 @@ import (
 const coverUUID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 const pictureUUID = "11111111-2222-3333-4444-555555555555"
 
-var audio = bytes.Repeat([]byte("fLaC-audio-"), 400)
+var audio = func() []byte {
+	// Minimal FLAC STREAMINFO so the diagnostic can identify the test stream.
+	b := make([]byte, 42)
+	copy(b, "fLaC")
+	b[7] = 34
+	binary.BigEndian.PutUint64(b[18:26], uint64(44100)<<44|uint64(15)<<36)
+	return append(b, bytes.Repeat([]byte("audio-"), 400)...)
+}()
 
 // fakeHiFi reproduit les réponses d'une HiFi API telles que Monochrome les lit.
 func fakeHiFi(t *testing.T) (*httptest.Server, *[]string) {
@@ -382,6 +390,58 @@ func TestSubsonicLibrary(t *testing.T) {
 	okResp(t, r)
 	if s := list(r["randomSongs"].(map[string]any)["song"]); len(s) != 2 {
 		t.Fatalf("titres au hasard: %v", r)
+	}
+}
+
+func TestHiFiWithFilteredResolvers(t *testing.T) {
+	h := newHarness(t, "LOSSLESS")
+	// Download clients have been filtered out. No configured account can stream.
+	cfg := Settings{HiFiURL: h.hifi.URL, Quality: "LOSSLESS", Torrent: true, Peers: true, Debrid: true, TorBox: true}
+	sources := DebridSources{
+		{Kind: "alldebrid", Name: "AllDebrid", NoAccount: true, Resolver: staticResolver{}},
+		{Kind: "torbox", Name: "TorBox"},
+		{Kind: "realdebrid", Name: "Real-Debrid", Resolver: staticResolver{}},
+	}
+	h.srv.o.Source = cfg.NewSource(sources)
+	if _, ok := h.srv.o.Source.(*HiFiSource); !ok {
+		t.Fatalf("expected HiFi playback, got %T", h.srv.o.Source)
+	}
+	p := url.Values{"u": {"alice"}, "p": {"secret"}, "id": {"tr-100"}}
+	if rec := h.raw("stream", p, nil); rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), audio) {
+		t.Fatalf("unexpected HiFi response: %d, %d bytes", rec.Code, rec.Body.Len())
+	}
+	name := "HiFi API · " + addonName(h.hifi.URL)
+	for _, only := range []string{"", name} {
+		d, err := DiagnoseSource(t.Context(), cfg, sources, "test", only, h.hifi.Client())
+		if err != nil || !d.Catalog || len(d.Sources) != 1 {
+			t.Fatalf("diagnostic %q: %+v, %v", only, d, err)
+		}
+		report := d.Sources[0]
+		if !report.OK || report.Name != name || report.Priority != 1 || report.Stage != "bytes" || report.Format != "FLAC" {
+			t.Fatalf("unexpected HiFi report: %+v", report)
+		}
+		active := 0
+		for _, entry := range d.Plan {
+			if entry.Active {
+				active++
+				if entry.Name != name || entry.Order != 1 {
+					t.Fatalf("unexpected active source: %+v", entry)
+				}
+			}
+		}
+		if active != 1 {
+			t.Fatalf("expected just HiFi in the plan: %+v", d.Plan)
+		}
+	}
+
+	// Retrying HiFi alone must not replace an active Deezer-based source.
+	cfg.RealDebrid = true
+	if _, ok := cfg.NewSource(sources).(*DeezerSource); !ok {
+		t.Fatal("enabled streaming account lost priority")
+	}
+	d, err := DiagnoseSource(t.Context(), cfg, sources, "test", name, h.hifi.Client())
+	if err != nil || len(d.Sources) != 0 {
+		t.Fatalf("inactive HiFi should not be probed: %+v, %v", d, err)
 	}
 }
 
