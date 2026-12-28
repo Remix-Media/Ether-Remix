@@ -107,7 +107,11 @@ type PlayableSettings struct {
 	// (début du résumé, défaut), "poster" (badge des affiches Ether) ou
 	// "both".
 	Mark string
-	raw  string
+	// HideQuebec : PSE_PLAYABLE_HIDE_VFQ=on masque les films dont le seul
+	// doublage français connu est québécois (quebec.go). Sans effet si la VFQ
+	// fait partie des langues du filtre. Désactivé par défaut.
+	HideQuebec bool
+	raw        string
 }
 
 // LoadPlayable lit la configuration depuis l'environnement.
@@ -129,6 +133,10 @@ func LoadPlayable() PlayableSettings {
 	switch strings.ToLower(strings.TrimSpace(pseenv.Get("PSE_PLAYABLE_SINGLE"))) {
 	case "on", "1", "true", "yes", "oui":
 		p.Single = true
+	}
+	switch strings.ToLower(strings.TrimSpace(pseenv.Get("PSE_PLAYABLE_HIDE_VFQ"))) {
+	case "on", "1", "true", "yes", "oui":
+		p.HideQuebec = !wantsQuebec(p.Filter.Languages)
 	}
 	p.Mark = "summary"
 	switch m := strings.ToLower(strings.TrimSpace(pseenv.Get("PSE_PLAYABLE_SINGLE_MARK"))); m {
@@ -156,7 +164,12 @@ func NewPlayable(min int, filter string, pending bool) PlayableSettings {
 // le seuil Min.
 func (p PlayableSettings) signature() string {
 	f := p.Filter
-	return strings.Join([]string{"v3", strings.Join(f.Languages, ","), strconv.Itoa(f.MinHeight), strconv.Itoa(f.MaxHeight), strings.Join(f.VideoCodecs, ","), strconv.FormatBool(f.CachedOnly)}, "|")
+	sig := strings.Join([]string{"v3", strings.Join(f.Languages, ","), strconv.Itoa(f.MinHeight), strconv.Itoa(f.MaxHeight), strings.Join(f.VideoCodecs, ","), strconv.FormatBool(f.CachedOnly)}, "|")
+	if p.HideQuebec {
+		// Ajouté seulement si l'option sert : les autres installations gardent leurs comptes.
+		sig += "|sans-vfq"
+	}
+	return sig
 }
 
 var (
@@ -377,6 +390,15 @@ func (s *Store) countPlayableReleases(ctx context.Context, key core.RatingKey, p
 		all[strings.ToLower(r.Name)] = true
 		if p.Filter.Match(r) {
 			names[strings.ToLower(r.Name)] = true
+		}
+	}
+	if p.HideQuebec && len(names) > 0 {
+		quebec, err := s.quebecOnly(ctx, key, rs)
+		if err != nil {
+			return playableCount{}, err
+		}
+		if quebec {
+			clear(names)
 		}
 	}
 	return playableCount{key: key, releases: len(names), anyLang: len(all)}, ctx.Err()

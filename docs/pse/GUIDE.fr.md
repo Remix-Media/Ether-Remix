@@ -137,6 +137,7 @@ Les références issues des recherches et imports sont conservées automatiqueme
 | `PSE_CONTINUE_NEW_DAYS` | `60` | Fenêtre des nouveaux épisodes en jours, de 0 à 365 ; 0 la désactive. |
 | `PSE_CONTINUE_MAX_MOVIES` | `0` | Nombre maximal de films dans la rangée, de 0 à 200 ; 0 = limite de l’application. |
 | `PSE_CONTINUE_MAX_SHOWS` | `0` | Nombre maximal de séries dans la rangée, de 0 à 200 ; 0 = limite de l’application. |
+| `PSE_PLAYABLE_HIDE_VFQ` | `off` | `on` masque les films dont le seul doublage français connu est québécois. Sans effet si `vfq` figure dans `PSE_PLAYABLE_FILTER`. |
 | `PSE_PLAYABLE_PENDING` | `hide` | `show` garde visibles les titres pas encore indexés (pratique pendant la première indexation). |
 
 **Catalogues Stremio** : le bouton de synchronisation lance un travail en arrière-plan et affiche son état jusqu’à la fin. Un échec conserve le dernier import ; les autres catalogues peuvent encore être synchronisés. `PSE_CATALOGUE_SYNC_TIMEOUT` règle le budget par catalogue en secondes (180 par défaut, de 30 à 900), après l’attente dans la file. Les journaux séparent récupération et enregistrement.

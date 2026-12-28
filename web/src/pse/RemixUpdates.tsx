@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-28-plugin-min-ether",
+    id: "2026-12-28-films-vfq-seulement",
     version: "current",
+    date: "2026-12-28",
+    title: ["Films doublés seulement en VFQ", "Movies dubbed only in Québec French"],
+    items: [
+      [
+        "Une option du catalogue « lisible uniquement », éteinte par défaut, masque les films dont aucune release n’annonce de VF de France. Les séries, les films tournés en français et les installations qui acceptent la VFQ ne changent pas.",
+        "An option of the “playable only” catalogue, off by default, hides movies with no release stating a dub from France. Shows, French-language movies and servers that accept VFQ do not change.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-28-plugin-min-ether",
+    version: "0.2.37-remix.270.1",
     date: "2026-12-28",
     title: ["Compatibilité des plugins avec Ether", "Plugin compatibility with Ether"],
     items: [

@@ -198,6 +198,8 @@ var Features = communityFields([]Feature{
 				Options: []Option{{"summary", tx("Résumé", "Summary")}, {"poster", tx("Badge d’affiche", "Poster badge")}, {"both", tx("Les deux", "Both")}}},
 			{Key: "PSE_PLAYABLE_FILTER", Kind: KindFilter, Default: "", Placeholder: "lang=fr,multi;min=1080", Label: tx("Critères des releases", "Release criteria"),
 				Help: tx("Langues, résolution, codecs, cache debrid. Un changement recalcule le catalogue sans réindexer.", "Languages, resolution, codecs, debrid cache. A change recomputes the catalogue without reindexing.")},
+			{Key: "PSE_PLAYABLE_HIDE_VFQ", Kind: KindToggle, Default: "off", Label: tx("Masquer les films doublés seulement en VFQ", "Hide movies dubbed only in Québec French"),
+				Help: tx("Un film revient dès qu’une version annonce une VF de France (VFF, VFi, TRUEFRENCH, VF2). Les séries et les films tournés en français restent affichés. Sans effet si la VFQ est cochée dans les critères.", "A movie comes back as soon as a release states a dub from France (VFF, VFi, TRUEFRENCH, VF2). Shows and French-language movies stay listed. No effect when VFQ is one of the release criteria.")},
 			{Key: "PSE_PLAYABLE_PENDING", Advanced: true, Kind: KindSelect, Default: "hide", Label: tx("Titres pas encore indexés", "Titles not yet indexed"),
 				Help:    tx("« Afficher » est pratique pendant la première indexation.", "“Show” is handy during the first indexing run."),
 				Options: []Option{{"hide", tx("Masquer", "Hide")}, {"show", tx("Afficher", "Show")}}},
