@@ -84,6 +84,16 @@ def get(ident: str):
     return JOBS.get(ident)
 
 
+@app.api_route("/local/reservations/{ident}", methods=["PUT", "DELETE"], status_code=204)
+def reservation(ident: str, request: Request):
+    if not getattr(request.app.state, "remix_local", False):
+        raise HTTPException(404, "Local worker required")
+    try:
+        JOBS.reserve_piper(ident, retire=request.method == "DELETE")
+    except JobIDConflict as exc:
+        raise HTTPException(409, "Job ID unavailable") from exc
+
+
 @app.post("/jobs")
 async def create(
     request: Request,

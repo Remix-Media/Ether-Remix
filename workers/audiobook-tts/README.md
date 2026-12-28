@@ -105,7 +105,7 @@ Mesurées le 12 décembre 2026 dans le worker Docker, limité à 2 CPU et 3 GiB,
 | kokoro | ff_siwis | 13.81 | 6.08 | 2.14× | 1853 |
 | kokoro | af_heart | 12.53 | 6.55 | 2.00× | 1753 |
 
-Le mode local et le mode externe conservent des files indépendantes. Changer de mode ne déplace ni ne supprime les conversions. Pour les demandes SeerrNG, Remix réserve un identifiant avant de transmettre l’EPUB à Piper local. En cas de réponse perdue, Remix recherche cet identifiant et la voix dans la file. Seul le processus privé sur socket Unix accepte l’en-tête `X-Remix-Job-ID`. Un identifiant déjà utilisé entraîne une erreur HTTP 409.
+Le mode local et le mode externe conservent des files indépendantes. Changer de mode ne déplace ni ne supprime les conversions. Pour les demandes SeerrNG, Remix réserve un identifiant avant de transmettre l’EPUB à Piper local. En cas de réponse perdue, Remix recherche cet identifiant et la voix dans la file. Seul le processus privé sur socket Unix accepte l’en-tête `X-Remix-Job-ID`. Un identifiant déjà utilisé entraîne une erreur HTTP 409. Le processus local enregistre la réservation dans `job_ids`. Il peut invalider une réservation inutilisée pour empêcher un envoi tardif avant la reprise. Un numéro inconnu ou celui d’une tâche déjà acceptée, même supprimée, ne permet pas cette reprise.
 
 Si Remix reconnaît l’installation précédente intacte, il lance les scripts compatibles depuis un dossier temporaire privé et conserve vos voix et conversions. Les scripts installés restent inchangés. Pour une autre version signalée comme non installée, sauvegardez vos éventuels scripts personnalisés puis utilisez le bouton d’installation pour actualiser le moteur.
 

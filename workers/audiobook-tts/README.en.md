@@ -104,7 +104,7 @@ Measured on 12 December 2026 in the Docker worker, capped at 2 CPUs and 3 GiB, u
 | kokoro | ff_siwis | 13.81 | 6.08 | 2.14× | 1853 |
 | kokoro | af_heart | 12.53 | 6.55 | 2.00× | 1753 |
 
-Local and external modes keep separate queues. Switching modes does not move or delete conversions. For SeerrNG requests, Remix reserves a job ID before sending the EPUB to local Piper. If the reply is lost, Remix looks for this ID and voice in the queue. Only the private Unix socket worker accepts the `X-Remix-Job-ID` header. Reusing an ID returns HTTP 409.
+Local and external modes keep separate queues. Switching modes does not move or delete conversions. For SeerrNG requests, Remix reserves a job ID before sending the EPUB to local Piper. If the reply is lost, Remix looks for this ID and voice in the queue. Only the private Unix socket worker accepts the `X-Remix-Job-ID` header. Reusing an ID returns HTTP 409. The local worker records reservations in `job_ids`. It can retire an unused reservation to block delayed uploads before a retry. Unknown IDs and accepted jobs, including deleted jobs, do not qualify for retry.
 
 When Remix recognizes the previous unmodified installation, it runs the compatible scripts from a private temporary directory and keeps existing voices and conversions. Installed scripts stay unchanged. For another version shown as uninstalled, back up any customized scripts and use the install button to refresh the worker.
 

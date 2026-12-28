@@ -404,8 +404,10 @@ func (a *App) pollSeerrConversions(ctx context.Context, c requests.Config, s *re
 	run, stop := context.WithTimeout(ctx, 2*time.Minute)
 	defer stop()
 	a.restoreSeerrConversions(run, c, s)
-	a.findSeerrConversions(run, c, s)
 	a.convertSeerrBook(run, c, s)
+	// Leave recovered EbookRequest rows waiting until the next pass so the
+	// owner can stop them before another download or conversion attempt.
+	a.findSeerrConversions(run, c, s)
 }
 
 func (a *App) convertSeerrBook(ctx context.Context, c requests.Config, s *requests.Service) {

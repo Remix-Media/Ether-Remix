@@ -46,6 +46,31 @@ class HTTPTests(unittest.TestCase):
         self.assertTrue(r.content.startswith(b"RIFF"))
         self.assertEqual(self.client.get(f"/jobs/{ident}/segments/0").status_code, 401)
 
+    def test_local_reservations_fence_delayed_uploads(self):
+        ident, other = "ca" * 16, "db" * 16
+        auth = {"Authorization": "Bearer " + os.environ["TTS_TOKEN"]}
+        path = "/local/reservations/"
+        self.assertEqual(self.client.put(path + ident, headers=auth).status_code, 404)
+        with patch.object(self.server.app.state, "remix_local", True, create=True):
+            self.assertEqual(self.client.put(path + ident).status_code, 401)
+            self.assertEqual(self.client.put(path + "bad", headers=auth).status_code, 400)
+            self.assertEqual(self.client.delete(path + ident, headers=auth).status_code, 409)
+            for key, accepted in [(ident, False), (other, True)]:
+                self.assertEqual(self.client.put(path + key, headers=auth).status_code, 204)
+                self.assertEqual(self.client.put(path + key, headers=auth).status_code, 409)
+                if not accepted:
+                    for _ in range(2):
+                        self.assertEqual(self.client.delete(path + key, headers=auth).status_code, 204)
+                result = self.client.post(
+                    "/jobs?voice=test", content=fixture(),
+                    headers={**auth, "X-Remix-Job-ID": key},
+                )
+                self.assertEqual(result.status_code, 200 if accepted else 409)
+                if accepted:
+                    self.assertEqual(self.client.delete(path + key, headers=auth).status_code, 409)
+                    self.server.JOBS.delete(key)
+                    self.assertEqual(self.client.delete(path + key, headers=auth).status_code, 409)
+
     def test_job_id_only_on_local_piper(self):
         ident = "0123456789abcdef" * 2
         auth = {"Authorization": "Bearer " + os.environ["TTS_TOKEN"]}

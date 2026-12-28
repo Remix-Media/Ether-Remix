@@ -93,16 +93,43 @@ func (a *App) restoreSeerrConversions(ctx context.Context, c requests.Config, s 
 	}
 }
 
-// Reserve the local job ID before the worker sees the EPUB. A lost response
-// leaves enough information for a read-only check, never a second POST.
+// Only the private worker can positively identify an unused reservation.
+// A job missing from the list may have been accepted and deleted instead.
+func seerrPiperReservation(ctx context.Context, worker audiobooktts.Settings, transport http.RoundTripper, id, method string) bool {
+	if !localSeerrWorker(worker, transport) || len(id) != 32 || !ttsRoute.MatchString("/jobs/"+id) {
+		return false
+	}
+	req, err := http.NewRequestWithContext(ctx, method, worker.URL+"/local/reservations/"+id, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+worker.Token)
+	client := http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusNoContent
+}
+
+// Reserve on the worker before changing the request. An interruption before
+// the database update leaves the original request eligible for processing.
 func (a *App) startSeerrConversion(ctx context.Context, s *requests.Service, c requests.Config, b requests.Audio, worker audiobooktts.Settings, transport http.RoundTripper, revision string, data []byte) {
 	voice := revision[strings.LastIndexByte(revision, '/')+1:]
 	if !audiobooktts.ValidVoice(voice) || !localSeerrWorker(worker, transport) {
 		return
 	}
+	// Both the direct import loop and the EbookRequest loop can submit jobs.
+	// Reconciliation must not retire an ID while this process is submitting it.
+	a.seerrPiperMu.Lock()
+	defer a.seerrPiperMu.Unlock()
 	var key [16]byte
 	rand.Read(key[:])
 	id := fmt.Sprintf("%x", key)
+	if !seerrPiperReservation(ctx, worker, transport, id, http.MethodPut) {
+		return
+	}
 	pending := "piper/" + id + "/" + revision
 	if s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, pending) != nil {
 		return
@@ -136,6 +163,8 @@ func (a *App) findSeerrConversions(ctx context.Context, c requests.Config, s *re
 		}
 		a.ebookConfigMu.RLock()
 		defer a.ebookConfigMu.RUnlock()
+		a.seerrPiperMu.Lock()
+		defer a.seerrPiperMu.Unlock()
 		voice := a.localVoice(ctx, a.audioBooks())
 		if voice == "" {
 			return
@@ -148,8 +177,8 @@ func (a *App) findSeerrConversions(ctx context.Context, c requests.Config, s *re
 	}
 }
 
-// A single bounded local read covers all pending jobs. The worker lists at
-// most 100 jobs. Never guess based on a title, an author or queue order.
+// One bounded read covers all accepted jobs. Only a missing ID needs an
+// additional check against the worker's durable reservation ledger.
 func reconcileSeerrJobs(ctx context.Context, c requests.Config, s *requests.Service, rows []requests.Audio, worker audiobooktts.Settings, transport http.RoundTripper, voice string) {
 	if !localSeerrWorker(worker, transport) || !audiobooktts.ValidVoice(voice) {
 		return
@@ -171,9 +200,7 @@ func reconcileSeerrJobs(ctx context.Context, c requests.Config, s *requests.Serv
 	}
 	found := make(map[string]bool, len(list))
 	for _, j := range list {
-		if j.Engine == "piper" && j.Voice == voice {
-			found[j.ID] = true
-		}
+		found[j.ID] = j.Engine == "piper" && j.Voice == voice
 	}
 	for _, b := range rows {
 		if b.Kind != "ebook" || b.State != "uncertain" {
@@ -184,10 +211,26 @@ func reconcileSeerrJobs(ctx context.Context, c requests.Config, s *requests.Serv
 			continue
 		}
 		id, revision, ok := strings.Cut(pending, "/")
-		if !ok || len(id) != 32 || !ttsRoute.MatchString("/jobs/"+id) || !found[id] || revision[strings.LastIndexByte(revision, '/')+1:] != voice || requests.Load() != c {
+		if !ok || len(id) != 32 || !ttsRoute.MatchString("/jobs/"+id) || revision[strings.LastIndexByte(revision, '/')+1:] != voice || requests.Load() != c {
 			continue
 		}
-		_ = s.MoveAudio(ctx, c, b, "conversion", id, revision)
+		if matches, exists := found[id]; exists {
+			if matches {
+				_ = s.MoveAudio(ctx, c, b, "conversion", id, revision)
+			}
+			continue
+		}
+		// Retirement excludes late arrivals even if the worker accepted the
+		// request body but has not finished parsing it. Never replay a job
+		// that is unknown, already accepted, or deleted after conversion.
+		if !seerrPiperReservation(ctx, worker, transport, id, http.MethodDelete) || requests.Load() != c {
+			continue
+		}
+		if revision == voice {
+			_ = s.MoveAudio(ctx, c, b, "acquiring", b.Receipt, "")
+		} else {
+			_ = s.MoveAudio(ctx, c, b, "waiting", b.Receipt, revision)
+		}
 	}
 }
 

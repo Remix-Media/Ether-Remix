@@ -42,6 +42,9 @@ func TestSeerrConversionLostPiperReply(t *testing.T) {
 			var id, list string
 			posts := 0
 			transport := seerrPiperTransport(func(r *http.Request) (*http.Response, error) {
+				if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/local/reservations/") {
+					return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
+				}
 				if r.URL.Scheme != "http" || r.URL.Host != "local-worker" || r.URL.Path != "/jobs" || r.Header.Get("Authorization") != "Bearer "+worker.Token {
 					t.Fatal("unexpected target")
 				}
@@ -103,6 +106,9 @@ func TestSeerrConversionRefusedPiperID(t *testing.T) {
 	var stale []requests.Audio
 	var id string
 	transport := seerrPiperTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodPut {
+			return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
+		}
 		if r.Method == "POST" {
 			defer r.Body.Close()
 			id = r.Header.Get("X-Remix-Job-ID")
@@ -120,5 +126,83 @@ func TestSeerrConversionRefusedPiperID(t *testing.T) {
 	row, err := s.AudioItem(ctx, c, b.ID)
 	if id == "" || err != nil || row.State != "uncertain" || row.Revision != voice || row.Receipt != "original" {
 		t.Fatal("attached preexisting job", err)
+	}
+}
+
+func TestSeerrConversionInterruptedBeforeUpload(t *testing.T) {
+	for _, initial := range []string{"waiting", "acquiring"} {
+		t.Run(initial, func(t *testing.T) {
+			a, s := audioFixture(t)
+			ctx, c := t.Context(), requests.Load()
+			const voice = "fr_FR-siwis-medium"
+			worker := audiobooktts.Settings{Mode: "local", URL: "http://local-worker", Token: "test"}
+			dispatchTestAudio(t, a, "bookorbit/api/v1/book-requests", `{"mediaKind":"ebook","title":"Volume","authors":["Test"]}`)
+			rows, err := s.AudioList(ctx, c, "review")
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("rows %d err %v", len(rows), err)
+			}
+			b := rows[0]
+			revision := voice
+			if initial == "waiting" {
+				revision = "original/" + voice
+				b.Revision = revision
+			}
+			if err := s.MoveAudio(ctx, c, b, initial, "source", b.Revision); err != nil {
+				t.Fatal(err)
+			}
+			b.State, b.Receipt = initial, "source"
+			var reservation string
+			retireStatus := http.StatusConflict
+			transport := seerrPiperTransport(func(r *http.Request) (*http.Response, error) {
+				if r.Header.Get("Authorization") != "Bearer "+worker.Token || r.URL.Host != "local-worker" {
+					t.Fatal("unexpected worker")
+				}
+				switch r.Method {
+				case http.MethodPut:
+					reservation = strings.TrimPrefix(r.URL.Path, "/local/reservations/")
+					if len(reservation) != 32 {
+						t.Fatal("invalid reservation")
+					}
+					return &http.Response{StatusCode: 204, Body: http.NoBody}, nil
+				case http.MethodPost:
+					r.Body.Close()
+					if r.Header.Get("X-Remix-Job-ID") != reservation {
+						t.Fatal("unreserved upload")
+					}
+					return nil, io.ErrUnexpectedEOF // nothing reached the worker
+				case http.MethodGet:
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("[]"))}, nil
+				case http.MethodDelete:
+					if reservation == "" || r.URL.Path != "/local/reservations/"+reservation {
+						t.Fatal("wrong reservation")
+					}
+					return &http.Response{StatusCode: retireStatus, Body: http.NoBody}, nil
+				}
+				t.Fatal(r.Method)
+				return nil, nil
+			})
+			a.startSeerrConversion(ctx, s, c, b, worker, transport, revision, []byte("epub"))
+			pending, err := s.AudioList(ctx, c, "uncertain")
+			if err != nil || len(pending) != 1 {
+				t.Fatal("missing intent", err)
+			}
+			// A deleted job or replaced worker also has an empty list.
+			reconcileSeerrJobs(ctx, c, s, pending, worker, transport, voice)
+			if row, err := s.AudioItem(ctx, c, b.ID); err != nil || row.State != "uncertain" {
+				t.Fatal("retried without proof", err)
+			}
+			retireStatus = http.StatusNoContent
+			reconcileSeerrJobs(ctx, c, s, pending, worker, transport, voice)
+			if row, err := s.AudioItem(ctx, c, b.ID); err != nil || row.State != initial || row.Receipt != b.Receipt || row.Revision != b.Revision {
+				t.Fatal("original request not restored", err)
+			}
+			if initial == "waiting" {
+				adminTestAudio(t, a, s, fmt.Sprintf(`{"id":%d,"action":"stop"}`, b.ID), 200)
+				reconcileSeerrJobs(ctx, c, s, pending, worker, transport, voice)
+				if row, err := s.AudioItem(ctx, c, b.ID); err != nil || row.State != "cancelled" {
+					t.Fatal("stale poll reactivated cancelled subscription", err)
+				}
+			}
+		})
 	}
 }

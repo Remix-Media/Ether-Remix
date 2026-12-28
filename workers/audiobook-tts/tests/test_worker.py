@@ -139,6 +139,20 @@ class WorkerTests(unittest.TestCase):
         with self.assertRaises(JobIDConflict):
             self.jobs.create(fixture(), "piper", "two", requested_id=original["id"])
 
+    def test_only_unused_reservations_can_be_retired_after_restart(self):
+        unused, accepted = "a1" * 16, "b2" * 16
+        self.jobs.reserve_piper(unused, retire=False)
+        self.jobs.reserve_piper(accepted, retire=False)
+        self.jobs.create(fixture(), "piper", "one", requested_id=accepted)
+        self.jobs.delete(accepted)
+        self.jobs.db.close()
+        self.jobs = Jobs(self.tmp.name, self.engine)
+        self.jobs.reserve_piper(unused, retire=True)
+        with self.assertRaises(JobIDConflict):
+            self.jobs.reserve_piper(accepted, retire=True)
+        with self.assertRaises(JobIDConflict):
+            self.jobs.create(fixture(), "piper", "one", requested_id=unused)
+
     def test_reserved_job_id_survives_restart_and_cleanup(self):
         ident = "ab" * 16
         self.jobs.create(fixture(), "piper", "one", requested_id=ident)
