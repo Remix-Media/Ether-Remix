@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix - 2026-12-28
+
+- Remix vérifie désormais la version minimale requise par chaque plugin en utilisant la version d’Ether intégrée. Si une installation a été refusée pour ce motif, relancez-la uniquement si la version intégrée satisfait ce minimum. Sinon, attendez une mise à jour de Remix qui intègre la version requise.
+
 ## Ether-Remix - 2026-12-27
 
 - [Assistant de configuration](docs/pse/SETUP.fr.md#choisir-comment-indexer-les-releases). Vérifiez la couverture locale des Alkodiques et préparez les imports seuls ou une recherche par étapes. Les choix de sources et de protocoles suivent chaque usage, y compris les configurations mixtes. Les annonces PRE ne suffisent plus à valider un cache, une lecture ou une demande.

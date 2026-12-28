@@ -7,13 +7,16 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/braedonsaunders/ether/internal/events"
 	"github.com/braedonsaunders/ether/internal/flows"
+	"github.com/braedonsaunders/ether/internal/pse/etherversion"
 	"github.com/braedonsaunders/ether/internal/updater"
+	releasenotes "github.com/braedonsaunders/ether/release-notes"
 )
 
 // EtherVersionError identifies the minimum host version a plugin needs.
@@ -25,13 +28,23 @@ func (e *EtherVersionError) Error() string {
 	return fmt.Sprintf("This plugin needs Ether %s or later. Update Ether and try again.", e.Minimum)
 }
 
+// integratedEther is the Ether release this build contains. The Remix build
+// number (0.2.37-remix.N) says nothing about it. PSE-HOOK: version Ether
+// intégrée pour les plugins - voir docs/pse/FORK.fr.md
+var integratedEther = sync.OnceValue(func() string {
+	if v := etherversion.Latest(releasenotes.Files()); v != "" {
+		return v
+	}
+	return updater.Version
+})
+
 // CheckMinEther checks a requirement from a signed catalogue or a package.
 func CheckMinEther(minimum string) error {
 	minimum = strings.TrimSpace(minimum)
 	if minimum == "" {
 		return nil
 	}
-	order, err := updater.CompareVersions(updater.Version, minimum)
+	order, err := updater.CompareVersions(integratedEther(), minimum)
 	if err != nil || order < 0 {
 		return &EtherVersionError{Minimum: minimum}
 	}

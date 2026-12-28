@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-27-assistant-quotas",
+    id: "2026-12-28-plugin-min-ether",
     version: "current",
+    date: "2026-12-28",
+    title: ["Compatibilité des plugins avec Ether", "Plugin compatibility with Ether"],
+    items: [
+      [
+        "Remix vérifie désormais la version minimale requise par chaque plugin en utilisant la version d’Ether intégrée. Si une installation a été refusée pour ce motif, relancez-la uniquement si la version intégrée satisfait ce minimum. Sinon, attendez une mise à jour de Remix qui intègre la version requise.",
+        "Remix now checks each plugin’s minimum version against the version of Ether it includes. If installation failed for this reason, retry only if the included version meets the minimum. Otherwise, wait for a Remix update that includes the required version of Ether.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-27-assistant-quotas",
+    version: "0.2.37-remix.269.1",
     date: "2026-12-27",
     title: [
       "Indexation sans débrideur et quotas Prowlarr",
