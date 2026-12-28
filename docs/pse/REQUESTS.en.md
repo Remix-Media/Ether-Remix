@@ -123,7 +123,13 @@ SeerrNG may refuse BookOrbit dispatch when a language restriction is active. A t
 
 ## Staged discovery and playback
 
-Enable automatic search and "PRE and Alkodiques, then RSS, then Prowlarr" in Sources. Disable passive mode, which takes precedence. Select the permitted Prowlarr indexers and set their budgets. The corresponding environment setting is `PSE_INDEXER_STAGED=on`. Two distinct release names for the same movie or episode at the requested quality end external discovery. If PRE already has both, Remix retrieves only their stored RSS links without polling feeds or Prowlarr. Only UHD results count for 4K requests. Local stages work without a Prowlarr indexer. Native requests and delegated SeerrCatalog searches share this budget. Remix checks RSS entries already collected by feed monitoring and active collections. It keeps the RSS playback link even if PRE already lists the release. PRE notices are not playback links. Old observations remain stored. Automatic debrid checks stop. Playback and manual actions remain available.
+Enable automatic search and "PRE and Alkodiques, then RSS, then Prowlarr" in **Indexing → Settings**. Disable passive mode, which takes precedence. Select the permitted Prowlarr indexers and set their budgets. The corresponding environment setting is `PSE_INDEXER_STAGED=on`.
+
+Two distinct release names for the same movie or episode at the requested quality end monitoring. For file requests, PRE announcements do not count toward this threshold. When Alkodiques and RSS references are insufficient, Remix may query permitted Prowlarr indexers even if there are already two PRE announcements. An empty selection or an unknown [Prowlarr quota](SETUP.en.md#prowlarr-quotas) blocks the corresponding background calls. Only UHD results count for 4K requests.
+
+Local stages work without a Prowlarr indexer. Native requests and delegated SeerrCatalog searches share this budget. Remix checks RSS entries already collected by feed monitoring and active collections. It keeps the RSS playback link even if PRE already lists the release. PRE notices are not playback links.
+
+Old observations remain stored. Automatic debrid checks stop. Playback and manual actions remain available.
 
 <a id="stream-first"></a>
 
@@ -198,7 +204,3 @@ To roll back, turn off publishing and select Undo migration before changing keys
 - Waiting for a search? Budgets, active playback and release dates can defer it. Manual retries still consult the index.
 - Does availability guarantee playback? No. Check source, language, playback client and rights. A standalone NZB is not a video stream.
 - Why did my list change after key rotation? URL, key and confidence settings scope the history. Resync the requests. Each collection holds up to 5,000 titles.
-
-## Staged discovery and playback
-
-Enable automatic search and "PRE and Alkodiques, then RSS, then Prowlarr" in **Indexing → Settings**. Disable passive mode, which takes precedence. Select the permitted Prowlarr indexers and set their budgets. The corresponding environment setting is `PSE_INDEXER_STAGED=on`. Two distinct release names for the same movie or episode at the requested quality end monitoring. For file requests, PRE announcements do not count toward this threshold. When Alkodiques and RSS references are insufficient, Remix may query permitted Prowlarr indexers even if there are already two PRE announcements. An empty selection or an unknown [Prowlarr quota](SETUP.en.md#prowlarr-quotas) blocks the corresponding background calls. Only UHD results count for 4K requests. Local stages work without a Prowlarr indexer. Native requests and delegated SeerrCatalog searches share this budget. Remix checks RSS entries already collected by feed monitoring and active collections. It keeps the RSS playback link even if PRE already lists the release. PRE notices are not playback links. Old observations remain stored. Automatic debrid checks stop. Playback and manual actions remain available.

@@ -191,7 +191,7 @@ it("shows the indexing and quota changes after the requester update", async () =
   );
   render(<RemixUpdates version={version} />);
   const dialog = await screen.findByRole("dialog");
-  expect(dialog).toHaveTextContent("Prowlarr");
+  expect(dialog).toHaveTextContent(/Prowlarr quotas|quotas Prowlarr/i);
   expect(dialog).toHaveTextContent("Alkodiques");
   expect(dialog).not.toHaveTextContent(/A library for each|Une bibliothèque par demandeur/);
 });
@@ -205,9 +205,46 @@ it("précise quand réessayer un plugin après la lecture de la note sur les quo
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent(/retry only if|relancez-la uniquement si/i);
   expect(dialog).toHaveTextContent(/wait for a Remix update|attendez une mise à jour de Remix/i);
-  expect(dialog).not.toHaveTextContent("Prowlarr");
+  expect(dialog).not.toHaveTextContent(/Prowlarr quotas|quotas Prowlarr/i);
   dismiss();
   first.unmount();
   render(<RemixUpdates version={version} />);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("shows the M4B and subtitle changes after the plugin compatibility update", async () => {
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.270.1", ids: ["2026-12-28-plugin-min-ether"] }),
+  );
+  render(<RemixUpdates version={version} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("PSE_STREAM_FIRST=on");
+  expect(dialog).toHaveTextContent("SeerrNG");
+  expect(dialog).toHaveTextContent("M4B");
+  expect(dialog).toHaveTextContent("whisper.cpp");
+  expect(dialog).toHaveTextContent("OpenRouter");
+  expect(dialog).not.toHaveTextContent(/Plugin compatibility|Compatibilité des plugins/i);
+  expect(dialog).not.toHaveTextContent(/Prowlarr quotas|quotas Prowlarr/i);
+  fireEvent.click(screen.getByRole("button", { name: /Full history|Historique complet/ }));
+  expect(dialog).toHaveTextContent(/Plugin compatibility|Compatibilité des plugins/i);
+  expect(dialog).toHaveTextContent(/Prowlarr quotas|quotas Prowlarr/i);
+});
+
+it("indique les trois réglages de la recherche par étapes dans les deux langues", () => {
+  const update = REMIX_UPDATES.find((entry) => entry.id === "2026-12-28-seerrng-playback")!;
+  const fr = update.items.map(([text]) => text).join(" ");
+  const en = update.items.map(([, text]) => text).join(" ");
+  expect(fr).toContain("Indexation → Réglages");
+  expect(fr).toContain("indexeurs Prowlarr");
+  expect(fr).toContain("quota de recherche");
+  expect(fr).toContain("Rechercher automatiquement des releases");
+  expect(fr).toContain("PRE et Alkodiques, puis RSS, puis Prowlarr");
+  expect(fr).toContain('Désactivez "Indexation passive sans débrideur"');
+  expect(en).toContain("Indexing → Settings");
+  expect(en).toContain("Prowlarr indexers");
+  expect(en).toContain("search quotas");
+  expect(en).toContain("Automatically search for releases");
+  expect(en).toContain("PRE and Alkodiques, then RSS, then Prowlarr");
+  expect(en).toContain('Disable "Passive indexing without debrid"');
 });

@@ -26,22 +26,37 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-29-postgresql-catalogue",
+    id: "2026-12-28-seerrng-playback",
     version: "current",
-    date: "2026-12-29",
-    title: ["Démarrage et indexation avec PostgreSQL", "Startup and indexing with PostgreSQL"],
+    date: "2026-12-28",
+    title: [
+      "Lecture en streaming, chapitres M4B et sous-titres",
+      "Streaming, M4B chapters and subtitles",
+    ],
     items: [
       [
-        "Si la mise à jour des plugins ou du suivi Plex bloquait le démarrage, relancez Remix après la mise à jour en conservant votre base. Les migrations reprennent automatiquement.",
-        "If a plugin or Plex tracking migration blocked startup, restart Remix after updating and keep your database. Migrations resume automatically.",
+        'En mode expert, ouvrez Indexation → Réglages. Activez "Rechercher automatiquement des releases" et "PRE et Alkodiques, puis RSS, puis Prowlarr". Désactivez "Indexation passive sans débrideur".',
+        'In expert mode, open Indexing → Settings. Enable "Automatically search for releases" and "PRE and Alkodiques, then RSS, then Prowlarr". Disable "Passive indexing without debrid".',
       ],
       [
-        "Les tâches des plugins conservent leurs horaires. La recherche retrouve les films d’une saga et le catalogue accepte les grands identifiants StreamFusion.",
-        "Plugin schedules keep their timing. Search finds movies by franchise and the catalog accepts large StreamFusion IDs.",
+        "Remix et SeerrCatalog partagent le même budget. Pour compléter les résultats locaux, cochez les indexeurs Prowlarr autorisés et réglez le budget quotidien par source. Remix ignore les indexeurs dont le quota de recherche est inconnu.",
+        "Remix and SeerrCatalog share a search budget. To supplement local results, select the allowed Prowlarr indexers and set the daily budget per source. Remix skips indexers with unknown search quotas.",
       ],
       [
-        "Dans les collections, le nombre de titres affiché tient compte des dossiers locaux partagés avec chaque lecteur.",
-        "Collection counts reflect which local folders each viewer can access.",
+        "Activez PSE_STREAM_FIRST=on pour privilégier le streaming. Pour télécharger une vidéo, Libnup passe avant Hydranos 4.10.0 ou plus récent sur VPN1. Seul un manque de place confirmé déclenche ce repli. En cas de doute, vérifiez la file avant de réessayer. La musique reste en streaming.",
+        "Enable PSE_STREAM_FIRST=on to try streams first. Video downloads go to Libnup and only fall back to Hydranos 4.10.0 or later on VPN1 when storage is confirmed full. Check the queue before retrying an uncertain transfer. Music is streaming only.",
+      ],
+      [
+        "Pour une demande SeerrNG, choisissez dans Remix un livre audio en streaming ou une édition à télécharger. Pour un EPUB de 25 Mio maximum, sélectionnez une édition ou EbookRequest et confirmez la voix de Piper local. Si la réponse se perd, Remix vérifie la file locale sans relancer la conversion.",
+        "For a SeerrNG request, choose a streaming audiobook or an edition to download in Remix. For EPUBs up to 25 MiB, select an edition or EbookRequest and confirm the local Piper voice. If the reply is lost, Remix checks the local queue without submitting the book again.",
+      ],
+      [
+        "Retrouvez vos M4B locaux sur l’accueil Plex et dans vos playlists. Dans le lecteur Remix, lancez le livre pour parcourir les chapitres intégrés. Le chapitre en cours reste sélectionné même si plusieurs chapitres se chevauchent.",
+        "Find local M4Bs on Plex Home and in playlists. Start a book in the Remix player to browse embedded chapters. The current chapter stays selected even when chapters overlap.",
+      ],
+      [
+        "En option, whisper.cpp transcrit la VO sur votre serveur si SubMaker ne trouve pas de piste adaptée. OpenRouter reçoit le texte à traduire. Consultez le guide avant activation et rouvrez la vidéo une fois les sous-titres prêts.",
+        "Optionally, whisper.cpp transcribes dialogue on your server if SubMaker finds no match. OpenRouter receives the text for translation. Check the guide before enabling this feature and reopen the video when subtitles are ready.",
       ],
     ],
   },
