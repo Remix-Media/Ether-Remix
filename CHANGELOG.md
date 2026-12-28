@@ -2,6 +2,7 @@
 
 ## Ether-Remix - 2026-12-29
 
+- PostgreSQL. Remix peut de nouveau initialiser ou mettre à niveau les plugins et le suivi Plex. Les tâches des plugins conservent leurs horaires. L’index de recherche retrouve les films d’une saga et accepte les grands identifiants StreamFusion. Le nombre de titres affiché tient compte des dossiers partagés avec chaque lecteur. Si le démarrage avait échoué, relancez Remix après la mise à jour en conservant votre base.
 - [Silo](docs/pse/SILO.fr.md) propose les profils du groupe de spectateurs, avec contrôle du PIN. Chaque profil retrouve son historique, ses collections et ses saisons vues. Retirer un titre de l’accueil conserve la position de lecture et protège la progression plus récente d’un autre appareil.
 - Les langues annoncées avant l’analyse du fichier restent sélectionnables dans Silo. Remix tient compte des variantes régionales des pistes et des logos, reconnaît davantage de noms de codecs et conserve les affiches localisées des grands catalogues dans un cache limité en mémoire.
 - La TV en direct présente les chaînes récemment regardées en premier. Silo affiche le logo entier et le programme en cours. Les noms corrigés et la cadence départagent les flux lors des fusions. Pour les logos hébergés sur le réseau local, indiquez les adresses autorisées dans les réglages TV.

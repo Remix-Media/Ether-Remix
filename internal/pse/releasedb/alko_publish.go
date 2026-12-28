@@ -356,45 +356,60 @@ func (p *AlkoPublisher) ForgetAll(ctx context.Context) error {
 // écrivain SQLite tient la base pour tous les autres tant qu'elle dure.
 const alkoChunk = 100
 
-// Touch garde les observations de la source « vues » : un fichier toujours
-// présent ne doit pas expirer (MaxAge) entre deux synchronisations. Par
-// tranches de rowid : une seule instruction sur des centaines de milliers de
-// lignes tiendrait l'écrivain plusieurs secondes.
+// Touch garde les observations de la source à jour entre deux synchronisations.
 func (p *AlkoPublisher) Touch(ctx context.Context) error {
-	now := p.now().Unix()
-	after := int64(0)
-	for {
-		var last sql.NullInt64
-		if err := p.DB.QueryRowContext(ctx, `SELECT MAX(rowid) FROM (SELECT rowid FROM pse_releases WHERE source_id=? AND rowid>? ORDER BY rowid LIMIT ?)`,
-			AlkoSourceID, after, 5*alkoChunk).Scan(&last); err != nil {
-			return err
-		}
-		if !last.Valid {
-			return nil
-		}
-		if _, err := p.DB.ExecContext(ctx, `UPDATE pse_releases SET last_seen=? WHERE source_id=? AND rowid>? AND rowid<=?`, now, AlkoSourceID, after, last.Int64); err != nil {
-			return err
-		}
-		after = last.Int64
-	}
+	_, err := p.writeKeyBatches(ctx, 5*alkoChunk,
+		`SELECT title_key,id FROM pse_releases WHERE source_id=?`, []any{AlkoSourceID},
+		`UPDATE pse_releases SET last_seen=? WHERE source_id=? AND (title_key,id)`, []any{p.now().Unix(), AlkoSourceID})
+	return err
 }
 
-// column lit la première colonne d'une requête (lecture seule).
-func (p *AlkoPublisher) column(ctx context.Context, query string, args ...any) ([]any, error) {
-	rows, err := p.DB.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []any
-	for rows.Next() {
-		var v any
-		if err := rows.Scan(&v); err != nil {
-			return nil, err
+// Les deux tables ont un index (source_id,title_key). Lire les clés avant
+// d'ouvrir l'écrivain SQLite, puis ne modifier que les couples effectivement
+// lus, y compris si un même titre couvre plusieurs tranches.
+func (p *AlkoPublisher) writeKeyBatches(ctx context.Context, limit int, read string, filters []any, write string, params []any) (int, error) {
+	var cursor []any
+	var changed int
+	for {
+		query := `SELECT title_key,id FROM (` + read + `) AS candidates`
+		if cursor != nil {
+			query += ` WHERE (title_key,id)>(?,?)`
 		}
-		out = append(out, v)
+		args := append(slices.Clone(filters), cursor...)
+		rows, err := p.DB.QueryContext(ctx, query+` ORDER BY title_key,id LIMIT ?`, append(args, limit)...)
+		if err != nil {
+			return changed, err
+		}
+		keys := make([]any, 0, 2*limit)
+		for rows.Next() {
+			var title int64
+			var id string
+			if err := rows.Scan(&title, &id); err != nil {
+				rows.Close()
+				return changed, err
+			}
+			keys = append(keys, title, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return changed, err
+		}
+		if len(keys) == 0 {
+			return changed, nil
+		}
+		// PostgreSQL infère du texte pour une colonne VALUES sans type.
+		values := strings.TrimSuffix(strings.Repeat("(CAST(? AS BIGINT),?),", len(keys)/2), ",")
+		result, err := p.DB.ExecContext(ctx, write+` IN (VALUES `+values+`)`, append(params, keys...)...)
+		if err != nil {
+			return changed, err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return changed, err
+		}
+		changed += int(n)
+		cursor = keys[len(keys)-2:]
 	}
-	return out, rows.Err()
 }
 
 func qmarks(n int) string { return "?" + strings.Repeat(",?", n-1) }
@@ -429,34 +444,19 @@ func (p *AlkoPublisher) DropPostgresDuplicates(ctx context.Context) (int, error)
 	if err != nil {
 		return 0, err
 	}
-	// Lecture d'abord (sans écrivain), puis suppression par tranches de clés :
-	// un DELETE filtré sur le nom parcourt toute la table pendant qu'il tient
-	// l'écrivain.
-	ids, err := p.column(ctx, `SELECT id FROM pse_releases WHERE source_id=? AND source_name=?`, SFRSourceID, alkoPostgresName)
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for part := range slices.Chunk(ids, alkoChunk) {
-		args := append([]any{SFRSourceID, alkoPostgresName}, part...)
-		res, err := p.DB.ExecContext(ctx, `DELETE FROM pse_releases WHERE source_id=? AND source_name=? AND id IN (`+qmarks(len(part))+`)`, args...)
-		if err != nil {
-			return n, err
-		}
-		c, _ := res.RowsAffected()
-		n += int(c)
-	}
-	refs, err := p.column(ctx, `SELECT rowid FROM pse_release_library WHERE source_id=? AND release_id LIKE ?`, alkoPostgresLibrary, core.VerifiedFileIDPrefix+"%")
+	releases := []any{SFRSourceID, alkoPostgresName}
+	n, err := p.writeKeyBatches(ctx, alkoChunk,
+		`SELECT title_key,id FROM pse_releases WHERE source_id=? AND source_name=?`, releases,
+		`DELETE FROM pse_releases WHERE source_id=? AND source_name=? AND (title_key,id)`, releases)
 	if err != nil {
 		return n, err
 	}
-	for part := range slices.Chunk(refs, alkoChunk) {
-		// Condition revérifiée : un rowid libéré entre la lecture et la
-		// suppression peut avoir été repris par la référence d'un autre titre.
-		args := append([]any{alkoPostgresLibrary, core.VerifiedFileIDPrefix + "%"}, part...)
-		if _, err := p.DB.ExecContext(ctx, `DELETE FROM pse_release_library WHERE source_id=? AND release_id LIKE ? AND rowid IN (`+qmarks(len(part))+`)`, args...); err != nil {
-			return n, err
-		}
+	scope := []any{alkoPostgresLibrary, core.VerifiedFileIDPrefix + "%"}
+	_, err = p.writeKeyBatches(ctx, alkoChunk,
+		`SELECT title_key,release_id AS id FROM pse_release_library WHERE source_id=? AND release_id LIKE ?`, scope,
+		`DELETE FROM pse_release_library WHERE source_id=? AND release_id LIKE ? AND (title_key,release_id)`, scope)
+	if err != nil {
+		return n, err
 	}
 	return n, refreshPlayable(ctx, NewStore(p.DB), keys)
 }

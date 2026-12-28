@@ -32,19 +32,25 @@ func TestPlayableSetMatchesCorrelatedPredicate(t *testing.T) {
 			old += " OR NOT EXISTS (SELECT 1 FROM pse_index_titles pi WHERE pi.title_key=t.key)"
 		}
 		old += ")"
-		for _, predicate := range []string{fast, old} {
+		// The correlated predicate has only the two thresholds. The current
+		// query also checks other sources that are empty in this fixture.
+		oldArgs := []any{p.ShowMin(), p.ShowMin()}
+		for _, q := range []struct {
+			predicate string
+			params    []any
+		}{{fast, args}, {old, oldArgs}} {
 			var n int
 			start := time.Now()
-			if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM candidate_titles t WHERE "+predicate, args...).Scan(&n); err != nil {
+			if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM candidate_titles t WHERE "+q.predicate, q.params...).Scan(&n); err != nil {
 				t.Fatal(err)
 			}
-			t.Logf("pending=%v new=%v count=%d duration=%v", pending, predicate == fast, n, time.Since(start))
+			t.Logf("pending=%v new=%v count=%d duration=%v", pending, q.predicate == fast, n, time.Since(start))
 		}
 		var difference int
-		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM candidate_titles t WHERE ("+fast+") != ("+old+")", append(args, args...)...).Scan(&difference); err != nil || difference != 0 {
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM candidate_titles t WHERE ("+fast+") != ("+old+")", append(args, oldArgs...)...).Scan(&difference); err != nil || difference != 0 {
 			t.Fatalf("different membership: %d %v", difference, err)
 		}
-		if !pending {
+		if !pending && store.DialectOf(db) == store.SQLite {
 			rows, err := db.QueryContext(ctx, "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM candidate_titles t WHERE "+fast, args...)
 			if err != nil {
 				t.Fatal(err)

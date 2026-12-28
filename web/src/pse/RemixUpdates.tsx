@@ -26,8 +26,28 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-29-silo-profils-tv-audio",
+    id: "2026-12-29-postgresql-catalogue",
     version: "current",
+    date: "2026-12-29",
+    title: ["Démarrage et indexation avec PostgreSQL", "Startup and indexing with PostgreSQL"],
+    items: [
+      [
+        "Si la mise à jour des plugins ou du suivi Plex bloquait le démarrage, relancez Remix après la mise à jour en conservant votre base. Les migrations reprennent automatiquement.",
+        "If a plugin or Plex tracking migration blocked startup, restart Remix after updating and keep your database. Migrations resume automatically.",
+      ],
+      [
+        "Les tâches des plugins conservent leurs horaires. La recherche retrouve les films d’une saga et le catalogue accepte les grands identifiants StreamFusion.",
+        "Plugin schedules keep their timing. Search finds movies by franchise and the catalog accepts large StreamFusion IDs.",
+      ],
+      [
+        "Dans les collections, le nombre de titres affiché tient compte des dossiers locaux partagés avec chaque lecteur.",
+        "Collection counts reflect which local folders each viewer can access.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-29-silo-profils-tv-audio",
+    version: "0.2.37-remix.272.1",
     date: "2026-12-29",
     title: ["Profils, reprise et télévision dans Silo", "Profiles, playback and live TV in Silo"],
     items: [

@@ -22,12 +22,14 @@ func TestRemixPluginUpgradePreservesSettings(t *testing.T) {
 		`DELETE FROM schema_migrations WHERE component='plugins' AND version=13`,
 		`INSERT INTO plugins_installed(id,name,version,manifest,installed_at,updated_at,manifest_refresh_hours) VALUES('upgrade','Upgrade','1','{}',1,1,24)`,
 		`INSERT INTO plugins_schedule_runs(plugin,call,last_run) VALUES('upgrade','sync',123000)`,
-		`INSERT INTO plugins_kv(plugin,kkey,value,size) VALUES('upgrade','key',X'616263',3)`,
 		`INSERT INTO plugins_kv_usage(plugin,byte_count,key_count) VALUES('upgrade',3,1)`,
 	} {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO plugins_kv(plugin,kkey,value,size) VALUES('upgrade','key',?,3)`, []byte("abc")); err != nil {
+		t.Fatal(err)
 	}
 	for range 2 {
 		if err := store.Migrate(ctx, db); err != nil {
@@ -97,7 +99,7 @@ func TestEtherPluginUpgradePreservesSettings(t *testing.T) {
 			exec(`INSERT INTO plugins_installed(id,name,version,manifest,installed_at,updated_at) VALUES('ether','Ether','1','{}',1,1)`)
 			exec(`INSERT INTO plugins_settings(plugin,settings) VALUES('ether','{"channels":["manual-iptv"]}')`)
 			exec(`INSERT INTO plugins_schedule_runs(plugin,call,last_run) VALUES('ether','sync',987000)`)
-			exec(`INSERT INTO plugins_kv(plugin,kkey,value,size) VALUES('ether','key',X'616263',3)`)
+			exec(`INSERT INTO plugins_kv(plugin,kkey,value,size) VALUES('ether','key',?,3)`, []byte("abc"))
 			exec(`INSERT INTO plugins_calls(plugin,route,method,status,ms,created) VALUES('ether','sync','GET',200,1,123)`)
 			if version >= 11 {
 				exec(`INSERT INTO plugins_kv_usage(plugin,byte_count,key_count) VALUES('ether',3,1)`)

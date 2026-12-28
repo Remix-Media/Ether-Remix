@@ -124,8 +124,12 @@ func (s *Service) finishSearch(ctx context.Context, e SearchEvent, results int, 
 	}
 	_, saveErr := s.st.db.ExecContext(ctx, `INSERT INTO pse_index_activity(day,source_id,searches,errors,partial,denied,results,duration_ms)
 VALUES(?,?,1,?,?,?,?,?) ON CONFLICT(day,source_id) DO UPDATE SET
-searches=searches+1,errors=errors+excluded.errors,partial=partial+excluded.partial,
-denied=denied+excluded.denied,results=results+excluded.results,duration_ms=duration_ms+excluded.duration_ms`,
+  searches = pse_index_activity.searches + excluded.searches,
+  errors = pse_index_activity.errors + excluded.errors,
+  partial = pse_index_activity.partial + excluded.partial,
+  denied = pse_index_activity.denied + excluded.denied,
+  results = pse_index_activity.results + excluded.results,
+  duration_ms = pse_index_activity.duration_ms + excluded.duration_ms`,
 		s.d.Now().UTC().Format("2006-01-02"), e.SourceID, failed, partial, denied, results, e.DurationMS)
 	if saveErr != nil && ctx.Err() == nil {
 		s.d.Logger.Warn("pse activity statistics unavailable")
