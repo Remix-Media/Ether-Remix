@@ -40,7 +40,7 @@ Remix est un fork du projet [Ether](https://github.com/braedonsaunders/ether) de
 Vous préférez les films en VFF et les animés en VOSTFR ? Définissez vos préférences de langue et de qualité par bibliothèque ou par collection. Remix compare les versions disponibles et essaie les sources dans l’ordre que vous avez choisi.
 
 - **Films, séries et animés**. Réunissez vos fichiers locaux et vos catalogues en ligne dans une même bibliothèque. Pour les animés, vérifiez la correspondance entre les épisodes et leur numérotation.
-- **Sous-titres**. Recherchez des sous-titres avec SubSense ou Addic7ed et traduisez-les avec SubMaker. En l’absence de fichier adapté, [whisper.cpp](docs/pse/REQUESTS.fr.md#sous-titres-de-secours-avec-whisper) peut transcrire la VO sur votre serveur. Cette option envoie le texte des dialogues à OpenRouter pour la traduction française.
+- **Sous-titres**. Recherchez des sous-titres avec SubSense ou Addic7ed et traduisez-les avec SubMaker. En l’absence de fichier adapté, [whisper.cpp](docs/pse/REQUESTS.fr.md#sous-titres-de-secours-avec-whisper) peut transcrire la VO sur votre serveur. OpenRouter reçoit le texte des dialogues pour la traduction française. Si le quota quotidien est épuisé, relancez la lecture du même fichier après son renouvellement pour reprendre la traduction.
 - **Télévision en direct**. Ajoutez vos chaînes IPTV et consultez leur guide des programmes dans les applications compatibles.
 
 ### Composer un accueil pour chaque spectateur

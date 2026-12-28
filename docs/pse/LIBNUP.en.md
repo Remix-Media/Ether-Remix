@@ -22,7 +22,9 @@ Torrent uploads are bounded to 2 MiB and NZBs to 32 MiB. Authentication, quotas,
 
 On the same account, SeerrNG books and playback share a Libnup reservation by torrent hash or exact NZB content. Remix keeps the accepted ID even if the player disconnects, then tracks the final transfer ID. In stream-first mode, switching the account to `AvailableOnly` blocks new submissions. Remix can still play a previously accepted NZB tracked on the same account, even after a restart and without an NNTP server.
 
-In stream-first mode a queued or unconfirmed video transfer reserves the title and episode in memory for up to six hours. This prevents a second submission when switching between Usenet and BitTorrent. If Remix received the transfer ID, retry playback of the same edition to check its status. If the reply was lost and the ID is missing, check the Libnup account directly. Retrying playback cannot confirm the transfer. A restart clears the in-memory title reservation. Check Libnup and Hydranos transfers before choosing a different edition.
+In stream-first mode a queued or unconfirmed video transfer reserves the title and episode in memory for up to six hours. This prevents a second submission when switching between Usenet and BitTorrent. If Remix received the transfer ID, retry playback of the same edition to check its status. If the reply was lost and the ID is missing, check the Libnup account directly. Retrying playback cannot confirm the transfer. After a restart, check Libnup transfers directly before choosing a different edition.
+
+For video fallback to Hydranos over VPN1, Remix also saves a reservation in the database before submission. A confirmed reservation lasts six hours. An unconfirmed reservation survives restarts and prevents a new submission to Libnup. Retry playback with the same server, key and category to check the original transfer. If the client cannot find the torrent, check the Hydranos queue before taking manual action.
 
 With `PSE_STREAM_FIRST=on`, checking space for a new torrent never triggers FIFO cleanup. If the configured fallback cannot take over, free space manually. Deletion after playback is a separate policy.
 

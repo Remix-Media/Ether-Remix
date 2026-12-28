@@ -19,10 +19,16 @@ vi.mock("../../lib/api", () => ({
     if (path.includes("/prepare?") && path.includes("chapters=1")) {
       const firstEnd =
         fixture.chapters === "absent" ? 0 : fixture.chapters === "normal" ? 3600 : 7200;
-      const chapters = [
-        { title: "Départ", start: 0, end: firstEnd },
-        { title: "Arrivée", start: 3600, end: fixture.chapters === "absent" ? undefined : 7200 },
-      ];
+      const chapters =
+        fixture.chapters === "même départ"
+          ? [
+              { title: "Départ", start: 0, end: 120 },
+              { title: "Arrivée", start: 0, end: 60 },
+            ]
+          : [
+              { title: "Départ", start: 0, end: firstEnd },
+              { title: "Arrivée", start: 3600, end: fixture.chapters === "absent" ? undefined : 7200 },
+            ];
       return {
         url: "/test/audio",
         chapters: fixture.chapters === "inversé" ? chapters.reverse() : chapters,
@@ -34,7 +40,7 @@ vi.mock("../../lib/api", () => ({
   errorMessage: () => "Erreur",
 }));
 
-it.each(["normal", "absent", "chevauchement", "inversé"])(
+it.each(["normal", "absent", "chevauchement", "inversé", "même départ"])(
   "suit le chapitre en cours et permet de changer de chapitre (%s)",
   async (scenario) => {
     fixture.chapters = scenario;
@@ -47,16 +53,25 @@ it.each(["normal", "absent", "chevauchement", "inversé"])(
       const select = await screen.findByRole("combobox", { name: /Chapitres du fichier/ });
       const audio = view.container.querySelector("audio")!;
       fireEvent.loadedMetadata(audio);
+      if (scenario === "même départ") {
+        audio.currentTime = 30;
+        fireEvent.timeUpdate(audio);
+        expect(select).toHaveDisplayValue(/Arrivée/);
+        audio.currentTime = 90;
+        fireEvent.timeUpdate(audio);
+        expect(select).toHaveDisplayValue(/Départ/);
+        return;
+      }
       expect(select).toHaveValue("0");
       audio.currentTime = 3601;
       fireEvent.timeUpdate(audio);
-      expect(select).toHaveValue("3600");
+      expect(select).toHaveValue("1");
       fireEvent.change(select, { target: { value: "0" } });
       expect(audio.currentTime).toBe(0);
       expect(select).toHaveValue("0");
-      fireEvent.change(select, { target: { value: "3600" } });
+      fireEvent.change(select, { target: { value: "1" } });
       expect(audio.currentTime).toBe(3600);
-      expect(select).toHaveValue("3600");
+      expect(select).toHaveValue("1");
     } finally {
       view.unmount();
       pause.mockRestore();
@@ -80,9 +95,9 @@ it("garde les chapitres de la partie ouverte si la suivante est indisponible", a
       target: { value: "1" },
     });
     await screen.findByText("Erreur");
-    fireEvent.change(select, { target: { value: "3600" } });
+    fireEvent.change(select, { target: { value: "1" } });
     expect(audio.currentTime).toBe(3600);
-    expect(select).toHaveValue("3600");
+    expect(select).toHaveValue("1");
   } finally {
     view.unmount();
     pause.mockRestore();

@@ -55,8 +55,8 @@ export const REMIX_UPDATES = [
         "Find local M4Bs on Plex Home and in playlists. Start a book in the Remix player to browse embedded chapters. The current chapter stays selected even when chapters overlap.",
       ],
       [
-        "En option, whisper.cpp transcrit la VO sur votre serveur si SubMaker ne trouve pas de piste adaptée. OpenRouter reçoit le texte à traduire. Consultez le guide avant activation et rouvrez la vidéo une fois les sous-titres prêts.",
-        "Optionally, whisper.cpp transcribes dialogue on your server if SubMaker finds no match. OpenRouter receives the text for translation. Check the guide before enabling this feature and reopen the video when subtitles are ready.",
+        "En option, whisper.cpp transcrit la VO sur votre serveur si SubMaker ne trouve pas de piste adaptée. OpenRouter reçoit le texte à traduire. Si le quota est épuisé, relancez la même vidéo après son renouvellement pour reprendre la traduction. Rouvrez-la pour afficher les sous-titres terminés.",
+        "Optionally, whisper.cpp transcribes dialogue on your server if SubMaker finds no match. OpenRouter receives the text for translation. If the quota runs out, play the same video after the quota resets to resume translation. Reopen it to load the finished subtitles.",
       ],
     ],
   },

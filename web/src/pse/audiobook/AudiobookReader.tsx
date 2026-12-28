@@ -195,11 +195,11 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
   if (!book)
     return <p role={error ? "alert" : "status"}>{error || L("Chargement…", "Loading…")}</p>;
   const global = globalPosition(book.parts, part, position);
-  let chapter: Chapter | undefined;
+  let chapterIndex: number | "" = "";
   for (const [i, c] of chapters.entries()) {
     if (c.start > position) break;
     const end = c.end > c.start ? c.end : (chapters[i + 1]?.start ?? Infinity);
-    if (position < end) chapter = c;
+    if (position < end) chapterIndex = i;
   }
   return (
     <div className="space-y-4 min-w-0">
@@ -342,11 +342,12 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
           {L("Chapitres du fichier", "File chapters")}
           <select
             className="w-full rounded border border-border bg-bg p-2"
-            value={chapter?.start ?? ""}
+            value={chapterIndex}
             disabled={busy}
             onChange={(e) => {
-              if (!audio.current) return;
-              seek.current = Number(e.target.value);
+              const selected = chapters[Number(e.target.value)];
+              if (!audio.current || !selected || e.target.value === "") return;
+              seek.current = selected.start;
               audio.current.currentTime = seek.current;
               updatePosition();
             }}
@@ -355,7 +356,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
               {L("Choisir un chapitre", "Choose a chapter")}
             </option>
             {chapters.map((c, i) => (
-              <option key={i} value={c.start}>
+              <option key={i} value={i}>
                 {clock(c.start)} · {c.title || `${i + 1}`}
               </option>
             ))}
