@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"log/slog"
 	"path"
 	"sort"
@@ -18,6 +17,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/egress"
 	"github.com/braedonsaunders/ether/internal/pse/music"
 	"github.com/braedonsaunders/ether/internal/pse/peerclient"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 // Lecture musicale depuis les comptes debrid configurés dans Ether-Remix :

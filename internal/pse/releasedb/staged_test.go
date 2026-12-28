@@ -251,11 +251,11 @@ func TestStagedTwoPREsRecoverOnlyMatchingLocalLinks(t *testing.T) {
 		return core.Release{ID: group, Name: name, IndexerID: "feed", Protocol: core.ProtocolTorrent, Info: releaseparse.Parse(name), NZBURL: "https://example.invalid/" + group}
 	}
 	a, b := rel("ONE"), rel("TWO")
-	cfg := config.Config{Indexers: []config.Indexer{{ID: "feed", Enabled: true}, {ID: "prowlarr-1", Enabled: true}}}
+	cfg := config.Config{Indexers: []config.Indexer{{ID: "feed", Enabled: true}, {ID: "prowlarr-1", Enabled: true, ProwlarrImport: &config.IndexerImport{QueryLimit: 100, WindowHours: 24}}}}
 	var remembered []core.Release
 	s := New(Deps{
 		DB: store.OpenTest(t), Config: func() config.Config { return cfg },
-		Settings: Settings{Enabled: true, Daily: 5, PreDB: PreDBSettings{Enabled: true, Public: true}},
+		Settings: Settings{Enabled: true, Daily: 5, Sources: []string{"prowlarr-1"}, PreDB: PreDBSettings{Enabled: true, Public: true}},
 		Feed: func(context.Context, core.SearchRequest) []core.Release {
 			return []core.Release{rel("UNRELATED"), b, b, a}
 		},
@@ -263,7 +263,7 @@ func TestStagedTwoPREsRecoverOnlyMatchingLocalLinks(t *testing.T) {
 			remembered = append(remembered, rs...)
 		},
 		Search: func(context.Context, core.SearchRequest) ([]core.Release, error) {
-			t.Fatal("two PREs must stop remote discovery")
+			t.Fatal("two retained links must stop remote discovery")
 			return nil, nil
 		},
 	})
@@ -282,5 +282,34 @@ func TestStagedTwoPREsRecoverOnlyMatchingLocalLinks(t *testing.T) {
 	}
 	if n, err := s.st.Count(ctx, movie.Key, Filter{}); err != nil || n != 4 {
 		t.Fatalf("want two PREs and their RSS observations, got %d, err=%v", n, err)
+	}
+}
+
+func TestStagedTwoPREsWithoutLinksStopMonitoringButNotFileRequests(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_INDEXER_STAGED": "on"})()
+	movie := core.Title{Type: core.TypeMovie, Key: core.MovieKey(12), Title: "Example Movie", Year: 2020, IDs: core.IDs{TMDB: 12}}
+	cfg := config.Config{Indexers: []config.Indexer{{ID: "prowlarr-1", Enabled: true, ProwlarrImport: &config.IndexerImport{QueryLimit: 100, WindowHours: 24}}}}
+	calls := 0
+	s := New(Deps{
+		DB: store.OpenTest(t), Config: func() config.Config { return cfg },
+		Settings: Settings{Enabled: true, Daily: 5, Sources: []string{"prowlarr-1"}, PreDB: PreDBSettings{Enabled: true, Public: true}},
+		Search: func(context.Context, core.SearchRequest) ([]core.Release, error) {
+			calls++
+			return nil, nil
+		},
+	})
+	for _, group := range []string{"ONE", "TWO"} {
+		name := "Example.Movie.2020.FRENCH.1080p.WEB-DL-" + group
+		r := core.Release{ID: group, Name: name, Info: releaseparse.Parse(name)}
+		if err := s.st.Save(t.Context(), []Release{FromCore(movie, 0, 0, PreDBSourceID, r, nil)}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.IndexTitle(t.Context(), movie, s.sources()); err != nil || calls != 0 {
+		t.Fatalf("monitoring with two PREs: %d calls, err=%v", calls, err)
+	}
+	got, err := s.SearchRequest(t.Context(), core.SearchRequest{Type: movie.Type, IDs: movie.IDs, Title: movie.Title, Year: movie.Year})
+	if err != nil || len(got) != 0 || calls != 1 {
+		t.Fatalf("file request without links: %d calls, %d results, err=%v", calls, len(got), err)
 	}
 }

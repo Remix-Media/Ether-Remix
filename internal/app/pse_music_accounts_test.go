@@ -11,7 +11,9 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/debrid"
+	"github.com/braedonsaunders/ether/internal/newznab"
 	"github.com/braedonsaunders/ether/internal/pse/music"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 func musicAccountsApp(t *testing.T, providers []config.DebridProvider) *App {
@@ -24,6 +26,34 @@ func musicAccountsApp(t *testing.T, providers []config.DebridProvider) *App {
 		t.Fatal(err)
 	}
 	return &App{cfg: cfg}
+}
+
+func TestPSEMusicStreamFirstUsesSharedIndexersWithoutDownloadClients(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	a := musicAccountsApp(t, []config.DebridProvider{
+		{ID: "tb", Kind: config.DebridTorBox, APIKey: "test", Enabled: true},
+	})
+	a.indexers = &newznab.Manager{}
+	var checked bool
+	for _, src := range a.newPSEMusicDebrid() {
+		switch src.Kind {
+		case music.TorrentSource, "amule", "slskd":
+			t.Fatalf("unexpected download client %s", src.Kind)
+		case config.DebridTorBox:
+			resolver, ok := src.Resolver.(*music.DebridResolver)
+			if !ok {
+				t.Fatalf("unexpected resolver %T", src.Resolver)
+			}
+			finder, ok := resolver.Finder.(*music.IndexerFinder)
+			if !ok || finder.Indexers != a.indexers {
+				t.Fatal("music search must use the shared indexer manager")
+			}
+			checked = true
+		}
+	}
+	if !checked {
+		t.Fatal("configured streaming source missing")
+	}
 }
 
 // Plusieurs comptes d'un même service : un résolveur par compte, dans
