@@ -15,12 +15,15 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/pluginitems"
 	"github.com/braedonsaunders/ether/internal/pse/audiobookpath"
 	"github.com/braedonsaunders/ether/internal/pse/audiobooktts"
+	"github.com/braedonsaunders/ether/internal/pse/localmedia"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/pse/requests"
 	"github.com/braedonsaunders/ether/internal/pse/torrentclient"
@@ -225,6 +228,16 @@ func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, vo
 		}
 		return prepare(tx, bookReceipt{Job: job, Voice: voice})
 	})
+	if err != nil && receipt.Job.Refused {
+		// The provider refused this attempt but its reservation still needs
+		// local cleanup. Do not retry or fall back until that is confirmed.
+		if saveErr := prepare(nil, receipt); saveErr != nil {
+			if diskErr := a.saveBookAck(receipt.Job); diskErr != nil {
+				a.log.Error("SeerrNG : refus Libnup non enregistré, vérifier la réservation", "request", b.ID)
+			}
+		}
+		return receipt, core.ErrSubmissionUncertain
+	}
 	if err != nil && receipt.Job.ID != "" {
 		// The provider accepted the book but the source ledger write failed.
 		// Keep the acknowledgement independent of the unavailable database.
@@ -450,7 +463,7 @@ func (a *App) importSeerrAudio(ctx context.Context, c requests.Config, s *reques
 		return
 	}
 	defer dir.Close()
-	p := &bookImport{Staged: ".partial-rmx-" + rand.Text(), Root: rootID, Ext: filepath.Ext(name), Size: size, Copying: true}
+	p := &bookImport{Staged: ".partial-rmx-" + rand.Text(), Root: rootID, Ext: filepath.Ext(name), Size: size, Copying: true, Named: true}
 	receipt.Import = p
 	raw, err := json.Marshal(receipt)
 	if err != nil || s.MoveAudio(ctx, c, b, "importing", string(raw), "") != nil {
@@ -481,7 +494,16 @@ func (a *App) importSeerrAudio(ctx context.Context, c requests.Config, s *reques
 type bookImport struct {
 	Root, Ext, Staged string
 	Size, Modified    int64
-	Copying           bool `json:",omitempty"`
+	Copying           bool           `json:",omitempty"`
+	Named             bool           `json:",omitempty"`
+	Cleanup           *bookPartialID `json:",omitempty"`
+}
+
+// A partial copy can be shorter than the expected book. Record its actual
+// identity while both names still prove ownership, before removing either.
+type bookPartialID struct {
+	Device, Inode  uint64
+	Size, Modified int64
 }
 
 // Old stages had a decimal suffix from os.CreateTemp. New stages have an
@@ -537,8 +559,8 @@ func checkBookLink(dir *os.Root, name string, expected os.FileInfo) error {
 	return nil
 }
 
-func (p bookImport) discardPartial(root string) error {
-	if !p.hasOwnerLink() {
+func (p bookImport) discardPartial(root string, persist func(bookPartialID) error) error {
+	if !p.Copying || !p.hasOwnerLink() {
 		return core.ErrWrongContent
 	}
 	dir, err := os.OpenRoot(root)
@@ -554,19 +576,76 @@ func (p bookImport) discardPartial(root string) error {
 	if (err != nil && !errors.Is(err, os.ErrNotExist)) || (other != nil && !errors.Is(other, os.ErrNotExist)) {
 		return errors.Join(err, other)
 	}
-	if stage == nil || owner == nil || !stage.Mode().IsRegular() || !os.SameFile(stage, owner) {
+	if owner == nil || !owner.Mode().IsRegular() || (stage == nil && p.Cleanup == nil) {
 		return core.ErrWrongContent
 	}
-	if err := dir.Remove(p.Staged); err != nil {
+	if stage != nil && (!stage.Mode().IsRegular() || !os.SameFile(stage, owner)) {
+		return core.ErrWrongContent
+	}
+	f, err := dir.Open(p.Staged + ".owner")
+	if err != nil {
 		return err
 	}
-	if err := checkBookLink(dir, p.Staged+".owner", stage); err != nil {
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
 		return err
 	}
-	return dir.Remove(p.Staged + ".owner")
+	dev, ino, ok := core.OpenFileID(f, info)
+	f.Close()
+	if !ok || !info.Mode().IsRegular() || !os.SameFile(info, owner) {
+		return errBookStageChanged
+	}
+	id := bookPartialID{Device: dev, Inode: ino, Size: info.Size(), Modified: info.ModTime().UnixNano()}
+	if p.Cleanup == nil {
+		if persist == nil {
+			return core.ErrWrongContent
+		}
+		if err := persist(id); err != nil {
+			return err
+		}
+	} else if *p.Cleanup != id {
+		return errBookStageChanged
+	}
+	remove := func(name string) error {
+		st, err := dir.Lstat(name)
+		if err != nil {
+			return err
+		}
+		if !st.Mode().IsRegular() || !os.SameFile(info, st) || st.Size() != id.Size || st.ModTime().UnixNano() != id.Modified {
+			return errBookStageChanged
+		}
+		return dir.Remove(name)
+	}
+	if stage != nil {
+		if err := remove(p.Staged); err != nil {
+			return err
+		}
+	}
+	return remove(p.Staged + ".owner")
 }
 
-func bookFilename(id int64, ext string) string { return fmt.Sprintf("SeerrNG-%d%s", id, ext) }
+// Keep a single portable component and leave room for the ID and extension.
+// Older receipts may already have linked the ID-only name before a restart.
+func (p bookImport) filename(b requests.Audio) string {
+	name := fmt.Sprintf("SeerrNG-%d", b.ID)
+	if p.Named {
+		var title strings.Builder
+		for _, r := range b.Title {
+			if !unicode.IsPrint(r) || strings.ContainsRune("<>:\"/\\|?*", r) {
+				r = ' '
+			}
+			if title.Len()+utf8.RuneLen(r) > 180 {
+				break
+			}
+			title.WriteRune(r)
+		}
+		if text := strings.Trim(strings.Join(strings.Fields(title.String()), " "), ". "); text != "" {
+			name += " - " + text
+		}
+	}
+	return name + p.Ext
+}
 
 var errBookFilesMissing = errors.New("both staged and published book files are missing")
 
@@ -674,12 +753,20 @@ func (a *App) finishBookImport(ctx context.Context, c requests.Config, s *reques
 	if a.db.QueryRowContext(ctx, "SELECT id FROM pse_local_roots WHERE path=? AND kind='audiobook'", root).Scan(&rootID) != nil || rootID != p.Root {
 		return
 	}
-	name := bookFilename(b.ID, p.Ext)
+	name := p.filename(b)
 	if ctx.Err() != nil {
 		return
 	}
 	if p.Copying {
-		if err := p.discardPartial(root); err != nil {
+		err := p.discardPartial(root, func(id bookPartialID) error {
+			p.Cleanup = &id
+			raw, err := json.Marshal(receipt)
+			if err != nil {
+				return err
+			}
+			return s.MoveAudio(ctx, c, b, "importing", string(raw), "")
+		})
+		if err != nil {
 			if errors.Is(err, core.ErrWrongContent) {
 				_ = s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, "")
 			}
@@ -705,7 +792,8 @@ func (a *App) finishBookImport(ctx context.Context, c requests.Config, s *reques
 		return
 	}
 	a.ownedMedia()
-	if pseRuntimeOf(a).local.ScanRoot(ctx, rootID) != nil {
+	hint := localmedia.File{RootID: rootID, Path: name, Name: b.Title, Author: b.Creator, Size: p.Size, Modified: p.Modified}
+	if pseRuntimeOf(a).local.ScanImportedBook(ctx, hint) != nil {
 		return
 	}
 	var id int64

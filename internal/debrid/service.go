@@ -2432,6 +2432,12 @@ func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, 
 // Libnup persists each source. Keep a separate title claim as well: after a
 // queued or ambiguous POST a retry may rank another release or protocol first.
 func (s *Service) submitLibnupClaim(ctx context.Context, key string, q queuedDownload, rel core.Release, fetch func(context.Context, core.Release) ([]byte, error)) ([]byte, error) {
+	if fetch != nil && s.db != nil {
+		if data, err, found := s.recoverFallback(ctx, key, q.hash, rel); found {
+			s.forgetQueuedKey(key, q)
+			return data, err
+		}
+	}
 	data, err := s.acquireLibnup(ctx, rel, fetch)
 	switch {
 	case errors.Is(err, core.ErrSubmissionUncertain), errors.Is(err, core.ErrDownloadQueued):
@@ -2576,7 +2582,7 @@ func (s *Service) queueDownload(ctx context.Context, rel core.Release, fetch fun
 			}
 			return nil, ErrNoProvider
 		}
-		ctx = context.WithValue(ctx, storageFallback{}, true)
+		ctx = context.WithValue(ctx, storageFallback{}, fallbackAttempt{s: s, key: key, hash: hash})
 	}
 
 	magnet := rel.TorrentMagnet()
@@ -2617,6 +2623,12 @@ func (s *Service) queueDownload(ctx context.Context, rel core.Release, fetch fun
 			return p.Encode(), nil
 		}
 		if errors.Is(err, core.ErrSubmissionUncertain) {
+			if StorageFallback(ctx) {
+				// Reconcile against the exact persisted destination, even if
+				// provider settings change before the next playback.
+				s.forgetQueuedKey(key, claim)
+				return nil, err
+			}
 			// Keep the claim so another play can follow the same hash.
 			claim.uncertain = true
 			claim.provider, claim.providerName = e.config().ID, displayName(e.config())

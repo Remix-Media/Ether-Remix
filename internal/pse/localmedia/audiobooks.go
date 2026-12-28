@@ -57,10 +57,18 @@ func AudiobookItems(files []File) []core.KindItem {
 			duration += f.Duration
 		}
 		rawDuration, _ := json.Marshal(duration)
-		out = append(out, core.KindItem{ID: id, Level: "book", Title: title, ChildCount: len(parts), Fields: map[string]json.RawMessage{"durationSec": rawDuration}})
+		fields := map[string]json.RawMessage{"durationSec": rawDuration}
+		if len(parts) == 1 && parts[0].Author != "" {
+			fields["authors"], _ = json.Marshal([]map[string]string{{"name": parts[0].Author}})
+		}
+		out = append(out, core.KindItem{ID: id, Level: "book", Title: title, ChildCount: len(parts), Fields: fields})
 		for i, f := range parts {
 			dur, _ := json.Marshal(f.Duration)
-			out = append(out, core.KindItem{ID: "file-" + strconv.FormatInt(f.ID, 10), ParentID: id, Level: "part", Index: i + 1, Title: f.Name, Playable: true, Fields: map[string]json.RawMessage{"durationSec": dur}})
+			part := map[string]json.RawMessage{"durationSec": dur}
+			if authors := fields["authors"]; authors != nil {
+				part["authors"] = authors
+			}
+			out = append(out, core.KindItem{ID: "file-" + strconv.FormatInt(f.ID, 10), ParentID: id, Level: "part", Index: i + 1, Title: f.Name, Playable: true, Fields: part})
 		}
 	}
 	return out

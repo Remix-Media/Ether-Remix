@@ -2,6 +2,7 @@ package debrid
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"io"
@@ -14,11 +15,22 @@ import (
 	"github.com/braedonsaunders/ether/internal/egress"
 	"github.com/braedonsaunders/ether/internal/newznab"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/store"
 )
+
+func init() {
+	store.Register("debrid", 11, `ALTER TABLE libnup_submissions ADD COLUMN book_token TEXT NOT NULL DEFAULT '';`)
+}
+
+var errBookAccountPaused = errors.New("book provider paused without an existing reservation")
 
 // BookJob is stored in the private request table. Never persist URLs or reuse
 // remote identifiers after a provider account change.
-type BookJob struct{ Account, ID, Protocol, SourceKey, InfoHash string }
+type BookJob struct {
+	Account, ID, Protocol, SourceKey, InfoHash string
+	Token                                      string `json:",omitempty"`
+	Refused                                    bool   `json:",omitempty"`
+}
 
 // SubmitBook stores the account and source on the request before any POST.
 // A concurrent confirmation reuses the remote ID or waits for reconciliation.
@@ -37,6 +49,7 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 	}
 	entries := s.libnupEntries(protocol)
 	source := libnupSourceKey(protocol, hash, data, "")
+	var paused error
 	for _, candidate := range entries {
 		if candidate.p.(*libnup).cfg.Libnup.AvailableOnly {
 			continue
@@ -52,12 +65,22 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 				return nil, "", core.ErrDownloadRefused
 			}
 			defer s.libnupMaintenance.Unlock()
-			return s.reserveLibnup(ctx, entries, candidate, "", source, "", func(tx *sql.Tx, account string, existing bool) error {
+			return s.reserveLibnup(ctx, entries, candidate, "", source, "", func(tx *sql.Tx, account string, existing bool) (string, error) {
 				b.Account = account
 				if !existing && storageErr != nil {
-					return storageErr
+					return "", storageErr
 				}
-				return prepare(tx, b)
+				if existing {
+					// Keep cleanup from deleting a reused claim between reading
+					// its identity and testing the unique key in reserveLibnup.
+					query := `SELECT book_token FROM libnup_submissions WHERE account=? AND source_key=?` + store.ForUpdate(store.DialectOf(s.db))
+					if err := tx.QueryRowContext(ctx, query, account, source).Scan(&b.Token); err != nil {
+						return "", errors.Join(core.ErrSubmissionUncertain, err)
+					}
+				} else {
+					b.Token = rand.Text()
+				}
+				return b.Token, prepare(tx, b)
 			})
 		}
 		e, id, err := reserve(needStorage)
@@ -84,6 +107,10 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 				return b, errors.Join(core.ErrNotSubmitted, err)
 			}
 		}
+		if errors.Is(err, errBookAccountPaused) {
+			paused = err
+			continue
+		}
 		if err != nil {
 			if errors.Is(err, core.ErrSubmissionUncertain) {
 				return empty, err
@@ -94,9 +121,6 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 			b.ID = id
 			return b, nil
 		}
-		release := func(err error) (BookJob, error) {
-			return empty, errors.Join(core.ErrNotSubmitted, err, s.releaseLibnup(ctx, b.Account, "", b.SourceKey))
-		}
 		p := e.p.(*libnup)
 		ctx = egress.WithSourceProxy(ctx, p.cfg.Proxy)
 		job, err := p.add(ctx, protocol, data, "")
@@ -106,7 +130,13 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 				s.observe(e, err)
 			}
 			if libnupRefused(err) {
-				return release(err)
+				b.Refused = true
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer cancel()
+				if releaseErr := s.ReleaseRefusedBook(cleanup, b); releaseErr != nil {
+					return b, errors.Join(core.ErrSubmissionUncertain, err, releaseErr)
+				}
+				return empty, errors.Join(core.ErrNotSubmitted, err)
 			}
 			return empty, errors.Join(core.ErrSubmissionUncertain, err)
 		}
@@ -116,15 +146,39 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 		defer cancel()
 		return b, s.RecordBookID(save, b)
 	}
+	if paused != nil {
+		return empty, errors.Join(core.ErrNotSubmitted, paused)
+	}
 	return empty, ErrNoProvider
+}
+
+// ReleaseRefusedBook can retry local cleanup after an explicit refusal. The
+// token is unique to this attempt, including across a lost commit response.
+func (s *Service) ReleaseRefusedBook(ctx context.Context, b BookJob) error {
+	if !b.Refused || b.ID != "" || b.Account == "" || b.SourceKey == "" || b.Token == "" {
+		return core.ErrSubmissionUncertain
+	}
+	res, err := s.db.ExecContext(ctx, `DELETE FROM libnup_submissions WHERE account=? AND source_key=? AND book_token=? AND remote_id=''`, b.Account, b.SourceKey, b.Token)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 1 {
+		return nil
+	}
+	var exists int
+	err = s.db.QueryRowContext(ctx, `SELECT 1 FROM libnup_submissions WHERE account=? AND source_key=? AND book_token=?`, b.Account, b.SourceKey, b.Token).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	return errors.Join(core.ErrSubmissionUncertain, err)
 }
 
 // RecordBookID can safely replay a confirmed acknowledgement, never replace it.
 func (s *Service) RecordBookID(ctx context.Context, b BookJob) error {
-	if b.ID == "" || b.SourceKey == "" || b.Account == "" {
+	if b.Refused || b.ID == "" || b.SourceKey == "" || b.Account == "" {
 		return core.ErrWrongContent
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE libnup_submissions SET remote_id=? WHERE account=? AND source_key=? AND (remote_id='' OR remote_id=?)`, b.ID, b.Account, b.SourceKey, b.ID)
+	res, err := s.db.ExecContext(ctx, `UPDATE libnup_submissions SET remote_id=? WHERE account=? AND source_key=? AND book_token=? AND (remote_id='' OR remote_id=?)`, b.ID, b.Account, b.SourceKey, b.Token, b.ID)
 	if err != nil {
 		return err
 	}
@@ -137,10 +191,10 @@ func (s *Service) RecordBookID(ctx context.Context, b BookJob) error {
 // RecoverBook is read-only on the provider. Without a recorded NZB job ID
 // there is no reliable lookup, so never guess using a filename or timestamp.
 func (s *Service) RecoverBook(ctx context.Context, b BookJob) (BookJob, error) {
-	if b.SourceKey == "" || b.Account == "" {
+	if b.Refused || b.SourceKey == "" || b.Account == "" {
 		return b, core.ErrWrongContent
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=?`, b.Account, b.SourceKey).Scan(&b.ID); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=? AND book_token=?`, b.Account, b.SourceKey, b.Token).Scan(&b.ID); err != nil {
 		return b, err
 	}
 	if b.ID != "" {
@@ -187,7 +241,7 @@ func (s *Service) OpenBook(ctx context.Context, b BookJob, audio bool) (io.ReadC
 		ctx = egress.WithSourceProxy(ctx, p.cfg.Proxy)
 		if b.SourceKey != "" && s.db != nil {
 			var current string
-			if err := s.db.QueryRowContext(ctx, `SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=?`, b.Account, b.SourceKey).Scan(&current); err != nil || current == "" {
+			if err := s.db.QueryRowContext(ctx, `SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=? AND book_token=?`, b.Account, b.SourceKey, b.Token).Scan(&current); err != nil || current == "" {
 				return nil, "", 0, core.ErrSubmissionUncertain
 			}
 			b.ID = current

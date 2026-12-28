@@ -177,6 +177,46 @@ func TestPrivateLocalFileRejectsOtherViewers(t *testing.T) {
 	}
 }
 
+func TestAudiobookImportFillsOnlyMissingTags(t *testing.T) {
+	ctx := core.WithCatalogViewer(t.Context(), &core.User{ID: 1})
+	dir := t.TempDir()
+	path := "SeerrNG-1 - Title.m4b"
+	if err := os.WriteFile(filepath.Join(dir, path), []byte("book"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tags := File{Duration: 12, BookTagVersion: 1}
+	l := &Library{DB: store.OpenTest(t), Probe: func(context.Context, *os.File, string) (File, error) { return tags, nil }}
+	if err := l.Add(ctx, Root{Name: "Books", Path: dir, Kind: "audiobook"}); err != nil {
+		t.Fatal(err)
+	}
+	// A regular background scan can win the race with request publication.
+	if err := l.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	read := func() File {
+		t.Helper()
+		files, err := l.Files(ctx, "audiobook")
+		if err != nil || len(files) != 1 {
+			t.Fatal(files, err)
+		}
+		return files[0]
+	}
+	hint := read()
+	hint.Name, hint.Author = "Title: volume 1", "Author"
+	hint.Size++
+	if err := l.ScanImportedBook(ctx, hint); err != nil || read().Name == hint.Name {
+		t.Fatal("applied metadata to another revision", err)
+	}
+	hint.Size--
+	if err := l.ScanImportedBook(ctx, hint); err != nil || read().Name != hint.Name || read().Author != hint.Author {
+		t.Fatal("cached filename masked the requested title", err)
+	}
+	tags.Name, tags.Author = "Embedded title", "Embedded author"
+	if err := l.ScanImportedBook(ctx, hint); err != nil || read().Name != tags.Name || read().Author != tags.Author {
+		t.Fatal("request took priority over embedded tags", err)
+	}
+}
+
 func TestAudiobookLocalPathCanBeDisabledWithoutRemovingFiles(t *testing.T) {
 	db := store.OpenTest(t)
 	dir := t.TempDir()

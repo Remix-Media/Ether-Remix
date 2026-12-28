@@ -427,6 +427,69 @@ func TestQuickUncertainTorrentStopsFallback(t *testing.T) {
 	}
 }
 
+func TestQuickFollowNZBWithQueueDisabledAndMixedAccounts(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	var adds, reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer original" {
+			t.Error("contacted another account")
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /jobs":
+			fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+		case "POST /add":
+			adds.Add(1)
+			fmt.Fprint(w, `{"job":{"id":"tracked","status":"queued"}}`)
+		case "GET /jobs/tracked":
+			reads.Add(1)
+			fmt.Fprint(w, `{"job":{"id":"tracked","status":"completed","files":[{"id":"f","path":"The.Signal.1999.720p.WEB-DL.H.264.mkv","size":1000000000}]}}`)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	opts := debrid.Options{DB: store.OpenTest(t), ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()}}
+	cfg := testCfg()
+	account := config.DebridProvider{ID: "original", Kind: "libnup", Enabled: true, APIKey: "original", Libnup: config.LibnupOptions{Usenet: true}}
+	cfg.Debrid = config.Debrid{Providers: []config.DebridProvider{account}}
+	cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"usenet"}}
+	inner := &routeIndexer{}
+	ctx := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+	original := rel("original", "The.Signal.1999.720p.WEB-DL.H.264-A", 3000)
+	better := rel("better", "The.Signal.1999.1080p.WEB-DL.H.264-B", 6000)
+	original.Protocol, better.Protocol = core.ProtocolUsenet, core.ProtocolUsenet
+	original.IndexerID, better.IndexerID = "news", "news"
+	// Recreate the service to exclude any cached result or live queue claim.
+	resolve := func(caps core.ClientCaps, choices ...core.Release) (*core.Resolution, error) {
+		deb := debrid.NewService(cfg.Debrid, opts)
+		defer deb.Close()
+		ix := debrid.NewIndexer(inner, deb)
+		ix.SetUsenetReady(func() bool { return false })
+		svc := New(ix, fakeHealth{}, nil, cfg, Options{QuickSearch: func(context.Context, core.SearchRequest, string, string) ([]core.Release, error) {
+			return choices, nil
+		}})
+		defer svc.Close()
+		return svc.Resolve(ctx, core.ResolveRequest{Title: matrixTitle(), Client: caps})
+	}
+	if _, err := resolve(webCaps(), original); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 {
+		t.Fatal("initial queue", err, adds.Load())
+	}
+	other := account
+	other.ID, other.APIKey = "other", "other"
+	account.Libnup.AvailableOnly = true
+	cfg.Debrid.Providers = []config.DebridProvider{other, account}
+	cfg.Resolver.SourceOrder.Quick.AllowQueue = false
+	// The Apple TV profile requires 1080p. A 720p job must stay filtered.
+	if got, err := resolve(appleTVCaps(), better, original); err == nil || got != nil || reads.Load() != 0 {
+		t.Fatal("profile bypassed or untracked release submitted", err, reads.Load())
+	}
+	got, err := resolve(webCaps(), better, original)
+	if err != nil || got == nil || got.Release.ID != original.ID || reads.Load() != 1 || adds.Load() != 1 || len(inner.attempts) != 1 {
+		t.Fatalf("read-only resume: err=%v reads=%d adds=%d grabs=%d", err, reads.Load(), adds.Load(), len(inner.attempts))
+	}
+}
+
 func TestQuickFollowQueuedNZBAfterReorder(t *testing.T) {
 	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
 	for _, tc := range []struct {
@@ -501,6 +564,23 @@ func TestQuickFollowQueuedNZBAfterReorder(t *testing.T) {
 			if tc.state == "completed" {
 				if err != nil || got == nil || got.Release.ID != original.ID {
 					t.Fatalf("wrong winning release: got=%v err=%v", got, err)
+				}
+				if !tc.availableOnly {
+					// QueueUsenet succeeded after validation and a ranking change.
+					// Only the winning candidate's old error should be cleared.
+					var winner, failed bool
+					for _, ct := range svc.Traces()[0].Candidates {
+						switch ct.ReleaseID {
+						case original.ID:
+							winner = ct.Outcome.State == core.AttemptSucceeded && ct.Attempted && ct.Healthy &&
+								!ct.Rejected && !ct.HealthChecked && ct.Reason == "" && ct.err == nil
+						case better.ID:
+							failed = ct.err != nil && ct.Reason != ""
+						}
+					}
+					if !winner || !failed || got.HealthVerified {
+						t.Fatalf("inconsistent queue trace: %+v, verified=%t", svc.Traces()[0].Candidates, got.HealthVerified)
+					}
 				}
 				return
 			}

@@ -227,6 +227,16 @@ func (l *Library) Scan(ctx context.Context) error {
 
 // ScanRoot limits an import scan to its destination. An empty ID scans all roots.
 func (l *Library) ScanRoot(ctx context.Context, id string) error {
+	return l.scanRoots(ctx, id, nil)
+}
+
+// ScanImportedBook supplies missing tags for exactly the published file.
+// A scan racing publication may have already cached a filename-only title.
+func (l *Library) ScanImportedBook(ctx context.Context, book File) error {
+	return l.scanRoots(ctx, book.RootID, &book)
+}
+
+func (l *Library) scanRoots(ctx context.Context, id string, book *File) error {
 	l.mu.Lock()
 	if l.status.Running {
 		l.mu.Unlock()
@@ -244,7 +254,7 @@ func (l *Library) ScanRoot(ctx context.Context, id string) error {
 		if id != "" && r.ID != id {
 			continue
 		}
-		if err = l.scanRoot(ctx, r); err != nil {
+		if err = l.scanRoot(ctx, r, book); err != nil {
 			failures = append(failures, err)
 			l.mu.Lock()
 			l.status.Errors++
@@ -254,7 +264,7 @@ func (l *Library) ScanRoot(ctx context.Context, id string) error {
 	}
 	return errors.Join(failures...)
 }
-func (l *Library) scanRoot(ctx context.Context, r Root) error {
+func (l *Library) scanRoot(ctx context.Context, r Root, book *File) error {
 	root, err := os.OpenRoot(r.Path)
 	if err != nil {
 		return errors.New("dossier inaccessible ; catalogue précédent conservé")
@@ -298,7 +308,8 @@ func (l *Library) scanRoot(ctx context.Context, r Root) error {
 		id := ID(r.ID, path, base)
 		var raw string
 		var f File
-		if l.DB.QueryRowContext(ctx, "SELECT data FROM pse_local_files WHERE id=? AND root_id=? AND path=? AND size=? AND modified=?", id, r.ID, path, info.Size(), info.ModTime().UnixNano()).Scan(&raw) == nil && json.Unmarshal([]byte(raw), &f) == nil && (r.Kind != "audiobook" || f.BookTagVersion >= 1) {
+		imported := book != nil && r.Kind == "audiobook" && r.ID == book.RootID && path == book.Path && info.Size() == book.Size && info.ModTime().UnixNano() == book.Modified
+		if !imported && l.DB.QueryRowContext(ctx, "SELECT data FROM pse_local_files WHERE id=? AND root_id=? AND path=? AND size=? AND modified=?", id, r.ID, path, info.Size(), info.ModTime().UnixNano()).Scan(&raw) == nil && json.Unmarshal([]byte(raw), &f) == nil && (r.Kind != "audiobook" || f.BookTagVersion >= 1) {
 			f.Path = path
 			files = append(files, f)
 			return nil
@@ -321,6 +332,14 @@ func (l *Library) scanRoot(ctx context.Context, r Root) error {
 			return nil
 		}
 		f.ID, f.RootID, f.Path, f.Kind, f.Size, f.Modified = id, r.ID, path, r.Kind, info.Size(), info.ModTime().UnixNano()
+		if imported {
+			if strings.TrimSpace(f.Name) == "" {
+				f.Name = book.Name
+			}
+			if strings.TrimSpace(f.Author) == "" {
+				f.Author = book.Author
+			}
+		}
 		if f.Name == "" {
 			f.Name = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		}

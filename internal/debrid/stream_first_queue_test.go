@@ -1,6 +1,7 @@
 package debrid
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -158,6 +159,67 @@ func TestStreamFirstNoImplicitLibnup(t *testing.T) {
 	}
 }
 
+func TestStreamFirstMagnetLengthBeforeReservation(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	var calls, adds atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		switch r.Method + " " + r.URL.Path {
+		case "GET /user":
+			fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+		case "GET /jobs":
+			fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+		case "POST /add":
+			adds.Add(1)
+			fmt.Fprint(w, "{")
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	svc := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{
+		DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()},
+	})
+	defer svc.Close()
+	ix := NewIndexer(&fakeInner{}, svc)
+	play := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+	ctx := core.WithQuickSource(play, "torrent", nil)
+	rel := core.Release{ID: "magnet", Name: "Movie", Protocol: core.ProtocolTorrent, InfoHash: strings.Repeat("a", 40), QueueTitleKey: 9, Size: 12}
+	prefix := bareMagnet(rel.InfoHash) + "&dn="
+	rel.MagnetURL = prefix + strings.Repeat("b", 4097-len(prefix))
+	if _, err := ix.QueueDownload(ctx, rel); !errors.Is(err, core.ErrNotSubmitted) || !errors.Is(err, core.ErrReleaseRejected) || errors.Is(err, core.ErrSubmissionUncertain) {
+		t.Errorf("oversized magnet: %v", err)
+	}
+	var rows int
+	if err := svc.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM libnup_submissions) + (SELECT COUNT(*) FROM libnup_jobs)`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, held := svc.queuedFor(rel); held || rows != 0 || calls.Load() != 0 {
+		t.Fatalf("local refusal left a claim: held=%v rows=%d requests=%d", held, rows, calls.Load())
+	}
+	// At the limit the POST goes through. A malformed response must still
+	// prevent a second POST, even for this same title and hash.
+	rel.MagnetURL = rel.MagnetURL[:4096]
+	for range 2 {
+		if _, err := ix.QueueDownload(ctx, rel); !errors.Is(err, core.ErrSubmissionUncertain) || adds.Load() != 1 {
+			t.Fatalf("ambiguous response: %v, adds=%d", err, adds.Load())
+		}
+	}
+}
+
+type streamNZBInner struct {
+	fakeInner
+	err error
+}
+
+func (i *streamNZBInner) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) {
+	if i.err != nil {
+		return nil, i.err
+	}
+	return i.fakeInner.FetchNZB(ctx, r)
+}
+
 func TestStreamFirstNZBResumesAfterAvailableOnly(t *testing.T) {
 	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
 	var adds, reads atomic.Int32
@@ -250,6 +312,57 @@ func TestStreamFirstNZBResumesAfterAvailableOnly(t *testing.T) {
 	}
 	if adds.Load() != 1 || reads.Load() != 3 || inner.fetched.Load() != 1 {
 		t.Fatalf("adds=%d, reads=%d, grabs=%d", adds.Load(), reads.Load(), inner.fetched.Load())
+	}
+
+	for _, mode := range []string{"normal", "no-queue", "available-only"} {
+		t.Run("NNTP-ready/"+mode, func(t *testing.T) {
+			provider := libnupConfig()
+			provider.Libnup.AvailableOnly = mode == "available-only"
+			s := NewService(config.Debrid{Providers: []config.DebridProvider{provider}}, opts)
+			defer s.Close()
+			descriptors := &streamNZBInner{}
+			indexer := NewIndexer(descriptors, s)
+			indexer.SetUsenetReady(func() bool { return true })
+			playback := ctx
+			if mode == "no-queue" {
+				playback = core.WithoutDownloadQueue(playback)
+			}
+			before := reads.Load()
+			for _, release := range []core.Release{other, rel} {
+				if raw, err := indexer.FetchNZB(playback, release); err != nil || string(raw) != "<nzb/>" {
+					t.Fatalf("native NNTP lost priority: %q, %v", raw, err)
+				}
+			}
+			checked := rel
+			checked.Target = &core.ReleaseTarget{}
+			rejected := errors.New("descriptor failed policy")
+			restricted := WithOriginalUsenetCheck(playback, func(context.Context, core.Release, []byte) error { return rejected })
+			if _, err := indexer.FetchNZB(restricted, checked); !errors.Is(err, rejected) {
+				t.Fatalf("bypassed descriptor check: %v", err)
+			}
+			for _, denied := range []error{context.Canceled, core.ErrUnauthorized, core.ErrPlaybackContentPolicy, core.ErrWrongContent} {
+				descriptors.err = denied
+				if _, err := indexer.FetchNZB(playback, rel); !errors.Is(err, denied) {
+					t.Fatalf("bypassed %v: %v", denied, err)
+				}
+			}
+			expired := errors.New("expired descriptor")
+			descriptors.err = expired
+			if _, err := indexer.FetchNZB(playback, other); !errors.Is(err, expired) {
+				t.Fatalf("wrong indexer or lost descriptor error: %v", err)
+			}
+			if _, err := indexer.FetchNZB(core.WithQuickSource(play, "addons", nil), rel); !errors.Is(err, expired) {
+				t.Fatalf("outside Usenet stage: %v", err)
+			}
+			if raw, err := indexer.FetchNZB(playback, rel); err != nil {
+				t.Fatal(err)
+			} else if p, err := DecodePayload(raw); err != nil || p.TorrentID != "tracked" || p.SourceProtocol != "nzb" {
+				t.Fatalf("expired descriptor resume: %+v %v", p, err)
+			}
+			if adds.Load() != 1 || reads.Load() != before+1 {
+				t.Fatalf("unexpected calls: adds=%d reads=%d", adds.Load(), reads.Load()-before)
+			}
+		})
 	}
 }
 

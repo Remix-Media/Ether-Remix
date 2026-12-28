@@ -267,6 +267,11 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 				r.InfoHash = meta.InfoHash
 			}
 		}
+		// Reject locally before reserving either the job or its source. A
+		// failure after a real POST can still be ambiguous.
+		if len(payload) == 0 && !validLibnupLink(link) {
+			return nil, errors.Join(core.ErrNotSubmitted, core.ErrReleaseRejected)
+		}
 		saved := core.Release{ID: r.ID, Name: r.Name, Indexer: r.Indexer, IndexerID: r.IndexerID, Protocol: r.Protocol, InfoHash: r.InfoHash, Target: r.Target, Info: r.Info, Size: r.Size, FileCount: r.FileCount, TitleIDs: r.TitleIDs}
 		saved.NZBURL = ""
 		saved.MagnetURL = ""
@@ -413,7 +418,7 @@ func libnupRefused(err error) bool {
 
 // Reserve both identities together. If another release already owns the
 // source, only keep our job row when it can follow a known remote ID.
-func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate *entry, key, sourceKey, metadata string, prepare func(*sql.Tx, string, bool) error) (*entry, string, error) {
+func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate *entry, key, sourceKey, metadata string, prepare func(*sql.Tx, string, bool) (string, error)) (*entry, string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, "", err
@@ -422,6 +427,20 @@ func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate
 	// Different requests may hold opposite snapshots of account order.
 	// Serialize selection and reservation by descriptor across all nodes.
 	if err := store.LockKey(ctx, store.DialectOf(s.db), tx, "libnup/"+sourceKey); err != nil {
+		return nil, "", err
+	}
+	// A pending native fallback also owns this torrent if the owner
+	// switches off stream-first before the next manual playback.
+	var until int64
+	err = tx.QueryRowContext(ctx, `SELECT confirmed_until FROM debrid_storage_fallbacks WHERE source_key=?`, sourceKey).Scan(&until)
+	if err == nil {
+		if until == 0 {
+			return nil, "", core.ErrSubmissionUncertain
+		}
+		if until > s.now().Unix() {
+			return nil, "", core.ErrDownloadQueued
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, "", err
 	}
 	var prior *entry
@@ -437,11 +456,15 @@ func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate
 	// Check the selected account. A newly preferred but paused account
 	// must not block reuse of a transfer held on another active account.
 	if err := candidate.blocked(s.now()); err != nil {
+		if prepare != nil && prior == nil {
+			return nil, "", errors.Join(errBookAccountPaused, err)
+		}
 		return nil, "", err
 	}
 	account := libnupAccount(candidate.p.(*libnup))
+	var bookToken string
 	if prepare != nil {
-		if err := prepare(tx, account, prior != nil); err != nil {
+		if bookToken, err = prepare(tx, account, prior != nil); err != nil {
 			return nil, "", err
 		}
 	}
@@ -458,7 +481,7 @@ func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate
 			return nil, "", core.ErrDownloadQueued
 		}
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO libnup_submissions(account,source_key) VALUES(?,?) ON CONFLICT(account,source_key) DO NOTHING`, account, sourceKey)
+	result, err := tx.ExecContext(ctx, `INSERT INTO libnup_submissions(account,source_key,book_token) VALUES(?,?,?) ON CONFLICT(account,source_key) DO NOTHING`, account, sourceKey, bookToken)
 	if err != nil {
 		return nil, "", err
 	}

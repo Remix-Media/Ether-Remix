@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -19,15 +20,43 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/pse/requests"
+	"github.com/braedonsaunders/ether/internal/store"
 )
+
+// Each test runs against a private database or PostgreSQL schema.
+func rejectSeerrWrite(t *testing.T, db *sql.DB, name, event, table, condition string) func() {
+	t.Helper()
+	trigger := fmt.Sprintf(`CREATE TRIGGER %s BEFORE %s ON %s WHEN (%s) BEGIN SELECT RAISE(FAIL,'unavailable'); END`, name, event, table, condition)
+	drop := "DROP TRIGGER " + name
+	if store.DialectOf(db) == store.Postgres {
+		trigger = fmt.Sprintf(`CREATE FUNCTION %s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'unavailable'; END; $$;
+			CREATE TRIGGER %s BEFORE %s ON %s FOR EACH ROW WHEN (%s) EXECUTE FUNCTION %s()`, name, name, event, table, condition, name)
+		drop += " ON " + table + "; DROP FUNCTION " + name + "()"
+	}
+	if _, err := db.Exec(trigger); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if _, err := db.Exec(drop); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 // Exercise the actual dispatch, edition selection, confirmation and import.
 // The network peers, synthetic M4B probe and external library publication are stubbed.
 func TestSeerrBookLostHydranosReply(t *testing.T) {
-	t.Run("full at storage check", func(t *testing.T) { checkBookFallback(t, false) })
-	t.Run("full at submission", func(t *testing.T) { checkBookFallback(t, true) })
+	t.Run("full at storage check", func(t *testing.T) { checkBookFallback(t, false, "") })
+	t.Run("full at submission", func(t *testing.T) { checkBookFallback(t, true, "") })
 }
-func checkBookFallback(t *testing.T, fullAtAdd bool) {
+
+func TestSeerrBookRefusedCleanup(t *testing.T) {
+	t.Run("database receipt", func(t *testing.T) { checkBookFallback(t, true, "database") })
+	t.Run("sealed receipt", func(t *testing.T) { checkBookFallback(t, true, "sealed") })
+}
+
+func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 	a, s := audioFixture(t)
 	ctx := t.Context()
 	root, mount := t.TempDir(), t.TempDir()
@@ -157,9 +186,42 @@ func checkBookFallback(t *testing.T, fullAtAdd bool) {
 		}
 		worker.receiveOneSeerrFile(ctx, c, s, row)
 	}
+	var allowCleanup func()
+	if cleanup != "" {
+		allowCleanup = rejectSeerrWrite(t, a.db, "reject_cleanup", "DELETE", "libnup_submissions", "TRUE")
+		if cleanup == "sealed" {
+			defer rejectSeerrWrite(t, a.db, "reject_refusal", "UPDATE", "pse_request_audio", "OLD.state='uncertain' AND NEW.state='uncertain'")()
+		}
+	}
 	adminTestAudio(t, worker, s, confirm, http.StatusConflict)
 	pending, err := s.AudioItem(ctx, c, b.ID)
 	var receipt bookReceipt
+	if cleanup != "" {
+		if err != nil || pending.State != "uncertain" || json.Unmarshal([]byte(pending.Receipt), &receipt) != nil ||
+			!receipt.Pending || receipt.Job.Token == "" || receipt.Job.Refused != (cleanup == "database") {
+			t.Fatal("lost refused reservation", pending.State, err)
+		}
+		restarted := &App{db: a.db, cfg: settings, opts: worker.opts, debrid: debrid.NewService(cfg, debrid.Options{DB: a.db, ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL}})}
+		restarted.receiveOneSeerrFile(ctx, c, s, pending)
+		if row, err := s.AudioItem(ctx, c, b.ID); err != nil || row.State != "uncertain" || row.Receipt != pending.Receipt {
+			t.Fatal("returned to review before cleanup", err)
+		}
+		allowCleanup()
+		restarted.receiveOneSeerrFile(ctx, c, s, pending)
+		row, err := s.AudioItem(ctx, c, b.ID)
+		if err != nil || row.State != "review" || row.Receipt != "" {
+			t.Fatal("review unavailable after cleanup", row.State, err)
+		}
+		var count int
+		if err := a.db.QueryRow("SELECT COUNT(*) FROM libnup_submissions").Scan(&count); err != nil || count != 0 ||
+			adds.Load() != 1 || uploads.Load() != 0 || checks.Load() != 0 {
+			t.Fatalf("cleanup replayed transfer: %v claims=%d adds=%d uploads=%d checks=%d", err, count, adds.Load(), uploads.Load(), checks.Load())
+		}
+		if _, err := os.Stat(restarted.bookAckPath(receipt.Job)); !os.IsNotExist(err) {
+			t.Fatal("cleanup receipt retained", err)
+		}
+		return
+	}
 	if err != nil || pending.State != "uncertain" || json.Unmarshal([]byte(pending.Receipt), &receipt) != nil || receipt.Hash != meta.InfoHash || uploads.Load() != 1 {
 		t.Fatalf("missing fallback receipt: %v %s uploads=%d", err, pending.State, uploads.Load())
 	}
@@ -212,6 +274,19 @@ func checkBookFallback(t *testing.T, fullAtAdd bool) {
 	row, err := s.AudioItem(ctx, c, b.ID)
 	if err != nil || row.State != "local" {
 		t.Fatal("local import", row.State, err, local.Status())
+	}
+	for range 2 {
+		files, err := local.Files(ctx, "audiobook")
+		if err != nil || len(files) != 1 || !strings.Contains(files[0].Path, "Volume") || files[0].Name != b.Title || files[0].Author != b.Creator {
+			t.Fatalf("tagless import lost book metadata: %+v %v", files, err)
+		}
+		items := localmedia.AudiobookItems(files)
+		if len(items) != 2 || items[0].Title != b.Title || !items[1].Playable || !audioName(items[1].Title, b.Title) || !bookAuthor(items[1].Fields["authors"], b.Creator) {
+			t.Fatalf("cannot match published book: %+v", items)
+		}
+		if err := local.ScanRoot(ctx, files[0].RootID); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

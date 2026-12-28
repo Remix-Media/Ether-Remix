@@ -174,6 +174,10 @@ class Jobs:
                 except FileExistsError as exc:
                     raise JobIDConflict("Job ID already used") from exc
             self.wake.set()
+            if requested_id is not None:
+                # The transaction already committed. A second read of every
+                # segment could fail and report a refusal for an accepted job.
+                return {"id": ident, "engine": engine, "voice": voice}
             return self.get(ident)
 
     def get(self, ident):

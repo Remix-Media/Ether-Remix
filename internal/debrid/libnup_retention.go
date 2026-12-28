@@ -250,7 +250,10 @@ func (s *Service) libnupSpace(ctx context.Context, p *libnup, required int64) er
 type storageFallback struct{}
 
 // StorageFallback is set only after a definite Libnup storage refusal.
-func StorageFallback(ctx context.Context) bool { return ctx.Value(storageFallback{}) == true }
+func StorageFallback(ctx context.Context) bool {
+	_, ok := ctx.Value(storageFallback{}).(fallbackAttempt)
+	return ok
+}
 
 var ErrStorageFull = errors.New("libnup: insufficient storage")
 

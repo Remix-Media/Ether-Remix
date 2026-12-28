@@ -120,23 +120,27 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			svc := debrid.NewService(config.Debrid{
-				CachedOnly: tc.name == "cached only",
-				Providers: []config.DebridProvider{{
-					ID: "test", Kind: "libnup", Enabled: true, APIKey: "test",
-					Libnup: config.LibnupOptions{Torrent: true},
-				}},
-			}, debrid.Options{
-				DB:              store.OpenTest(t),
-				ProviderOptions: debrid.ProviderOptions{BaseURL: srv.URL, HTTPClient: srv.Client()},
-			})
-			defer svc.Close()
-			svc.RegisterPluginProvider(torrentclient.ProviderID, "local", &torrentclient.Provider{
-				Settings: torrentclient.Settings{Category: "video", Download: true, MaxPerDay: 1},
-				Slots:    []*torrentclient.Slot{{Client: q, Conf: torrentclient.ClientConf{SavePath: "/downloads"}}},
-			})
+			db := store.OpenTest(t)
 			inner := &releaseFilesIndexer{}
-			kr := NewKindResolver(KindResolverDeps{Debrid: svc, Indexer: debrid.NewIndexer(inner, svc), Engine: stubEngine{}})
+			open := func(category string) *KindResolver {
+				svc := debrid.NewService(config.Debrid{
+					CachedOnly: tc.name == "cached only",
+					Providers: []config.DebridProvider{{
+						ID: "test", Kind: "libnup", Enabled: true, APIKey: "test",
+						Libnup: config.LibnupOptions{Torrent: true},
+					}},
+				}, debrid.Options{
+					DB:              db,
+					ProviderOptions: debrid.ProviderOptions{BaseURL: srv.URL, HTTPClient: srv.Client()},
+				})
+				t.Cleanup(svc.Close)
+				svc.RegisterPluginProvider(torrentclient.ProviderID, "local", &torrentclient.Provider{
+					Settings: torrentclient.Settings{Category: category, Download: true, MaxPerDay: 1},
+					Slots:    []*torrentclient.Slot{{Client: q, Conf: torrentclient.ClientConf{SavePath: "/downloads"}}},
+				})
+				return NewKindResolver(KindResolverDeps{Debrid: svc, Indexer: debrid.NewIndexer(inner, svc), Engine: stubEngine{}})
+			}
+			kr := open("video")
 			ctx := withReleaseQueueMode(core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback))
 			rel := core.Release{ID: "kind:test", InfoHash: meta.InfoHash, Name: "test", Protocol: core.ProtocolTorrent, Size: 12, Category: 2000}
 			switch tc.name {
@@ -186,6 +190,8 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 				t.Fatalf("uncertain submission reclassified: %v", err)
 			}
 			if tc.name == "ambiguous native" {
+				// Recreate the service with only the persistent database. A
+				// different destination cannot attest to the original submission.
 				retry := rel
 				retry.QueueTitleKey = 123
 				other := retry
@@ -197,7 +203,17 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 				if _, e := kr.openPreparedRelease(ctx, retry); !errors.Is(e, core.ErrSubmissionUncertain) || errors.Is(e, core.ErrDownloadQueued) || storageChecks.Load() != 1 {
 					t.Fatal("resubmitted after ambiguous response", e, storageChecks.Load())
 				}
+				kr = open("video")
+				if _, e := kr.openPreparedRelease(ctx, other); !errors.Is(e, core.ErrSubmissionUncertain) || storageChecks.Load() != 1 {
+					t.Fatal("restart lost the fallback for this title", e, storageChecks.Load())
+				}
+				if _, e := kr.openPreparedRelease(ctx, retry); !errors.Is(e, core.ErrSubmissionUncertain) || storageChecks.Load() != 1 {
+					t.Fatal("restart lost the fallback hash", e, storageChecks.Load())
+				}
 				confirmed.Store(true)
+				if _, e := open("different").openPreparedRelease(ctx, other); !errors.Is(e, core.ErrSubmissionUncertain) {
+					t.Fatal("another destination confirmed this download", e)
+				}
 				if _, e := kr.openPreparedRelease(ctx, other); !errors.Is(e, core.ErrDownloadQueued) || errors.Is(e, core.ErrSubmissionUncertain) {
 					t.Fatal("confirmation not reflected on another release", e)
 				}

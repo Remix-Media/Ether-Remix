@@ -135,6 +135,11 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 		if pseenv.StreamFirst() && stageSource == "addons" {
 			sort.SliceStable(candidates, func(i, j int) bool { return streamPriority(candidates[i].rel) < streamPriority(candidates[j].rel) })
 		}
+		if source == "usenet" && pseenv.StreamFirst() && !cfg.AllowQueue {
+			// Validation may still follow an existing NZB, even when another
+			// account permits submissions but this playback policy does not.
+			stage = core.WithoutDownloadQueue(stage)
+		}
 		// The ordinary bounded validator retains download guards, health caches,
 		// network policy and compatibility checks. No cross-source preparation.
 		index, payload, err := s.validateCandidates(stage, candidates, &trace, 1)
@@ -164,6 +169,12 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 					stage = debrid.WithOriginalUsenetCheck(stage, s.checkReleaseChoice)
 				}
 				if data, e := queue.QueueUsenet(stage, rel); e == nil {
+					// The Libnup payload supersedes the failed native attempt.
+					// No health result for the descriptor applies to this file.
+					ct := &trace.Candidates[candidates[0].trace]
+					ct.Attempted, ct.Rejected, ct.Healthy = true, false, true
+					ct.err, ct.Reason = nil, ""
+					ct.HealthChecked, ct.reusedVerified, ct.stagedHealth, ct.HealthDuration = false, false, nil, 0
 					index, payload, err = 0, data, nil
 				} else if ctx.Err() != nil {
 					return nil, ctx.Err()

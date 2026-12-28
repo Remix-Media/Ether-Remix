@@ -19,6 +19,113 @@ import (
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
+func TestBookSkipsOnlyUnclaimedPausedAccount(t *testing.T) {
+	first, next := libnupConfig(), libnupConfig()
+	next.ID, next.APIKey, next.Priority = "ln-2", "second", first.Priority+1
+	var adds, reads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+next.APIKey {
+			t.Error("contacted paused account")
+		}
+		switch r.URL.Path {
+		case "/user":
+			reads.Add(1)
+			fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+		case "/add":
+			adds.Add(1)
+			fmt.Fprint(w, `{"job":{"id":"accepted","status":"queued"}}`)
+		default:
+			t.Error("unexpected request", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	s := NewService(config.Debrid{Providers: []config.DebridProvider{first, next}}, Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: srv.URL}})
+	paused := s.entryByID(first.ID)
+	s.observe(paused, ErrAuth)
+	calls := 0
+	prepare := func(*sql.Tx, BookJob) error { calls++; return nil }
+	for range 2 {
+		b, err := s.SubmitBook(t.Context(), "nzb", 10, []byte("new"), prepare)
+		if err != nil || b.ID != "accepted" || b.Account != libnupAccount(s.entryByID(next.ID).p.(*libnup)) {
+			t.Fatal("healthy account not selected", err)
+		}
+	}
+	source := libnupSourceKey("nzb", "", []byte("existing"), "")
+	if _, err := s.db.Exec("INSERT INTO libnup_submissions(account,source_key) VALUES(?,?)", libnupAccount(paused.p.(*libnup)), source); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SubmitBook(t.Context(), "nzb", 10, []byte("existing"), prepare); !errors.Is(err, core.ErrSubmissionUncertain) {
+		t.Fatal("uncertain submission was not fenced", err)
+	}
+	if calls != 2 || reads.Load() != 1 || adds.Load() != 1 {
+		t.Fatalf("claims=%d reads=%d adds=%d", calls, reads.Load(), adds.Load())
+	}
+}
+
+func TestBookRefusedCleanupBindsOnlyOriginalAttempt(t *testing.T) {
+	var adds atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/user":
+			fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+		case "/add":
+			adds.Add(1)
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			t.Error("unexpected request", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	db := store.OpenTest(t)
+	makeService := func() *Service {
+		return NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: srv.URL}})
+	}
+	trigger := `CREATE TRIGGER reject_cleanup BEFORE DELETE ON libnup_submissions BEGIN SELECT RAISE(FAIL,'unavailable'); END`
+	drop := "DROP TRIGGER reject_cleanup"
+	if store.DialectOf(db) == store.Postgres {
+		trigger = `CREATE FUNCTION reject_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'unavailable'; END; $$;
+			CREATE TRIGGER reject_cleanup BEFORE DELETE ON libnup_submissions FOR EACH ROW EXECUTE FUNCTION reject_cleanup()`
+		drop += " ON libnup_submissions; DROP FUNCTION reject_cleanup()"
+	}
+	if _, err := db.Exec(trigger); err != nil {
+		t.Fatal(err)
+	}
+	var pending BookJob
+	submit := func() (BookJob, error) {
+		return makeService().SubmitBook(t.Context(), "nzb", 10, []byte("book"), func(_ *sql.Tx, b BookJob) error { pending = b; return nil })
+	}
+	b, err := submit()
+	if !errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrNotSubmitted) || !b.Refused || b.Token == "" || b.Token != pending.Token || b.Account == "" || b.SourceKey == "" {
+		t.Fatal("refusal not recoverable", err)
+	}
+	if _, err := submit(); !errors.Is(err, core.ErrSubmissionUncertain) || adds.Load() != 1 {
+		t.Fatal("resubmitted before cleanup", err)
+	}
+	if _, err := db.Exec(drop); err != nil {
+		t.Fatal(err)
+	}
+	s := makeService()
+	if err := s.ReleaseRefusedBook(t.Context(), b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO libnup_submissions(account,source_key,book_token) VALUES(?,?,'new')`, b.Account, b.SourceKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReleaseRefusedBook(t.Context(), b); err != nil {
+		t.Fatal(err)
+	}
+	var token string
+	if err := db.QueryRow("SELECT book_token FROM libnup_submissions").Scan(&token); err != nil || token != "new" {
+		t.Fatal("stale cleanup removed a later submission", err)
+	}
+	if _, err := db.Exec("UPDATE libnup_submissions SET remote_id='confirmed', book_token=?", b.Token); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReleaseRefusedBook(t.Context(), b); !errors.Is(err, core.ErrSubmissionUncertain) {
+		t.Fatal("accepted operation treated as refused", err)
+	}
+}
+
 func TestBookSubmissionStorageFallback(t *testing.T) {
 	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on", "PSE_INDEXER_STAGED": "on"})()
 	for _, tc := range []struct {

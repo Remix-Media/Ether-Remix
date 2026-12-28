@@ -14,16 +14,27 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/requests"
 )
 
-// Only used if the provider returned an ID and SQLite could not record it.
-// Both the disk name and the sealed value are bound to account and source.
+// A confirmed response can outlive a database outage. Bind new receipts to
+// the exact attempt while preserving the original files for older requests.
 func (a *App) bookAckPath(b debrid.BookJob) string {
-	name := fmt.Sprintf("%x", sha256.Sum256([]byte(b.Account+"\x00"+b.SourceKey)))
+	key := b.Account + "\x00" + b.SourceKey
+	if b.Token != "" {
+		key += "\x00" + b.Token
+	}
+	name := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 	return filepath.Join(a.opts.DataDir, "seerr-transfers", name)
 }
 
 func (a *App) saveBookAck(b debrid.BookJob) error {
 	path := a.bookAckPath(b)
-	sealed, err := a.cfg.Seal("seerr.transfer/"+filepath.Base(path), []byte(b.ID))
+	data := []byte(b.ID)
+	if b.Token != "" {
+		var err error
+		if data, err = json.Marshal(b); err != nil {
+			return err
+		}
+	}
+	sealed, err := a.cfg.Seal("seerr.transfer/"+filepath.Base(path), data)
 	if err != nil {
 		return err
 	}
@@ -34,6 +45,9 @@ func (a *App) saveBookAck(b debrid.BookJob) error {
 }
 
 func (a *App) restoreBookAck(ctx context.Context, b debrid.BookJob) (debrid.BookJob, error) {
+	if b.Refused {
+		return b, nil
+	}
 	path := a.bookAckPath(b)
 	sealed, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -46,7 +60,18 @@ func (a *App) restoreBookAck(ctx context.Context, b debrid.BookJob) (debrid.Book
 	if err != nil {
 		return b, err
 	}
-	b.ID = string(id)
+	if b.Token != "" {
+		var saved debrid.BookJob
+		if err := json.Unmarshal(id, &saved); err != nil {
+			return b, err
+		}
+		b.ID, b.Refused = saved.ID, saved.Refused
+		if b.Refused {
+			return b, nil
+		}
+	} else {
+		b.ID = string(id)
+	}
 	if err = a.debrid.RecordBookID(ctx, b); err != nil {
 		return b, err
 	}
@@ -74,6 +99,12 @@ func (a *App) recoverBookTransfer(ctx context.Context, c requests.Config, s *req
 			return
 		}
 		job, err := a.restoreBookAck(ctx, r.Job)
+		if err == nil && job.Refused {
+			if a.debrid.ReleaseRefusedBook(ctx, job) == nil && s.MoveAudio(ctx, c, b, "review", "", "") == nil {
+				_ = os.Remove(a.bookAckPath(job))
+			}
+			return
+		}
 		if err != nil || job.ID == "" {
 			return
 		}

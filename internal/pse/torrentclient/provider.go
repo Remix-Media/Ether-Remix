@@ -2,6 +2,7 @@ package torrentclient
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -140,6 +141,24 @@ func (p *Provider) find(ctx context.Context, hash string) (*Slot, *Torrent, erro
 	return nil, nil, firstErr
 }
 
+func (q *QBittorrent) fallbackTarget(category string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(q.base.String()+"\x00"+q.key+"\x00"+category+"\x00VPN1")))
+}
+
+// FindStorageFallback checks only the account and category that received
+// the guarded add. A match on another client cannot confirm this attempt.
+func (p *Provider) FindStorageFallback(ctx context.Context, hash, target string) (bool, error) {
+	for _, slot := range p.Slots {
+		q, ok := slot.Client.(*QBittorrent)
+		if !ok || !q.hydranos || q.fallbackTarget(p.Settings.Category) != target {
+			continue
+		}
+		t, err := q.Get(ctx, hash)
+		return t != nil && strings.EqualFold(t.Hash, hash) && t.Category == p.Settings.Category, err
+	}
+	return false, nil
+}
+
 func (p *Provider) Find(ctx context.Context, hash string) (string, error) {
 	_, t, err := p.find(ctx, normHash(hash))
 	if t != nil {
@@ -253,7 +272,7 @@ func (p *Provider) acquire(ctx context.Context, req debrid.AcquireRequest, music
 
 // add envoie le torrent au premier client qui a la place et l'accepte.
 func (p *Provider) add(ctx context.Context, hash, magnet string, music bool) error {
-	guarded := pseenv.StreamFirst()
+	guarded := pseenv.StreamFirst() || debrid.StorageFallback(ctx)
 	if guarded && music {
 		return core.ErrDownloadRefused
 	}
@@ -267,7 +286,7 @@ func (p *Provider) add(ctx context.Context, hash, magnet string, music bool) err
 			full++
 			continue
 		}
-		engine := ""
+		engine, target := "", ""
 		if guarded {
 			engine = "VPN1"
 			q, ok := s.Client.(*QBittorrent)
@@ -275,10 +294,21 @@ func (p *Provider) add(ctx context.Context, hash, magnet string, music bool) err
 				lastErr = core.ErrDownloadRefused
 				continue
 			}
+			target = q.fallbackTarget(p.Settings.Category)
 		}
 		ratio, seed := p.Settings.Limits(s.Conf, magnet)
-		err := s.Client.Add(ctx, AddOptions{Engine: engine, Magnet: magnet, Category: p.Settings.Category, SavePath: s.Conf.SavePath,
-			Ratio: ratio, SeedTime: seed})
+		add := func() error {
+			return s.Client.Add(ctx, AddOptions{Engine: engine, Magnet: magnet, Category: p.Settings.Category, SavePath: s.Conf.SavePath,
+				Ratio: ratio, SeedTime: seed})
+		}
+		var err error
+		// acquire gates downloads. Only a Libnup storage fallback owns
+		// a cross-provider reservation in addition to the VPN check.
+		if debrid.StorageFallback(ctx) {
+			err = debrid.SubmitStorageFallback(ctx, hash, target, add)
+		} else {
+			err = add()
+		}
 		if errors.Is(err, core.ErrSubmissionUncertain) {
 			// A second submission could create a duplicate on another client.
 			return err

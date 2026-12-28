@@ -114,14 +114,10 @@ async def create(
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "EPUB exceeds 25 MiB")
     try:
-        job = await asyncio.to_thread(
+        return await asyncio.to_thread(
             JOBS.create, bytes(data), engine, voice, remoteConsent, budget,
             requested_id=requested_id,
         )
-        if requested_id is not None:
-            # The acknowledgement must fit even when the full segment list is large.
-            return {key: job[key] for key in ("id", "engine", "voice")}
-        return job
     except JobIDConflict as exc:
         raise HTTPException(409, "Job ID already used") from exc
     except (ValueError, KeyError):

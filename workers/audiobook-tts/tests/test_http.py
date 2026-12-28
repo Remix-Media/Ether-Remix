@@ -71,6 +71,25 @@ class HTTPTests(unittest.TestCase):
                     self.server.JOBS.delete(key)
                     self.assertEqual(self.client.delete(path + key, headers=auth).status_code, 409)
 
+    def test_local_ack_does_not_reload_an_accepted_job(self):
+        ident = "f1" * 16
+        auth = {"Authorization": "Bearer " + os.environ["TTS_TOKEN"]}
+        with patch.object(self.server.app.state, "remix_local", True, create=True):
+            reservation = "/local/reservations/" + ident
+            self.assertEqual(self.client.put(reservation, headers=auth).status_code, 204)
+            with patch.object(self.server.JOBS, "get", side_effect=OSError("read failed")):
+                reply = self.client.post(
+                    "/jobs?voice=test",
+                    content=fixture(),
+                    headers={**auth, "X-Remix-Job-ID": ident},
+                )
+            jobs = [job for job in self.server.JOBS.list() if job["id"] == ident]
+            self.assertEqual(len(jobs), 1)
+            self.assertEqual(reply.status_code, 200)
+            self.assertEqual(reply.json(), {"id": ident, "engine": "piper", "voice": "test"})
+            self.assertEqual(self.client.delete(reservation, headers=auth).status_code, 409)
+            self.server.JOBS.delete(ident)
+
     def test_job_id_only_on_local_piper(self):
         ident = "0123456789abcdef" * 2
         auth = {"Authorization": "Bearer " + os.environ["TTS_TOKEN"]}

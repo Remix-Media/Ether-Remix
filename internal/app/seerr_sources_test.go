@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
@@ -45,6 +46,24 @@ func TestSeerrBookIdentity(t *testing.T) {
 		if !bookAuthor([]byte(v), b.Creator) || bookAuthor([]byte(v), "Jules") {
 			t.Fatal("author format")
 		}
+	}
+}
+
+func TestSeerrBookFilename(t *testing.T) {
+	p := bookImport{Ext: ".m4b"}
+	b := requests.Audio{ID: 73, Title: "../Aux : Le rêve\n?*<>|\\/" + strings.Repeat("本", 100)}
+	if got := p.filename(b); got != "SeerrNG-73.m4b" {
+		t.Fatal("legacy recovery path changed", got)
+	}
+	p.Named = true
+	got := p.filename(b)
+	if !strings.HasPrefix(got, "SeerrNG-73 - Aux Le rêve") || !strings.HasSuffix(got, p.Ext) || len(got) > 255 ||
+		!utf8.ValidString(got) || filepath.Base(got) != got || strings.ContainsAny(got, "<>:\"/\\|?*\n") {
+		t.Fatalf("unsafe filename %q", got)
+	}
+	b.ID++
+	if p.filename(b) == got {
+		t.Fatal("same title reused a destination")
 	}
 }
 
@@ -249,6 +268,27 @@ func TestSeerrImportInterruptedCopy(t *testing.T) {
 		if got, err := os.ReadFile(stage); err != nil || string(got) != data {
 			t.Fatal("missing interrupted stage", err)
 		}
+		if i == 1 {
+			// Persist the identity, then stop after only the first unlink.
+			err := r.Import.discardPartial(dir, func(id bookPartialID) error {
+				r.Import.Cleanup = &id
+				raw, err := json.Marshal(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.MoveAudio(ctx, c, pending, "importing", string(raw), ""); err != nil {
+					t.Fatal(err)
+				}
+				return context.Canceled
+			})
+			if !errors.Is(err, context.Canceled) {
+				t.Fatal("expected interruption before unlink", err)
+			}
+			if err := os.Remove(stage); err != nil {
+				t.Fatal(err)
+			}
+			pending, _ = read("importing")
+		}
 		if i == 2 {
 			if err := os.Remove(stage); err != nil {
 				t.Fatal(err)
@@ -264,24 +304,88 @@ func TestSeerrImportInterruptedCopy(t *testing.T) {
 			break
 		}
 		a.receiveOneSeerrFile(ctx, c, s, pending)
+		read("acquiring")
 		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(unrelated) {
 			t.Fatal("partial files accumulated or unrelated file removed", err)
 		}
 	}
 }
 
+func TestBookInterruptedCleanupRejectsChanges(t *testing.T) {
+	for _, change := range []string{"missing proof", "replacement", "modified", "symlink"} {
+		t.Run(change, func(t *testing.T) {
+			dir := t.TempDir()
+			p := bookImport{Staged: ".partial-rmx-" + strings.Repeat("A", 26), Copying: true, Size: 8}
+			stage := filepath.Join(dir, p.Staged)
+			owner := stage + ".owner"
+			if err := os.WriteFile(stage, []byte("data"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Link(stage, owner); err != nil {
+				t.Fatal(err)
+			}
+			err := p.discardPartial(dir, func(id bookPartialID) error {
+				p.Cleanup = &id
+				return context.Canceled
+			})
+			if !errors.Is(err, context.Canceled) || p.Cleanup == nil || p.Cleanup.Size != 4 {
+				t.Fatal("expected actual partial file identity before removal", err)
+			}
+			if err := os.Remove(stage); err != nil {
+				t.Fatal(err)
+			}
+			switch change {
+			case "missing proof":
+				p.Cleanup = nil
+			case "replacement", "symlink":
+				// Keep the inode in use and reproduce the exact size and mtime.
+				if err := os.Rename(owner, stage+".original"); err != nil {
+					t.Fatal(err)
+				}
+				if change == "symlink" {
+					if err := os.Symlink(stage+".original", owner); err != nil {
+						t.Skip(err)
+					}
+					break
+				}
+				if err := os.WriteFile(owner, []byte("data"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				mt := time.Unix(0, p.Cleanup.Modified)
+				if err := os.Chtimes(owner, mt, mt); err != nil {
+					t.Fatal(err)
+				}
+			case "modified":
+				mt := time.Unix(0, p.Cleanup.Modified).Add(time.Minute)
+				if err := os.Chtimes(owner, mt, mt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := p.discardPartial(dir, nil); !errors.Is(err, core.ErrWrongContent) {
+				t.Fatal("ambiguous owner accepted", err)
+			}
+			if got, err := os.ReadFile(owner); err != nil || string(got) != "data" {
+				t.Fatal("ambiguous owner damaged or removed", err)
+			}
+		})
+	}
+}
+
 func TestBookStageRejectsSymlinkAndResumesPublication(t *testing.T) {
 	dir := t.TempDir()
 	p := bookImport{Staged: ".partial-rmx-" + strings.Repeat("A", 26), Copying: true, Size: 4}
-	if err := p.discardPartial(dir); err != nil {
+	if err := p.discardPartial(dir, nil); err != nil {
 		t.Fatal("crash before stage creation", err)
 	}
 	stage := filepath.Join(dir, p.Staged)
 	if err := os.WriteFile(stage, []byte("data"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := p.discardPartial(dir, nil); !errors.Is(err, core.ErrWrongContent) {
+		t.Fatal("a stage name alone does not establish ownership", err)
+	}
 	if err := os.Symlink(stage, stage+".owner"); err == nil {
-		if err = p.discardPartial(dir); !errors.Is(err, core.ErrWrongContent) {
+		if err = p.discardPartial(dir, nil); !errors.Is(err, core.ErrWrongContent) {
 			t.Fatal("symlink accepted as proof of ownership", err)
 		}
 		if err = os.Remove(stage + ".owner"); err != nil {
@@ -394,9 +498,7 @@ func TestSeerrConversionRestoresFailedAcknowledgement(t *testing.T) {
 	if err := s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.db.Exec(`CREATE TRIGGER reject_conversion BEFORE UPDATE ON pse_request_audio WHEN NEW.state='conversion' BEGIN SELECT RAISE(FAIL,'unavailable'); END`); err != nil {
-		t.Fatal(err)
-	}
+	allowConversion := rejectSeerrWrite(t, a.db, "reject_conversion", "UPDATE", "pse_request_audio", "NEW.state='conversion'")
 	job := strings.Repeat("a", 32)
 	a.saveSeerrConversion(ctx, s, c, b, job, "voice")
 	dir := filepath.Join(a.opts.DataDir, "seerr-conversions")
@@ -409,9 +511,7 @@ func TestSeerrConversionRestoresFailedAcknowledgement(t *testing.T) {
 		t.Fatal("unsealed receipt", err)
 	}
 	a.restoreSeerrConversions(ctx, c, s)
-	if _, err := a.db.Exec("DROP TRIGGER reject_conversion"); err != nil {
-		t.Fatal(err)
-	}
+	allowConversion()
 	other := c
 	other.Base += "/other"
 	a.restoreSeerrConversions(ctx, other, s)

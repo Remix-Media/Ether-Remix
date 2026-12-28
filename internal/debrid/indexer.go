@@ -580,6 +580,21 @@ func streamQueueAllowed(ctx context.Context, r core.Release) bool {
 	return !core.NoDownloadQueue(ctx) && streamPlaybackAllowed(ctx, r)
 }
 
+func (x *Indexer) canResumeNZB(ctx context.Context, r core.Release) bool {
+	source := core.QuickSource(ctx)
+	return r.Protocol == core.ProtocolUsenet && (source == "" || source == "usenet") &&
+		pseenv.StreamFirst() && streamPlaybackAllowed(ctx, r) && x.svc.CanPlayNZB()
+}
+
+// An expired descriptor can be replaced by an existing job. Cancellation,
+// playback restrictions and content mismatches still apply to that job.
+func recoverableNZBError(err error) bool {
+	return !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
+		!errors.Is(err, core.ErrForegroundOnly) && !errors.Is(err, core.ErrUnauthorized) &&
+		!errors.Is(err, core.ErrPolicyUnconfirmed) && !errors.Is(err, core.ErrPlaybackContentPolicy) &&
+		!errors.Is(err, core.ErrContentRating) && !errors.Is(err, core.ErrWrongContent)
+}
+
 // QueueDownload sends an uncached torrent release to the owner's debrid
 // service to download (cached-only off); see Service.QueueDownload.
 func (x *Indexer) QueueDownload(ctx context.Context, r core.Release) ([]byte, error) {
@@ -869,14 +884,20 @@ func (x *Indexer) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) 
 		if r.Protocol == core.ProtocolUsenet && x.usenetReady != nil && !x.usenetReady() {
 			// A normal quick queue resolves claims after ranking all streams.
 			// When submission is disabled, look up only this playback target.
-			source := core.QuickSource(ctx)
-			if (source == "" || source == "usenet") && pseenv.StreamFirst() && streamPlaybackAllowed(ctx, r) &&
-				x.svc.CanPlayNZB() && (source == "" || core.NoDownloadQueue(ctx) || !x.svc.CanDownloadNZB()) {
+			if x.canResumeNZB(ctx, r) && (core.QuickSource(ctx) == "" || core.NoDownloadQueue(ctx) || !x.svc.CanDownloadNZB()) {
 				return x.queueUsenet(ctx, r, false)
 			}
 			return nil, fmt.Errorf("usenet release %q: %w", r.Name, core.ErrNotAvailable)
 		}
 		data, err := x.inner.FetchNZB(ctx, r)
+		if err != nil && ctx.Err() == nil && x.canResumeNZB(ctx, r) && recoverableNZBError(err) {
+			// Prefer native streaming. If only the descriptor is gone, follow
+			// the exact saved job without fetching again or submitting a job.
+			// A bare miss leaves the indexer's original diagnostic intact.
+			if raw, followErr := x.queueUsenet(ctx, r, false); followErr != core.ErrNotAvailable {
+				return raw, followErr
+			}
+		}
 		if err != nil || r.Target == nil {
 			return data, err
 		}
