@@ -429,8 +429,11 @@ func TestQuickUncertainTorrentStopsFallback(t *testing.T) {
 
 func TestQuickFollowQueuedNZBAfterReorder(t *testing.T) {
 	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
-	for _, state := range []string{"completed", "failed"} {
-		t.Run(state, func(t *testing.T) {
+	for _, tc := range []struct {
+		state         string
+		availableOnly bool
+	}{{"completed", false}, {"failed", false}, {"completed", true}, {"downloading", true}} {
+		t.Run(fmt.Sprintf("%s/availableOnly=%t", tc.state, tc.availableOnly), func(t *testing.T) {
 			var adds, reads atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
@@ -441,7 +444,7 @@ func TestQuickFollowQueuedNZBAfterReorder(t *testing.T) {
 					fmt.Fprintf(w, `{"job":{"id":"%d","status":"queued"}}`, n)
 				case "/jobs/1":
 					reads.Add(1)
-					fmt.Fprintf(w, `{"job":{"id":"1","status":"%s","files":[{"id":"f","path":"The.Signal.1999.720p.WEB-DL.H.264.mkv","size":1000000000}]}}`, state)
+					fmt.Fprintf(w, `{"job":{"id":"1","status":"%s","files":[{"id":"f","path":"The.Signal.1999.720p.WEB-DL.H.264.mkv","size":1000000000}]}}`, tc.state)
 				default:
 					t.Errorf("unexpected request %s", r.URL.Path)
 					w.WriteHeader(404)
@@ -478,6 +481,10 @@ func TestQuickFollowQueuedNZBAfterReorder(t *testing.T) {
 			if _, err := svc.Resolve(ctx, req); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 {
 				t.Fatal("initial queue", err, adds.Load())
 			}
+			if tc.availableOnly {
+				cfg.Debrid.Providers[0].Libnup.AvailableOnly = true
+				deb.UpdateConfig(cfg.Debrid)
+			}
 			if _, err := svc.Resolve(ctx, req); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 || reads.Load() != 0 {
 				t.Fatal("ineligible claim was opened or replaced", err, adds.Load(), reads.Load())
 			}
@@ -485,7 +492,13 @@ func TestQuickFollowQueuedNZBAfterReorder(t *testing.T) {
 			if reads.Load() != 1 || adds.Load() != 1 {
 				t.Fatalf("expected read-only follow-up: reads=%d adds=%d err=%v", reads.Load(), adds.Load(), err)
 			}
-			if state == "completed" {
+			if tc.state == "downloading" {
+				if !errors.Is(err, core.ErrDownloadQueued) {
+					t.Fatalf("queued job hidden: %v", err)
+				}
+				return
+			}
+			if tc.state == "completed" {
 				if err != nil || got == nil || got.Release.ID != original.ID {
 					t.Fatalf("wrong winning release: got=%v err=%v", got, err)
 				}

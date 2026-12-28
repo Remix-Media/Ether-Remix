@@ -6,6 +6,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
 func TestQuickSourceInventory(t *testing.T) {
@@ -50,5 +51,20 @@ func TestQuickLibnupWithoutLocalClients(t *testing.T) {
 	a.debrid.UpdateConfig(cfg)
 	if a.quickSourceReady("usenet") || a.quickSourceReady("torrent") {
 		t.Fatal("no local client and no Libnup downloads allowed")
+	}
+}
+
+func TestQuickLibnupAvailableOnlyCanResumeNZB(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	provider := config.DebridProvider{ID: "test", Kind: "libnup", Enabled: true, APIKey: "test", Libnup: config.LibnupOptions{Usenet: true, AvailableOnly: true}}
+	a := &App{debrid: debrid.NewService(config.Debrid{Providers: []config.DebridProvider{provider}}, debrid.Options{DB: store.OpenTest(t)})}
+	defer a.debrid.Close()
+	if !a.quickSourceReady("usenet") || a.debrid.CanDownloadNZB() {
+		t.Fatal("read-only Libnup must permit playback but never new downloads")
+	}
+	provider.Libnup.Usenet = false
+	a.debrid.UpdateConfig(config.Debrid{Providers: []config.DebridProvider{provider}})
+	if a.quickSourceReady("usenet") {
+		t.Fatal("disabled Usenet source")
 	}
 }

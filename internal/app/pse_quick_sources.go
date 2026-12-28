@@ -16,7 +16,7 @@ func (a *App) quickSourceReady(source string) bool {
 	case "torrent":
 		return a.pseTorrentProvider() != nil || pseenv.StreamFirst() && a.debrid.CanSubmitLibnup("torrent")
 	case "usenet":
-		return a.fetcher != nil && a.fetcher.HasUsableProvider() || pseenv.StreamFirst() && a.debrid.CanDownloadNZB()
+		return a.fetcher != nil && a.fetcher.HasUsableProvider() || pseenv.StreamFirst() && a.debrid.CanPlayNZB()
 	}
 	return true
 }

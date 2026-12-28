@@ -20,7 +20,7 @@ Torrent uploads are bounded to 2 MiB and NZBs to 32 MiB. Authentication, quotas,
 
 ## Jobs and playback
 
-On the same account, SeerrNG books and playback share a Libnup reservation by torrent hash or exact NZB content. Remix keeps the accepted ID even if the player disconnects, then tracks the final transfer ID.
+On the same account, SeerrNG books and playback share a Libnup reservation by torrent hash or exact NZB content. Remix keeps the accepted ID even if the player disconnects, then tracks the final transfer ID. In stream-first mode, switching the account to `AvailableOnly` blocks new submissions. Remix can still play a previously accepted NZB tracked on the same account, even after a restart and without an NNTP server.
 
 In stream-first mode a queued or unconfirmed video transfer reserves the title and episode in memory for up to six hours. This prevents a second submission when switching between Usenet and BitTorrent. If Remix received the transfer ID, retry playback of the same edition to check its status. If the reply was lost and the ID is missing, check the Libnup account directly. Retrying playback cannot confirm the transfer. A restart clears the in-memory title reservation. Check Libnup and Hydranos transfers before choosing a different edition.
 

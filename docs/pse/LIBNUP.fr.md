@@ -21,7 +21,7 @@ Les fichiers torrent sont bornés à 2 Mio, les NZB à 32 Mio. Les refus d'authe
 
 ## Téléchargement et lecture
 
-Sur un même compte, les livres SeerrNG et la lecture partagent une réservation Libnup par empreinte de torrent ou par contenu exact du NZB. Remix conserve l’identifiant accepté même si le lecteur se ferme, puis suit l’identifiant définitif du transfert.
+Sur un même compte, les livres SeerrNG et la lecture partagent une réservation Libnup par empreinte de torrent ou par contenu exact du NZB. Remix conserve l’identifiant accepté même si le lecteur se ferme, puis suit l’identifiant définitif du transfert. En mode streaming prioritaire, le passage du compte à `AvailableOnly` interdit tout nouvel ajout. Remix peut toujours lire un NZB déjà accepté et suivi sur le même compte, même après redémarrage et sans serveur NNTP.
 
 En mode streaming prioritaire, une vidéo en file ou dont l’envoi reste incertain réserve le titre et l’épisode en mémoire pendant six heures au maximum. Cela évite de lancer une autre édition en passant d’Usenet à BitTorrent ou inversement. Si Remix a reçu l’identifiant du transfert, relancez la lecture de la même édition pour vérifier son état. Sans identifiant après une réponse perdue, vérifiez directement le compte Libnup. Relancer la lecture ne suffit pas. Après un redémarrage, la réservation du titre en mémoire est perdue. Vérifiez les transferts Libnup et Hydranos avant de choisir une autre édition.
 

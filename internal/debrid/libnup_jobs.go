@@ -78,6 +78,12 @@ func (s *Service) CanDownloadNZB() bool {
 	return s.CanSubmitLibnup("nzb")
 }
 
+// CanPlayNZB also admits accounts that can only follow persisted jobs.
+// The release and account are matched at playback, before any provider I/O.
+func (s *Service) CanPlayNZB() bool {
+	return s != nil && (s.CanDownloadNZB() || s.db != nil && s.hasLibnup("nzb"))
+}
+
 // CanSubmitLibnup checks both the global cache policy and per-account opt-in.
 func (s *Service) CanSubmitLibnup(protocol string) bool {
 	if s == nil || s.Config().CachedOnly {
@@ -144,15 +150,18 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 			FROM libnup_jobs j LEFT JOIN libnup_submissions s ON j.account=s.account AND j.source_key=s.source_key
 			WHERE j.account=? AND j.release_key=?`, libnupAccount(p), key).Scan(&remote, &meta)
 		if err == nil {
+			var saved core.Release
+			if err = json.Unmarshal([]byte(meta), &saved); err != nil {
+				return nil, err
+			}
+			if protocol == "nzb" && (saved.Protocol != r.Protocol || saved.IndexerID != r.IndexerID) {
+				continue
+			}
 			if err := e.blocked(s.now()); err != nil {
 				return nil, errors.Join(core.ErrSubmissionUncertain, err)
 			}
 			if remote == "" {
 				return nil, fmt.Errorf("libnup: %w; inspect account before retrying", core.ErrSubmissionUncertain)
-			}
-			var saved core.Release
-			if err = json.Unmarshal([]byte(meta), &saved); err != nil {
-				return nil, err
 			}
 			j, jerr := s.followLibnup(ctx, p, remote)
 			if jerr != nil {
@@ -166,6 +175,11 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 	}
 	if followOnly {
 		return nil, core.ErrSubmissionUncertain
+	}
+	// A read-only probe has no descriptor fetcher. A miss does not imply
+	// an uncertain submission unless we were following an in-memory claim.
+	if protocol == "nzb" && fetch == nil {
+		return nil, core.ErrNotAvailable
 	}
 	var errs []error
 	for _, e := range entries {

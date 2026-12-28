@@ -158,6 +158,101 @@ func TestStreamFirstNoImplicitLibnup(t *testing.T) {
 	}
 }
 
+func TestStreamFirstNZBResumesAfterAvailableOnly(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	var adds, reads atomic.Int32
+	var ready atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /jobs":
+			fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+		case "POST /add":
+			adds.Add(1)
+			fmt.Fprint(w, `{"job":{"id":"tracked","status":"queued"}}`)
+		case "GET /jobs/tracked":
+			reads.Add(1)
+			if ready.Load() {
+				fmt.Fprint(w, `{"job":{"id":"tracked","status":"completed","files":[{"id":"f","path":"Movie.mkv","size":1000000000}]}}`)
+				return
+			}
+			fmt.Fprint(w, `{"job":{"id":"tracked","status":"downloading"}}`)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	opts := Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()}}
+	cfg := config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}
+	svc := NewService(cfg, opts)
+	defer svc.Close()
+	inner := &inventoryInner{}
+	ix := NewIndexer(inner, svc)
+	ix.SetUsenetReady(func() bool { return false })
+	play := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+	ctx := core.WithQuickSource(play, "usenet", nil)
+	rel := core.Release{ID: "nzb", IndexerID: "news", Name: "Movie", Protocol: core.ProtocolUsenet, NZBURL: "https://example.invalid", QueueTitleKey: 9, Size: 12}
+	if _, err := ix.QueueUsenet(ctx, rel); !errors.Is(err, core.ErrDownloadQueued) {
+		t.Fatal(err)
+	}
+	cfg.Providers[0].Libnup.AvailableOnly = true
+	svc.UpdateConfig(cfg)
+	if err := ix.MissingSources(); err != nil {
+		t.Errorf("read-only Usenet source lost: %v", err)
+	}
+	if _, err := ix.QueueUsenet(ctx, rel); !errors.Is(err, core.ErrDownloadQueued) || reads.Load() != 1 {
+		t.Errorf("live claim: %v, reads=%d", err, reads.Load())
+	}
+
+	// No in-memory claims survive a restart. Only the exact saved job may be read.
+	restarted := NewService(cfg, opts)
+	defer restarted.Close()
+	ix = NewIndexer(inner, restarted)
+	ix.SetUsenetReady(func() bool { return false })
+	other := rel
+	other.ID = "not-tracked"
+	if _, err := ix.QueueUsenet(ctx, other); !errors.Is(err, core.ErrNotAvailable) {
+		t.Fatalf("new release under available-only: %v", err)
+	}
+	if _, err := ix.QueueUsenet(ctx, rel); !errors.Is(err, core.ErrDownloadQueued) || reads.Load() != 2 {
+		t.Errorf("durable claim: %v, reads=%d", err, reads.Load())
+	}
+	ready.Store(true)
+	raw, err := ix.FetchNZB(core.WithoutDownloadQueue(ctx), rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := DecodePayload(raw); err != nil || p.TorrentID != "tracked" || p.SourceProtocol != "nzb" {
+		t.Fatalf("read-only resume: %+v %v", p, err)
+	}
+	if _, _, held := restarted.queuedFor(rel); held {
+		t.Fatal("completed title still reserved")
+	}
+	if _, err := ix.FetchNZB(core.WithQuickSource(play, "addons", nil), rel); err == nil {
+		t.Fatal("resumed NZB outside the Usenet stage")
+	}
+	if _, err := ix.FetchNZB(core.WithUnattendedSearch(ctx), rel); err == nil {
+		t.Fatal("resumed NZB in unattended work")
+	}
+	other = rel
+	other.IndexerID = "another"
+	if _, err := ix.FetchNZB(ctx, other); err == nil {
+		t.Fatal("resumed another indexer's release")
+	}
+	restarted.observe(restarted.active()[0], ErrAuth)
+	if _, err := ix.FetchNZB(ctx, rel); !errors.Is(err, ErrAuth) {
+		t.Fatalf("paused account: %v", err)
+	}
+	cfg.Providers[0].APIKey = "changed"
+	restarted.UpdateConfig(cfg)
+	if _, err := ix.FetchNZB(ctx, rel); err == nil {
+		t.Fatal("resumed another account's job")
+	}
+	if adds.Load() != 1 || reads.Load() != 3 || inner.fetched.Load() != 1 {
+		t.Fatalf("adds=%d, reads=%d, grabs=%d", adds.Load(), reads.Load(), inner.fetched.Load())
+	}
+}
+
 func TestStreamFirstAddonRescueSkipsDebrid(t *testing.T) {
 	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
 	h, hinter := newFinishHarness(t)
