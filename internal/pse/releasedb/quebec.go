@@ -9,7 +9,15 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/trashrules"
+	"github.com/braedonsaunders/ether/internal/store"
 )
+
+// pse_quebec_hidden retient les films masqués : leur compte dépend aussi de la
+// langue d'origine et de la sortie en France, qui changent sans nouvelle release.
+func init() {
+	store.Register("pse_quebec_hidden", 1, "CREATE TABLE pse_quebec_hidden(title_key INTEGER PRIMARY KEY);")
+	store.RegisterDialect("pse_quebec_hidden", 1, store.Postgres, "CREATE TABLE pse_quebec_hidden(title_key BIGINT PRIMARY KEY);")
+}
 
 // quebecProof : à partir de ce nombre de versions nommées VFQ, les versions qui
 // ne précisent pas leur français ne suffisent plus à garder le film.
@@ -28,9 +36,18 @@ func wantsQuebec(languages []string) bool {
 //
 // Une série n'est jamais jugée : ses MULTi ont le plus souvent la VF d'une
 // diffusion française. Un film tourné en français non plus.
-func (s *Store) quebecOnly(ctx context.Context, key core.RatingKey, rs []Release) (bool, error) {
+//
+// Le doublage se juge sur toutes les versions connues, même celles que la
+// définition, le codec ou le cache demandés écartent du compte.
+func (s *Store) quebecOnly(ctx context.Context, key core.RatingKey, f Filter, rs []Release) (bool, error) {
 	if key.Kind() != core.KindMovie {
 		return false, nil
+	}
+	if f.MinHeight > 0 || f.MaxHeight > 0 || len(f.VideoCodecs) > 0 || f.CachedOnly {
+		var err error
+		if rs, err = s.Releases(ctx, key, Filter{}); err != nil {
+			return false, err
+		}
 	}
 	now := s.now()
 	quebec, unstated := map[string]bool{}, map[string]bool{}
@@ -65,4 +82,25 @@ func (s *Store) quebecOnly(ctx context.Context, key core.RatingKey, rs []Release
 	var released bool
 	err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM catalog_home_release_dates WHERE key=? AND country='FR' AND released_ts<=?)`, int64(key), now.Unix()).Scan(&released)
 	return !released && err == nil, err
+}
+
+// quebecCleared liste les films masqués que leur langue d'origine ou une sortie
+// en France, apprise ou atteinte depuis, dispense désormais.
+func (s *Store) quebecCleared(ctx context.Context) ([]core.RatingKey, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT h.title_key FROM pse_quebec_hidden h
+ WHERE EXISTS(SELECT 1 FROM catalog_titles t WHERE t.key=h.title_key AND LOWER(t.language)='fr')
+ OR EXISTS(SELECT 1 FROM catalog_home_release_dates d WHERE d.key=h.title_key AND d.country='FR' AND d.released_ts<=?)`, s.now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var keys []core.RatingKey
+	for rows.Next() {
+		var k int64
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		keys = append(keys, core.RatingKey(k))
+	}
+	return keys, rows.Err()
 }

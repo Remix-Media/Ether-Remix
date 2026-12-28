@@ -9,7 +9,8 @@ import (
 	"github.com/braedonsaunders/ether/internal/releaseparse"
 )
 
-func TestHideQuebecOnlyMovies(t *testing.T) {
+func newQuebecEnv(t *testing.T) *freshEnv {
+	t.Helper()
 	e := newFreshEnv(t)
 	for _, q := range []string{
 		`CREATE TABLE IF NOT EXISTS catalog_titles(key INTEGER PRIMARY KEY, language TEXT NOT NULL DEFAULT '')`,
@@ -19,6 +20,22 @@ func TestHideQuebecOnlyMovies(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return e
+}
+
+func (e *freshEnv) saveNames(t *testing.T, key core.RatingKey, names ...string) {
+	t.Helper()
+	var rels []Release
+	for _, n := range names {
+		rels = append(rels, Release{ID: n + key.String(), TitleKey: key, Type: core.TypeMovie, SourceID: "a", Name: n, Height: releaseparse.Parse(n).Height, Languages: releaseLanguages(n, releaseparse.Parse(n).Languages), Protocol: "http"})
+	}
+	if err := e.s.st.Save(e.ctx, rels, e.now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHideQuebecOnlyMovies(t *testing.T) {
+	e := newQuebecEnv(t)
 	const vfq1, vfq2, vfq3 = "Film.2026.MULTi.VFQ.1080p.WEB-A", "Film.2026.FRENCH.VFQ.720p.WEB-B", "Film.2026.MULTi.CA.2160p.WEB-C"
 	const multi1, multi2, french = "Film.2026.MULTi.1080p.WEB-D", "Film.2026.MULTi.2160p.WEB-E", "Film.2026.FRENCH.1080p.WEB-F"
 	for i, c := range []struct {
@@ -82,6 +99,68 @@ func TestHideQuebecOnlyMovies(t *testing.T) {
 		}
 		if n := e.playable(t, key); n != on.releases {
 			t.Errorf("%s : %d par lot, %d seul", c.why, n, on.releases)
+		}
+	}
+}
+
+// Une VFF que la définition demandée écarte prouve quand même que la VF existe.
+func TestHideQuebecReadsEveryVersion(t *testing.T) {
+	e := newQuebecEnv(t)
+	key := core.MovieKey(200)
+	e.saveNames(t, key, "Film.2026.MULTi.VFQ.1080p.WEB-A", "Film.2026.FRENCH.VFQ.1080p.WEB-B", "Film.2026.MULTi.CA.1080p.WEB-C", "Film.2026.MULTi.1080p.WEB-D", "Film.2026.MULTi.VFF.720p.WEB-E")
+	p := NewPlayable(1, "lang=fr,multi;min=1080", false)
+	p.HideQuebec = true
+	if n, err := e.s.st.countPlayable(e.ctx, key, p); err != nil || n.releases != 4 {
+		t.Fatalf("VFF en 720p : %+v, %v ; attendu 4", n, err)
+	}
+}
+
+// Le film revient quand sa sortie en France est apprise, puis quand elle est
+// atteinte, ou quand sa langue d'origine est corrigée, sans nouvelle release.
+func TestHideQuebecFollowsTheCatalogue(t *testing.T) {
+	for _, c := range []struct {
+		why, change string
+		at          time.Duration
+		wait        time.Duration
+	}{
+		{why: "sortie apprise", at: -time.Hour},
+		{why: "sortie atteinte", at: time.Hour, wait: 2 * time.Hour},
+		{why: "langue corrigée", change: "fr"},
+	} {
+		e := newQuebecEnv(t)
+		key := core.MovieKey(300)
+		e.saveNames(t, key, "Film.2026.MULTi.VFQ.1080p.WEB-A", "Film.2026.FRENCH.VFQ.720p.WEB-B", "Film.2026.MULTi.CA.2160p.WEB-C", "Film.2026.MULTi.1080p.WEB-D")
+		p := NewPlayable(1, "lang=fr,multi", false)
+		p.HideQuebec = true
+		if _, err := e.s.st.SyncPlayable(e.ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if n := e.playable(t, key); n != 0 {
+			t.Fatalf("%s : %d versions avant, attendu 0", c.why, n)
+		}
+		var err error
+		if c.change != "" {
+			_, err = e.s.st.db.Exec(`INSERT INTO catalog_titles(key,language) VALUES(?,?)`, int64(key), c.change)
+		} else {
+			_, err = e.s.st.db.Exec(`INSERT INTO catalog_home_release_dates VALUES(?,'FR',4,?)`, int64(key), e.now.Add(c.at).Unix())
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.wait > 0 {
+			if res, err := e.s.st.Maintain(e.ctx, e.now, nil, p); err != nil || res.Recomputed != 0 {
+				t.Fatalf("%s : recompté trop tôt, %+v, %v", c.why, res, err)
+			}
+			e.now = e.now.Add(c.wait)
+		}
+		if res, err := e.s.st.Maintain(e.ctx, e.now, nil, p); err != nil || res.Recomputed != 1 {
+			t.Fatalf("%s : %+v, %v", c.why, res, err)
+		}
+		if n := e.playable(t, key); n != 4 {
+			t.Errorf("%s : %d versions après, attendu 4", c.why, n)
+		}
+		if res, err := e.s.st.Maintain(e.ctx, e.now, nil, p); err != nil || res.Recomputed != 0 {
+			t.Errorf("%s : recompté deux fois, %+v, %v", c.why, res, err)
 		}
 	}
 }

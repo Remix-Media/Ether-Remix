@@ -84,6 +84,8 @@ var (
 	// multiFrench : TRaSH lit une VFQ dans « MULTi.FRENCH ». Ce nom ne dit pas
 	// de quel français il s'agit : la mention est ôtée avant la recherche.
 	multiFrench = regexp.MustCompile(`(?i)(^|[^a-z0-9])(multi)[ .]fr(?:a|ench)([^a-z0-9]|$)`)
+	// repeatedVFQ : TRaSH lit deux doublages dans « VFQ.VFQ », qui n'en nomme qu'un.
+	repeatedVFQ = regexp.MustCompile(`(?i)(^|[^a-z0-9])(vfq)(?:[ .]vfq)+([^a-z0-9]|$)`)
 	// Écritures absentes de TRaSH : codes de langue et autres séparateurs.
 	quebecExtra = regexp.MustCompile(`(?i)(^|[^\pL\pN])(fr[-_]?ca|multi[^\pL\pN]+can?)($|[^\pL\pN])`)
 	franceExtra = regexp.MustCompile(`(?i)(^|[^\pL\pN])fr[-_]?fr($|[^\pL\pN])`)
@@ -102,4 +104,6 @@ func France(name string) bool {
 
 // words : des sites séparent les mots par « _ », que les expressions de TRaSH
 // prennent pour une lettre.
-func words(name string) string { return strings.ReplaceAll(name, "_", " ") }
+func words(name string) string {
+	return repeatedVFQ.ReplaceAllString(strings.ReplaceAll(name, "_", " "), "$1$2$3")
+}

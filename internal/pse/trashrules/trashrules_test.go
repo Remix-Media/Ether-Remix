@@ -11,6 +11,7 @@ func TestDubOrigin(t *testing.T) {
 		"Film.2026.FR-CA.1080p.WEB":                {quebec: true},
 		"Film_2026_MULTi_VFQ_1080p_WEB":            {quebec: true},
 		"Film.2026.MULTi.FRENCH.VFQ.1080p.WEB":     {quebec: true},
+		"Film.2026.MULTi.VFQ.VFQ.1080p.WEB":        {quebec: true},
 		"Film.2026.MULTi.VFF.1080p.WEB":            {france: true},
 		"Film.2026.TRUEFRENCH.1080p.WEB":           {france: true},
 		"Film.2026.MULTi.VF2.1080p.WEB":            {france: true},

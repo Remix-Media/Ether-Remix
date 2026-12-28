@@ -393,11 +393,14 @@ func (s *Store) countPlayableReleases(ctx context.Context, key core.RatingKey, p
 		}
 	}
 	if p.HideQuebec && len(names) > 0 {
-		quebec, err := s.quebecOnly(ctx, key, rs)
+		quebec, err := s.quebecOnly(ctx, key, p.Filter, rs)
 		if err != nil {
 			return playableCount{}, err
 		}
 		if quebec {
+			if _, err := s.db.ExecContext(ctx, `INSERT INTO pse_quebec_hidden(title_key) VALUES(?) ON CONFLICT(title_key) DO NOTHING`, int64(key)); err != nil {
+				return playableCount{}, err
+			}
 			clear(names)
 		}
 	}

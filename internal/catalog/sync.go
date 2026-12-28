@@ -258,6 +258,7 @@ func (c *Catalog) RunFeatureWorkers(ctx context.Context) {
 	var workers sync.WaitGroup
 	c.startFeatureWorkers(ctx, &workers)
 	workers.Go(func() { c.warmCollectionDetailsLoop(ctx) })
+	workers.Go(func() { c.pseHomeReleasesLoop(ctx) })
 	workers.Wait()
 }
 
