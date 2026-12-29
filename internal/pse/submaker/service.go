@@ -209,7 +209,16 @@ func frenchMetadata(name string, titles ...string) bool {
 	if !strings.Contains(stem, " french ") {
 		return false
 	}
-	title := Canonical(releaseparse.Parse(name).Title)
+	info := releaseparse.Parse(name)
+	// A scene suffix such as x264-FRENCH can name the group. Only drop
+	// the attached suffix after technical metadata, keeping any separate
+	// language tag, including an earlier occurrence of the same word.
+	if strings.EqualFold(info.Group, "french") && (info.VideoCodec != "" || info.Source != "" || info.Height > 0) {
+		if i := strings.LastIndex(name, "-"+info.Group); i > 0 && name[i-1] != ' ' {
+			stem = " " + Canonical(name[:i]) + " "
+		}
+	}
+	title := Canonical(info.Title)
 	// A bare "FRENCH" prefix is ambiguous without a known title.
 	if rest, ok := strings.CutPrefix(title, "french "); ok {
 		for _, candidate := range titles {

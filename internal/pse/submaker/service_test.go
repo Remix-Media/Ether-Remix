@@ -13,6 +13,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/releaseparse"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -188,6 +189,30 @@ func TestGroupAndTitleAreNotSubtitleMetadata(t *testing.T) {
 	}
 	if frenchMetadata("The.French.Dispatch.2021.1080p.WEB-DL.DDP5.1-GRP") || !frenchMetadata("The.French.Dispatch.2021.VOSTFR.1080p.WEB-DL-GRP") {
 		t.Fatal("French tag boundary")
+	}
+}
+
+func TestFrenchReleaseGroup(t *testing.T) {
+	const stem = "Example.Movie.2024.1080p.WEB-DL.x264"
+	for _, tail := range []string{"-FRENCH", "-French.mkv", "-FRENCH[tracker]"} {
+		if frenchMetadata(stem + tail) {
+			t.Errorf("mistook group %q for language metadata", tail)
+		}
+	}
+	for _, tail := range []string{".FRENCH", "[FRENCH]", " - FRENCH", "-VOSTFR", "-VF", "-FR.mkv", ".FRENCH-FRENCH", ".VOSTFR-FRENCH", "-GRP.FRENCH"} {
+		if !frenchMetadata(stem + tail) {
+			t.Errorf("lost language tag in %q", tail)
+		}
+	}
+	s, req, rel, _ := fixture(t, false)
+	s.Close() // Inspect the queued job without contacting the fixture.
+	rel.Name = stem + "-FRENCH"
+	rel.Info = releaseparse.Parse(rel.Name)
+	if !s.AllowFrenchFallback(t.Context(), req, rel) {
+		t.Error("release group alone blocked the French fallback")
+	}
+	if _, queued := s.Ensure(t.Context(), req, rel); !queued {
+		t.Error("release group alone blocked subtitles")
 	}
 }
 

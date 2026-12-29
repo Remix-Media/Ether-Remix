@@ -266,6 +266,8 @@ it("indique les trois réglages de la recherche par étapes dans les deux langue
   expect(en).toContain("Libnup transfers by title or episode");
   expect(fr).toContain("reprendre la traduction");
   expect(en).toContain("resume translation");
+  expect(fr).toContain("la page VOSTFR");
+  expect(en).toContain("VOSTFR page");
   expect(fr).toContain("première piste audio");
   expect(en).toContain("first audio track");
   expect(fr).toContain("Si Piper manque de place");

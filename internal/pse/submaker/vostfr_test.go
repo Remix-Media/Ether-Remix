@@ -100,6 +100,44 @@ func TestVostfrStates(t *testing.T) {
 	}
 }
 
+func TestVostfrStatesIndependentOfTranslationTarget(t *testing.T) {
+	s := vostfrService(t, true)
+	defer pseenv.Replace(map[string]string{"PSE_SUBMAKER_TARGET": "de"})()
+	ctx := t.Context()
+	keys := []core.RatingKey{core.MovieKey(1), core.MovieKey(2), core.MovieKey(3), core.MovieKey(4), core.MovieKey(5)}
+	s.VOSTFR.Keys = func(context.Context) []core.RatingKey { return keys }
+	s.VOSTFR.Languages = func(_ context.Context, k core.RatingKey) (int, []string, []string) {
+		switch k {
+		case keys[0]:
+			return 1, []string{"german"}, nil
+		case keys[1]:
+			return 1, nil, []string{"de"}
+		case keys[2]:
+			return 1, []string{"french"}, nil
+		case keys[3]:
+			return 1, []string{"de"}, []string{"fre"}
+		default:
+			return 1, nil, nil
+		}
+	}
+	for lang, key := range map[string]core.RatingKey{"de": keys[0], "fr": keys[4]} {
+		if _, err := s.DB.Exec(`INSERT INTO remix_submaker_jobs(id,title_key,release_name,state,language,translated,updated,created)
+			VALUES(?,?,?,'ready',?,?,1,1)`, lang, int64(key), "film", lang, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := s.VostfrStates(ctx)
+	want := []string{VostfrNone, VostfrNone, VostfrFrenchAudio, VostfrAnnounced, VostfrReady}
+	if len(got) != len(want) || Load().Target != "de" {
+		t.Fatal(got, Load().Target)
+	}
+	for i, state := range want {
+		if got[i].State != state {
+			t.Errorf("title %s: got %s, want %s", got[i].Key, got[i].State, state)
+		}
+	}
+}
+
 func TestVostfrAPI(t *testing.T) {
 	s := vostfrService(t, false)
 	h := s.Handler()

@@ -1,11 +1,9 @@
 package audiobooktts
 
 import (
-	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -165,15 +163,10 @@ func TestPreviousWorkerPreservesInstallation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Only read the old scripts as data. Recreate the fixture from workers/audiobook-tts
-	// with git archive --format=zip 57a1ea52b:workers/audiobook-tts jobs.py local_runner.py server.py.
-	legacy, err := zip.OpenReader("testdata/worker-57a1ea52b.zip")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer legacy.Close()
+	// These are data only. Preserve the bytes of each legacy script with
+	// git show 57a1ea52b:workers/audiobook-tts/<name> > testdata/worker-57a1ea52b/<name>.txt
 	for _, name := range []string{"jobs.py", "server.py", "local_runner.py"} {
-		data, err := fs.ReadFile(legacy, name)
+		data, err := os.ReadFile(filepath.Join("testdata", "worker-57a1ea52b", name+".txt"))
 		if err != nil {
 			t.Fatal(err)
 		}
