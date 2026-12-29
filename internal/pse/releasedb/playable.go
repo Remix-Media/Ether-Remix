@@ -167,7 +167,7 @@ func (p PlayableSettings) signature() string {
 	sig := strings.Join([]string{"v3", strings.Join(f.Languages, ","), strconv.Itoa(f.MinHeight), strconv.Itoa(f.MaxHeight), strings.Join(f.VideoCodecs, ","), strconv.FormatBool(f.CachedOnly)}, "|")
 	if p.HideQuebec {
 		// Ajouté seulement si l'option sert : les autres installations gardent leurs comptes.
-		sig += "|sans-vfq"
+		sig += "|sans-vfq-v2"
 	}
 	return sig
 }
@@ -317,7 +317,11 @@ type playableBuild struct {
 type playableCount struct {
 	key               core.RatingKey
 	releases, anyLang int
+	rule              quebecRule
 }
+
+const upsertPlayable = `INSERT INTO pse_playable(title_key,releases,any_lang,vfq_rule) VALUES(?,?,?,?)
+ON CONFLICT(title_key) DO UPDATE SET releases=excluded.releases, any_lang=excluded.any_lang, vfq_rule=excluded.vfq_rule`
 
 // RefreshPlayable recalcule le nombre de releases lisibles d'un titre.
 // Deux releases de même nom venant de sources différentes comptent une
@@ -333,8 +337,7 @@ func (s *Store) RefreshPlayable(ctx context.Context, key core.RatingKey, p Playa
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO pse_playable(title_key,releases,any_lang) VALUES(?,?,?)
-ON CONFLICT(title_key) DO UPDATE SET releases=excluded.releases, any_lang=excluded.any_lang`, int64(key), count.releases, count.anyLang)
+	_, err = s.db.ExecContext(ctx, upsertPlayable, int64(key), count.releases, count.anyLang, count.rule)
 	if err == nil {
 		if v, ok := playableBuilds.Load(s.db); ok {
 			build := v.(*playableBuild)
@@ -392,19 +395,24 @@ func (s *Store) countPlayableReleases(ctx context.Context, key core.RatingKey, p
 			names[strings.ToLower(r.Name)] = true
 		}
 	}
-	if p.HideQuebec && len(names) > 0 {
-		quebec, err := s.quebecOnly(ctx, key, p.Filter, rs)
+	count := playableCount{key: key, releases: len(names), anyLang: len(all)}
+	if p.HideQuebec && count.releases > 0 {
+		rule, err := s.quebecRule(ctx, key, p.Filter, rs)
 		if err != nil {
 			return playableCount{}, err
 		}
-		if quebec {
-			if _, err := s.db.ExecContext(ctx, `INSERT INTO pse_quebec_hidden(title_key) VALUES(?) ON CONFLICT(title_key) DO NOTHING`, int64(key)); err != nil {
+		if rule != noQuebecRule {
+			exempt, err := s.quebecExempt(ctx, key, rule)
+			if err != nil {
 				return playableCount{}, err
 			}
-			clear(names)
+			count.rule = rule
+			if !exempt {
+				count.releases = 0
+			}
 		}
 	}
-	return playableCount{key: key, releases: len(names), anyLang: len(all)}, ctx.Err()
+	return count, ctx.Err()
 }
 
 // ForgetPlayable efface la signature : le prochain SyncPlayable recalcule
@@ -514,16 +522,16 @@ func (s *Store) publishPlayable(ctx context.Context, counts []playableCount, sig
 	if _, err = tx.ExecContext(ctx, `DELETE FROM pse_playable`); err != nil {
 		return err
 	}
-	const batchSize = 250
+	const batchSize = 240
 	for start := 0; start < len(counts); start += batchSize {
 		batch := counts[start:min(start+batchSize, len(counts))]
 		values := make([]string, len(batch))
-		args := make([]any, 0, 3*len(batch))
+		args := make([]any, 0, 4*len(batch))
 		for i, c := range batch {
-			values[i] = "(?,?,?)"
-			args = append(args, int64(c.key), c.releases, c.anyLang)
+			values[i] = "(?,?,?,?)"
+			args = append(args, int64(c.key), c.releases, c.anyLang, c.rule)
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO pse_playable(title_key,releases,any_lang) VALUES `+strings.Join(values, ","), args...); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO pse_playable(title_key,releases,any_lang,vfq_rule) VALUES `+strings.Join(values, ","), args...); err != nil {
 			return err
 		}
 	}

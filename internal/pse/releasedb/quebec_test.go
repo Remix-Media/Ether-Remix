@@ -13,8 +13,8 @@ func newQuebecEnv(t *testing.T) *freshEnv {
 	t.Helper()
 	e := newFreshEnv(t)
 	for _, q := range []string{
-		`CREATE TABLE IF NOT EXISTS catalog_titles(key INTEGER PRIMARY KEY, language TEXT NOT NULL DEFAULT '')`,
-		`CREATE TABLE IF NOT EXISTS catalog_home_release_dates(key INTEGER NOT NULL, country TEXT NOT NULL, kind INTEGER NOT NULL, released_ts INTEGER NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS catalog_titles(key BIGINT PRIMARY KEY, language TEXT NOT NULL DEFAULT '')`,
+		`CREATE TABLE IF NOT EXISTS catalog_home_release_dates(key BIGINT NOT NULL, country TEXT NOT NULL, kind INTEGER NOT NULL, released_ts BIGINT NOT NULL)`,
 	} {
 		if _, err := e.s.st.db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -91,7 +91,7 @@ func TestHideQuebecOnlyMovies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (on.releases == 0) != c.hidden || on.anyLang != off.anyLang {
+		if (on.releases == 0) != c.hidden || (!c.hidden && on.releases != off.releases) || on.anyLang != off.anyLang {
 			t.Errorf("%s : %+v, masqué attendu %v", c.why, on, c.hidden)
 		}
 		if err := e.s.st.RefreshPlayableBatch(e.ctx, []core.RatingKey{key}, p); err != nil {

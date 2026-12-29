@@ -207,12 +207,12 @@ func (s *Store) Maintain(ctx context.Context, now time.Time, active []string, p 
 	if !p.Enabled {
 		return res, nil
 	}
-	var cleared []core.RatingKey
 	if p.HideQuebec {
-		if cleared, err = s.quebecCleared(ctx); err != nil {
+		changed, err := s.quebecChanged(ctx)
+		if err != nil {
 			return res, err
 		}
-		for _, k := range cleared {
+		for _, k := range changed {
 			affected[k] = true
 		}
 	}
@@ -229,13 +229,6 @@ func (s *Store) Maintain(ctx context.Context, now time.Time, active []string, p 
 			return res, err
 		}
 		res.Recomputed++
-	}
-	// Une ligne ne sert qu'une fois, même si le film reste masqué faute de
-	// version autre que VFQ : une nouvelle release le fera recompter.
-	for _, k := range cleared {
-		if _, err := s.db.ExecContext(ctx, `DELETE FROM pse_quebec_hidden WHERE title_key=?`, int64(k)); err != nil {
-			return res, err
-		}
 	}
 	return res, nil
 }

@@ -45,13 +45,13 @@ func (s *Store) refreshPlayableBatch(ctx context.Context, keys []core.RatingKey,
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO pse_playable(title_key,releases,any_lang) VALUES(?,?,?) ON CONFLICT(title_key) DO UPDATE SET releases=excluded.releases,any_lang=excluded.any_lang`)
+	stmt, err := tx.PrepareContext(ctx, upsertPlayable)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 	for _, c := range counts {
-		if _, err = stmt.ExecContext(ctx, int64(c.key), c.releases, c.anyLang); err != nil {
+		if _, err = stmt.ExecContext(ctx, int64(c.key), c.releases, c.anyLang, c.rule); err != nil {
 			return err
 		}
 	}
