@@ -212,6 +212,25 @@ it("précise quand réessayer un plugin après la lecture de la note sur les quo
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+it("conserve la note VFQ dans l’historique après sa lecture et présente les nouveautés SeerrNG", async () => {
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.271.1", ids: ["2026-12-28-films-vfq-seulement"] }),
+  );
+  const first = render(<RemixUpdates version={version} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("SeerrNG");
+  expect(dialog).toHaveTextContent("base32");
+  expect(dialog).toHaveTextContent("PostgreSQL");
+  expect(dialog).not.toHaveTextContent(/VFQ|Québec French/);
+  fireEvent.click(screen.getByRole("button", { name: /Full history|Historique complet/ }));
+  expect(dialog).toHaveTextContent(/VFQ|Québec French/);
+  dismiss();
+  first.unmount();
+  render(<RemixUpdates version={version} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 it("shows the M4B and subtitle changes after the plugin compatibility update", async () => {
   localStorage.setItem(
     readKey,
