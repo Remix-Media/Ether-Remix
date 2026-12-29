@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-29-silo-profils-tv-audio",
+    id: "2026-12-29-listes-collections-rapides",
     version: "current",
+    date: "2026-12-29",
+    title: ["Listes de collections plus rapides", "Faster collection lists"],
+    items: [
+      [
+        "Les listes de collections s’ouvrent plus vite avec le catalogue « lisible uniquement », surtout quand beaucoup de titres sont indexés. Les titres affichés ne changent pas.",
+        "Collection lists open faster with the “playable only” catalogue, especially when many titles are indexed. The titles shown do not change.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-29-silo-profils-tv-audio",
+    version: "0.2.37-remix.272.1",
     date: "2026-12-29",
     title: ["Profils, reprise et télévision dans Silo", "Profiles, playback and live TV in Silo"],
     items: [
