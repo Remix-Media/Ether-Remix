@@ -26,6 +26,68 @@ import (
 func libnupConfig() config.DebridProvider {
 	return config.DebridProvider{ID: "ln", Kind: "libnup", APIKey: "private-key", Enabled: true, Libnup: config.LibnupOptions{Torrent: true, Usenet: true, DDL: true}}
 }
+
+func TestLibnupConfirmedSourceSurvivesAccountRotation(t *testing.T) {
+	for _, protocol := range []string{core.ProtocolTorrent, core.ProtocolUsenet} {
+		t.Run(libnupProtocol(core.Release{Protocol: protocol}), func(t *testing.T) {
+			original := libnupConfig()
+			rotated := original
+			rotated.APIKey = "rotated"
+			var adds, reads atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /user":
+					fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+				case "GET /jobs":
+					fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+				case "POST /add":
+					fmt.Fprintf(w, `{"job":{"id":"job-%d","status":"queued"}}`, adds.Add(1))
+				case "GET /jobs/job-1":
+					if r.Header.Get("Authorization") != "Bearer "+original.APIKey {
+						t.Error("followed a receipt on another account")
+					}
+					reads.Add(1)
+					fmt.Fprint(w, `{"job":{"id":"job-1","status":"queued"}}`)
+				default:
+					t.Error("unexpected request", r.URL.Path)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			db := store.OpenTest(t)
+			open := func(c config.DebridProvider) *Service {
+				s := NewService(config.Debrid{Providers: []config.DebridProvider{c}}, Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: server.URL}})
+				t.Cleanup(s.Close)
+				return s
+			}
+			r := core.Release{ID: "pack", Protocol: protocol, Size: 12, Target: &core.ReleaseTarget{Season: 1, Episode: 1}}
+			if protocol == core.ProtocolTorrent {
+				r.InfoHash = strings.Repeat("a", 40)
+			}
+			fetch := func(_ context.Context, r core.Release) ([]byte, error) { return []byte(r.ID), nil }
+			if _, err := open(original).acquireLibnup(t.Context(), r, fetch); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 {
+				t.Fatal("original submission was not accepted", err)
+			}
+			r.Target.Episode = 2
+			next := open(rotated)
+			if _, err := next.acquireLibnup(t.Context(), r, fetch); !errors.Is(err, core.ErrSubmissionUncertain) || !errors.Is(err, errTransferClaimed) || adds.Load() != 1 || reads.Load() != 0 {
+				t.Fatal("reused or resubmitted a source belonging to the previous account", err, adds.Load(), reads.Load())
+			}
+			other := r
+			other.ID = "other"
+			if protocol == core.ProtocolTorrent {
+				other.InfoHash = strings.Repeat("b", 40)
+			}
+			if _, err := next.acquireLibnup(t.Context(), other, fetch); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 2 {
+				t.Fatal("unrelated source was blocked on new account", err)
+			}
+			if _, err := open(original).acquireLibnup(t.Context(), r, fetch); !errors.Is(err, core.ErrDownloadQueued) || reads.Load() != 1 || adds.Load() != 2 {
+				t.Fatal("original receipt not followed after restoring the key", err)
+			}
+		})
+	}
+}
+
 func TestLibnupLegacyNZBSourcePreservesExactIdentity(t *testing.T) {
 	for _, id := range []string{"", "old"} {
 		t.Run(fmt.Sprintf("confirmed=%t", id != ""), func(t *testing.T) {
@@ -171,6 +233,104 @@ func TestLibnupSignedLinkRenewal(t *testing.T) {
 		t.Fatal("link was not renewed")
 	}
 }
+func TestLibnupTerminalPollCannotReattachTitleDuringPlayback(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/jobs/original" {
+			t.Error("unexpected request", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch reads.Add(1) {
+		case 1:
+			fmt.Fprint(w, `{"job":{"id":"original","status":"completed"}}`)
+		case 2:
+			fmt.Fprint(w, `{"job":{"id":"original","status":"completed","files":[{"id":"f","path":"Movie.mkv","size":1000000000}]}}`)
+		case 3:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			t.Error("finished job still polled")
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+	cfg := libnupConfig()
+	cfg.Libnup.Playback, cfg.Libnup.StremioSourceID = "stremio", "fixture"
+	db := store.OpenTest(t)
+	s := NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: server.URL}})
+	defer s.Close()
+	ix := NewIndexer(&fakeInner{}, s)
+	ctx := core.WithQuickSource(core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback), "torrent", nil)
+	r := core.Release{ID: "edition", Name: "Movie", Protocol: core.ProtocolTorrent, InfoHash: strings.Repeat("a", 40), Size: 12, QueueTitleKey: 77}
+	meta, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := libnupAccount(s.active()[0].p.(*libnup))
+	title := fallbackTitle(queueKey(r))
+	if _, err := db.Exec(`INSERT INTO libnup_jobs(account,release_key,source_key,title_key,remote_id,metadata,snapshot,created_at)
+		VALUES(?,?,?,?,'original',?,'{"status":"queued"}',1)`, account, payloadKey(r), libnupSourceKey("torrent", r.InfoHash, nil, ""), title, string(meta)); err != nil {
+		t.Fatal(err)
+	}
+	// Re-enter the actual playback path after the poll persisted the sanitized
+	// snapshot and before resolving the URL allows it to store the file ID.
+	s.SetLibnupStremio(func(_ context.Context, _ config.DebridProvider, _ core.Release, f File) (Payload, error) {
+		if _, err := ix.QueueDownload(ctx, r); !errors.Is(err, core.ErrSubmissionUncertain) {
+			t.Fatal("expected a transient follow failure", err)
+		}
+		return Payload{Size: f.Size}, nil
+	})
+	s.pollLibnup(ctx)
+	if ix.QueuedSelection(77) == nil {
+		t.Fatal("completion without a file list released the title")
+	}
+	s.pollLibnup(ctx)
+	s.pollLibnup(ctx)
+	var owner, file, snapshot string
+	if err := db.QueryRow(`SELECT title_key,file_id,snapshot FROM libnup_jobs WHERE account=? AND release_key=?`, account, payloadKey(r)).Scan(&owner, &file, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if reads.Load() != 3 || file != "f" || owner != "" || ix.QueuedSelection(77) != nil || strings.Contains(snapshot, "Movie.mkv") {
+		t.Fatalf("completed job still held the title or exposed file names: reads=%d file=%t durable=%t memory=%t", reads.Load(), file != "", owner != "", ix.QueuedSelection(77) != nil)
+	}
+}
+
+func TestLibnupDownloadsBeforePayloadFlush(t *testing.T) {
+	db := store.OpenTest(t)
+	cfg := libnupConfig()
+	s := NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, Options{DB: db})
+	defer s.Close()
+	account := libnupAccount(s.active()[0].p.(*libnup))
+	if _, err := db.Exec(`INSERT INTO libnup_jobs(account,release_key,remote_id,metadata,snapshot,created_at)
+		VALUES(?,'movie','final','{}','{"id":"final","status":"completed"}',1)`, account); err != nil {
+		t.Fatal(err)
+	}
+	payload := Payload{Key: "movie", Provider: cfg.ID, Kind: config.DebridLibnup, InfoHash: strings.Repeat("a", 40), TorrentID: "final", FileID: "f", Path: "Movie.mkv", Size: 12, PlaybackMode: "native"}
+	// Hold the writer at the interval between enqueue and SQL commit.
+	pending := &payloadWrite{db: db, raw: string(payload.Encode()), at: time.Now().Unix()}
+	s.verdictWriter.payloads = map[string]*payloadWrite{"movie": pending}
+	check := func(want string) {
+		t.Helper()
+		rows, err := s.LibnupDownloads(t.Context(), cfg.ID)
+		if err != nil || len(rows) != 1 || rows[0].File != want {
+			t.Fatalf("download view: got %+v, want file %q, err=%v", rows, want, err)
+		}
+	}
+	check(payload.Path)
+	// Reusing the release key cannot expose another job's file.
+	other := payload
+	other.TorrentID, other.Path = "other", "Other.mkv"
+	pending.raw = string(other.Encode())
+	check("")
+	if _, err := db.Exec(`INSERT INTO debrid_payloads(release_key,payload,updated_at) VALUES('movie',?,1)`, string(payload.Encode())); err != nil {
+		t.Fatal(err)
+	}
+	check(payload.Path)
+	pending.raw, pending.provider, pending.torrentID = "", cfg.ID, payload.TorrentID
+	check("")
+}
+
 func TestLibnupPersistentQueueConcurrentAndRestart(t *testing.T) {
 	db := store.OpenTest(t)
 	ctx := context.Background()
@@ -197,6 +357,7 @@ func TestLibnupPersistentQueueConcurrentAndRestart(t *testing.T) {
 	defer server.Close()
 	opts := Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: server.URL}}
 	svc := NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, opts)
+	defer svc.Close()
 	release := core.Release{ID: "r", Name: "Movie.2024", Indexer: "Prowlarr", IndexerID: "idx", NZBURL: "https://indexer/?apikey=source-secret", Protocol: core.ProtocolUsenet}
 	fetch := func(context.Context, core.Release) ([]byte, error) { return []byte("nzb"), nil }
 	var wg sync.WaitGroup
@@ -209,6 +370,7 @@ func TestLibnupPersistentQueueConcurrentAndRestart(t *testing.T) {
 	}
 	completed.Store(true)
 	restarted := NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, opts)
+	defer restarted.Close()
 	restarted.pollLibnup(ctx)
 	raw, err := restarted.acquireLibnup(ctx, release, fetch)
 	if err != nil {
@@ -234,6 +396,7 @@ func TestLibnupPersistentQueueConcurrentAndRestart(t *testing.T) {
 	}
 	cfg.APIKey = "other-account"
 	other := NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, opts)
+	defer other.Close()
 	jobs, err = other.LibnupDownloads(ctx, cfg.ID)
 	if err != nil || len(jobs) != 0 {
 		t.Fatal("cross-account jobs exposed")

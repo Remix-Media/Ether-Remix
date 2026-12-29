@@ -17,7 +17,7 @@ type Choices = {
   requester?: string;
   streamFirst?: boolean;
   incomplete?: boolean;
-  choices: { Label: string; Token: string }[];
+  choices: { Label: string; Token: string; Playback: boolean }[];
   viewers?: { ID: number; Name: string }[];
 };
 const post = <T,>(body: unknown) =>
@@ -269,7 +269,7 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
                         ? L("Créer la playlist", "Create playlist")
                         : ebook
                           ? L("Demander et convertir", "Request and convert")
-                          : ch.Label.startsWith("Streaming ·")
+                          : ch.Playback
                             ? L("Choisir pour la lecture", "Select for playback")
                             : L("Demander cette édition", "Request this edition")}
                     </Button>

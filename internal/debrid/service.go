@@ -2523,6 +2523,22 @@ func (s *Service) followLibnupClaim(ctx context.Context, key string, q queuedDow
 	return data, err
 }
 
+// A legacy native retry must wait for a Libnup reservation already in
+// progress. Use the same source-then-title locks, and release them before
+// following a provider or entering the native queue.
+func (s *Service) checkNativeQueue(ctx context.Context, title, hash string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	source := libnupSourceKey("torrent", hash, nil, "")
+	if err := s.lockLibnupTransfer(ctx, tx, source, title); err != nil {
+		return err
+	}
+	return checkNativeLibnupSource(ctx, tx, source)
+}
+
 // An uncertain native submission may only be confirmed by a read on
 // the original provider. A missing result is not proof of rejection.
 func (s *Service) confirmQueued(ctx context.Context, key string, q *queuedDownload, entries []*entry) bool {
@@ -2567,10 +2583,8 @@ func (s *Service) queueDownload(ctx context.Context, rel core.Release, fetch fun
 	}
 	// Libnup accepts base32, but the native client requires hex. Normalize
 	// before claiming the title so retries also find the same receipt.
-	if fetch != nil {
-		if h := normalizeBareHash(rel.InfoHash); h != "" {
-			rel.InfoHash = h
-		}
+	if h := normalizeBareHash(rel.InfoHash); h != "" {
+		rel.InfoHash = h
 	}
 	hash := strings.ToLower(strings.TrimSpace(rel.InfoHash))
 	if hash == "" || rel.Protocol != core.ProtocolTorrent {
@@ -2582,9 +2596,6 @@ func (s *Service) queueDownload(ctx context.Context, rel core.Release, fetch fun
 	}
 	if cachedOnly {
 		entries = slices.DeleteFunc(entries, func(e *entry) bool { return !localDownloads(e.p) })
-	}
-	if len(entries) == 0 && fetch == nil {
-		return nil, ErrNoProvider
 	}
 	if rel.ScopedQueueKey != "" {
 		if rel.Size <= 0 || rel.Size > rel.ScopedQueueLimit || rel.FileCount > 8 || len(rel.TorrentFiles) > 8 {
@@ -2630,12 +2641,34 @@ func (s *Service) queueDownload(ctx context.Context, rel core.Release, fetch fun
 		return nil, &core.PreparingError{RetryAfter: time.Second, Err: core.ErrDownloadWaiting}
 	}
 	// A restart can disable stream-first and leave only the native queue.
-	// Its nil fetch callback does not invalidate a prior VPN submission.
+	// Its nil fetch callback invalidates neither a VPN nor a Libnup receipt.
 	if s.db != nil {
 		if data, err, found := s.recoverFallback(ctx, key, hash, rel); found {
 			s.forgetQueuedKey(key, claim)
 			return data, err
 		}
+		if fetch == nil {
+			title := fallbackTitle(key)
+			if conflict := s.checkNativeQueue(ctx, title, hash); conflict != nil {
+				defer s.forgetQueuedKey(key, claim)
+				if !errors.Is(conflict, errTransferClaimed) {
+					if errors.Is(conflict, core.ErrDownloadQueued) || errors.Is(conflict, core.ErrReleaseRejected) {
+						return nil, conflict
+					}
+					return nil, errors.Join(core.ErrSubmissionUncertain, conflict)
+				}
+				previous, found, err := s.loadLibnupClaim(ctx, title)
+				if err != nil || !found {
+					// An alias or a concurrent deletion cannot authorize an add.
+					return nil, errors.Join(conflict, err)
+				}
+				return s.followLibnupClaim(ctx, key, previous, rel)
+			}
+		}
+	}
+	if len(entries) == 0 && fetch == nil {
+		s.forgetQueuedKey(key, claim)
+		return nil, ErrNoProvider
 	}
 	if fetch != nil {
 		data, err := s.submitLibnupClaim(ctx, key, claim, rel, fetch)

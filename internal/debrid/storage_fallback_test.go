@@ -5,8 +5,13 @@ import (
 	"database/sql"
 	"encoding/base32"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -192,6 +197,176 @@ func TestStorageFallbackProbesLaterDestination(t *testing.T) {
 	var until int64
 	if err := s.db.QueryRow("SELECT confirmed_until FROM debrid_storage_fallbacks WHERE info_hash=?", hash).Scan(&until); err != nil || until == 0 {
 		t.Fatal("receipt still uncertain", err)
+	}
+}
+
+func TestNativeQueueHonorsLibnupTitleAfterRestart(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/jobs/original" {
+			t.Errorf("unexpected provider request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		reads.Add(1)
+		fmt.Fprint(w, `{"job":{"id":"original","type":"torrent","status":"completed","size":1000000000,"files":[{"id":"f1","name":"Movie.mkv","path":"Movie.mkv","size":1000000000}]}}`)
+	}))
+	defer server.Close()
+	opts := Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()}}
+	cfg := config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}
+	first := torrentRelease("first")
+	first.QueueTitleKey = 17
+	next := first
+	next.ID, next.InfoHash = "next", strings.Repeat("b", 40)
+	ctx := core.WithQuickSource(t.Context(), "torrent", nil)
+	seed := NewService(cfg, opts)
+	entries := seed.libnupEntries("torrent")
+	account := libnupAccount(entries[0].p.(*libnup))
+	source := libnupSourceKey("torrent", first.InfoHash, nil, "")
+	metadata, err := json.Marshal(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	play := libnupPlayback{key: payloadKey(first), title: fallbackTitle(queueKey(first)), metadata: string(metadata)}
+	_, _, err = seed.reserveLibnup(ctx, entries, entries[0], source, play, nil)
+	seed.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A restart loses in-memory reservations and may remove the original account.
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "off"})()
+	s := NewService(config.Debrid{}, opts)
+	defer s.Close()
+	local := &localFake{fakeProvider: newFakeProvider("remix-torrent", nil, nil), downloads: true}
+	s.RegisterPluginProvider("remix-torrent", "local", local)
+	check := func(r core.Release, want error) {
+		t.Helper()
+		if _, err := s.QueueDownload(ctx, r); !errors.Is(err, want) || local.adds != 0 || reads.Load() != 0 {
+			t.Fatalf("release=%s err=%v want=%v adds=%d reads=%d", r.ID, err, want, local.adds, reads.Load())
+		}
+	}
+	check(first, core.ErrSubmissionUncertain)
+	check(next, core.ErrSubmissionUncertain)
+	// A season pack can also be selected under another episode's title.
+	alias := first
+	alias.QueueTitleKey = 18
+	alias.Target = &core.ReleaseTarget{Season: 1, Episode: 2}
+	check(alias, core.ErrSubmissionUncertain)
+	if err := s.ackLibnup(ctx, account, source, "original", true); err != nil {
+		t.Fatal(err)
+	}
+	check(next, core.ErrDownloadQueued)
+	check(first, core.ErrSubmissionUncertain)
+	// The original account is sufficient to read its job, even if the native
+	// client was removed and the indexer now supplies a base32 alias.
+	s.RegisterPluginProvider("remix-torrent", "local", nil)
+	s.UpdateConfig(cfg)
+	hash, err := hex.DecodeString(first.InfoHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.InfoHash = base32.StdEncoding.EncodeToString(hash)
+	raw, err := s.QueueDownload(ctx, first)
+	if err != nil || local.adds != 0 || reads.Load() != 1 {
+		t.Fatalf("original job not followed: err=%v adds=%d reads=%d", err, local.adds, reads.Load())
+	}
+	if payload, err := DecodePayload(raw); err != nil || payload.TorrentID != "original" || payload.FileID != "f1" {
+		t.Fatal("wrong playback result", err)
+	}
+	// A completed job releases the title. Another edition can now be queued.
+	s.UpdateConfig(config.Debrid{})
+	s.RegisterPluginProvider("remix-torrent", "local", local)
+	if store.DialectOf(opts.DB) == store.Postgres {
+		// Another node is still preparing its title claim. A read outside
+		// the transaction cannot see that claim yet.
+		tx, err := opts.DB.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if err := s.lockTransferTitle(ctx, tx, play.title); err != nil {
+			t.Fatal(err)
+		}
+		limited, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		defer cancel()
+		if _, err := s.QueueDownload(limited, next); !errors.Is(err, core.ErrSubmissionUncertain) || local.adds != 0 {
+			t.Fatal("bypassed in-flight title claim", err, local.adds)
+		}
+		if err := tx.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.QueueDownload(ctx, next); !errors.Is(err, core.ErrDownloadQueued) || local.adds != 1 {
+		t.Fatal("title still reserved after completion", err, local.adds)
+	}
+}
+
+func TestNativeQueueSkipsOnlyDefinitivelyFailedLibnupSources(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "off"})()
+	for _, tc := range []struct {
+		name, account, remote, snapshot string
+		failed                          bool
+	}{
+		{"failed", "", "", "", true},
+		{"both failed", "other", "two", `{"id":"two","status":"failed"}`, true},
+		{"unconfirmed", "other", "", "", false},
+		{"no snapshot", "other", "two", "", false},
+		{"stale snapshot", "other", "two", `{"id":"old","status":"failed"}`, false},
+		{"completed", "other", "two", `{"id":"two","status":"completed"}`, false},
+		{"active alias", "retired", "one", `{"id":"one","status":"queued"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := store.OpenTest(t)
+			ctx := core.WithQuickSource(t.Context(), "torrent", nil)
+			first := torrentRelease("first")
+			first.QueueTitleKey = 17
+			source := libnupSourceKey("torrent", first.InfoHash, nil, "")
+			// A terminal poll released the title but preserved its receipt.
+			insert := func(account, key, remote, snapshot string) {
+				t.Helper()
+				if _, err := db.Exec(`INSERT INTO libnup_submissions(account,source_key,remote_id) VALUES(?,?,?)
+					ON CONFLICT DO NOTHING`, account, source, remote); err != nil {
+					t.Fatal(err)
+				}
+				if snapshot != "" {
+					if _, err := db.Exec(`INSERT INTO libnup_jobs(account,release_key,source_key,remote_id,metadata,snapshot,created_at)
+						VALUES(?,?,?,?,'{}',?,0)`, account, key, source, remote, snapshot); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			insert("retired", payloadKey(first), "one", `{"id":"one","status":"failed"}`)
+			if tc.account != "" {
+				insert(tc.account, "alias", tc.remote, tc.snapshot)
+			}
+			s := NewService(config.Debrid{}, Options{DB: db})
+			defer s.Close()
+			local := &localFake{fakeProvider: newFakeProvider("remix-torrent", nil, nil), downloads: true}
+			s.RegisterPluginProvider("remix-torrent", "local", local)
+			_, err := s.QueueDownload(ctx, first)
+			if local.adds != 0 {
+				t.Fatal("resubmitted the original edition")
+			}
+			if !tc.failed {
+				if !errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrReleaseRejected) {
+					t.Fatal("ignored an unresolved or non-failed receipt", err)
+				}
+				return
+			}
+			if err != core.ErrReleaseRejected {
+				t.Fatal("failed transfer still blocks the selector", err)
+			}
+			next := first
+			next.ID, next.InfoHash = "next", strings.Repeat("b", 40)
+			if _, err := s.QueueDownload(ctx, next); !errors.Is(err, core.ErrDownloadQueued) || local.adds != 1 {
+				t.Fatal("failed edition blocked a different source", err, local.adds)
+			}
+			var remote string
+			if err := db.QueryRow(`SELECT remote_id FROM libnup_submissions WHERE account='retired' AND source_key=?`, source).Scan(&remote); err != nil || remote != "one" {
+				t.Fatal("changed the original receipt", err)
+			}
+		})
 	}
 }
 

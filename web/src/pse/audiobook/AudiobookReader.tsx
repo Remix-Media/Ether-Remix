@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiFetch, errorMessage } from "../../lib/api";
+import { ApiError, apiFetch, errorMessage } from "../../lib/api";
 import { getLocale } from "../../i18n";
 import {
   clock,
@@ -12,6 +12,13 @@ import {
 const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
 const path = (ref: string, action: string) =>
   `/audiobook-reader/${action}?ref=${encodeURIComponent(ref)}`;
+function applySeek(el: HTMLAudioElement, offset: number) {
+  el.currentTime = Math.min(
+    offset,
+    Number.isFinite(el.duration) ? Math.max(0, el.duration - 0.1) : offset,
+  );
+}
+
 export function AudiobookReader({
   itemRef,
   onOpenItem,
@@ -44,6 +51,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
   const generation = useRef(0);
   const reloading = useRef<AbortController | null>(null);
   const seek = useRef(0);
+  const deferredSeek = useRef(false);
   const switching = useRef(false);
   const [book, setBook] = useState<Book | null>(null);
   const [url, setUrl] = useState("");
@@ -52,6 +60,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
   const [part, setPart] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [error, setError] = useState("");
+  const [saveError, setSaveError] = useState<{ message: string; conflict: boolean } | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [rewind, setRewind] = useState(true);
@@ -60,27 +69,56 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
   const [recommendations, setRecommendations] = useState<Array<{ ref: string; title: string }>>([]);
   const save = useCallback(() => {
     const snapshot = current.current;
-    if (!snapshot || conflict.current) return pending.current;
+    if (!snapshot || conflict.current || reloading.current) return pending.current;
+    // Include time spent in the queue. Multiple saves must not keep a reload
+    // waiting for one timeout per click. A lost reply never advances revision.
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(() => controller.abort(), 10_000);
     pending.current = pending.current.then(async () => {
-      if (conflict.current || !current.current) return;
       try {
-        const saved = await apiFetch<AudioState>(path(itemRef, "state"), {
-          method: "PUT",
-          body: JSON.stringify({ ...snapshot, revision: current.current.revision }),
+        if (conflict.current || !current.current) return;
+        if (signal.aborted) throw signal.reason;
+        const aborted = new Promise<never>((_, reject) => {
+          signal.addEventListener("abort", reject, { once: true });
         });
+        const saved = await Promise.race([
+          apiFetch<AudioState>(path(itemRef, "state"), {
+            method: "PUT",
+            body: JSON.stringify({ ...snapshot, revision: current.current.revision }),
+            signal,
+          }),
+          aborted,
+        ]);
         current.current = { ...current.current, revision: saved.revision, updated: saved.updated };
+        setSaveError(null);
         setNotice(L("Reprise enregistrée", "Resume saved"));
       } catch (e) {
-        const message = errorMessage(e);
-        setError(message);
-        // Do not overwrite another device's progress after an optimistic-lock failure.
-        if (message.includes("another device") || message.includes("409")) conflict.current = true;
+        // A conflict needs a reload, even when the server message is localized.
+        const changed = e instanceof ApiError && e.status === 409;
+        conflict.current = changed;
+        const message = signal.aborted
+          ? L("Sauvegarde non confirmée après 10 secondes.", "Save not confirmed after 10 seconds.")
+          : errorMessage(e);
+        setSaveError({ message, conflict: changed });
         setNotice(
-          L(
-            "Reprise non enregistrée : réessayez après rétablissement du réseau",
-            "Resume not saved: retry after reconnecting",
-          ),
+          signal.aborted
+            ? L(
+                "Rechargez la reprise du serveur pour vérifier la position enregistrée.",
+                "Reload server progress to check the saved position.",
+              )
+            : changed
+              ? L(
+                  "La position a changé sur un autre appareil. Rechargez la reprise du serveur.",
+                  "Progress changed on another device. Reload server progress.",
+                )
+              : L(
+                  "Reprise non enregistrée. Réessayez après rétablissement du réseau.",
+                  "Resume not saved. Retry after reconnecting.",
+                ),
         );
+      } finally {
+        clearTimeout(timer);
       }
     });
     return pending.current;
@@ -91,7 +129,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
     const controller = new AbortController();
     reloading.current = controller;
     // Bound the entire reload, including the wait for any queued save.
-    // A save may still finish, but a late book response must not reset playback.
+    // A late book response must not reset playback.
     const timer = window.setTimeout(() => controller.abort(), 30_000);
     const aborted = new Promise<never>((_, reject) => {
       controller.signal.addEventListener("abort", reject, { once: true });
@@ -107,6 +145,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
         aborted,
       ]);
       if (request !== generation.current) return;
+      deferredSeek.current = false;
       setUrl("");
       setChapters([]);
       current.current = b.state;
@@ -117,8 +156,16 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
       setSpeed(b.state.speed);
       setBookmarks(b.state.bookmarks || []);
       setError("");
+      setSaveError(null);
+      setNotice("");
     } catch (e) {
       if (request !== generation.current) return;
+      // Metadata may have arrived while the reload paused playback. Restore
+      // the pending position without auto-playing or rewinding an active book.
+      if (deferredSeek.current && audio.current) {
+        deferredSeek.current = false;
+        applySeek(audio.current, seek.current);
+      }
       switching.current = false;
       setError(
         controller.signal.aborted
@@ -252,14 +299,15 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
         src={url || undefined}
         onLoadedMetadata={() => {
           const el = audio.current;
-          if (!el || reloading.current) return;
-          el.currentTime = Math.min(
-            seek.current,
-            Number.isFinite(el.duration) ? Math.max(0, el.duration - 0.1) : seek.current,
-          );
+          if (!el) return;
+          el.playbackRate = speed;
+          if (reloading.current) {
+            deferredSeek.current = true;
+            return;
+          }
+          applySeek(el, seek.current);
           switching.current = false;
           updatePosition();
-          el.playbackRate = speed;
           void el.play().catch(() => {});
         }}
         onTimeUpdate={updatePosition}
@@ -429,13 +477,16 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
       <p className="text-sm text-fg-muted" role="status">
         {notice}
       </p>
-      {error && (
+      {(error || saveError) && (
         <div role="alert">
-          <p>{error}</p>
+          {error && <p>{error}</p>}
+          {saveError && <p>{saveError.message}</p>}
           {reloadButton}
-          <button className="underline ml-3" disabled={busy} onClick={() => void save()}>
-            {L("Réessayer la sauvegarde", "Retry saving")}
-          </button>
+          {saveError && !saveError.conflict && (
+            <button className="underline ml-3" disabled={busy} onClick={() => void save()}>
+              {L("Réessayer la sauvegarde", "Retry saving")}
+            </button>
+          )}
         </div>
       )}
       {!!recommendations.length && (

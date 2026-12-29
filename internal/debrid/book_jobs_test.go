@@ -162,8 +162,8 @@ func TestBookUncertainSourceDoesNotMaskConfirmedReuse(t *testing.T) {
 	ctx := t.Context()
 	data := []byte("same descriptor")
 	source := libnupSourceKey("nzb", "", data, "")
-	// A historical account is no longer configured. Its unknown result
-	// prevents a new submission even before book storage is checked.
+	// Receipts from an unconfigured account cannot grant access, or
+	// authorize a new submission, regardless of acknowledgement status.
 	if _, err := s.db.Exec(`INSERT INTO libnup_submissions(account,source_key) VALUES('retired',?)`, source); err != nil {
 		t.Fatal(err)
 	}
@@ -172,13 +172,21 @@ func TestBookUncertainSourceDoesNotMaskConfirmedReuse(t *testing.T) {
 	if _, err := s.SubmitBook(ctx, "nzb", 10, data, prepare); !errors.Is(err, core.ErrSubmissionUncertain) || prepared != 0 || calls.Load() != 0 {
 		t.Fatal("unconfirmed book source was not fenced", err, prepared, calls.Load())
 	}
+	accepted := []byte("accepted elsewhere")
+	if _, err := s.db.Exec(`INSERT INTO libnup_submissions(account,source_key,remote_id) VALUES('retired',?,'old')`, libnupSourceKey("nzb", "", accepted, "")); err != nil {
+		t.Fatal(err)
+	}
+	job, err := s.SubmitBook(ctx, "nzb", 10, accepted, prepare)
+	if !errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrDownloadQueued) || job != (BookJob{}) || prepared != 0 || calls.Load() != 0 {
+		t.Fatal("inaccessible receipt was used or resubmitted", err, prepared, calls.Load())
+	}
 	// Old installations may also hold a confirmed job under the active
 	// account. A read-only follow is safe and must not consume storage.
 	account := libnupAccount(s.libnupEntries("nzb")[0].p.(*libnup))
 	if _, err := s.db.Exec(`INSERT INTO libnup_submissions(account,source_key,remote_id) VALUES(?,?,'known')`, account, source); err != nil {
 		t.Fatal(err)
 	}
-	job, err := s.SubmitBook(ctx, "nzb", 10, data, prepare)
+	job, err = s.SubmitBook(ctx, "nzb", 10, data, prepare)
 	if err != nil || job.ID != "known" || job.Account != account || prepared != 1 || calls.Load() != 0 {
 		t.Fatal("confirmed book not reused", err, prepared, calls.Load())
 	}
@@ -208,6 +216,135 @@ func TestLibnupFollowCannotTurnIntoFreshAdd(t *testing.T) {
 	var id string
 	if err := s.db.QueryRow(`SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=?`, account, source).Scan(&id); err != nil || id != "known" {
 		t.Fatal("replacement was not rolled back", err)
+	}
+}
+
+func TestBookStoragePreflightTriesOtherAccounts(t *testing.T) {
+	for _, tc := range []struct {
+		first, next string
+		wantErr     error
+	}{
+		{"auth", "ok", nil},
+		{"transport", "ok", nil},
+		{"full", "ok", nil},
+		{"auth", "full", ErrAuth},
+		{"full", "transport", ErrTransport},
+		{"auth", "post full", ErrAuth},
+		{"post full", "ok", nil},
+		{"post full", "transport", ErrTransport},
+		{"post full", "post full", ErrStorageFull},
+		{"post full", "full", ErrStorageFull},
+		{"auth", "transport", ErrAuth},
+		{"full", "full", ErrStorageFull},
+	} {
+		t.Run(tc.first+"-"+tc.next, func(t *testing.T) {
+			a, b := libnupConfig(), libnupConfig()
+			b.ID, b.APIKey, b.Priority = "ln-2", "second", a.Priority+1
+			var reads, adds atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				second := r.Header.Get("Authorization") == "Bearer "+b.APIKey
+				mode := tc.first
+				if second {
+					mode = tc.next
+				}
+				switch r.Method + " " + r.URL.Path {
+				case "GET /user":
+					reads.Add(1)
+					switch mode {
+					case "auth":
+						w.WriteHeader(http.StatusUnauthorized)
+					case "transport":
+						w.Header().Set("Content-Length", "100")
+						fmt.Fprint(w, "{") // premature EOF
+					case "full":
+						fmt.Fprint(w, `{"storage":{"total":100,"used":100}}`)
+					default:
+						fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+					}
+				case "POST /add":
+					adds.Add(1)
+					if !second && mode != "post full" {
+						t.Error("added despite failed storage check")
+					}
+					if mode == "post full" {
+						w.WriteHeader(http.StatusInsufficientStorage)
+						fmt.Fprint(w, `{"error":{"code":"STORAGE_FULL"}}`)
+						return
+					}
+					fmt.Fprint(w, `{"job":{"id":"accepted","status":"queued"}}`)
+				default:
+					t.Error("unexpected request", r.URL.Path)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			s := NewService(config.Debrid{Providers: []config.DebridProvider{a, b}}, Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: server.URL}})
+			defer s.Close()
+			data := []byte("d4:infod6:lengthi12e4:name8:test.mkvee")
+			job, err := s.SubmitBook(t.Context(), "torrent", 12, data, func(*sql.Tx, BookJob) error { return nil })
+			if reads.Load() != 2 || !errors.Is(err, tc.wantErr) || errors.Is(err, ErrStorageFull) != (tc.wantErr == ErrStorageFull) {
+				t.Fatal("wrong preflight result", err, reads.Load())
+			}
+			var rows int
+			if dbErr := s.db.QueryRow("SELECT COUNT(*) FROM libnup_submissions").Scan(&rows); dbErr != nil {
+				t.Fatal(dbErr)
+			}
+			var wantAdds int32
+			if tc.first == "post full" {
+				wantAdds++
+			}
+			if err == nil {
+				if job.Account != libnupAccount(s.entryByID(b.ID).p.(*libnup)) || job.ID != "accepted" || adds.Load() != wantAdds+1 || rows != 1 {
+					t.Fatal("healthy account was not used exactly once")
+				}
+				return
+			}
+			if !errors.Is(err, core.ErrNotSubmitted) || errors.Is(err, core.ErrSubmissionUncertain) || tc.wantErr == ErrStorageFull && job.InfoHash == "" {
+				t.Fatal("wrong preflight classification", err)
+			}
+			if tc.next == "post full" {
+				wantAdds++
+			}
+			if rows != 0 || adds.Load() != wantAdds {
+				t.Fatal("unexpected add or leaked claim", err, rows, adds.Load())
+			}
+		})
+	}
+}
+
+func TestBookFailedPreflightReconcilesConcurrentReceipt(t *testing.T) {
+	a, b := libnupConfig(), libnupConfig()
+	b.ID, b.APIKey, b.Priority = "ln-2", "second", a.Priority+1
+	data := []byte("book")
+	source := libnupSourceKey("nzb", "", data, "")
+	db := store.OpenTest(t)
+	account := libnupAccount(newLibnup(b, ProviderOptions{}))
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) != 1 || r.URL.Path != "/user" || r.Header.Get("Authorization") != "Bearer "+a.APIKey {
+			t.Error("unexpected request", r.URL.Path)
+		}
+		if _, err := db.Exec(`INSERT INTO libnup_submissions(account,source_key,remote_id) VALUES(?,?,'accepted')`, account, source); err != nil {
+			t.Error(err)
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	s := NewService(config.Debrid{Providers: []config.DebridProvider{a, b}}, Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: server.URL}})
+	defer s.Close()
+	prepare := func(*sql.Tx, BookJob) error { return nil }
+	for i := range 2 {
+		if i == 1 {
+			// A stale, unconfirmed receipt on the paused account cannot authorize
+			// a fresh add, nor can it hide the accepted job on the healthy one.
+			if _, err := db.Exec(`INSERT INTO libnup_submissions(account,source_key) VALUES(?,?)`, libnupAccount(s.entryByID(a.ID).p.(*libnup)), source); err != nil {
+				t.Fatal(err)
+			}
+		}
+		job, err := s.SubmitBook(t.Context(), "nzb", 12, data, prepare)
+		if err != nil || job.Account != account || job.ID != "accepted" || calls.Load() != 1 {
+			t.Fatal("missed the accepted receipt on the healthy account", err, calls.Load())
+		}
 	}
 }
 

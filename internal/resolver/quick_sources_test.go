@@ -381,6 +381,40 @@ func (x *quickQueueIndexer) FetchNZB(ctx context.Context, r core.Release) ([]byt
 	return x.fakeIndexer.FetchNZB(ctx, r)
 }
 
+type quickModeChangeIndexer struct {
+	fakeIndexer
+	title core.RatingKey
+}
+
+func (x *quickModeChangeIndexer) FetchNZB(context.Context, core.Release) ([]byte, error) {
+	pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})
+	return nil, core.ErrNotAvailable
+}
+
+func (x *quickModeChangeIndexer) QueueUsenet(_ context.Context, r core.Release) ([]byte, error) {
+	x.title = r.QueueTitleKey
+	return nil, core.ErrDownloadQueued
+}
+
+func TestQuickUsenetKeepsTitleAcrossModeChange(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "off"})()
+	cfg := testCfg()
+	cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"usenet"}}
+	ix := &quickModeChangeIndexer{}
+	svc := New(ix, fakeHealth{}, nil, cfg, Options{QuickSearch: func(context.Context, core.SearchRequest, string, string) ([]core.Release, error) {
+		r := rel("nz", "The.Signal.1999.1080p.WEB-DL.H.264", 6000)
+		r.Protocol = core.ProtocolUsenet
+		return []core.Release{r}, nil
+	}})
+	defer svc.Close()
+	ctx := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+	title := matrixTitle()
+	_, err := svc.Resolve(ctx, core.ResolveRequest{Title: title, Client: webCaps()})
+	if !errors.Is(err, core.ErrDownloadQueued) || ix.title == 0 || ix.title != title.Key {
+		t.Fatalf("queued title %v, want %v, error %v", ix.title, title.Key, err)
+	}
+}
+
 func TestQuickPreflightFallback(t *testing.T) {
 	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
 	for _, err := range []error{errors.Join(core.ErrNotSubmitted, debrid.ErrAuth), core.ErrDownloadQueued, context.Canceled, debrid.ErrTransport, errors.Join(core.ErrSubmissionUncertain, debrid.ErrStorageFull), errors.Join(core.ErrSubmissionUncertain, core.ErrNotAvailable)} {

@@ -42,10 +42,12 @@ CREATE TABLE libnup_deletions(account TEXT NOT NULL,remote_id TEXT NOT NULL,reas
 ALTER TABLE libnup_jobs ADD COLUMN title_key TEXT NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX libnup_jobs_by_title ON libnup_jobs(title_key) WHERE title_key<>'';
 `)
-	// Retain older receipts, including any duplicates. Only unresolved
-	// submissions need to be checked across accounts before a new add.
 	store.Register("debrid", 14, `CREATE INDEX libnup_submissions_unconfirmed_source
 		ON libnup_submissions(source_key) WHERE remote_id='';`)
+	// Confirmed receipts must also survive account changes. Preserve any
+	// historical duplicates while indexing all receipts by descriptor.
+	store.Register("debrid", 15, `CREATE INDEX libnup_submissions_by_source ON libnup_submissions(source_key);
+		DROP INDEX libnup_submissions_unconfirmed_source;`)
 }
 
 type LibnupDownload struct {
@@ -109,35 +111,85 @@ func (s *Service) hasLibnup(protocol string) bool {
 	return s != nil && len(s.libnupEntries(protocol)) > 0
 }
 
-// An owner may change account priority while a transfer is in progress.
-// Prefer a job on an eligible account, including an in-flight book receipt.
-func (s *Service) libnupSourceEntry(ctx context.Context, tx *sql.Tx, entries []*entry, source string) (*entry, error) {
-	for _, e := range entries {
-		var exists int
-		err := tx.QueryRowContext(ctx, `SELECT 1 FROM libnup_submissions WHERE account=? AND source_key=?`, libnupAccount(e.p.(*libnup)), source).Scan(&exists)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if e.p.(*libnup).cfg.Libnup.AvailableOnly || e.blocked(s.now()) != nil {
-			return nil, errors.Join(errTransferClaimed, core.ErrSubmissionUncertain)
-		}
-		return e, nil
+const libnupSourceReceipts = `SELECT account,remote_id<>'' FROM libnup_submissions WHERE source_key=?`
+
+// A terminal failure releases the title, not the receipt. Reject that
+// edition without adding it again only if every receipt and alias agrees.
+// A book-only receipt or an obsolete snapshot cannot prove failure.
+func checkNativeLibnupSource(ctx context.Context, tx *sql.Tx, source string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT s.remote_id,
+		CASE WHEN j.remote_id=s.remote_id AND j.title_key='' THEN j.snapshot ELSE '' END
+		FROM libnup_submissions s LEFT JOIN libnup_jobs j ON j.account=s.account AND j.source_key=s.source_key
+		WHERE s.source_key=?`, source)
+	if err != nil {
+		return err
 	}
-	// A lost POST response survives key rotation and account removal. Its
-	// descriptor can be selected for another episode even when the title and
-	// release keys differ. A refusal removes the row and an ack fills its ID.
-	var uncertain bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM libnup_submissions
-		WHERE source_key=? AND remote_id='')`, source).Scan(&uncertain); err != nil {
+	defer rows.Close()
+	var failed bool
+	for rows.Next() {
+		var remote, snapshot string
+		if err := rows.Scan(&remote, &snapshot); err != nil {
+			return err
+		}
+		var job LibnupJob
+		if remote == "" || json.Unmarshal([]byte(snapshot), &job) != nil || job.ID != remote || job.Status != "failed" {
+			return errors.Join(errTransferClaimed, core.ErrSubmissionUncertain)
+		}
+		failed = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if failed {
+		return core.ErrReleaseRejected
+	}
+	return nil
+}
+
+// Account order and credentials can change during a transfer. Only an
+// accessible, confirmed job can be followed. Any other receipt still owns
+// the descriptor until its exact refusal or retention cleanup removes it.
+func (s *Service) libnupSourceEntry(ctx context.Context, tx *sql.Tx, entries []*entry, source string) (*entry, error) {
+	rows, err := tx.QueryContext(ctx, libnupSourceReceipts, source)
+	if err != nil {
 		return nil, err
 	}
-	if uncertain {
-		return nil, errors.Join(errTransferClaimed, core.ErrSubmissionUncertain)
+	defer rows.Close()
+	receipts := make(map[string]bool)
+	for rows.Next() {
+		var account string
+		var confirmed bool
+		if err := rows.Scan(&account, &confirmed); err != nil {
+			return nil, err
+		}
+		receipts[account] = confirmed
 	}
-	return nil, nil
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(receipts) == 0 {
+		return nil, nil
+	}
+	var pending *entry
+	for _, e := range entries {
+		p := e.p.(*libnup)
+		confirmed, found := receipts[libnupAccount(p)]
+		if !found || p.cfg.Libnup.AvailableOnly || e.blocked(s.now()) != nil {
+			continue
+		}
+		if confirmed {
+			return e, nil
+		}
+		if pending == nil {
+			pending = e
+		}
+	}
+	if pending != nil {
+		// The book callback can recover the original attempt token. The
+		// reservation still requires an ID before it can commit a follow.
+		return pending, nil
+	}
+	return nil, errors.Join(errTransferClaimed, core.ErrSubmissionUncertain)
 }
 
 // Native submissions fetch the selected descriptor from its original indexer,
@@ -186,7 +238,13 @@ func (s *Service) acquireLibnupForTitle(ctx context.Context, r core.Release, fet
 			if claim != nil {
 				claim.libnupAccount = account
 				if owner == "" && exactLibnupRelease(saved, r) {
-					if err := s.attachLibnupTitle(ctx, account, key, source, title, meta); err != nil {
+					attached, err := s.attachLibnupTitle(ctx, account, key, source, title, meta)
+					if !attached {
+						// A failed read of an already finished job must not
+						// recreate a queue entry after the poll released it.
+						defer s.forgetQueuedKey(queueKey(r), *claim)
+					}
+					if err != nil {
 						return nil, err
 					}
 				}
@@ -392,30 +450,30 @@ func exactLibnupRelease(saved, r core.Release) bool {
 	return r.Protocol == core.ProtocolUsenet
 }
 
-func (s *Service) attachLibnupTitle(ctx context.Context, account, key, source, title, metadata string) error {
+func (s *Service) attachLibnupTitle(ctx context.Context, account, key, source, title, metadata string) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return errors.Join(core.ErrSubmissionUncertain, err)
+		return false, errors.Join(core.ErrSubmissionUncertain, err)
 	}
 	defer tx.Rollback()
 	if err := s.lockLibnupTransfer(ctx, tx, source, title); err != nil {
 		if errors.Is(err, errTransferClaimed) {
-			return err
+			return false, err
 		}
-		return errors.Join(core.ErrSubmissionUncertain, err)
+		return false, errors.Join(core.ErrSubmissionUncertain, err)
 	}
 	var snapshot, file string
 	err = tx.QueryRowContext(ctx, `SELECT snapshot,file_id FROM libnup_jobs
 		WHERE account=? AND release_key=? AND source_key=? AND metadata=? AND title_key=''`, account, key, source, metadata).Scan(&snapshot, &file)
 	if err != nil {
-		return errors.Join(core.ErrSubmissionUncertain, err)
+		return false, errors.Join(core.ErrSubmissionUncertain, err)
 	}
-	var job LibnupJob
+	var job libnupStoredJob
 	if err := json.Unmarshal([]byte(snapshot), &job); err != nil {
-		return errors.Join(core.ErrSubmissionUncertain, err)
+		return false, errors.Join(core.ErrSubmissionUncertain, err)
 	}
-	if job.Status == "failed" || job.Status == "completed" && file != "" {
-		return nil
+	if job.terminal() || job.Status == "completed" && file != "" {
+		return false, nil
 	}
 	// A concurrent poll can finish the job while the title lock is held.
 	// Never attach a stale snapshot to a new or already finished row.
@@ -423,15 +481,15 @@ func (s *Service) attachLibnupTitle(ctx context.Context, account, key, source, t
 		WHERE account=? AND release_key=? AND source_key=? AND metadata=? AND title_key='' AND snapshot=? AND file_id=?`,
 		title, account, key, source, metadata, snapshot, file)
 	if err != nil {
-		return errors.Join(core.ErrSubmissionUncertain, err)
+		return false, errors.Join(core.ErrSubmissionUncertain, err)
 	}
 	if n, err := result.RowsAffected(); err != nil || n != 1 {
-		return core.ErrSubmissionUncertain
+		return false, core.ErrSubmissionUncertain
 	}
 	if err := tx.Commit(); err != nil {
-		return errors.Join(core.ErrSubmissionUncertain, err)
+		return false, errors.Join(core.ErrSubmissionUncertain, err)
 	}
-	return nil
+	return true, nil
 }
 
 // Older versions could stop between acknowledging a source and recording
@@ -709,23 +767,38 @@ func (s *Service) releaseLibnup(ctx context.Context, account, key, sourceKey str
 	return tx.Commit()
 }
 
-func libnupSnapshot(j LibnupJob, r core.Release) LibnupJob {
+// Persist the distinction between an empty and a populated file list in
+// the same write that releases the title. Resolving a playback URL can
+// take much longer and only a successful resolution sets file_id.
+type libnupStoredJob struct {
+	LibnupJob
+	FilesListed bool `json:"files_listed,omitempty"`
+}
+
+func (j libnupStoredJob) terminal() bool {
+	return j.Status == "failed" || j.Status == "completed" && j.FilesListed
+}
+
+func libnupSnapshot(j LibnupJob, r core.Release) libnupStoredJob {
+	listed := len(j.Files) > 0
 	j.Name = r.Name
 	j.CreatedAt = ""
 	j.Files = nil
 	if j.Error != nil {
 		j.Error.Message = ""
 	}
-	return j
+	return libnupStoredJob{LibnupJob: j, FilesListed: listed}
 }
+
 func (s *Service) finishLibnup(ctx context.Context, p *libnup, key string, r core.Release, j LibnupJob) ([]byte, error) {
 	if j.ID == "" || j.Status == "" {
 		return nil, errors.New("libnup: incomplete job snapshot")
 	}
-	snapshot, _ := json.Marshal(libnupSnapshot(j, r))
+	saved := libnupSnapshot(j, r)
+	snapshot, _ := json.Marshal(saved)
 	account := libnupAccount(p)
 	// As in fromJob, a completed job without its file list is still pending.
-	terminal := j.Status == "failed" || j.Status == "completed" && len(j.Files) > 0
+	terminal := saved.terminal()
 	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	res, err := s.db.ExecContext(save, `UPDATE libnup_jobs SET remote_id=?,snapshot=?,
 		title_key=CASE WHEN ?=1 THEN '' ELSE title_key END
@@ -889,6 +962,7 @@ func (s *Service) LibnupDownloads(ctx context.Context, id string) ([]LibnupDownl
 	if s.db == nil {
 		return out, nil
 	}
+	pending := s.verdictWriter.pendingPayloads(s.db)
 	rows, err := s.db.QueryContext(ctx, `SELECT j.release_key,j.metadata,j.snapshot,j.protected,COALESCE(p.payload,'') FROM libnup_jobs j LEFT JOIN debrid_payloads p ON p.release_key=j.release_key WHERE j.account=? ORDER BY j.created_at DESC`, libnupAccount(p))
 	if err != nil {
 		return nil, err
@@ -906,8 +980,18 @@ func (s *Service) LibnupDownloads(ctx context.Context, id string) ([]LibnupDownl
 			continue
 		}
 		item := LibnupDownload{Key: key, Release: r.Name, Source: r.Indexer, Protocol: libnupProtocol(r), Job: j, Protected: protected != 0}
-		if payload, err := DecodePayload([]byte(raw)); err == nil && payload.Provider == id {
-			item.File, item.PlaybackMode = payload.Path, payload.PlaybackMode
+		// A completed job can be visible before its file reaches the cache.
+		// A reused release key alone cannot identify the account's transfer.
+		write := pending[key]
+		for _, data := range [...]string{write.raw, raw} {
+			if data == "" || j.ID == "" {
+				continue
+			}
+			payload, err := DecodePayload([]byte(data))
+			if err == nil && payload.Provider == id && payload.TorrentID == j.ID && !write.removes(payload) {
+				item.File, item.PlaybackMode = payload.Path, payload.PlaybackMode
+				break
+			}
 		}
 		out = append(out, item)
 	}

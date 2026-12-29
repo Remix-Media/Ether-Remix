@@ -126,8 +126,9 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 				trace.Candidates[c.trace].Reason = "quick mode: language or quality requirements not met"
 				continue
 			}
-			if source == "usenet" && pseenv.StreamFirst() {
-				// A read-only probe may complete a previously queued NZB.
+			if source == "usenet" {
+				// Use the same title for validation and queueing even if
+				// the playback policy changes during a read-only probe.
 				c.rel.QueueTitleKey = req.Title.Key
 			}
 			strict = append(strict, c)

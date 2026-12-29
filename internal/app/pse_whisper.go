@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -122,6 +123,7 @@ func (a *App) whisperLoop(ctx context.Context) {
 	if err != nil {
 		a.log.Warn("Whisper FR: historique des tentatives illisible")
 	}
+	interrupted := whisperInterruptedInputs{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -132,6 +134,7 @@ func (a *App) whisperLoop(ctx context.Context) {
 			continue
 		}
 		done.expire(time.Now())
+		interrupted.expire()
 		for _, candidate := range a.playback.Sessions() {
 			if !whisperPlaying(candidate, time.Now()) {
 				continue
@@ -142,7 +145,7 @@ func (a *App) whisperLoop(ctx context.Context) {
 			}
 			r := s.Resolution.Release
 			id := whisperID(s.Key, r)
-			if id == "" || !done[id].IsZero() {
+			if id == "" || !done[id].IsZero() || interrupted[sourceCtx.Done()] {
 				continue
 			}
 			if _, err := os.Stat(filepath.Join(whisperDir, id+".srt")); !os.IsNotExist(err) {
@@ -166,7 +169,10 @@ func (a *App) whisperLoop(ctx context.Context) {
 			if !done[id].IsZero() && done.save(whisperDir) != nil {
 				a.log.Warn("Whisper FR: délai de nouvelle tentative conservé en mémoire seulement")
 			}
-			if err != nil {
+			if errors.Is(err, errWhisperInterrupted) {
+				interrupted[sourceCtx.Done()] = true
+				a.log.Warn("Whisper FR: lecture de la source interrompue, reprise à la prochaine lecture")
+			} else if err != nil {
 				a.log.Warn("Whisper FR: transcription interrompue, aucun sous-titre incomplet publié")
 			} else {
 				a.log.Info("Whisper FR: sous-titres disponibles à la prochaine ouverture")
@@ -177,6 +183,22 @@ func (a *App) whisperLoop(ctx context.Context) {
 }
 
 type whisperAttempts map[string]time.Time
+
+// Do not retry a broken input every 20 seconds. A new playback or source
+// generation has its own cancellation channel, even for the same file.
+type whisperInterruptedInputs map[<-chan struct{}]bool
+
+func (inputs whisperInterruptedInputs) expire() {
+	for retired := range inputs {
+		select {
+		case <-retired:
+			delete(inputs, retired)
+		default:
+		}
+	}
+}
+
+var errWhisperInterrupted = errors.New("whisper: input interrupted")
 
 const (
 	whisperCooldown = 6 * time.Hour
@@ -258,14 +280,26 @@ func (done whisperAttempts) attempt(ctx, source context.Context, ticks <-chan ti
 	defer cancel()
 	stop := context.AfterFunc(source, cancel)
 	defer stop()
-	eligible := true
+	revoked := false
 	err := watchWhisper(run, ticks, func() bool {
-		eligible = allowed(run)
-		return eligible
+		ok := allowed(run)
+		// Expiring the worker also cancels the authorization query.
+		// That failure is a timeout, not a change of scope.
+		revoked = !ok && run.Err() != context.DeadlineExceeded
+		return ok
 	}, worker)
-	if err == nil || (ctx.Err() == nil && source.Err() == nil && eligible) {
-		done[id] = started
+	if err != nil {
+		if ctx.Err() != nil || source.Err() != nil || revoked {
+			return err
+		}
+		// Only captions.py's explicit HTTP interruption may waive the
+		// cooldown while playback is still active. A timeout takes priority.
+		var exit *exec.ExitError
+		if run.Err() == nil && errors.As(err, &exit) && exit.ExitCode() == 75 {
+			return errWhisperInterrupted
+		}
 	}
+	done[id] = started
 	return err
 }
 

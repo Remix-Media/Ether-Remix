@@ -11,6 +11,33 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 )
 
+func TestEtherRowPluginsDuringStartup(t *testing.T) {
+	// SeerrCatalog can list collections before plugin setup finishes.
+	s := &Service{}
+	ctx := t.Context()
+	start, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		<-start
+		s.SetEtherRowPlugins(func(context.Context) (map[string]EtherRowPlugin, error) {
+			return map[string]EtherRowPlugin{"shelf": {Enabled: true}}, nil
+		})
+	}()
+	close(start)
+	initial, err := s.etherRowPlugins(ctx)
+	<-done
+	if err != nil || initial != nil && !initial["shelf"].Enabled {
+		t.Fatal("inconsistent plugin inventory during startup", err)
+	}
+	if plugins, err := s.etherRowPlugins(ctx); err != nil || !plugins["shelf"].Enabled {
+		t.Fatal("missing plugin inventory after startup", err)
+	}
+	s.SetEtherRowPlugins(nil)
+	if plugins, err := s.etherRowPlugins(ctx); err != nil || plugins != nil {
+		t.Fatal("removed inventory still visible", err)
+	}
+}
+
 func TestEtherRowSeedEditReset(t *testing.T) {
 	ctx := context.Background()
 	s := &Service{db: stampsDB(t), now: time.Now, kinds: NewKindRegistry()}

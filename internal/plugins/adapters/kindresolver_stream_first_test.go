@@ -100,6 +100,8 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 						return
 					}
 					fmt.Fprint(w, "[]")
+				case "/api/torrents/" + meta.InfoHash + "/limits":
+					fmt.Fprintf(w, `{"info_hash":%q,"copies":[{"engine":"VPN1"}]}`, meta.InfoHash)
 				case "/api/status":
 					fmt.Fprint(w, `{"version":"4.10.0"}`)
 				case "/api/categories":
@@ -115,6 +117,7 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 						fmt.Fprint(w, "unreadable")
 						return
 					}
+					confirmed.Store(true)
 					fmt.Fprint(w, "Ok.")
 				default:
 					t.Errorf("unexpected path %s", r.URL.Path)
@@ -198,6 +201,24 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 				}
 				deps := kr.kindstreamDeps(ctx, pluginitems.KindRecord{}, core.Library{}, core.KindItem{Key: 123}, nil, nil)
 				_, _, err, _ = kr.settleUncachedReleases(withoutReleaseQueueMode(ctx), failures, deps)
+				if tc.name == "ambiguous native" {
+					t.Run("restart without stream first", func(t *testing.T) {
+						defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "off", "PSE_INDEXER_STAGED": "on"})()
+						// Another edition only shares the plugin item's identity.
+						// Let each opener rebuild the release from the hint.
+						restarted := open("video")
+						play := core.WithQuickSource(ctx, "torrent", nil)
+						alternate := failures[1].Source
+						item := restarted.kindstreamDeps(play, pluginitems.KindRecord{}, core.Library{}, core.KindItem{Key: 123}, nil, nil)
+						if _, e := item.OpenRelease(play, *alternate.Release); !errors.Is(e, core.ErrSubmissionUncertain) || native.Load() != 1 {
+							t.Fatalf("item lost the pending Hydranos receipt: %v, adds=%d", e, native.Load())
+						}
+						part := restarted.kindstreamDeps(play, pluginitems.KindRecord{}, core.Library{}, core.KindItem{Key: 456, PartKey: 123}, nil, nil)
+						if _, e := part.OpenReleaseSource(play, alternate); !errors.Is(e, core.ErrSubmissionUncertain) || native.Load() != 1 {
+							t.Fatalf("part lost the pending Hydranos receipt: %v, adds=%d", e, native.Load())
+						}
+					})
+				}
 				if tc.name == "next after missing descriptor" && inner.resolveCalls != 1 {
 					t.Fatalf("descriptor resolution attempts = %d, want 1", inner.resolveCalls)
 				}

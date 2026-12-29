@@ -40,7 +40,7 @@ type bookReceipt struct {
 }
 
 func (a *App) bookStreams(ctx context.Context, b requests.Audio) ([]core.KindItem, bool) {
-	if !audiobookpath.Streaming() || a.libraries == nil || a.pluginsRT == nil || a.pluginsRT.pluginitems == nil {
+	if a.libraries == nil || a.pluginsRT == nil || a.pluginsRT.pluginitems == nil {
 		return nil, false
 	}
 	items := a.pluginsRT.pluginitems
@@ -313,7 +313,7 @@ func (a *App) openSeerrFile(ctx context.Context, r bookReceipt, audio bool) (io.
 	if t.Category != "Remix Ebooks" {
 		return nil, "", 0, core.ErrWrongContent
 	}
-	if err := q.VerifyTarget(ctx, "Remix Ebooks", "VPN1"); err != nil {
+	if err := q.VerifyTransfer(ctx, *t, "Remix Ebooks", "VPN1"); err != nil {
 		return nil, "", 0, core.ErrSubmissionUncertain
 	}
 	files, err := q.Files(ctx, *t)

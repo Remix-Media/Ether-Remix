@@ -157,9 +157,71 @@ func TestHydranosRejectsDirectFallback(t *testing.T) {
 	}
 }
 
+func TestHydranosExistingCopyRequiresVPN1(t *testing.T) {
+	for _, tc := range []struct {
+		name, copies string
+		verified     bool
+	}{
+		{"VPN1", `[{"engine":"VPN1"}]`, true},
+		{"direct", `[{"engine":"hoard"}]`, false},
+		{"also direct", `[{"engine":"VPN1"},{"engine":"hoard"}]`, false},
+		{"absent", `[]`, false},
+		{"different hash", `[{"engine":"VPN1"}]`, false},
+		{"missing API", "", false},
+		{"partial", `[{"engine":"VPN1"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" || r.Header.Get("X-Api-Key") != "fixture" {
+					t.Error("expected authenticated read only")
+				}
+				switch r.URL.Path {
+				case "/api/status":
+					fmt.Fprint(w, `{"version":"4.10.0"}`)
+				case "/api/categories":
+					fmt.Fprint(w, `[{"name":"books","targets":["VPN1"]}]`)
+				case "/api/engines":
+					fmt.Fprint(w, `[{"id":"VPN1","bind_interface":"hgvpn1","listening":true}]`)
+				case "/api/v2/torrents/info":
+					fmt.Fprintf(w, `[{"hash":%q,"category":"books","progress":0.2}]`, hashA)
+				case "/api/torrents/" + hashA + "/limits":
+					if r.URL.RawQuery != "" {
+						t.Error("filter would hide copies on other engines")
+					}
+					if tc.copies == "" {
+						http.NotFound(w, r)
+						return
+					}
+					h := hashA
+					if tc.name == "different hash" {
+						h = "a" + hashA[1:]
+					}
+					fmt.Fprintf(w, `{"info_hash":%q,"copies":%s}`, h, tc.copies)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			q, err := NewHydranos(server.URL, "fixture", server.Client())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := q.AddBook(t.Context(), []byte("book"), "books", "VPN1", hashA); (err == nil) != tc.verified {
+				t.Errorf("existing book: %v", err)
+			}
+			p := &Provider{Settings: Settings{Category: "books"}, Slots: []*Slot{{Client: q}}}
+			found, err := p.FindStorageFallback(t.Context(), hashA, q.fallbackTarget("books"))
+			if found != tc.verified || (found && err != nil) {
+				t.Errorf("video receipt: found=%v err=%v", found, err)
+			}
+		})
+	}
+}
+
 func TestGuardedAddBindsEngineAndRefundsRefusal(t *testing.T) {
 	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
-	var compatible atomic.Bool
+	var compatible, visible, direct atomic.Bool
 	var adds atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -174,8 +236,19 @@ func TestGuardedAddBindsEngineAndRefundsRefusal(t *testing.T) {
 		case "/api/engines":
 			w.Write([]byte(`[{"id":"VPN1","bind_interface":"hgvpn1","listening":true}]`))
 		case "/api/v2/torrents/info":
-			w.Write([]byte("[]"))
+			if visible.Load() {
+				fmt.Fprintf(w, `[{"hash":%q,"category":"books"}]`, hashA)
+			} else {
+				w.Write([]byte("[]"))
+			}
+		case "/api/torrents/" + hashA + "/limits":
+			engine := "VPN1"
+			if direct.Load() {
+				engine = "hoard"
+			}
+			fmt.Fprintf(w, `{"info_hash":%q,"copies":[{"engine":%q}]}`, hashA, engine)
 		case "/api/v2/torrents/add":
+			visible.Store(true)
 			if r.ParseMultipartForm(1<<20) != nil || r.FormValue("engine") != "VPN1" || r.FormValue("category") != "books" {
 				t.Error("missing engine or category")
 			}
@@ -198,8 +271,14 @@ func TestGuardedAddBindsEngineAndRefundsRefusal(t *testing.T) {
 	if err = p.add(t.Context(), hashA, "magnet", false); !errors.Is(err, core.ErrDownloadQueued) || p.added != 1 || adds.Load() != 1 {
 		t.Fatal(err, p.added, adds.Load())
 	}
+	visible.Store(false)
 	if err = q.AddBook(t.Context(), []byte("file"), "books", "VPN1", hashA); err != nil || adds.Load() != 2 {
 		t.Fatal(err, adds.Load())
+	}
+	visible.Store(false)
+	direct.Store(true)
+	if err = q.AddBook(t.Context(), []byte("file"), "books", "VPN1", hashA); !errors.Is(err, core.ErrSubmissionUncertain) || adds.Load() != 3 {
+		t.Fatal("duplicate reported as success", err, adds.Load())
 	}
 }
 
@@ -284,7 +363,13 @@ func TestStorageFallbackFollowsLaterVerifiedSlot(t *testing.T) {
 		case "/api/categories":
 			fmt.Fprint(w, `[{"name":"books","targets":["VPN1"]}]`)
 		case "/api/engines":
-			fmt.Fprintf(w, `[{"id":"VPN1","bind_interface":"hgvpn1","listening":%t}]`, r.Header.Get("X-Api-Key") == "ready")
+			fmt.Fprintf(w, `[{"id":"VPN1","bind_interface":"hgvpn1","listening":%t}]`, r.Header.Get("X-Api-Key") != "offline")
+		case "/api/torrents/" + hashA + "/limits":
+			engine := "hoard"
+			if r.Header.Get("X-Api-Key") == "ready" {
+				engine = "VPN1"
+			}
+			fmt.Fprintf(w, `{"info_hash":%q,"copies":[{"engine":%q}]}`, hashA, engine)
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusBadRequest)
@@ -293,7 +378,7 @@ func TestStorageFallbackFollowsLaterVerifiedSlot(t *testing.T) {
 	defer server.Close()
 	p := &Provider{Settings: Settings{Download: true, Category: "books"}}
 	var target string
-	for _, key := range []string{"offline", "ready"} {
+	for _, key := range []string{"offline", "direct", "ready"} {
 		q, err := NewHydranos(server.URL, key, server.Client())
 		if err != nil {
 			t.Fatal(err)

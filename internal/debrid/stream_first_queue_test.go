@@ -294,7 +294,7 @@ func TestLibnupUncertainSourceSurvivesAccountRotation(t *testing.T) {
 	}
 }
 
-func TestLibnupUnconfirmedSourceIndex(t *testing.T) {
+func TestLibnupSourceReceiptsIndex(t *testing.T) {
 	db := store.OpenTest(t)
 	ctx := t.Context()
 	tx, err := db.BeginTx(ctx, nil)
@@ -311,7 +311,7 @@ func TestLibnupUnconfirmedSourceIndex(t *testing.T) {
 		}
 		prefix = "EXPLAIN "
 	}
-	rows, err := tx.QueryContext(ctx, prefix+`SELECT EXISTS (SELECT 1 FROM libnup_submissions WHERE source_key=? AND remote_id='')`, "source")
+	rows, err := tx.QueryContext(ctx, prefix+libnupSourceReceipts, "source")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestLibnupUnconfirmedSourceIndex(t *testing.T) {
 		}
 		plan.WriteString(line)
 	}
-	if err := rows.Err(); err != nil || !strings.Contains(plan.String(), "libnup_submissions_unconfirmed_source") {
+	if err := rows.Err(); err != nil || !strings.Contains(plan.String(), "libnup_submissions_by_source") {
 		t.Fatal("missing source index in query plan", plan.String(), err)
 	}
 }

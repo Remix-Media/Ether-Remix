@@ -155,7 +155,7 @@ func (q *QBittorrent) fallbackTarget(category string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(q.base.String()+"\x00"+q.key+"\x00"+category+"\x00VPN1")))
 }
 
-// FindStorageFallback checks only the account and category that received
+// FindStorageFallback checks the account, category and engine that received
 // the guarded add. A match on another client cannot confirm this attempt.
 func (p *Provider) FindStorageFallback(ctx context.Context, hash, target string) (bool, error) {
 	for _, slot := range p.Slots {
@@ -164,7 +164,11 @@ func (p *Provider) FindStorageFallback(ctx context.Context, hash, target string)
 			continue
 		}
 		t, err := q.Get(ctx, hash)
-		return t != nil && strings.EqualFold(t.Hash, hash) && t.Category == p.Settings.Category, err
+		if err != nil || t == nil {
+			return false, err
+		}
+		err = q.VerifyTransfer(ctx, *t, p.Settings.Category, "VPN1")
+		return err == nil, err
 	}
 	return false, nil
 }
@@ -255,7 +259,7 @@ func (p *Provider) acquire(ctx context.Context, req debrid.AcquireRequest, music
 	if debrid.StorageFallback(ctx) {
 		acceptPending = func(s *Slot, t *Torrent) bool {
 			q, ok := s.Client.(*QBittorrent)
-			if !ok || !strings.EqualFold(t.Hash, hash) || t.Category != p.Settings.Category || q.VerifyTarget(ctx, p.Settings.Category, "VPN1") != nil {
+			if !ok || !strings.EqualFold(t.Hash, hash) || q.VerifyTransfer(ctx, *t, p.Settings.Category, "VPN1") != nil {
 				return false
 			}
 			target = q.fallbackTarget(p.Settings.Category)
@@ -316,10 +320,11 @@ func (p *Provider) add(ctx context.Context, hash, magnet string, music bool) err
 			continue
 		}
 		engine, target := "", ""
+		var q *QBittorrent
 		if guarded {
 			engine = "VPN1"
-			q, ok := s.Client.(*QBittorrent)
-			if !ok || q.VerifyTarget(ctx, p.Settings.Category, engine) != nil {
+			q, _ = s.Client.(*QBittorrent)
+			if q == nil || q.VerifyTarget(ctx, p.Settings.Category, engine) != nil {
 				lastErr = core.ErrDownloadRefused
 				continue
 			}
@@ -329,8 +334,12 @@ func (p *Provider) add(ctx context.Context, hash, magnet string, music bool) err
 		called := false
 		add := func() error {
 			called = true
-			return s.Client.Add(ctx, AddOptions{Engine: engine, Magnet: magnet, Category: p.Settings.Category, SavePath: s.Conf.SavePath,
+			err := s.Client.Add(ctx, AddOptions{Engine: engine, Magnet: magnet, Category: p.Settings.Category, SavePath: s.Conf.SavePath,
 				Ratio: ratio, SeedTime: seed})
+			if err == nil && q != nil {
+				return q.confirmGuardedAdd(ctx, hash, p.Settings.Category, engine)
+			}
+			return err
 		}
 		var err error
 		// acquire gates downloads. Only a Libnup storage fallback owns

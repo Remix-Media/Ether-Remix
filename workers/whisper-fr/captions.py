@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -37,6 +38,10 @@ def cue_text(value):
 
 
 class InvalidTranslation(ValueError):
+    pass
+
+
+class SourceInterrupted(ValueError):
     pass
 
 
@@ -349,6 +354,37 @@ def process_chunk(chunk, td, offset, index, chunks, progress, key):
         )
 
 
+def watch_input(stderr, interrupted):
+    # FFmpeg may report a truncated HTTP response yet return success.
+    # Drain concurrently with bounded reads. Never relay or store diagnostics
+    # (they can contain the loopback token) or treat codec errors as outages.
+    at_start = True
+    while line := stderr.readline(4096):
+        if at_start and re.fullmatch(
+            rb"\[http @ 0x[\da-f]+\] Stream ends prematurely at \d+, should be \d+"
+            rb"|\[in#0/[\w,]+ @ 0x[\da-f]+\] Error during demuxing: Connection reset by peer",
+            line.rstrip(b"\r\n"),
+        ):
+            interrupted.set()
+        at_start = line.endswith(b"\n")
+
+
+def audio_chunks(audio, reader, interrupted):
+    size = 180 * 32000
+    while len(chunk := audio.stdout.read(size)) == size:
+        yield chunk
+    # A short read from this buffered pipe is EOF. Validate it before
+    # translating a partial final chunk or replacing a previous checkpoint.
+    status = audio.wait()
+    reader.join()
+    if interrupted.is_set():
+        raise SourceInterrupted("source interrupted")
+    if status != 0:
+        raise ValueError("incomplete")
+    if chunk:
+        yield chunk
+
+
 def transcribe(x, cache):
     test = x.get("test", False)
     key = (root.parent / "router.key").read_text().strip()
@@ -392,17 +428,20 @@ def transcribe(x, cache):
         "s16le",
         "pipe:1",
     ]
-    audio = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    audio = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    interrupted = threading.Event()
+    reader = threading.Thread(target=watch_input, args=(audio.stderr, interrupted))
     try:
+        reader.start()
         with tempfile.TemporaryDirectory(dir=x.get("work", cache)) as td:
             out = pathlib.Path(td) / "result.srt"
             offset = 0
             index = 0
-            while chunk := audio.stdout.read(180 * 32000):
+            for chunk in audio_chunks(audio, reader, interrupted):
                 process_chunk(chunk, td, offset, index, chunks, progress, key)
                 offset += len(chunk) // 32
                 index += 1
-            if audio.wait() != 0 or index != len(chunks) or offset >= 14400000:
+            if index != len(chunks) or offset >= 14400000:
                 raise ValueError("incomplete")
             count = 0
             with out.open("w", encoding="utf-8") as f:
@@ -424,11 +463,16 @@ def transcribe(x, cache):
         if audio.poll() is None:
             audio.kill()
         audio.wait()
+        if reader.ident is not None:
+            reader.join()
+        audio.stderr.close()
 
 
 if __name__ == "__main__":
     try:
         run()
+    except SourceInterrupted:
+        sys.exit(75)  # Reserved for an interrupted input in pse_whisper.go.
     except (
         OSError,
         ValueError,

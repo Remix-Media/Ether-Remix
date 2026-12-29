@@ -115,9 +115,57 @@ func (s *Service) MoveAudio(ctx context.Context, c Config, a Audio, state, recei
 	if (a.State == "review" || a.State == "waiting" || a.State == "acquiring" || a.State == "importing" || a.State == "stream") && (Load() != c || !c.AudioEnabled()) {
 		return invalid
 	}
+	release := a.Kind == "ebook" && (state == "review" || state == "cancelled")
+	if !release && state != "waiting" {
+		return s.moveAudio(ctx, nil, c, a, state, receipt, revision)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	lock := store.ForUpdate(store.DialectOf(s.db))
+	if release {
+		var key sql.NullString
+		if err := tx.QueryRowContext(ctx, "SELECT epub FROM pse_request_audio WHERE scope=? AND id=?"+lock, c.dispatchScope(), a.ID).Scan(&key); err != nil {
+			return err
+		}
+		if key.Valid && !strings.HasPrefix(key.String, "direct/") {
+			if _, err := tx.ExecContext(ctx, `UPDATE pse_request_audio SET state='review',receipt='',revision=''
+				WHERE scope=? AND kind='ebook' AND state='linked' AND (revision || '/' || receipt)=?`, c.dispatchScope(), key.String); err != nil {
+				return err
+			}
+		}
+	} else {
+		// No row exists to lock on first subscription. Serialize competing
+		// claims before the unique constraint, then hold the owner row until
+		// the link is visible to a concurrent refusal.
+		key := revision + "/" + receipt
+		if err := store.LockKey(ctx, store.DialectOf(s.db), tx, "seerr/epub/"+c.dispatchScope()+"/"+key); err != nil {
+			return err
+		}
+		var existing int64
+		err := tx.QueryRowContext(ctx, `SELECT id FROM pse_request_audio WHERE scope=? AND epub=?
+			AND state IN ('waiting','uncertain','conversion')`+lock, c.dispatchScope(), key).Scan(&existing)
+		if err == nil && existing != a.ID {
+			state = "linked"
+		} else if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+	}
+	if err := s.moveAudio(ctx, tx, c, a, state, receipt, revision); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Service) moveAudio(ctx context.Context, tx *sql.Tx, c Config, a Audio, state, receipt, revision string) error {
 	q := "UPDATE pse_request_audio SET state=?,receipt=?,revision=?"
 	args := []any{state, receipt, revision}
-	if state == "review" || state == "local" || state == "conversion" {
+	if state == "review" {
+		q += ",epub=NULL"
+	}
+	if state == "local" || state == "conversion" {
 		// Once a direct transfer has finished, another edition/voice may be
 		// requested. Keep the EbookRequest subscription key for linked rows.
 		q += ",epub=CASE WHEN epub LIKE 'direct/%' THEN NULL ELSE epub END"
@@ -134,6 +182,12 @@ func (s *Service) MoveAudio(ctx context.Context, c Config, a Audio, state, recei
 	}
 	args = append(args, c.dispatchScope(), a.ID, a.State)
 	q += " WHERE scope=? AND id=? AND state=?"
+	if a.Kind == "ebook" && (a.State == "waiting" || a.State == "acquiring") {
+		// A refusal allows a new file or voice under the same request ID.
+		// Bind late transfer errors and cancellations to the original attempt too.
+		q += " AND receipt=? AND revision=?"
+		args = append(args, a.Receipt, a.Revision)
+	}
 	if a.State == "uncertain" {
 		// A stale poll must not acknowledge an earlier provider after
 		// a preflight refusal switched the request to another destination.
@@ -144,14 +198,12 @@ func (s *Service) MoveAudio(ctx context.Context, c Config, a Audio, state, recei
 			args = append(args, a.Revision)
 		}
 	}
-	result, err := s.db.ExecContext(ctx, q, args...)
+	exec := s.db.ExecContext
+	if tx != nil {
+		exec = tx.ExecContext
+	}
+	result, err := exec(ctx, q, args...)
 	if err != nil {
-		if state == "waiting" {
-			var existing int64
-			if s.db.QueryRowContext(ctx, "SELECT id FROM pse_request_audio WHERE scope=? AND epub=?", c.dispatchScope(), revision+"/"+receipt).Scan(&existing) == nil && existing != a.ID {
-				return s.MoveAudio(ctx, c, a, "linked", receipt, revision)
-			}
-		}
 		return err
 	}
 	n, err := result.RowsAffected()

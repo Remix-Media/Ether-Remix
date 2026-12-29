@@ -16,6 +16,8 @@ import (
 	"testing"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/plugins"
+	"github.com/braedonsaunders/ether/internal/pse/audiobookmetadata"
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
 )
 
@@ -42,17 +44,37 @@ func TestLocalBookPlexHTTP(t *testing.T) {
 		t.Fatalf("fixture %v %s", e, out)
 	}
 	l := &localmedia.Library{DB: a.db, Publish: a.publishLocalMedia, Probe: func(context.Context, *os.File, string) (localmedia.File, error) {
-		return localmedia.File{Duration: 2, MIME: "audio/mp4"}, nil
+		return localmedia.File{Duration: 2, MIME: "audio/mp4", Author: "Local tag"}, nil
 	}}
 	if err = l.Add(ctx, localmedia.Root{Name: "Spoken fixture", Path: dir, Kind: "audiobook"}); err != nil {
-		t.Fatal(err)
-	}
-	if err = l.Scan(ctx); err != nil {
 		t.Fatal(err)
 	}
 	roots, err := l.Roots(ctx)
 	if err != nil || len(roots) != 1 {
 		t.Fatalf("roots: %d %v", len(roots), err)
+	}
+	// Existing libraries declared the authors field but no browse facet.
+	// A scan must upgrade that manifest before Plex can expose the artist.
+	var legacy plugins.Manifest
+	if err := json.Unmarshal(localAudiobookManifest(roots[0]), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	legacy.Version = "1.1.0"
+	legacy.Ether.Contributes.MediaKinds[0].Browse.Facets = nil
+	raw, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := a.pluginsRT.mgr.PreviewInstall(ctx, plugins.Source{Kind: "studio", Manifest: raw,
+		Files: map[string][]byte{"dist/plugin.js": []byte(`function handle() { return {status:200,body:{status:"ok"}}; }`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.pluginsRT.mgr.Install(ctx, preview, plugins.InstallOptions{AcceptAddedPermissions: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err = l.Scan(ctx); err != nil {
+		t.Fatal(err)
 	}
 	page, err := a.pluginsRT.pluginitems.KindItems(ctx, localmedia.AudiobookPluginID(roots[0].ID), "audiobooks", "", 100)
 	if err != nil {
@@ -68,6 +90,16 @@ func TestLocalBookPlexHTTP(t *testing.T) {
 	}
 	if book.Key == 0 || leaf.Key == 0 {
 		t.Fatal("missing items")
+	}
+	match := audiobookmetadata.Book{
+		ASIN: "B00YN5VOVM", Title: "Titre enrichi", Authors: []audiobookmetadata.Person{{Name: "Auteur corrigé"}},
+		Language: "french", Region: "fr", Duration: 1, Format: "unabridged",
+	}
+	if err := a.audiobookMetadata().Save(ctx, audiobookmetadata.Seed{Root: roots[0].ID, ID: book.ID}, match); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Scan(ctx); err != nil {
+		t.Fatal(err)
 	}
 	server := httptest.NewServer(a.Handler())
 	defer server.Close()
@@ -114,12 +146,16 @@ func TestLocalBookPlexHTTP(t *testing.T) {
 	var mc struct {
 		MediaContainer struct {
 			Metadata []struct {
-				Media []struct{ Part []struct{ Key string } }
+				GrandparentTitle string
+				Media            []struct{ Part []struct{ Key string } }
 			}
 		}
 	}
 	if status != 200 || json.Unmarshal(b, &mc) != nil || len(mc.MediaContainer.Metadata) != 1 || len(mc.MediaContainer.Metadata[0].Media) == 0 || len(mc.MediaContainer.Metadata[0].Media[0].Part) == 0 {
 		t.Fatalf("missing parts, status %d", status)
+	}
+	if got := mc.MediaContainer.Metadata[0].GrandparentTitle; got != match.Authors[0].Name {
+		t.Errorf("Plex track credits %q instead of the matched author", got)
 	}
 	status, _ = get("GET", fmt.Sprintf("/library/metadata/%d", leaf.Key), "")
 	if status != 200 {

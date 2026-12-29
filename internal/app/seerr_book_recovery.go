@@ -88,11 +88,11 @@ func (a *App) recoverBookTransfer(ctx context.Context, c requests.Config, s *req
 	}
 	if r.Hash != "" {
 		target, q, err := hydraBooks()
-		if err != nil || r.Hydranos != bookTarget(target) || q.VerifyTarget(ctx, "Remix Ebooks", "VPN1") != nil {
+		if err != nil || r.Hydranos != bookTarget(target) {
 			return
 		}
 		t, err := q.Get(ctx, r.Hash)
-		if err != nil || t == nil || t.Category != "Remix Ebooks" {
+		if err != nil || t == nil || q.VerifyTransfer(ctx, *t, "Remix Ebooks", "VPN1") != nil {
 			return
 		}
 	} else {

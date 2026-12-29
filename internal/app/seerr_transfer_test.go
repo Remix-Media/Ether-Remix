@@ -50,17 +50,21 @@ func rejectSeerrWrite(t *testing.T, db *sql.DB, name, event, table, condition st
 // Exercise the actual dispatch, edition selection, confirmation and import.
 // The network peers, synthetic M4B probe and external library publication are stubbed.
 func TestSeerrBookLostHydranosReply(t *testing.T) {
-	t.Run("full at storage check", func(t *testing.T) { checkBookFallback(t, false, "") })
-	t.Run("full at submission", func(t *testing.T) { checkBookFallback(t, true, "") })
+	t.Run("full at storage check", func(t *testing.T) { checkBookFallback(t, false, "", false) })
+	t.Run("full at submission", func(t *testing.T) { checkBookFallback(t, true, "", false) })
+}
+
+func TestSeerrBookSecondAccountAfterRefusal(t *testing.T) {
+	checkBookFallback(t, true, "", true)
 }
 
 func TestSeerrBookRefusedCleanup(t *testing.T) {
-	t.Run("database receipt", func(t *testing.T) { checkBookFallback(t, true, "database") })
-	t.Run("sealed receipt", func(t *testing.T) { checkBookFallback(t, true, "sealed") })
-	t.Run("interrupted handoff", func(t *testing.T) { checkBookFallback(t, true, "handoff") })
+	t.Run("database receipt", func(t *testing.T) { checkBookFallback(t, true, "database", true) })
+	t.Run("sealed receipt", func(t *testing.T) { checkBookFallback(t, true, "sealed", true) })
+	t.Run("interrupted handoff", func(t *testing.T) { checkBookFallback(t, true, "handoff", false) })
 }
 
-func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
+func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string, secondAccount bool) {
 	a, s := audioFixture(t)
 	ctx := t.Context()
 	root, mount := t.TempDir(), t.TempDir()
@@ -74,6 +78,7 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 	}
 	var adds, uploads, checks, queries, torrentQueries atomic.Int32
 	var capacity atomic.Int32
+	var direct atomic.Bool
 	preflight := make(chan func(), 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -85,7 +90,12 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 			w.Header().Set("Content-Type", "application/x-bittorrent")
 			w.Write(torrent)
 		case "/user":
-			if capacity.Load() == 0 {
+			if secondAccount && r.Header.Get("Authorization") == "Bearer spare" {
+				var n int
+				if cleanup != "" || adds.Load() != 1 || a.db.QueryRow("SELECT COUNT(*) FROM libnup_submissions").Scan(&n) != nil || n != 0 {
+					t.Error("second account used before confirmed cleanup")
+				}
+			} else if capacity.Load() == 0 {
 				select {
 				case poll := <-preflight:
 					poll()
@@ -105,6 +115,10 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 			if adds.Add(1) == 1 && fullAtAdd {
 				w.WriteHeader(http.StatusInsufficientStorage)
 				fmt.Fprint(w, `{"error":{"code":"STORAGE_FULL"}}`)
+				return
+			}
+			if secondAccount && r.Header.Get("Authorization") == "Bearer spare" {
+				fmt.Fprint(w, `{"job":{"id":"accepted","status":"queued"}}`)
 				return
 			}
 			fmt.Fprint(w, `{"job":{"id":"duplicate","status":"queued"}}`)
@@ -127,7 +141,16 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 				return
 			}
 			fmt.Fprintf(w, `[{"hash":%q,"category":"Remix Ebooks","progress":1,"save_path":"/books"}]`, meta.InfoHash)
+		case "/api/torrents/" + meta.InfoHash + "/limits":
+			engine := "VPN1"
+			if direct.Load() {
+				engine = "hoard"
+			}
+			fmt.Fprintf(w, `{"info_hash":%q,"copies":[{"engine":%q}]}`, meta.InfoHash, engine)
 		case "/api/v2/torrents/files":
+			if direct.Load() {
+				t.Error("opened a book on a direct engine")
+			}
 			fmt.Fprint(w, `[{"name":"test.m4b","size":4}]`)
 		default:
 			t.Error("unexpected route", r.URL.Path)
@@ -156,6 +179,11 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 	manager := newznab.NewManager(a.db, indexers, newznab.Options{})
 	defer manager.Close()
 	cfg := config.Debrid{Providers: []config.DebridProvider{{ID: "ln", Kind: "libnup", Enabled: true, APIKey: "test", Libnup: config.LibnupOptions{Torrent: true}}}}
+	if secondAccount {
+		spare := cfg.Providers[0]
+		spare.ID, spare.APIKey, spare.Priority = "spare", "spare", spare.Priority+1
+		cfg.Providers = append(cfg.Providers, spare)
+	}
 	worker := &App{db: a.db, cfg: settings, opts: a.opts, users: a.users, indexers: manager, debrid: debrid.NewService(cfg, debrid.Options{DB: a.db, HydranosBookInUse: hydranosBookInUse, ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL}})}
 	worker.ownedMedia()
 	defer pseRuntimes.Delete(worker)
@@ -211,6 +239,16 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 		if cleanup == "sealed" {
 			defer rejectSeerrWrite(t, a.db, "reject_refusal", "UPDATE", "pse_request_audio", "OLD.state='uncertain' AND NEW.state='uncertain'")()
 		}
+	}
+	if secondAccount && cleanup == "" {
+		adminTestAudio(t, worker, s, confirm, http.StatusOK)
+		row, err := s.AudioItem(ctx, c, b.ID)
+		var receipt bookReceipt
+		if err != nil || row.State != "acquiring" || json.Unmarshal([]byte(row.Receipt), &receipt) != nil ||
+			receipt.Job.ID != "accepted" || receipt.Job.Refused || receipt.Pending || adds.Load() != 2 || uploads.Load() != 0 {
+			t.Fatalf("missing second account receipt: %v state=%s adds=%d uploads=%d", err, row.State, adds.Load(), uploads.Load())
+		}
+		return
 	}
 	adminTestAudio(t, worker, s, confirm, http.StatusConflict)
 	pending, err := s.AudioItem(ctx, c, b.ID)
@@ -303,11 +341,22 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 	if queries.Load() != before {
 		t.Error("recovery queried a different account")
 	}
+	direct.Store(true)
+	worker.receiveOneSeerrFile(ctx, c, s, pending)
+	if unverified, err := s.AudioItem(ctx, c, b.ID); err != nil || unverified.State != "uncertain" || unverified.Receipt != pending.Receipt {
+		t.Fatal("adopted a direct transfer after losing the reply", err)
+	}
+	direct.Store(false)
 	worker.receiveOneSeerrFile(ctx, c, s, pending)
 	active, err := s.AudioItem(ctx, c, b.ID)
 	if err != nil || active.State != "acquiring" {
 		t.Fatal(active.State, err)
 	}
+	direct.Store(true)
+	if r, _, _, err := worker.openSeerrFile(ctx, receipt, true); !errors.Is(err, core.ErrSubmissionUncertain) || r != nil {
+		t.Fatal("accepted a book moved off VPN1", err)
+	}
+	direct.Store(false)
 	restore = pseenv.Replace(changed)
 	before = queries.Load()
 	worker.receiveOneSeerrFile(ctx, c, s, active)

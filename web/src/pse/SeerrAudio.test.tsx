@@ -5,6 +5,40 @@ import { SeerrAudio } from "./SeerrAudio";
 
 vi.mock("../lib/api", () => ({ apiFetch: vi.fn() }));
 
+it("uses the action type even if the labels suggest the opposite", async () => {
+  vi.mocked(apiFetch)
+    .mockReset()
+    .mockResolvedValueOnce([
+      {
+        ID: 6,
+        Kind: "audiobook",
+        Title: "Streaming",
+        Creator: "Test",
+        State: "review",
+        Source: "paper/one/",
+      },
+    ])
+    .mockResolvedValueOnce({
+      choices: [
+        { Label: "Streaming · Test · Narrator · 1", Token: "edition", Playback: false },
+        { Label: "Local · Streaming", Token: "play", Playback: true },
+      ],
+    });
+  const result = render(<SeerrAudio enabled />);
+  try {
+    fireEvent.click(await screen.findByRole("button", { name: "Find editions" }));
+    expect(
+      (await screen.findByText("Streaming · Test · Narrator · 1")).parentElement,
+    ).toHaveTextContent("Request this edition");
+    expect(screen.getByText("Local · Streaming").parentElement).toHaveTextContent(
+      "Select for playback",
+    );
+  } finally {
+    result.unmount();
+    vi.mocked(apiFetch).mockReset();
+  }
+});
+
 it("distinguishes unfinished catalog checks and refreshes an uncertain transfer without replay", async () => {
   const request = {
     ID: 7,
@@ -17,7 +51,9 @@ it("distinguishes unfinished catalog checks and refreshes an uncertain transfer 
   vi.mocked(apiFetch)
     .mockResolvedValueOnce([request])
     .mockResolvedValueOnce({ choices: [], streamFirst: true, incomplete: true })
-    .mockResolvedValueOnce({ choices: [{ Label: "Volume", Token: "edition" }] })
+    .mockResolvedValueOnce({
+      choices: [{ Label: "Streaming · Test", Token: "edition", Playback: false }],
+    })
     .mockRejectedValueOnce(new Error("lost reply"))
     .mockResolvedValueOnce([{ ...request, State: "uncertain" }]);
 

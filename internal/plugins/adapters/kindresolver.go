@@ -3045,9 +3045,10 @@ func (r *KindResolver) kindstreamDeps(ctx context.Context, rec pluginitems.KindR
 	defaultMIME := kindDefaultMIMEForLevel(rec.Decl, item.Level)
 	defaultCategory := kindDefaultCategoryForLevel(rec.Decl, item.Level)
 	// Plugin release hints identify a candidate, not its catalogue item.
-	// Keep every edition of that item under the same queue reservation.
+	// Keep editions under the same reservation even when stream-first
+	// was disabled after an earlier submission.
 	queueTitle := func(ctx context.Context) context.Context {
-		if !isReleaseQueueMode(ctx) || !pseenv.StreamFirst() {
+		if !isReleaseQueueMode(ctx) {
 			return ctx
 		}
 		key := item.PartKey

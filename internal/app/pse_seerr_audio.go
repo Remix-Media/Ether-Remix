@@ -122,7 +122,10 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 	books := &bookacquisition.Service{DB: a.db, Sealer: a.cfg, HTTP: egress.Client(egress.CapMetadata, 30*time.Second)}
 	tts := a.audioBooks()
 	if cmd.Action == "choices" || item.Kind == "audiobook" && (cmd.Action == "download" || cmd.Action == "torrent") {
-		type choice struct{ Label, Token string }
+		type choice struct {
+			Label, Token string
+			Playback     bool
+		}
 		options := []choice{}
 		var viewers []music.Viewer
 		var requester string
@@ -134,7 +137,7 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 			}
 			token, err := a.cfg.Seal(name, raw)
 			if err == nil {
-				options = append(options, choice{label, token})
+				options = append(options, choice{Label: label, Token: token, Playback: v.Stream > 0})
 			}
 			return err
 		}

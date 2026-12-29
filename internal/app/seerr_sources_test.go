@@ -85,6 +85,9 @@ func TestSeerrImportRequiresCatalogAndRecoversAfterScanFailure(t *testing.T) {
 	ctx := core.WithCatalogViewer(t.Context(), owner)
 	a.ownedMedia()
 	l := pseRuntimeOf(a).local
+	if a.bookImportReady(ctx) {
+		t.Fatal("unregistered audiobook root accepted")
+	}
 	if err = l.Add(ctx, localmedia.Root{Name: "Books", Path: dir, Kind: "audiobook"}); err != nil {
 		t.Fatal(err)
 	}
@@ -254,6 +257,9 @@ func TestSeerrGroupedBookStreaming(t *testing.T) {
 		t.Fatal("review", len(rows), err)
 	}
 	b := rows[0]
+	localOnly := pseenv.Snapshot()
+	localOnly["PSE_AUDIOBOOK_STREAMING"] = "off"
+	defer pseenv.Replace(localOnly)()
 	choices, pending := a.bookStreams(ctx, b)
 	if pending || len(choices) != 1 || choices[0].Title != b.Title || !choices[0].Playable || choices[0].Index != 1 {
 		t.Fatalf("grouped book: %+v, pending=%t", choices, pending)
@@ -272,6 +278,11 @@ func TestSeerrGroupedBookStreaming(t *testing.T) {
 	unsealed := &App{db: a.db, users: a.users, libraries: a.libraries, pluginsRT: a.pluginsRT, cfg: &config.Store{}}
 	if body := adminTestAudio(t, unsealed, s, fmt.Sprintf(`{"id":%d,"action":"choices"}`, b.ID), 409); strings.TrimSpace(body) != "action indisponible" {
 		t.Fatal("unexpected response to a failed token seal")
+	}
+	var options struct{ Choices []struct{ Playback bool } }
+	body := adminTestAudio(t, a, s, fmt.Sprintf(`{"id":%d,"action":"choices"}`, b.ID), 200)
+	if json.Unmarshal([]byte(body), &options) != nil || len(options.Choices) != 1 || !options.Choices[0].Playback {
+		t.Fatal("local book not offered for playback")
 	}
 	confirm := audioSelection(t, a, s, b.ID)
 	disabled := pseenv.Snapshot()
@@ -774,6 +785,8 @@ func TestSeerrTransferRecovery(t *testing.T) {
 			fmt.Fprint(w, `[{"id":"VPN1","bind_interface":"hgvpn1","listening":true}]`)
 		case "/api/v2/torrents/info":
 			fmt.Fprintf(w, `[{"category":"Remix Ebooks","hash":"%s","progress":0.1}]`, hash)
+		case "/api/torrents/" + hash + "/limits":
+			fmt.Fprintf(w, `{"info_hash":%q,"copies":[{"engine":"VPN1"}]}`, hash)
 		default:
 			t.Error("unexpected request", r.URL.Path)
 		}

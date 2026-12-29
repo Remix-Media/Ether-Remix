@@ -24,6 +24,9 @@ import (
 
 type seerrConversion struct {
 	Job, Revision, Receipt string
+	// Older readers accept only valid Job IDs. Never put a rejected ID there.
+	Rejected string `json:",omitempty"`
+	Conflict bool   `json:",omitempty"`
 }
 
 // Scope acknowledgements to the same Seerr endpoint as the request table.
@@ -31,20 +34,38 @@ func conversionPrefix(c requests.Config) string {
 	return fmt.Sprintf("%x-", sha256.Sum256([]byte(c.Base)))
 }
 
-// Piper has accepted the conversion. If the database is temporarily
-// unavailable, keep only the sealed acknowledgement, never the EPUB.
 func (a *App) saveSeerrConversion(ctx context.Context, s *requests.Service, c requests.Config, b requests.Audio, job, revision string) {
+	a.saveSeerrOutcome(ctx, s, c, b, seerrConversion{Job: job, Revision: revision, Receipt: b.Receipt})
+}
+
+func (ack seerrConversion) apply(ctx context.Context, s *requests.Service, c requests.Config, b requests.Audio) error {
+	if ack.Conflict {
+		// Never attach an existing job or retry a reused ID automatically.
+		return s.MoveAudio(ctx, c, b, "uncertain", ack.Receipt, ack.Revision)
+	}
+	if ack.Rejected != "" {
+		return s.MoveAudio(ctx, c, b, "review", "", "")
+	}
+	return s.MoveAudio(ctx, c, b, "conversion", ack.Job, ack.Revision)
+}
+
+func (a *App) conversionPath(c requests.Config, id int64) string {
+	return filepath.Join(a.opts.DataDir, "seerr-conversions", conversionPrefix(c)+strconv.FormatInt(id, 10))
+}
+
+// Keep a sealed acknowledgement, never the EPUB, if the database cannot
+// record an acceptance or a definitive refusal.
+func (a *App) saveSeerrOutcome(ctx context.Context, s *requests.Service, c requests.Config, b requests.Audio, ack seerrConversion) {
 	b.State = "uncertain"
 	save, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
-	if s.MoveAudio(save, c, b, "conversion", job, revision) == nil {
+	if ack.apply(save, s, c, b) == nil {
 		return
 	}
-	dir := filepath.Join(a.opts.DataDir, "seerr-conversions")
-	name := conversionPrefix(c) + strconv.FormatInt(b.ID, 10)
-	raw, _ := json.Marshal(seerrConversion{job, revision, b.Receipt})
-	sealed, err := a.cfg.Seal("seerr.conversion/"+name, raw)
-	if err != nil || os.MkdirAll(dir, 0700) != nil || atomicfile.Write(filepath.Join(dir, name), []byte(sealed), 0600) != nil {
+	path := a.conversionPath(c, b.ID)
+	raw, _ := json.Marshal(ack)
+	sealed, err := a.cfg.Seal("seerr.conversion/"+filepath.Base(path), raw)
+	if err != nil || os.MkdirAll(filepath.Dir(path), 0700) != nil || atomicfile.Write(path, []byte(sealed), 0600) != nil {
 		a.log.Error("SeerrNG : suivi Piper non enregistré, vérifier la conversion locale", "request", b.ID)
 		return
 	}
@@ -54,6 +75,8 @@ func (a *App) saveSeerrConversion(ctx context.Context, s *requests.Service, c re
 // Replay only the acknowledgement. Never submit another job or attach it
 // to a different transfer, even after a restart or an endpoint change.
 func (a *App) restoreSeerrConversions(ctx context.Context, c requests.Config, s *requests.Service) {
+	a.seerrPiperMu.Lock()
+	defer a.seerrPiperMu.Unlock()
 	dir := filepath.Join(a.opts.DataDir, "seerr-conversions")
 	files, err := os.ReadDir(dir)
 	if err != nil {
@@ -79,15 +102,29 @@ func (a *App) restoreSeerrConversions(ctx context.Context, c requests.Config, s 
 		}
 		raw, err := a.cfg.Unseal("seerr.conversion/"+f.Name(), string(sealed))
 		var ack seerrConversion
-		if err != nil || json.Unmarshal(raw, &ack) != nil || !ttsRoute.MatchString("/jobs/"+ack.Job) || len(ack.Job) != 32 {
+		if err != nil || json.Unmarshal(raw, &ack) != nil {
+			continue
+		}
+		job := ack.Job
+		if ack.Rejected != "" {
+			if job != "" {
+				continue
+			}
+			job = ack.Rejected
+		} else if ack.Conflict {
+			continue
+		}
+		if len(job) != 32 || !ttsRoute.MatchString("/jobs/"+job) {
 			continue
 		}
 		b, err := s.AudioItem(ctx, c, id)
 		if err != nil || b.Kind != "ebook" {
 			continue
 		}
-		if b.State == "conversion" && b.Receipt == ack.Job ||
-			b.State == "uncertain" && b.Receipt == ack.Receipt && s.MoveAudio(ctx, c, b, "conversion", ack.Job, ack.Revision) == nil {
+		// Older accepted jobs predate the piper/ intent. A newer attempt
+		// can reuse the same source, so require its exact worker ID too.
+		matches := b.Revision == "piper/"+job+"/"+ack.Revision || b.Revision == "" && ack.Job != ""
+		if b.State != "uncertain" || b.Receipt != ack.Receipt || !matches || ack.apply(ctx, s, c, b) == nil {
 			_ = os.Remove(path)
 		}
 	}
@@ -132,21 +169,20 @@ func (a *App) startSeerrConversion(ctx context.Context, s *requests.Service, c r
 	}
 	pending := "piper/" + id + "/" + revision
 	if s.MoveAudio(ctx, c, b, "uncertain", b.Receipt, pending) != nil {
+		// Even a lost commit response precedes the upload. The worker
+		// retires only unused IDs and accepts a repeated retirement.
+		seerrPiperReservation(context.WithoutCancel(ctx), worker, transport, id, http.MethodDelete)
 		return
 	}
 	b.State, b.Revision = "uncertain", pending
 	if err := queueSeerrEPUB(ctx, worker, transport, voice, id, data); err == nil {
 		a.saveSeerrConversion(ctx, s, c, b, id, revision)
 	} else if errors.Is(err, errSeerrWorkerConflict) || errors.Is(err, errSeerrWorkerRefused) {
-		save, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer stop()
-		if errors.Is(err, errSeerrWorkerConflict) {
-			// Never attach an existing job or retry a reused ID automatically.
-			_ = s.MoveAudio(save, c, b, "uncertain", b.Receipt, revision)
-			return
+		conflict := errors.Is(err, errSeerrWorkerConflict)
+		a.saveSeerrOutcome(ctx, s, c, b, seerrConversion{Rejected: id, Conflict: conflict, Revision: revision, Receipt: b.Receipt})
+		if !conflict {
+			seerrPiperReservation(context.WithoutCancel(ctx), worker, transport, id, http.MethodDelete)
 		}
-		// A definitive rejection lets the owner select a corrected source.
-		_ = s.MoveAudio(save, c, b, "review", "", "")
 	}
 }
 
@@ -176,7 +212,7 @@ func (a *App) findSeerrConversions(ctx context.Context, c requests.Config, s *re
 		}
 		worker, transport, err := a.audiobookLocal.Ensure(ctx)
 		if err == nil {
-			reconcileSeerrJobs(ctx, c, s, rows, worker, transport, voice)
+			a.reconcileSeerrJobs(ctx, c, s, rows, worker, transport, voice)
 		}
 		return
 	}
@@ -184,7 +220,7 @@ func (a *App) findSeerrConversions(ctx context.Context, c requests.Config, s *re
 
 // One bounded read covers all accepted jobs. Only a missing ID needs an
 // additional check against the worker's durable reservation ledger.
-func reconcileSeerrJobs(ctx context.Context, c requests.Config, s *requests.Service, rows []requests.Audio, worker audiobooktts.Settings, transport http.RoundTripper, voice string) {
+func (a *App) reconcileSeerrJobs(ctx context.Context, c requests.Config, s *requests.Service, rows []requests.Audio, worker audiobooktts.Settings, transport http.RoundTripper, voice string) {
 	if !localSeerrWorker(worker, transport) || !audiobooktts.ValidVoice(voice) {
 		return
 	}
@@ -221,6 +257,10 @@ func reconcileSeerrJobs(ctx context.Context, c requests.Config, s *requests.Serv
 		submittedVoice := revision[strings.LastIndexByte(revision, '/')+1:]
 		_, validVoice := voices[submittedVoice]
 		if !ok || len(id) != 32 || !ttsRoute.MatchString("/jobs/"+id) || !validVoice || requests.Load() != c {
+			continue
+		}
+		// A known outcome takes precedence even while its SQL write fails.
+		if _, err := os.Lstat(a.conversionPath(c, b.ID)); !os.IsNotExist(err) {
 			continue
 		}
 		// A later settings change cannot alter the voice of an accepted job.
@@ -278,11 +318,13 @@ func queueSeerrEPUB(ctx context.Context, c audiobooktts.Settings, transport http
 		// as 400. Keep the reservation for capacity failures. Reconciliation
 		// must retire it before reusing the original transfer or subscription.
 		var problem struct{ Detail string }
-		if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&problem) == nil {
-			switch problem.Detail {
-			case "100 job limit; clean old jobs", "Storage limit reached; clean completed jobs or increase quota":
-				return invalid
-			}
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
+		if err != nil || len(raw) > 4096 || json.Unmarshal(raw, &problem) != nil || strings.TrimSpace(problem.Detail) == "" {
+			return invalid
+		}
+		switch problem.Detail {
+		case "100 job limit; clean old jobs", "Storage limit reached; clean completed jobs or increase quota":
+			return invalid
 		}
 		return errSeerrWorkerRefused
 	case http.StatusUnauthorized, http.StatusForbidden,

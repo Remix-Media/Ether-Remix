@@ -40,7 +40,7 @@ Remix is a fork of Braedon Saunders’ [Ether](https://github.com/braedonsaunder
 Prefer French dubbing for movies and original audio with French subtitles for anime? Set language and quality preferences for each library or collection. Remix compares available versions and tries sources in your preferred order.
 
 - **Movies, TV shows and anime**. Bring local files and online catalogues together in one library. For anime, check how episode numbers match across sources.
-- **Subtitles**. Find subtitles with SubSense or Addic7ed and translate them with SubMaker. If there is no suitable French track, [whisper.cpp](docs/pse/REQUESTS.en.md#fallback-subtitles-with-whisper) can transcribe the first audio track on your server. OpenRouter receives the dialogue text for French translation. If the quota runs out, wait until it resets and at least six hours have passed since Whisper last started processing that file. Play the same file again to resume translation.
+- **Subtitles**. Find subtitles with SubSense or Addic7ed and translate them with SubMaker. If there is no suitable French track, [whisper.cpp](docs/pse/REQUESTS.en.md#fallback-subtitles-with-whisper) can transcribe the first audio track on your server. OpenRouter receives the dialogue text for French translation. If decoding or translation fails, retry six hours after the attempt started for that file. If Whisper detects an interrupted stream, you can restart playback immediately. If you also ran out of quota, wait for it to reset. Play the same file again to resume translation.
 - **Live TV**. Add IPTV channels and browse the programme guide in compatible apps.
 
 ### Give each viewer a personal home screen

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -111,6 +112,44 @@ func TestWhisperSourceRetirementAllowsImmediateRetry(t *testing.T) {
 	})
 	if at := done["release"]; err == nil || at.Before(before) || at.After(workerStarted) {
 		t.Fatal("ordinary errors must back off from the start of the attempt")
+	}
+}
+
+func TestWhisperDeadlineDuringEligibilityCheckKeepsCooldown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		done := whisperAttempts{}
+		start := time.Now()
+		ticks := make(chan time.Time, 1)
+		ticks <- start
+		checked := false
+		err := done.attempt(t.Context(), t.Context(), ticks, "release", func(run context.Context) bool {
+			checked = true
+			<-run.Done() // Simulate a query cancelled by the worker deadline.
+			return false
+		}, func(worker context.Context) error {
+			<-worker.Done()
+			return worker.Err()
+		})
+		if !checked || !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 4*time.Hour || !done["release"].Equal(start) {
+			t.Fatalf("worker timeout lost the start of its cooldown: %v, %v", err, done)
+		}
+	})
+}
+
+func TestWhisperInterruptedInputOnlyBlocksItsGeneration(t *testing.T) {
+	first, retire := context.WithCancel(t.Context())
+	defer retire()
+	next, stop := context.WithCancel(t.Context())
+	defer stop()
+	interrupted := whisperInterruptedInputs{first.Done(): true}
+	interrupted.expire()
+	if !interrupted[first.Done()] || interrupted[next.Done()] {
+		t.Fatal("only the interrupted generation should be skipped")
+	}
+	retire()
+	interrupted.expire()
+	if len(interrupted) != 0 {
+		t.Fatal("retained a retired input")
 	}
 }
 

@@ -22,12 +22,15 @@ func TestAudiobookProbeMediaHandlerAfterSampleTable(t *testing.T) {
 	stts := mkFullBox("stts", 0, 0, u32(1), u32(samples), u32(1024))
 	// A QuickTime data handler is not the media handler.
 	dhlr := mkFullBox("hdlr", 0, 0, []byte("dhlrurl "), make([]byte, 12))
-	minf := mkBox("minf", dhlr, mkBox("stbl", stsd, stsz, stts))
+	stbl := mkBox("stbl", stsd, stsz, stts)
+	minf := mkBox("minf", dhlr, stbl)
 	chpl := mkBox("chpl", []byte{0, 0, 0, 0, 1}, u64(0), []byte("\x05Intro"))
+	pack := func(boxes ...[]byte) []byte {
+		return append(mkBox("mdat", make([]byte, samples*96)), mkBox("moov", boxes...)...)
+	}
 	makeBook := func(boxes ...[]byte) []byte {
 		mdia := mkBox("mdia", append([][]byte{mdhd}, boxes...)...)
-		moov := mkBox("moov", mvhd, mkBox("trak", mdia), mkBox("udta", chpl))
-		return append(mkBox("mdat", make([]byte, samples*96)), moov...)
+		return pack(mvhd, mkBox("trak", mdia), mkBox("udta", chpl))
 	}
 	probe := func(first, second []byte) int32 {
 		t.Helper()
@@ -58,6 +61,49 @@ func TestAudiobookProbeMediaHandlerAfterSampleTable(t *testing.T) {
 			_, err := ProbeAudioHeader(t.Context(), bytes.NewReader(book), int64(len(book)), budget)
 			if !errors.Is(err, ErrProbeIncomplete) || !strings.Contains(err.Error(), "multiple media information boxes") {
 				t.Fatalf("duplicate minf accepted or wrong error: %v", err)
+			}
+		})
+	}
+
+	mdia := mkBox("mdia", mdhd, hdlr, minf)
+	t.Run("separate tracks and user data", func(t *testing.T) {
+		book := pack(mvhd, mkBox("trak", mdia), mkBox("trak", mdia),
+			mkBox("udta", mkBox("meta", u32(0))), mkBox("udta", chpl, u32(0)))
+		for _, limit := range []int{budget, len(book)} {
+			info, err := ProbeAudioHeader(t.Context(), bytes.NewReader(book), int64(len(book)), limit)
+			if err != nil || len(info.Streams) != 2 || len(info.Chapters) != 1 || info.Chapters[0].Title != "Intro" {
+				t.Fatalf("tracks and chapters with budget %d: %+v %v", limit, info, err)
+			}
+		}
+	})
+
+	// Both probe paths must reject ambiguous metadata. A large AAC table
+	// forces the bounded path to skip samples without hiding siblings.
+	chap := mkBox("chap", u32(2))
+	for name, book := range map[string][]byte{
+		"mvhd":                pack(mvhd, mvhd, mkBox("trak", mdia)),
+		"tkhd":                pack(mvhd, mkBox("trak", mkBox("tkhd"), mdia, mkBox("tkhd"))),
+		"edts":                pack(mvhd, mkBox("trak", mkBox("edts"), mdia, mkBox("edts"))),
+		"elst":                pack(mvhd, mkBox("trak", mdia, mkBox("edts", mkBox("elst"), mkBox("elst")))),
+		"tref":                pack(mvhd, mkBox("trak", mkBox("tref"), mdia, mkBox("tref", chap))),
+		"chap":                pack(mvhd, mkBox("trak", mdia, mkBox("tref", chap, chap)), mkBox("udta", chpl)),
+		"mdia":                pack(mvhd, mkBox("trak", mdia, mdia)),
+		"mdhd":                makeBook(mdhd, hdlr, minf),
+		"hdlr":                makeBook(hdlr, minf, dhlr),
+		"minf":                makeBook(hdlr, minf, minf),
+		"stbl":                makeBook(hdlr, mkBox("minf", stbl, stbl)),
+		"stsd":                makeBook(hdlr, mkBox("minf", mkBox("stbl", stsd, stsz, stts, stsd))),
+		"stsz":                makeBook(hdlr, mkBox("minf", mkBox("stbl", stsd, stsz, stts, stsz))),
+		"stts":                makeBook(hdlr, mkBox("minf", mkBox("stbl", stsd, stsz, stts, stts))),
+		"chpl":                pack(mvhd, mkBox("trak", mdia), mkBox("udta", chpl, chpl)),
+		"split chapter lists": pack(mvhd, mkBox("trak", mdia), mkBox("udta", chpl), mkBox("udta", chpl)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, limit := range []int{budget, len(book)} {
+				_, err := ProbeAudioHeader(t.Context(), bytes.NewReader(book), int64(len(book)), limit)
+				if !errors.Is(err, ErrProbeIncomplete) || !strings.Contains(err.Error(), "multiple") {
+					t.Errorf("duplicate %s with budget %d: %v", name, limit, err)
+				}
 			}
 		})
 	}

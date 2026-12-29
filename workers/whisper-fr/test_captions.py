@@ -56,6 +56,9 @@ class CaptionsTest(unittest.TestCase):
                 "id": "a" * 64,
             }
             source.return_value.stdout.read.return_value = b""
+            source.return_value.stderr = io.BytesIO(
+                b"[in#0/wav @ 0xabcd] Error during demuxing: Input/output error\n"
+            )
             source.return_value.wait.return_value = 1
             with self.assertRaisesRegex(ValueError, "incomplete"):
                 captions.transcribe(job, base)
@@ -65,6 +68,43 @@ class CaptionsTest(unittest.TestCase):
             formats = set(opts[opts.index("-format_whitelist") + 1].split(","))
             self.assertTrue({"matroska", "mov", "mp4"} <= formats)
             self.assertFalse({"hls", "dash", "concat"} & formats)
+
+    def test_interrupted_loopback_never_publishes_partial_audio(self):
+        # FFmpeg can return success even when a loopback HTTP response
+        # ends early. Do not send the truncated final chunk to Whisper.
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch.object(captions, "root", Path(d, "voice")),
+            patch("subprocess.Popen") as source,
+            patch.object(captions, "recognize") as recognize,
+        ):
+            base = Path(d)
+            (base / "router.key").write_text("fixture")
+            job = {"url": "http://127.0.0.1:1234/src/session/token", "id": "a" * 64}
+            recognize.return_value = (
+                "fr",
+                [{"offsets": {"from": 0, "to": 500}, "text": "Test"}],
+            )
+            for diagnostic, status in (
+                (
+                    b"[http @ 0x1234] Stream ends prematurely at 32100, should be 64000",
+                    0,
+                ),
+                (
+                    b"[in#0/wav @ 0xabcd] Error during demuxing: Connection reset by peer",
+                    1,
+                ),
+            ):
+                with self.subTest(diagnostic=diagnostic):
+                    source.return_value.stdout = io.BytesIO(bytes(32000))
+                    source.return_value.stderr = io.BytesIO(
+                        b"x" * 8192 + b"\n" + diagnostic + b"\n"
+                    )
+                    source.return_value.wait.return_value = status
+                    with self.assertRaises(captions.SourceInterrupted):
+                        captions.transcribe(job, base)
+                    self.assertFalse((base / (job["id"] + ".srt")).exists())
+                    recognize.assert_not_called()
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg unavailable")
     def test_playlist_disguised_as_movie_cannot_open_another_input(self):
@@ -115,6 +155,7 @@ class CaptionsTest(unittest.TestCase):
                 [{"offsets": {"from": 0, "to": 500}, "text": "private-original"}],
             )
             source.return_value.wait.return_value = 0
+            source.return_value.stderr.readline.return_value = b""
             http = client.return_value.open
             http.side_effect = lambda *a, **k: self.translation({"L001": "Bonjour"})
 
@@ -387,10 +428,11 @@ class CaptionsTest(unittest.TestCase):
                 patch("subprocess.run", side_effect=transcribe),
             ):
                 source.return_value.stdout.read.side_effect = [
-                    bytes(32000),
+                    bytes(180 * 32000),
                     bytes(32000),
                     b"",
                 ]
+                source.return_value.stderr.readline.return_value = b""
                 source.return_value.wait.return_value = 0
                 with self.assertRaises(FileNotFoundError):
                     captions.transcribe(job, base)

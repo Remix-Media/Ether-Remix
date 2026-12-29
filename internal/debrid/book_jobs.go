@@ -57,7 +57,8 @@ func (s *Service) submitBook(ctx context.Context, protocol string, size int64, d
 	}
 	entries := s.libnupEntries(protocol)
 	source := libnupSourceKey(protocol, hash, data, "")
-	var paused error
+	var unavailable, full error
+	var fullJob BookJob
 	for _, candidate := range entries {
 		if candidate.p.(*libnup).cfg.Libnup.AvailableOnly {
 			continue
@@ -68,15 +69,15 @@ func (s *Service) submitBook(ctx context.Context, protocol string, size int64, d
 		// Check for a reusable job first and repeat the lookup under the
 		// same source lock after /user, in case another caller won the race.
 		needStorage := errors.New("book storage check required")
-		reserve := func(storageErr error) (*entry, string, error) {
+		reserve := func(hasSpace bool) (*entry, string, error) {
 			if !s.libnupMaintenance.TryLock() {
 				return nil, "", core.ErrDownloadRefused
 			}
 			defer s.libnupMaintenance.Unlock()
 			return reserveClaim(ctx, entries, candidate, source, libnupPlayback{}, func(tx *sql.Tx, account string, existing bool) (string, error) {
 				b.Account = account
-				if !existing && storageErr != nil {
-					return "", storageErr
+				if !existing && !hasSpace {
+					return "", needStorage
 				}
 				if existing {
 					// Keep cleanup from deleting a reused claim between reading
@@ -100,28 +101,28 @@ func (s *Service) submitBook(ctx context.Context, protocol string, size int64, d
 				return b.Token, prepare(tx, b)
 			})
 		}
-		e, id, err := reserve(needStorage)
+		e, id, err := reserve(false)
 		if err == needStorage {
 			provider := candidate.p.(*libnup)
 			u, checkErr := provider.user(egress.WithSourceProxy(ctx, provider.cfg.Proxy))
 			spaceErr := checkErr
 			if checkErr == nil {
 				spaceErr = checkStorage(u.Storage.Total, u.Storage.Used, size, int64(provider.cfg.Libnup.FreeSpaceGB)*1000000000)
-			} else if !errors.Is(checkErr, ErrStorageFull) {
-				s.observe(candidate, checkErr)
-				return empty, errors.Join(core.ErrNotSubmitted, checkErr)
 			}
-			// A 507 can race an accepted playback submission just like a
-			// successful /user reply. Reconcile locally before applying its
-			// account pause. No further Libnup call is made on this failure.
-			e, id, err = reserve(spaceErr)
+			// Even a failed /user can race an accepted playback submission.
+			// Check the ledger again before pausing this account or trying
+			// the next one. Only a successful preflight permits a new add.
+			e, id, err = reserve(spaceErr == nil)
 			if checkErr != nil {
 				s.observe(candidate, checkErr)
 			}
-			if e == nil && errors.Is(err, ErrStorageFull) {
-				// The caller needs the validated hash and source to claim
-				// the Hydranos fallback without an empty Libnup reservation.
-				return b, errors.Join(core.ErrNotSubmitted, err)
+			if err == needStorage {
+				if errors.Is(spaceErr, ErrStorageFull) {
+					fullJob, full = b, spaceErr
+				} else {
+					unavailable = errors.Join(unavailable, spaceErr)
+				}
+				continue
 			}
 		}
 		if err != nil && e != nil {
@@ -134,7 +135,7 @@ func (s *Service) submitBook(ctx context.Context, protocol string, size int64, d
 			return s.cleanupUnsubmittedBook(ctx, b, prepare, err)
 		}
 		if errors.Is(err, errBookAccountPaused) {
-			paused = err
+			unavailable = errors.Join(unavailable, err)
 			continue
 		}
 		if err != nil {
@@ -148,15 +149,21 @@ func (s *Service) submitBook(ctx context.Context, protocol string, size int64, d
 			return b, nil
 		}
 		p := e.p.(*libnup)
-		ctx = egress.WithSourceProxy(ctx, p.cfg.Proxy)
-		job, err := p.add(ctx, protocol, data, "")
+		job, err := p.add(egress.WithSourceProxy(ctx, p.cfg.Proxy), protocol, data, "")
 		if err != nil {
 			// A bare ErrTooLarge is a local payload check, before the POST.
 			if err != ErrTooLarge {
 				s.observe(e, err)
 			}
 			if libnupRefused(err) {
-				return s.cleanupUnsubmittedBook(ctx, b, prepare, err)
+				cleaned, cleanupErr := s.cleanupUnsubmittedBook(ctx, b, prepare, err)
+				if !errors.Is(err, ErrStorageFull) || errors.Is(cleanupErr, core.ErrSubmissionUncertain) {
+					return cleaned, cleanupErr
+				}
+				// Capacity can change between /user and /add. Only an explicit
+				// storage refusal and confirmed cleanup allow another account.
+				fullJob, full = BookJob{Protocol: protocol, InfoHash: hash, SourceKey: source}, err
+				continue
 			}
 			return empty, errors.Join(core.ErrSubmissionUncertain, err)
 		}
@@ -166,8 +173,13 @@ func (s *Service) submitBook(ctx context.Context, protocol string, size int64, d
 		defer cancel()
 		return b, s.RecordBookID(save, b)
 	}
-	if paused != nil {
-		return empty, errors.Join(core.ErrNotSubmitted, paused)
+	// A timeout, pause or invalid reply is not proof of saturation. Never
+	// expose ErrStorageFull to the Hydranos handoff in that case.
+	if unavailable != nil {
+		return empty, errors.Join(core.ErrNotSubmitted, unavailable)
+	}
+	if full != nil {
+		return fullJob, errors.Join(core.ErrNotSubmitted, full)
 	}
 	return empty, ErrNoProvider
 }
