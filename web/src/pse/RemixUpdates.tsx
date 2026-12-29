@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-29-listes-collections-rapides",
+    id: "2026-12-29-silo-episode-generique",
     version: "current",
+    date: "2026-12-29",
+    title: ["Épisodes quittés pendant le générique", "Episodes left during the closing credits"],
+    items: [
+      [
+        "Dans Silo, un épisode quitté pendant son générique de fin est marqué comme vu quand le début du générique est connu. Sinon, la règle des 90 % s’applique toujours.",
+        "In Silo, an episode left during its closing credits is marked as watched when the start of the credits is known. Otherwise the 90% rule still applies.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-29-listes-collections-rapides",
+    version: "0.2.37-remix.275.1",
     date: "2026-12-29",
     title: ["Listes de collections plus rapides", "Faster collection lists"],
     items: [
