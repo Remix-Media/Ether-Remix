@@ -4,10 +4,101 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/store"
 )
+
+func TestReferencePruningRechecksLateSaveBehindCursor(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	db := store.OpenTest(t)
+	identity := func(s string) (string, error) { return s, nil }
+	prune := Library{Store: NewStore(db), Seal: identity, Open: identity}
+	ref := func(id string) core.Release {
+		return core.Release{ID: id, Name: "Film", Protocol: core.ProtocolHTTP, StreamURL: "https://source.test/file"}
+	}
+	if err := prune.Save(ctx, core.MovieKey(42), []core.Release{ref("anchor")}); err != nil {
+		t.Fatal(err)
+	}
+	// A different Library and Store can share the same database. Pause the
+	// last decision made under the old filter until pruning has read its page.
+	writer := Library{Store: NewStore(db), Seal: identity, Open: identity}
+	ready, resume := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	old := true
+	writer.Accept = func(ctx context.Context, key core.RatingKey, r core.Release) (bool, error) {
+		// Selection can query the catalogue, including during a retry on
+		// single-connection SQLite.
+		var n int
+		if err := db.QueryRowContext(ctx, "SELECT 1").Scan(&n); err != nil {
+			return false, err
+		}
+		if old && r.ID == "blocked" {
+			old = false
+			close(ready)
+			select {
+			case <-resume:
+				return true, nil
+			case <-ctx.Done():
+				return false, ctx.Err()
+			}
+		}
+		return r.ID != "blocked", nil
+	}
+	key := core.MovieKey(7)
+	go func() { done <- writer.Save(ctx, key, []core.Release{ref("valid"), ref("blocked")}) }()
+	select {
+	case <-ready:
+	case err := <-done:
+		t.Fatalf("save ended before validation: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	prune.Accept = func(ctx context.Context, _ core.RatingKey, r core.Release) (bool, error) {
+		if r.ID == "anchor" {
+			close(resume)
+			select {
+			case err := <-done:
+				return true, err
+			case <-ctx.Done():
+				return false, ctx.Err()
+			}
+		}
+		return r.ID != "blocked", nil
+	}
+	if _, err := prune.PruneSelection(ctx); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := (Library{Store: NewStore(db), Open: identity}).Entries(ctx, key)
+	if err != nil || len(entries) != 1 || entries[0].Release.ID != "valid" {
+		t.Fatalf("late save behind cursor: %d references, error %v", len(entries), err)
+	}
+}
+
+func TestReferencePruningRejectsStaleAlkoSelection(t *testing.T) {
+	e := newFreshEnv(t)
+	key := core.MovieKey(42)
+	sfrCatalog(t, e, "movie", key)
+	identity := func(s string) (string, error) { return s, nil }
+	lib := Library{Store: e.s.st, Seal: identity, Open: identity}
+	prune := lib
+	prune.Accept = func(context.Context, core.RatingKey, core.Release) (bool, error) { return false, nil }
+	p := alkoPub(e, nil)
+	p.Retain = lib.Save // Alko has already filtered the batch.
+	p.Select = func(ctx context.Context, _ core.RatingKey, _ core.Release) (string, error) {
+		_, err := prune.PruneSelection(ctx)
+		return "", err
+	}
+	files := []AlkoFile{{ID: "a", Kind: "movie", TMDB: 42, Name: "Film.2020.FRENCH.1080p.mkv", URL: "https://alldebrid.com/f/a", Size: 10}}
+	if _, err := p.Publish(e.ctx, files, true); !errors.Is(err, errSelectionChanged) {
+		t.Fatalf("publisher should retry a stale selection, got %v", err)
+	}
+	if entries, err := lib.Entries(e.ctx, key); err != nil || len(entries) != 0 {
+		t.Fatalf("stale Alko selection: %d references, error %v", len(entries), err)
+	}
+}
 
 func TestReferencePruningBatchesAndFailsClosed(t *testing.T) {
 	ctx := context.Background()

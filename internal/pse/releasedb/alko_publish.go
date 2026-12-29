@@ -189,6 +189,16 @@ func (p *AlkoPublisher) Publish(ctx context.Context, files []AlkoFile, langFR bo
 	if err != nil {
 		return res, err
 	}
+	retainCtx := ctx
+	if p.Select != nil && p.Retain != nil {
+		// Retain skips Library.Accept because Select runs here, before
+		// grouping. Invalidate this entire batch if pruning intervenes.
+		epoch, err := selectionEpoch(ctx, p.DB)
+		if err != nil {
+			return res, err
+		}
+		retainCtx = context.WithValue(ctx, preselectedEpoch{}, epoch)
+	}
 	var evidence AlkoEvidence
 	var batch []Release
 	references := map[core.RatingKey][]core.Release{}
@@ -254,7 +264,7 @@ func (p *AlkoPublisher) Publish(ctx context.Context, files []AlkoFile, langFR bo
 	}
 	for key, rs := range references {
 		if p.Retain != nil {
-			if err := p.Retain(ctx, key, rs); err != nil {
+			if err := p.Retain(retainCtx, key, rs); err != nil {
 				return res, err
 			}
 		}
