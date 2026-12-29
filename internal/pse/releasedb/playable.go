@@ -107,7 +107,11 @@ type PlayableSettings struct {
 	// (début du résumé, défaut), "poster" (badge des affiches Ether) ou
 	// "both".
 	Mark string
-	raw  string
+	// HideQuebec : PSE_PLAYABLE_HIDE_VFQ=on masque les films dont le seul
+	// doublage français connu est québécois (quebec.go). Sans effet si la VFQ
+	// fait partie des langues du filtre. Désactivé par défaut.
+	HideQuebec bool
+	raw        string
 }
 
 // LoadPlayable lit la configuration depuis l'environnement.
@@ -129,6 +133,10 @@ func LoadPlayable() PlayableSettings {
 	switch strings.ToLower(strings.TrimSpace(pseenv.Get("PSE_PLAYABLE_SINGLE"))) {
 	case "on", "1", "true", "yes", "oui":
 		p.Single = true
+	}
+	switch strings.ToLower(strings.TrimSpace(pseenv.Get("PSE_PLAYABLE_HIDE_VFQ"))) {
+	case "on", "1", "true", "yes", "oui":
+		p.HideQuebec = !wantsQuebec(p.Filter.Languages)
 	}
 	p.Mark = "summary"
 	switch m := strings.ToLower(strings.TrimSpace(pseenv.Get("PSE_PLAYABLE_SINGLE_MARK"))); m {
@@ -156,7 +164,12 @@ func NewPlayable(min int, filter string, pending bool) PlayableSettings {
 // le seuil Min.
 func (p PlayableSettings) signature() string {
 	f := p.Filter
-	return strings.Join([]string{"v3", strings.Join(f.Languages, ","), strconv.Itoa(f.MinHeight), strconv.Itoa(f.MaxHeight), strings.Join(f.VideoCodecs, ","), strconv.FormatBool(f.CachedOnly)}, "|")
+	sig := strings.Join([]string{"v3", strings.Join(f.Languages, ","), strconv.Itoa(f.MinHeight), strconv.Itoa(f.MaxHeight), strings.Join(f.VideoCodecs, ","), strconv.FormatBool(f.CachedOnly)}, "|")
+	if p.HideQuebec {
+		// Ajouté seulement si l'option sert : les autres installations gardent leurs comptes.
+		sig += "|sans-vfq-v2"
+	}
+	return sig
 }
 
 var (
@@ -304,7 +317,11 @@ type playableBuild struct {
 type playableCount struct {
 	key               core.RatingKey
 	releases, anyLang int
+	rule              quebecRule
 }
+
+const upsertPlayable = `INSERT INTO pse_playable(title_key,releases,any_lang,vfq_rule) VALUES(?,?,?,?)
+ON CONFLICT(title_key) DO UPDATE SET releases=excluded.releases, any_lang=excluded.any_lang, vfq_rule=excluded.vfq_rule`
 
 // RefreshPlayable recalcule le nombre de releases lisibles d'un titre.
 // Deux releases de même nom venant de sources différentes comptent une
@@ -320,8 +337,7 @@ func (s *Store) RefreshPlayable(ctx context.Context, key core.RatingKey, p Playa
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO pse_playable(title_key,releases,any_lang) VALUES(?,?,?)
-ON CONFLICT(title_key) DO UPDATE SET releases=excluded.releases, any_lang=excluded.any_lang`, int64(key), count.releases, count.anyLang)
+	_, err = s.db.ExecContext(ctx, upsertPlayable, int64(key), count.releases, count.anyLang, count.rule)
 	if err == nil {
 		if v, ok := playableBuilds.Load(s.db); ok {
 			build := v.(*playableBuild)
@@ -379,7 +395,24 @@ func (s *Store) countPlayableReleases(ctx context.Context, key core.RatingKey, p
 			names[strings.ToLower(r.Name)] = true
 		}
 	}
-	return playableCount{key: key, releases: len(names), anyLang: len(all)}, ctx.Err()
+	count := playableCount{key: key, releases: len(names), anyLang: len(all)}
+	if p.HideQuebec && count.releases > 0 {
+		rule, err := s.quebecRule(ctx, key, p.Filter, rs)
+		if err != nil {
+			return playableCount{}, err
+		}
+		if rule != noQuebecRule {
+			exempt, err := s.quebecExempt(ctx, key, rule)
+			if err != nil {
+				return playableCount{}, err
+			}
+			count.rule = rule
+			if !exempt {
+				count.releases = 0
+			}
+		}
+	}
+	return count, ctx.Err()
 }
 
 // ForgetPlayable efface la signature : le prochain SyncPlayable recalcule
@@ -489,16 +522,16 @@ func (s *Store) publishPlayable(ctx context.Context, counts []playableCount, sig
 	if _, err = tx.ExecContext(ctx, `DELETE FROM pse_playable`); err != nil {
 		return err
 	}
-	const batchSize = 250
+	const batchSize = 240
 	for start := 0; start < len(counts); start += batchSize {
 		batch := counts[start:min(start+batchSize, len(counts))]
 		values := make([]string, len(batch))
-		args := make([]any, 0, 3*len(batch))
+		args := make([]any, 0, 4*len(batch))
 		for i, c := range batch {
-			values[i] = "(?,?,?)"
-			args = append(args, int64(c.key), c.releases, c.anyLang)
+			values[i] = "(?,?,?,?)"
+			args = append(args, int64(c.key), c.releases, c.anyLang, c.rule)
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO pse_playable(title_key,releases,any_lang) VALUES `+strings.Join(values, ","), args...); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO pse_playable(title_key,releases,any_lang,vfq_rule) VALUES `+strings.Join(values, ","), args...); err != nil {
 			return err
 		}
 	}

@@ -2,6 +2,7 @@
 
 ## Ether-Remix - 2026-12-28
 
+- [Films doublés seulement en VFQ](docs/pse/CATALOGUE.fr.md). Une option du catalogue « lisible uniquement », éteinte par défaut, masque les films dont aucune release n’annonce de VF de France. Les séries, les films tournés en français et les installations qui acceptent la VFQ ne changent pas.
 - Remix vérifie désormais la version minimale requise par chaque plugin en utilisant la version d’Ether intégrée. Si une installation a été refusée pour ce motif, relancez-la uniquement si la version intégrée satisfait ce minimum. Sinon, attendez une mise à jour de Remix qui intègre la version requise.
 
 ## Ether-Remix - 2026-12-27

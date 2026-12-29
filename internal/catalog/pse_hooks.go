@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/alkoonly"
@@ -92,8 +93,25 @@ func pseFiltersCatalog(f core.Filter) bool {
 }
 
 // pseNeedsHomeReleases demande la récupération des dates de sortie
-// numériques pour le catalogue en français.
-func pseNeedsHomeReleases() bool { return frenchcat.Current().NeedsHomeReleases() }
+// numériques pour le catalogue en français et pour l'option qui masque les
+// films doublés seulement en VFQ.
+func pseNeedsHomeReleases() bool {
+	p := releasedb.Playable()
+	return frenchcat.Current().NeedsHomeReleases() || p.Enabled && p.HideQuebec
+}
+
+// pseHomeReleasesLoop récupère les sorties en France dont dépend l'option qui
+// masque les films doublés seulement en VFQ : RunFeatureWorkers, que lance
+// l'application, ne passe pas par la récupération de Run.
+func (c *Catalog) pseHomeReleasesLoop(ctx context.Context) {
+	for sleepCtx(ctx, 90*time.Second) {
+		if p := releasedb.Playable(); p.Enabled && p.HideQuebec && !c.syncing.Load() {
+			if _, err := c.BackfillHomeReleases(ctx, 140); err != nil && ctx.Err() == nil {
+				c.log.Warn("catalog: French home release dates", "err", err)
+			}
+		}
+	}
+}
 
 // PSEListsChanged périme les listes et décomptes mis en cache quand un filtre
 // Remix change.

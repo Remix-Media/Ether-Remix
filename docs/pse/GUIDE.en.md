@@ -135,6 +135,7 @@ References from searches and imports are automatically stored in a shared index,
 | `PSE_CONTINUE_NEW_DAYS` | `60` | New-episodes window in days, 0 to 365; 0 turns it off. |
 | `PSE_CONTINUE_MAX_MOVIES` | `0` | Maximum movies in the row, 0 to 200; 0 = the app’s limit. |
 | `PSE_CONTINUE_MAX_SHOWS` | `0` | Maximum shows in the row, 0 to 200; 0 = the app’s limit. |
+| `PSE_PLAYABLE_HIDE_VFQ` | `off` | `on` hides movies whose only known French dub is the Québec one. No effect when `vfq` is listed in `PSE_PLAYABLE_FILTER`. |
 | `PSE_PLAYABLE_PENDING` | `hide` | `show` keeps titles not yet indexed visible (handy during the first indexing run). |
 
 **Stremio catalogues**: the sync button starts background work and displays its status until completion. Failures preserve the last import; other catalogues can still synchronize. `PSE_CATALOGUE_SYNC_TIMEOUT` sets the per-catalogue budget in seconds (180 by default, 30–900), after queue waiting. Logs distinguish fetching from persistence.

@@ -207,6 +207,15 @@ func (s *Store) Maintain(ctx context.Context, now time.Time, active []string, p 
 	if !p.Enabled {
 		return res, nil
 	}
+	if p.HideQuebec {
+		changed, err := s.quebecChanged(ctx)
+		if err != nil {
+			return res, err
+		}
+		for _, k := range changed {
+			affected[k] = true
+		}
+	}
 	keys := make([]core.RatingKey, 0, len(affected))
 	for k := range affected {
 		keys = append(keys, k)
