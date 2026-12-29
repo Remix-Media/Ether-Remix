@@ -328,8 +328,36 @@ func (v *library) update(ctx context.Context, k Key, set string, a ...any) error
 	}
 	return e
 }
+
+type healthObservation struct {
+	key    Key
+	health Health
+	at     int64
+}
+type healthObservationKey struct{}
+
+// MarkObservedHealth records a deferred check only if the stored verdict
+// still matches the one we observed before checking. Explicit checks keep
+// using MarkHealth so they can revoke or restore a release immediately.
+func MarkObservedHealth(ctx context.Context, s Store, key Key, previous Health, checkedAt time.Time, result Health) error {
+	observed := healthObservation{key: key, health: previous}
+	if !checkedAt.IsZero() {
+		observed.at = checkedAt.Unix()
+	}
+	return s.MarkHealth(context.WithValue(ctx, healthObservationKey{}, observed), key, result)
+}
+
 func (v *library) MarkHealth(ctx context.Context, k Key, h Health) error {
-	if err := v.update(ctx, k, "health=?,health_at=?", h, v.Now().Unix()); err != nil {
+	if observed, ok := ctx.Value(healthObservationKey{}).(healthObservation); ok && observed.key == k {
+		res, err := v.DB.ExecContext(ctx, `UPDATE vault_releases SET health=?,health_at=?
+			WHERE key=? AND dead=0 AND health=? AND health_at=?`, h, v.Now().Unix(), k, observed.health, observed.at)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+	} else if err := v.update(ctx, k, "health=?,health_at=?", h, v.Now().Unix()); err != nil {
 		return err
 	}
 	if h == HealthDead && v.Events != nil {
