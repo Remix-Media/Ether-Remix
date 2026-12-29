@@ -43,8 +43,8 @@ export const REMIX_UPDATES = [
         "Remix and SeerrCatalog share a search budget. To supplement local results, select the allowed Prowlarr indexers and set the daily budget per source. Remix skips indexers with unknown search quotas.",
       ],
       [
-        "Avec PSE_STREAM_FIRST=on, la musique reste en streaming. Remix utilise HiFi si c’est la seule source active. Pour les vidéos, un manque de place confirmé sur Libnup permet le repli sur Hydranos 4.10.0 ou plus récent via VPN1, y compris pour un torrent identifié en base32. Un NZB déjà suivi reste lisible en mode cache uniquement.",
-        "With PSE_STREAM_FIRST=on, music is streaming only. Remix uses HiFi if it is the only active source. Video downloads fall back to Hydranos 4.10.0 or later over VPN1 only when Libnup storage is confirmed full. This also works for base32 torrent hashes. Tracked NZBs remain playable in cache-only mode.",
+        "Avec PSE_STREAM_FIRST=on, la musique reste en streaming. Remix utilise HiFi si c’est la seule source active. Pour les vidéos, un manque de place confirmé sur Libnup permet le repli sur Hydranos 4.10.0 ou plus récent via VPN1, y compris pour un torrent identifié en base32. Après un redémarrage, Remix retrouve les nouveaux transferts Libnup par titre ou épisode. Un NZB déjà suivi reste lisible en mode cache uniquement.",
+        "With PSE_STREAM_FIRST=on, music is streaming only. Remix uses HiFi if it is the only active source. Video downloads fall back to Hydranos 4.10.0 or later over VPN1 only when Libnup storage is confirmed full. This also works for base32 torrent hashes. After a restart, Remix finds new Libnup transfers by title or episode. Tracked NZBs remain playable in cache-only mode.",
       ],
       [
         "Pour une demande SeerrNG, choisissez dans Remix un livre audio en streaming ou une édition à télécharger. Pour un EPUB de 25 Mio maximum, sélectionnez une édition ou EbookRequest et confirmez la voix de Piper local. Un transfert de livre en cours sur Hydranos bloque un second envoi à Libnup. Après une coupure, Remix vérifie la copie du livre et la file de Piper. Une conversion déjà acceptée ne sera pas relancée.",

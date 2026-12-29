@@ -2,11 +2,16 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { AudiobookReader } from "./AudiobookReader";
 
-const fixture = vi.hoisted(() => ({ chapters: "normal" }));
+const fixture = vi.hoisted(() => ({
+  chapters: "normal",
+  reload: null as Promise<void> | null,
+  prepares: 0,
+}));
 vi.mock("../../i18n", () => ({ getLocale: () => "fr" }));
 vi.mock("../../lib/api", () => ({
   apiFetch: async (path: string) => {
-    if (path.includes("/book?"))
+    if (path.includes("/book?")) {
+      await fixture.reload;
       return {
         title: "Test",
         parts: [
@@ -15,6 +20,8 @@ vi.mock("../../lib/api", () => ({
         ],
         state: { revision: 1, part: 0, position: 0, speed: 1, bookmarks: [] },
       };
+    }
+    if (path.includes("/prepare?")) fixture.prepares++;
     if (path.includes("/prepare?") && path.includes("part=1")) throw new Error("offline");
     if (path.includes("/prepare?") && path.includes("chapters=1")) {
       const firstEnd =
@@ -27,7 +34,11 @@ vi.mock("../../lib/api", () => ({
             ]
           : [
               { title: "Départ", start: 0, end: firstEnd },
-              { title: "Arrivée", start: 3600, end: fixture.chapters === "absent" ? undefined : 7200 },
+              {
+                title: "Arrivée",
+                start: 3600,
+                end: fixture.chapters === "absent" ? undefined : 7200,
+              },
             ];
       return {
         url: "/test/audio",
@@ -102,5 +113,35 @@ it("garde les chapitres de la partie ouverte si la suivante est indisponible", a
     view.unmount();
     pause.mockRestore();
     play.mockRestore();
+  }
+});
+
+it("bloque les changements de partie pendant la reprise du serveur", async () => {
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const view = render(<AudiobookReader itemRef="book" onOpenItem={() => {}} />);
+  let finish!: () => void;
+  try {
+    fireEvent.click(screen.getByText("Ouvrir le lecteur"));
+    const part = await screen.findByRole("combobox", { name: /Partie/ });
+    fireEvent.change(part, { target: { value: "1" } });
+    const reload = await screen.findByText("Recharger la reprise du serveur");
+    fixture.reload = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const before = fixture.prepares;
+    fireEvent.click(reload);
+    expect(part).toBeDisabled();
+    expect(reload).toBeDisabled();
+    // A media event can still arrive even when the controls are disabled.
+    fireEvent.ended(view.container.querySelector("audio")!);
+    finish();
+    expect(await screen.findByText("Écouter / reprendre")).toBeEnabled();
+    expect(part).toHaveValue("0");
+    expect(fixture.prepares).toBe(before);
+  } finally {
+    finish?.();
+    fixture.reload = null;
+    view.unmount();
+    pause.mockRestore();
   }
 });

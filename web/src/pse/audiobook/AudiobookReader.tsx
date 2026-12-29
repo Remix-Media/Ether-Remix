@@ -42,7 +42,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
   const pending = useRef<Promise<void>>(Promise.resolve());
   const conflict = useRef(false);
   const generation = useRef(0);
-  const loadGeneration = useRef(0);
+  const reloading = useRef(false);
   const seek = useRef(0);
   const switching = useRef(false);
   const [book, setBook] = useState<Book | null>(null);
@@ -86,15 +86,16 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
     return pending.current;
   }, [itemRef]);
   const load = useCallback(async () => {
-    const request = ++loadGeneration.current;
-    generation.current++;
-    setBusy(false);
+    const request = ++generation.current;
+    reloading.current = true;
+    setBusy(true);
     switching.current = true;
     audio.current?.pause();
-    await pending.current;
     try {
+      await pending.current;
+      if (request !== generation.current) return;
       const b = await apiFetch<Book>(path(itemRef, "book"));
-      if (request !== loadGeneration.current) return;
+      if (request !== generation.current) return;
       setUrl("");
       setChapters([]);
       current.current = b.state;
@@ -106,9 +107,14 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
       setBookmarks(b.state.bookmarks || []);
       setError("");
     } catch (e) {
-      if (request !== loadGeneration.current) return;
+      if (request !== generation.current) return;
       switching.current = false;
       setError(errorMessage(e));
+    } finally {
+      if (request === generation.current) {
+        reloading.current = false;
+        setBusy(false);
+      }
     }
   }, [itemRef]);
   useEffect(() => {
@@ -118,7 +124,6 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
       .catch(() => {});
     return () => {
       generation.current++;
-      loadGeneration.current++;
       void save();
     };
   }, [load, save, itemRef]);
@@ -145,7 +150,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
     return () => clearTimeout(timer);
   }, [sleep, save]);
   async function prepare(index: number, offset = 0) {
-    if (!book || index < 0 || index >= book.parts.length) return;
+    if (reloading.current || !book || index < 0 || index >= book.parts.length) return;
     const request = ++generation.current;
     switching.current = true;
     setBusy(true);
@@ -218,7 +223,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
         src={url || undefined}
         onLoadedMetadata={() => {
           const el = audio.current;
-          if (!el) return;
+          if (!el || reloading.current) return;
           el.currentTime = Math.min(
             seek.current,
             Number.isFinite(el.duration) ? Math.max(0, el.duration - 0.1) : seek.current,
@@ -235,6 +240,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
           void save();
         }}
         onEnded={() => {
+          if (reloading.current) return;
           if (part + 1 < book.parts.length) void prepare(part + 1, 0);
           else void save();
         }}
@@ -261,7 +267,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
         </button>
         <button
           className="rounded border border-border px-3 py-2"
-          disabled={!url}
+          disabled={!url || busy}
           onClick={() => {
             if (audio.current)
               audio.current.currentTime = Math.max(0, audio.current.currentTime - 15);
@@ -271,7 +277,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
         </button>
         <button
           className="rounded border border-border px-3 py-2"
-          disabled={!url}
+          disabled={!url || busy}
           onClick={addBookmark}
         >
           {L("Marque-page", "Bookmark")}
@@ -297,6 +303,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
           {L("Vitesse", "Speed")}{" "}
           <select
             aria-label={L("Vitesse", "Speed")}
+            disabled={busy}
             className="rounded border border-border bg-bg p-2"
             value={speed}
             onChange={(e) => {
@@ -367,11 +374,16 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
         <ul className="space-y-2">
           {bookmarks.map((b) => (
             <li className="flex gap-2" key={b.id}>
-              <button className="underline" onClick={() => void prepare(b.part, b.position)}>
+              <button
+                disabled={busy}
+                className="underline"
+                onClick={() => void prepare(b.part, b.position)}
+              >
                 {b.part + 1} · {b.name}
               </button>
               <button
                 aria-label={L("Supprimer le marque-page", "Remove bookmark")}
+                disabled={busy}
                 onClick={() => {
                   const next = bookmarks.filter((x) => x.id !== b.id);
                   setBookmarks(next);
@@ -393,13 +405,14 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
           <p>{error}</p>
           <button
             className="underline"
+            disabled={busy}
             onClick={() => {
               void load();
             }}
           >
             {L("Recharger la reprise du serveur", "Reload server progress")}
           </button>
-          <button className="underline ml-3" onClick={() => void save()}>
+          <button className="underline ml-3" disabled={busy} onClick={() => void save()}>
             {L("Réessayer la sauvegarde", "Retry saving")}
           </button>
         </div>

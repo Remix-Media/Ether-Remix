@@ -256,6 +256,8 @@ it("indique les trois réglages de la recherche par étapes dans les deux langue
   const update = REMIX_UPDATES.find((entry) => entry.id === "2026-12-28-seerrng-playback")!;
   const fr = update.items.map(([text]) => text).join(" ");
   const en = update.items.map(([, text]) => text).join(" ");
+  expect(fr).toContain("transferts Libnup par titre ou épisode");
+  expect(en).toContain("Libnup transfers by title or episode");
   expect(fr).toContain("reprendre la traduction");
   expect(en).toContain("resume translation");
   expect(fr).toContain("six heures");
