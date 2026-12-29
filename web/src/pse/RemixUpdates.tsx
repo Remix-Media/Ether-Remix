@@ -34,10 +34,10 @@ export const REMIX_UPDATES = [
       [
         "Une piste nommée « AD (French) », « audiodescription » ou « commentaires » ne passe plus devant la VF principale. Vous pouvez toujours la choisir dans le lecteur.",
         "A track named “AD (French)”, “audiodescription” or “commentaires” no longer comes before the main French dub. You can still pick it in the player.",
-        ],
       ],
-    },
-    {
+    ],
+  },
+  {
     id: "2026-12-29-ether-042",
     version: "current",
     date: "2026-12-29",
