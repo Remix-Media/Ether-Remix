@@ -21,12 +21,11 @@ import (
 	"github.com/braedonsaunders/ether/internal/lane"
 	"github.com/braedonsaunders/ether/internal/lru"
 	"github.com/braedonsaunders/ether/internal/nzb"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/retryafter"
 	"github.com/braedonsaunders/ether/internal/safefetch"
 	"github.com/braedonsaunders/ether/internal/store"
 	"github.com/braedonsaunders/ether/internal/vault"
-
-	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 func init() {
@@ -88,6 +87,9 @@ type Options struct {
 	// hosts onto local servers); nil uses a zero safefetch.Guard.
 	DirectGuard   *safefetch.Guard
 	IsIndexerHost func(string) bool
+	// HydranosBookInUse checks the durable book receipt while holding the
+	// same source lock as native playback. Only the app owns the request schema.
+	HydranosBookInUse func(context.Context, *sql.Tx, string) (bool, error)
 	// OnChange is notified when provider configuration or breaker state changes.
 	OnChange func()
 	// Events receives non-blocking provider.* domain events when set.
@@ -99,6 +101,7 @@ type Options struct {
 type Service struct {
 	libnupFallback    func(context.Context, config.DebridProvider, core.Release, File) (Payload, error)
 	libnupSessions    func() []*core.PlaySession
+	libnupBookInUse   func(context.Context, string, string) (bool, error)
 	libnupIdle        func(string, string, func() error) error
 	libnupMaintenance sync.Mutex
 	vault             vault.Store
@@ -1643,6 +1646,10 @@ func (s *Service) Acquire(ctx context.Context, rel core.Release) ([]byte, error)
 	entries := s.torrentEntries(core.QuickSource(ctx) == "debrid")
 	// PSE-HOOK: sequential source scope — see docs/pse/FORK.fr.md.
 	if core.QuickSource(ctx) == "torrent" {
+		// Native lookups and queue entries share the same v1 hex identity.
+		if h := normalizeBareHash(rel.InfoHash); h != "" {
+			rel.InfoHash = h
+		}
 		filtered := entries[:0:0]
 		for _, e := range entries {
 			if e.config().Kind == "plugin:remix-torrent" {
@@ -1650,6 +1657,11 @@ func (s *Service) Acquire(ctx context.Context, rel core.Release) ([]byte, error)
 			}
 		}
 		entries = filtered
+		// With Libnup alone the local cache is empty, but the explicit
+		// download stage is still usable after all streams have failed.
+		if len(entries) == 0 && pseenv.StreamFirst() && s.CanSubmitLibnup("torrent") && strings.TrimSpace(rel.InfoHash) != "" {
+			return nil, core.ErrNotCached
+		}
 	}
 	if len(entries) == 0 {
 		return nil, ErrNoProvider
@@ -2053,8 +2065,8 @@ func (s *Service) CachedPackMatcher(ctx context.Context, rel core.Release) (func
 	return nil, definitive
 }
 
-// queuedTTL is how long a title's queued download stands for the title: other
-// releases of it are not sent as well.
+// queuedTTL bounds confirmed downloads. An ambiguous POST must first
+// be reconciled with the provider, even after this interval has elapsed.
 const queuedTTL = 6 * time.Hour
 
 // maxQueued bounds the queued-download memory (one entry per title).
@@ -2064,6 +2076,9 @@ const scopedQueuePrefix = "client-launch|"
 
 type queuedDownload struct {
 	hash, provider     string
+	libnupKey          string // identifies the persisted Libnup selection on retry
+	libnupAccount      string // account digest, independent of provider priority
+	uncertain          bool   // a POST without a conclusive response
 	providerName       string // display name, for messages
 	torrent            string // the provider's torrent id once added
 	queuedID           string // provider queue id when queued behind active slots (TorBox)
@@ -2141,6 +2156,9 @@ func queueKey(rel core.Release) string {
 	if name := strings.ToLower(strings.Join(strings.Fields(title), " ")); name != "" {
 		return fmt.Sprintf("%s|name|%q|%d%s", kind, name, year, coordinates)
 	}
+	if rel.Protocol == core.ProtocolUsenet {
+		return "nzb|" + payloadKey(rel)
+	}
 	return "hash|" + strings.ToLower(strings.TrimSpace(rel.InfoHash))
 }
 
@@ -2164,6 +2182,12 @@ func queuedDownloadError(relName, provider string, activeDownloads *int) error {
 	return fmt.Errorf("%q: %w", relName, core.ErrDownloadQueued)
 }
 
+func (q queuedDownload) live(now time.Time) bool {
+	// Libnup also has a persistent reservation. A native submission
+	// outside the guarded fallback has only this in-memory claim.
+	return q.uncertain && q.libnupKey == "" || now.Sub(q.at) < queuedTTL
+}
+
 func (s *Service) setQueuedLocked(key string, q queuedDownload) bool {
 	if s.queued == nil {
 		s.queued = map[string]queuedDownload{}
@@ -2176,9 +2200,9 @@ func (s *Service) setQueuedLocked(key string, q queuedDownload) bool {
 		var oldestKey string
 		var oldest time.Time
 		for k, cur := range s.queued {
-			if now.Sub(cur.at) >= queuedTTL {
+			if !cur.live(now) {
 				s.deleteQueuedLocked(k, cur.hash)
-			} else if cur.provider != "" && !strings.HasPrefix(k, scopedQueuePrefix) &&
+			} else if cur.provider != "" && !cur.uncertain && !strings.HasPrefix(k, scopedQueuePrefix) &&
 				(oldestKey == "" || cur.at.Before(oldest) || cur.at.Equal(oldest) && k < oldestKey) {
 				oldestKey, oldest = k, cur.at
 			}
@@ -2207,9 +2231,12 @@ func (s *Service) deleteQueuedLocked(key, hash string) {
 	}
 }
 
-func (s *Service) updateQueued(key string, q queuedDownload) {
+func (s *Service) updateQueued(key string, q queuedDownload) queuedDownload {
 	s.queuedMu.Lock()
 	if cur, ok := s.queued[key]; ok && cur.hash == q.hash && cur.at == q.at {
+		if cur.uncertain && !q.uncertain {
+			q.at = s.now()
+		}
 		if q.activeDownloads != nil && q.activeDownloads != cur.activeDownloads {
 			s.queueCountVersion++
 			q.activeCountVersion = s.queueCountVersion
@@ -2217,6 +2244,7 @@ func (s *Service) updateQueued(key string, q queuedDownload) {
 		s.queued[key] = q
 	}
 	s.queuedMu.Unlock()
+	return q
 }
 
 // queuedFor returns the matching info hash's live download, or the title's
@@ -2230,12 +2258,12 @@ func (s *Service) queuedFor(rel core.Release) (string, queuedDownload, bool) {
 func (s *Service) queuedForLocked(key, hash string, now time.Time) (string, queuedDownload, bool) {
 	if hash != "" {
 		if hkey, ok := s.queuedByHash[hash]; ok {
-			if q, ok := s.queued[hkey]; ok && q.hash == hash && now.Sub(q.at) < queuedTTL {
+			if q, ok := s.queued[hkey]; ok && q.hash == hash && q.live(now) {
 				return hkey, q, true
 			}
 		}
 	}
-	if q, ok := s.queued[key]; ok && now.Sub(q.at) < queuedTTL {
+	if q, ok := s.queued[key]; ok && q.live(now) {
 		return key, q, true
 	}
 	return "", queuedDownload{}, false
@@ -2254,7 +2282,7 @@ func (s *Service) queuedStats(now time.Time) (counts map[string]int, behind map[
 	defer s.queuedMu.Unlock()
 	var versions map[string]uint64
 	for _, q := range s.queued {
-		if q.provider == "" || now.Sub(q.at) >= queuedTTL {
+		if q.provider == "" || q.uncertain || now.Sub(q.at) >= queuedTTL {
 			continue
 		}
 		if counts == nil {
@@ -2316,6 +2344,11 @@ func (s *Service) followQueued(ctx context.Context, rel core.Release, entries []
 	}
 	if core.IsReleaseHealthCheck(ctx) && !canCheckAccount(ctx, e, s.accountTorrents(ctx, entries, base.InfoHash)) {
 		return nil, nil, false
+	}
+	if q.uncertain {
+		if !s.confirmQueued(ctx, key, &q, entries) {
+			return nil, core.ErrSubmissionUncertain, true
+		}
 	}
 	if q.torrent == "" && q.queuedID != "" {
 		if _, canFollow := e.p.(queuedTorrentFollower); canFollow {
@@ -2411,18 +2444,147 @@ func (s *Service) followQueued(ctx context.Context, rel core.Release, entries []
 // download started, and core.ErrDownloadRefused (or core.ErrDownloadLimit)
 // when no provider would take it. Background checks never start downloads.
 func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, error) {
-	if pseenv.ProtectedWork(ctx) || core.QuickSource(ctx) == "debrid" {
+	return s.queueDownload(ctx, rel, nil)
+}
+
+// Libnup persists each source. Keep a separate title claim as well: after a
+// queued or ambiguous POST a retry may rank another release or protocol first.
+func (s *Service) submitLibnupClaim(ctx context.Context, key string, q queuedDownload, rel core.Release, fetch func(context.Context, core.Release) ([]byte, error)) ([]byte, error) {
+	// Torrent submissions already checked the receipt before choosing a queue.
+	if rel.Protocol == core.ProtocolUsenet && fetch != nil && s.db != nil {
+		if data, err, found := s.recoverFallback(ctx, key, q.hash, rel); found {
+			s.forgetQueuedKey(key, q)
+			return data, err
+		}
+	}
+	title := fallbackTitle(key)
+	if s.db != nil {
+		previous, found, err := s.loadLibnupClaim(ctx, title)
+		if err != nil {
+			s.forgetQueuedKey(key, q)
+			return nil, errors.Join(core.ErrSubmissionUncertain, err)
+		}
+		if found {
+			if !previous.matchesLibnup(rel) {
+				s.forgetQueuedKey(key, q)
+				if fetch == nil {
+					return nil, core.ErrNotAvailable // read-only probe for another release
+				}
+				if previous.hash != "" && rel.Protocol == core.ProtocolUsenet {
+					return nil, core.ErrNotSubmitted // let the torrent stage follow its job
+				}
+				if previous.uncertain {
+					return nil, core.ErrSubmissionUncertain
+				}
+				return nil, core.ErrDownloadQueued
+			}
+			// A configuration change or concurrent deletion does not authorize
+			// another POST after reading a persisted claim.
+			q.libnupKey, q.libnupAccount = previous.libnupKey, previous.libnupAccount
+		}
+	}
+	data, err := s.acquireLibnupForTitle(ctx, rel, fetch, title, &q)
+	switch {
+	case errors.Is(err, errTransferClaimed):
+		// A concurrent reservation won. Do not rank our own release on retry.
+		s.forgetQueuedKey(key, q)
+	case errors.Is(err, core.ErrSubmissionUncertain), errors.Is(err, core.ErrDownloadQueued):
+		q.libnupKey = libnupProtocol(rel) + "|" + payloadKey(rel)
+		q.uncertain = errors.Is(err, core.ErrSubmissionUncertain)
+		s.updateQueued(key, q)
+	case rel.Protocol == core.ProtocolTorrent && errors.Is(err, ErrStorageFull):
+		// Keep the reservation until the native fallback has answered.
+	default:
+		s.forgetQueuedKey(key, q)
+	}
+	return data, err
+}
+
+func (q queuedDownload) matchesLibnup(rel core.Release) bool {
+	return q.libnupKey == libnupProtocol(rel)+"|"+payloadKey(rel) &&
+		(rel.Protocol == core.ProtocolUsenet || q.hash == strings.ToLower(strings.TrimSpace(rel.InfoHash)))
+}
+
+func (s *Service) followLibnupClaim(ctx context.Context, key string, q queuedDownload, rel core.Release) ([]byte, error) {
+	if !q.matchesLibnup(rel) {
+		if q.uncertain {
+			return nil, core.ErrSubmissionUncertain
+		}
+		return nil, core.ErrDownloadQueued
+	}
+	// A missing row, changed account or timeout cannot authorize a fresh POST.
+	data, err := s.acquireLibnupForTitle(ctx, rel, nil, fallbackTitle(key), &q)
+	if err == nil || errors.Is(err, core.ErrReleaseRejected) && !errors.Is(err, core.ErrSubmissionUncertain) {
+		s.forgetQueuedKey(key, q)
+	} else if q.uncertain && errors.Is(err, core.ErrDownloadQueued) && !errors.Is(err, core.ErrSubmissionUncertain) {
+		q.uncertain = false
+		s.updateQueued(key, q)
+	}
+	return data, err
+}
+
+// A legacy native retry must wait for a Libnup reservation already in
+// progress. Use the same source-then-title locks, and release them before
+// following a provider or entering the native queue.
+func (s *Service) checkNativeQueue(ctx context.Context, title, hash string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	source := libnupSourceKey("torrent", hash, nil, "")
+	if err := s.lockLibnupTransfer(ctx, tx, source, title); err != nil {
+		return err
+	}
+	return checkNativeLibnupSource(ctx, tx, source)
+}
+
+// An uncertain native submission may only be confirmed by a read on
+// the original provider. A missing result is not proof of rejection.
+func (s *Service) confirmQueued(ctx context.Context, key string, q *queuedDownload, entries []*entry) bool {
+	for _, e := range entries {
+		if e.config().ID != q.provider || e.config().Kind != "plugin:remix-torrent" || e.blocked(s.now()) != nil {
+			continue
+		}
+		lookup, cancel := context.WithTimeout(ctx, providerOpTimeout)
+		defer cancel()
+		if e.acquire(lookup) != nil {
+			return false
+		}
+		id, err := e.p.Find(lookup, q.hash)
+		e.release()
+		if err != nil || !strings.EqualFold(id, q.hash) {
+			return false
+		}
+		q.uncertain, q.torrent = false, id
+		*q = s.updateQueued(key, *q)
+		return true
+	}
+	return false
+}
+
+func (s *Service) queueDownload(ctx context.Context, rel core.Release, fetch func(context.Context, core.Release) ([]byte, error)) ([]byte, error) {
+	if pseenv.ProtectedWork(ctx) || core.QuickSource(ctx) == "debrid" || pseenv.StreamFirst() && fetch == nil && !StorageFallback(ctx) {
 		return nil, core.ErrForegroundOnly
 	}
-	if rel.Private && !core.HasTorrentTrackers(rel.TorrentMagnet()) {
+	privateWithoutTrackers := rel.Private && !core.HasTorrentTrackers(rel.TorrentMagnet())
+	if fetch == nil && privateWithoutTrackers {
 		return nil, core.ErrPrivateUncached
 	}
 	// With cached-only on, only a local BitTorrent client that allows
 	// downloads may take the torrent (Ether-Remix): debrid accounts stay
 	// cached-only.
 	cachedOnly := s.Config().CachedOnly
+	if fetch != nil && cachedOnly {
+		return nil, core.ErrDownloadRefused
+	}
 	if !shadowed(ctx, lane.SiteQueue, lane.Download, lane.CacheChecked, !core.IsBackgroundCheck(ctx)) || (cachedOnly && !s.LocalDownloads()) {
 		return nil, fmt.Errorf("%q: %w", rel.Name, core.ErrNotCached)
+	}
+	// Libnup accepts base32, but the native client requires hex. Normalize
+	// before claiming the title so retries also find the same receipt.
+	if h := normalizeBareHash(rel.InfoHash); h != "" {
+		rel.InfoHash = h
 	}
 	hash := strings.ToLower(strings.TrimSpace(rel.InfoHash))
 	if hash == "" || rel.Protocol != core.ProtocolTorrent {
@@ -2435,9 +2597,6 @@ func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, 
 	if cachedOnly {
 		entries = slices.DeleteFunc(entries, func(e *entry) bool { return !localDownloads(e.p) })
 	}
-	if len(entries) == 0 {
-		return nil, ErrNoProvider
-	}
 	if rel.ScopedQueueKey != "" {
 		if rel.Size <= 0 || rel.Size > rel.ScopedQueueLimit || rel.FileCount > 8 || len(rel.TorrentFiles) > 8 {
 			return nil, core.ErrReleaseRejected
@@ -2447,8 +2606,14 @@ func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, 
 	key := queueKey(rel)
 	now := s.now()
 	s.queuedMu.Lock()
-	if _, q, ok := s.queuedForLocked(key, hash, now); ok {
+	if existingKey, q, ok := s.queuedForLocked(key, hash, now); ok {
 		s.queuedMu.Unlock()
+		if q.libnupKey != "" {
+			return s.followLibnupClaim(ctx, existingKey, q, rel)
+		}
+		if q.uncertain && !s.confirmQueued(ctx, existingKey, &q, entries) {
+			return nil, core.ErrSubmissionUncertain
+		}
 		if q.provider == "" {
 			return nil, &core.PreparingError{RetryAfter: time.Second, Err: core.ErrDownloadWaiting}
 		}
@@ -2461,7 +2626,7 @@ func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, 
 		// The scoped launch budget is shared across providers and viewers.
 		// Check under the same lock that claims the acquisition.
 		for key, q := range s.queued {
-			if strings.HasPrefix(key, scopedQueuePrefix) && now.Sub(q.at) < queuedTTL {
+			if strings.HasPrefix(key, scopedQueuePrefix) && q.live(now) {
 				s.queuedMu.Unlock()
 				return nil, core.ErrScopedQueueBusy
 			}
@@ -2474,6 +2639,50 @@ func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, 
 	s.queuedMu.Unlock()
 	if !admitted {
 		return nil, &core.PreparingError{RetryAfter: time.Second, Err: core.ErrDownloadWaiting}
+	}
+	// A restart can disable stream-first and leave only the native queue.
+	// Its nil fetch callback invalidates neither a VPN nor a Libnup receipt.
+	if s.db != nil {
+		if data, err, found := s.recoverFallback(ctx, key, hash, rel); found {
+			s.forgetQueuedKey(key, claim)
+			return data, err
+		}
+		if fetch == nil {
+			title := fallbackTitle(key)
+			if conflict := s.checkNativeQueue(ctx, title, hash); conflict != nil {
+				defer s.forgetQueuedKey(key, claim)
+				if !errors.Is(conflict, errTransferClaimed) {
+					if errors.Is(conflict, core.ErrDownloadQueued) || errors.Is(conflict, core.ErrReleaseRejected) {
+						return nil, conflict
+					}
+					return nil, errors.Join(core.ErrSubmissionUncertain, conflict)
+				}
+				previous, found, err := s.loadLibnupClaim(ctx, title)
+				if err != nil || !found {
+					// An alias or a concurrent deletion cannot authorize an add.
+					return nil, errors.Join(conflict, err)
+				}
+				return s.followLibnupClaim(ctx, key, previous, rel)
+			}
+		}
+	}
+	if len(entries) == 0 && fetch == nil {
+		s.forgetQueuedKey(key, claim)
+		return nil, ErrNoProvider
+	}
+	if fetch != nil {
+		data, err := s.submitLibnupClaim(ctx, key, claim, rel, fetch)
+		if !errors.Is(err, ErrStorageFull) || errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrDownloadQueued) {
+			return data, err
+		}
+		if privateWithoutTrackers || len(entries) == 0 {
+			s.forgetQueuedKey(key, claim)
+			if privateWithoutTrackers {
+				return nil, core.ErrPrivateUncached
+			}
+			return nil, ErrNoProvider
+		}
+		ctx = context.WithValue(ctx, storageFallback{}, fallbackAttempt{s: s, key: key, hash: hash})
 	}
 
 	magnet := rel.TorrentMagnet()
@@ -2512,6 +2721,24 @@ func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, 
 			s.log.Info("debrid release ready", "release", rel.Name, "provider", displayName(e.config()), "file", p.Name())
 			s.emitDebridCached(e, rel, hash, p.Size, s.now().Sub(started))
 			return p.Encode(), nil
+		}
+		if errors.Is(err, errTransferClaimed) {
+			// Libnup won the title between storage refusal and native add.
+			s.forgetQueuedKey(key, claim)
+			return nil, err
+		}
+		if errors.Is(err, core.ErrSubmissionUncertain) {
+			if StorageFallback(ctx) {
+				// Reconcile against the exact persisted destination, even if
+				// provider settings change before the next playback.
+				s.forgetQueuedKey(key, claim)
+				return nil, err
+			}
+			// Keep the claim so another play can follow the same hash.
+			claim.uncertain = true
+			claim.provider, claim.providerName = e.config().ID, displayName(e.config())
+			s.updateQueued(key, claim)
+			return nil, err
 		}
 		if ctx.Err() != nil {
 			s.forgetQueuedKey(key, claim)

@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException, Depends
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
-from jobs import Jobs
+from jobs import JobIDConflict, Jobs
 from epub import MAX_UPLOAD
 
 TOKEN = os.getenv("TTS_TOKEN", "")
@@ -84,6 +84,16 @@ def get(ident: str):
     return JOBS.get(ident)
 
 
+@app.api_route("/local/reservations/{ident}", methods=["PUT", "DELETE"], status_code=204)
+def reservation(ident: str, request: Request):
+    if not getattr(request.app.state, "remix_local", False):
+        raise HTTPException(404, "Local worker required")
+    try:
+        JOBS.reserve_piper(ident, retire=request.method == "DELETE")
+    except JobIDConflict as exc:
+        raise HTTPException(409, "Job ID unavailable") from exc
+
+
 @app.post("/jobs")
 async def create(
     request: Request,
@@ -92,6 +102,12 @@ async def create(
     remoteConsent: bool = False,
     budget: float = 0,
 ):
+    identifiers = request.headers.getlist("X-Remix-Job-ID")
+    if identifiers and (
+        len(identifiers) != 1 or not getattr(request.app.state, "remix_local", False)
+    ):
+        raise HTTPException(400, "A single job ID is allowed only on the local worker")
+    requested_id = identifiers[0] if identifiers else None
     data = bytearray()
     async for chunk in request.stream():
         data.extend(chunk)
@@ -99,8 +115,11 @@ async def create(
             raise HTTPException(413, "EPUB exceeds 25 MiB")
     try:
         return await asyncio.to_thread(
-            JOBS.create, bytes(data), engine, voice, remoteConsent, budget
+            JOBS.create, bytes(data), engine, voice, remoteConsent, budget,
+            requested_id=requested_id,
         )
+    except JobIDConflict as exc:
+        raise HTTPException(409, "Job ID already used") from exc
     except (ValueError, KeyError):
         raise
     except Exception:

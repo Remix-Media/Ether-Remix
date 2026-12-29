@@ -217,11 +217,17 @@ func (s *Service) verifyVault(ctx context.Context, key vault.Key) error {
 	if err != nil {
 		return err
 	}
+	verdict := vault.HealthOK
 	if !healthy {
-		s.persistWrite(ctx, func(ctx context.Context) error { return s.vault.MarkHealth(ctx, key, vault.HealthDead) })
+		verdict = vault.HealthDead
+	}
+	previous, checkedAt := e.Health, e.HealthAt
+	s.persistWrite(ctx, func(ctx context.Context) error {
+		return vault.MarkObservedHealth(ctx, s.vault, key, previous, checkedAt, verdict)
+	})
+	if !healthy {
 		return core.ErrReleaseRejected
 	}
-	s.persistWrite(ctx, func(ctx context.Context) error { return s.vault.MarkHealth(ctx, key, vault.HealthOK) })
 	return nil
 }
 

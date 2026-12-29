@@ -50,4 +50,8 @@ func TestMixedMembershipChecksEachOriginAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(2, []core.RatingKey{keys[3]})
+	if _, err := db.ExecContext(ctx, `UPDATE collections_members SET origins_json='["local:b",null]' WHERE key=?`, keys[1]); err != nil {
+		t.Fatal(err)
+	}
+	check(2, []core.RatingKey{keys[3]})
 }

@@ -3,7 +3,6 @@ package plexwatch
 import (
 	"context"
 	"database/sql"
-	"slices"
 
 	"github.com/braedonsaunders/ether/internal/store"
 )
@@ -13,7 +12,7 @@ import (
 // friends).
 func init() {
 	store.Register("plexwatch_pms", 11, "SELECT 1;")
-	store.RegisterApply("plexwatch_pms", 11, reconcilePMSColumns)
+	store.RegisterApplyByDialect("plexwatch_pms", 11, reconcilePMSColumns)
 
 	store.Register("plexwatch_pms", 1, `
 CREATE TABLE plexwatch_pms (
@@ -139,10 +138,10 @@ ALTER TABLE plexwatch_pms_held_item ADD COLUMN identity BLOB;
 	// Ether and Remix shipped different version 6 migrations. Keep the
 	// Remix history and fill in missing columns on either upgrade path.
 	store.Register("plexwatch_pms", 7, "SELECT 1;")
-	store.RegisterApply("plexwatch_pms", 7, reconcilePMSColumns)
+	store.RegisterApplyByDialect("plexwatch_pms", 7, reconcilePMSColumns)
 }
 
-func reconcilePMSColumns(ctx context.Context, tx *sql.Tx) error {
+func reconcilePMSColumns(ctx context.Context, tx *sql.Tx, dialect store.Dialect) error {
 	for _, c := range []struct{ table, name, definition string }{
 		{"plexwatch_pms_viewer", "in_boundary", "TEXT NOT NULL DEFAULT ''"},
 		{"plexwatch_pms_viewer", "in_library_section", "TEXT NOT NULL DEFAULT ''"},
@@ -150,19 +149,11 @@ func reconcilePMSColumns(ctx context.Context, tx *sql.Tx) error {
 		{"plexwatch_pms", "held_capped", "INTEGER NOT NULL DEFAULT 0"},
 		{"plexwatch_pms_sent", "retry_at", "INTEGER NOT NULL DEFAULT 0"},
 	} {
-		rows, err := tx.QueryContext(ctx, "SELECT * FROM "+c.table+" WHERE 1=0")
+		has, err := store.TableHasColumn(ctx, tx, dialect, c.table, c.name)
 		if err != nil {
 			return err
 		}
-		cols, err := rows.Columns()
-		closeErr := rows.Close()
-		if err != nil {
-			return err
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-		if !slices.Contains(cols, c.name) {
+		if !has {
 			if _, err := tx.ExecContext(ctx, "ALTER TABLE "+c.table+" ADD COLUMN "+c.name+" "+c.definition); err != nil {
 				return err
 			}

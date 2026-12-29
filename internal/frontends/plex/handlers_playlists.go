@@ -185,8 +185,8 @@ func (s *Server) smartSectionURI(u *frontend.User, uri string) (string, error) {
 		return "", frontend.ErrNotFound
 	}
 	id, _ := strconv.Atoi(m[1])
-	sec, ok := s.sectionByID(id)
-	if !ok || !s.canSeeSection(u, id) {
+	sec, ok := s.visibleSectionByID(s.ctx, u, id)
+	if !ok {
 		return "", frontend.ErrNotFound
 	}
 	q, err := url.ParseQuery(raw)
@@ -236,7 +236,10 @@ func (s *Server) smartPlaylistRequest(ctx context.Context, pr *Request, uri stri
 	path, raw, _ := strings.Cut(p, "?")
 	m := reSectionPath.FindStringSubmatch(path)
 	id, _ := strconv.Atoi(m[1])
-	sec, _ := s.sectionByID(id)
+	sec, ok := s.visibleSectionByID(ctx, pr.User, id)
+	if !ok {
+		return browseRequest{}, frontend.ErrNotFound
+	}
 	q, _ := url.ParseQuery(raw)
 	t := typeFromParam(q.Get("type"))
 	if t == "" {
@@ -259,8 +262,8 @@ func (s *Server) smartPlaylistRequest(ctx context.Context, pr *Request, uri stri
 
 func (s *Server) smartPlaylistBrowse(ctx context.Context, pr *Request, uri string) ([]frontend.Title, int, int, error) {
 	if id := smartAudioSection(uri); id != 0 {
-		sec, ok := s.sectionByID(id)
-		if !ok || sec.PluginID == "" || string(sec.Type) != plexBaseArtist || !s.canSeeSection(pr.User, id) {
+		sec, ok := s.visibleSectionByID(ctx, pr.User, id)
+		if !ok || sec.PluginID == "" || string(sec.Type) != plexBaseArtist {
 			return nil, 0, 0, frontend.ErrNotFound
 		}
 		_, raw, _ := strings.Cut(uri, "?")
@@ -401,8 +404,8 @@ func (s *Server) expandURIWith(ctx context.Context, pr *Request, uri string, exp
 	case reSectionPath.MatchString(path):
 		m := reSectionPath.FindStringSubmatch(path)
 		id, _ := strconv.Atoi(m[1])
-		sec, ok := s.sectionByID(id)
-		if !ok || !s.canSeeSection(pr.User, id) {
+		sec, ok := s.visibleSectionByID(ctx, pr.User, id)
+		if !ok {
 			return nil, frontend.ErrNotFound
 		}
 		q, _ := url.ParseQuery(rawQuery)

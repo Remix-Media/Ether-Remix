@@ -113,11 +113,20 @@ func TestRepairBackupFailureAndNewPlayback(t *testing.T) {
 	if err != nil || len(list) != 3 {
 		t.Fatal(list, err)
 	}
-	if _, err = h.svc.db.Exec(`CREATE TRIGGER fail_backup BEFORE INSERT ON pse_history_backup WHEN (SELECT count(*) FROM pse_history_backup)>0 BEGIN SELECT RAISE(ABORT,'full'); END;`); err != nil {
+	// The second backup for this viewer must fail after the first edit.
+	// A temporary uniqueness rule exercises the same rollback on both databases.
+	if _, err = h.svc.db.Exec(`CREATE UNIQUE INDEX fail_backup ON pse_history_backup(user_id)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = run("apply", list[0].ID, list[1].ID); err == nil {
 		t.Fatal("missing rollback")
+	}
+	var saved int
+	if err := h.svc.db.QueryRow(`SELECT COUNT(*) FROM pse_history_backup`).Scan(&saved); err != nil || saved != 0 {
+		t.Fatalf("partial backup after rollback: count=%d err=%v", saved, err)
+	}
+	if _, err = h.svc.db.Exec(`DROP INDEX fail_backup`); err != nil {
+		t.Fatal(err)
 	}
 	if rows, err := run("preview"); err != nil || len(rows) != 3 {
 		t.Fatal(rows, err)

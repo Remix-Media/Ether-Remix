@@ -17,11 +17,7 @@ import (
 
 func TestPSEFrenchCatalogue(t *testing.T) {
 	ctx := context.Background()
-	db, err := store.OpenMemory(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := store.OpenTest(t)
 	client := tmdb.New("testkey", slog.Default(), tmdb.WithBaseURL(fakeTMDB(t).URL), tmdb.WithCacheTTL(0))
 	t.Cleanup(client.Close)
 	cfg := config.Catalog{Language: "en-US", Region: "US", MinPopularity: 5, MinVotes: 100, RefreshInterval: config.Duration(24 * time.Hour)}

@@ -70,6 +70,27 @@ func (l Library) Save(ctx context.Context, key core.RatingKey, rs []core.Release
 	if !LibraryEnabled() || key == 0 {
 		return nil
 	}
+	if epoch, ok := ctx.Value(preselectedEpoch{}).(string); ok {
+		// Only the publisher can reselect its original batch.
+		return l.saveSelection(ctx, key, rs, &epoch)
+	}
+	if l.Accept == nil || len(rs) == 0 {
+		return l.saveSelection(ctx, key, rs, nil)
+	}
+	for range 2 {
+		epoch, err := selectionEpoch(ctx, l.Store.db)
+		if err != nil {
+			return err
+		}
+		if err := l.saveSelection(ctx, key, rs, &epoch); err != errSelectionChanged {
+			return err
+		}
+		// The transaction rolled back. Retry once with the complete input.
+	}
+	return errSelectionChanged
+}
+
+func (l Library) saveSelection(ctx context.Context, key core.RatingKey, rs []core.Release, epoch *string) error {
 	// Evaluate before opening a write transaction: selection can read the catalogue.
 	selected := make([]core.Release, 0, len(rs))
 	for _, r := range rs {
@@ -91,6 +112,11 @@ func (l Library) Save(ctx context.Context, key core.RatingKey, rs []core.Release
 		return err
 	}
 	defer tx.Rollback()
+	if epoch != nil {
+		if err := checkSelectionEpoch(ctx, tx, store.DialectOf(l.Store.db), *epoch); err != nil {
+			return err
+		}
+	}
 	// Bound retention even when no maintenance worker is active (au plus une
 	// fois par libraryRetentionEvery : le balayage lit toutes les références
 	// expirées, il ne doit pas être refait à chaque titre d'une lecture complète).

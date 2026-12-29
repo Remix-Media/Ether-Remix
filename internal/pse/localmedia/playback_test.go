@@ -20,14 +20,14 @@ func TestKnownSQLVideoAccess(t *testing.T) {
 	exec("INSERT INTO pse_local_roots VALUES('r','r','/r','video')")
 	exec("INSERT INTO pse_media_sources(id,owner_user_id) VALUES('local:r',1)")
 	exec("INSERT INTO pse_media_shares VALUES('local:r',2)")
-	for i, k := range []core.RatingKey{core.MovieKey(1), core.EpisodeKey(10, 0, 0), core.EpisodeKey(12, 999, 9999), core.ShowKey(15), core.EpisodeKey(99999999, 999, 9999)} {
-		exec("INSERT INTO pse_local_files(root_id,path,kind,size,modified,data,title_key) VALUES('r',?,'video',1,1,'',?)", i, k)
+	for _, k := range []core.RatingKey{core.MovieKey(1), core.EpisodeKey(10, 0, 0), core.EpisodeKey(12, 999, 9999), core.ShowKey(15), core.EpisodeKey(99999999, 999, 9999)} {
+		exec("INSERT INTO pse_local_files(root_id,path,kind,size,modified,data,title_key) VALUES('r',?,'video',1,1,'',?)", k.String(), k)
 	}
 	exec("INSERT INTO pse_local_files(root_id,path,kind,size,modified,data,title_key) VALUES('r','audio','audio',1,1,'',?)", core.EpisodeKey(11, 1, 1))
 	check := func(k core.RatingKey, want bool, viewer ...int64) {
 		t.Helper()
 		var got bool
-		if err := db.QueryRow("SELECT "+KnownSQL("t.key", viewer...)+" FROM (SELECT ? AS key) t", k).Scan(&got); err != nil {
+		if err := db.QueryRow("SELECT "+KnownSQL("t.key", viewer...)+" FROM (SELECT CAST(? AS BIGINT) AS key) t", k).Scan(&got); err != nil {
 			t.Fatal(err)
 		}
 		if got != want {

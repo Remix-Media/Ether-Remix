@@ -224,6 +224,15 @@ func DownloadQueuedDetail(err error) string {
 	return ""
 }
 
+// ErrSubmissionUncertain means the provider may already have accepted the
+// download. Do not retry with another provider or release.
+var ErrSubmissionUncertain = errors.New("download submission outcome uncertain")
+
+// ErrNotSubmitted means no transfer was accepted, either because preflight
+// failed or the provider explicitly refused the request. An ambiguous POST
+// must never carry this marker.
+var ErrNotSubmitted = errors.New("download not submitted")
+
 // ErrDownloadRefused reports that an uncached torrent could not be sent to
 // a debrid account to download (cached-only off): the service refused it
 // (a blocked file, a refused add) or the add failed. Nothing is downloading.

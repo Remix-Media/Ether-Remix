@@ -209,9 +209,8 @@ func (p PlayableSettings) PlayableSQL(keyCol string, langFree bool) (string, []a
 	if !p.Enabled {
 		return "", nil
 	}
-	// Recherche directe par clé primaire. Un « IN (SELECT …) » oblige SQLite à
-	// relire toute la table à chaque requête, et une fois par collection quand
-	// il pilote la jointure.
+	// Chercher par clé primaire évite à SQLite de relire toute la table
+	// pour chaque collection ou petit lot de titres.
 	cond := "pp.releases>=?"
 	args := []any{p.ShowMin()}
 	if langFree {

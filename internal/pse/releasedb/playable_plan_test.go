@@ -10,8 +10,8 @@ import (
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
-// Un petit lot de titres, et chaque collection d'une liste, doit chercher ses
-// clés directement, sans relire toute la table des titres lisibles.
+// Les petits lots de titres et les collections doivent accéder directement
+// aux clés sans relire toute la table des titres lisibles.
 func TestPlayableSetMatchesCorrelatedPredicate(t *testing.T) {
 	db := store.OpenTest(t)
 	ctx := context.Background()
@@ -34,19 +34,25 @@ func TestPlayableSetMatchesCorrelatedPredicate(t *testing.T) {
 			old += " OR NOT EXISTS (SELECT 1 FROM pse_index_titles pi WHERE pi.title_key=t.key)"
 		}
 		old += ")"
-		for _, predicate := range []string{fast, old} {
+		// The old IN predicate has only the two thresholds. The current
+		// query also checks other sources that are empty in this fixture.
+		oldArgs := []any{p.ShowMin(), p.ShowMin()}
+		for _, q := range []struct {
+			predicate string
+			params    []any
+		}{{fast, args}, {old, oldArgs}} {
 			var n int
 			start := time.Now()
-			if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM candidate_titles t WHERE "+predicate, args...).Scan(&n); err != nil {
+			if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM candidate_titles t WHERE "+q.predicate, q.params...).Scan(&n); err != nil {
 				t.Fatal(err)
 			}
-			t.Logf("pending=%v new=%v count=%d duration=%v", pending, predicate == fast, n, time.Since(start))
+			t.Logf("pending=%v new=%v count=%d duration=%v", pending, q.predicate == fast, n, time.Since(start))
 		}
 		var difference int
-		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM candidate_titles t WHERE ("+fast+") != ("+old+")", append(args, args...)...).Scan(&difference); err != nil || difference != 0 {
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM candidate_titles t WHERE ("+fast+") != ("+old+")", append(args, oldArgs...)...).Scan(&difference); err != nil || difference != 0 {
 			t.Fatalf("different membership: %d %v", difference, err)
 		}
-		if !pending {
+		if !pending && store.DialectOf(db) == store.SQLite {
 			rows, err := db.QueryContext(ctx, "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM candidate_titles t WHERE t.key IN (1,2,3) AND "+fast, args...)
 			if err != nil {
 				t.Fatal(err)
@@ -61,6 +67,9 @@ func TestPlayableSetMatchesCorrelatedPredicate(t *testing.T) {
 				plan += detail + "\n"
 			}
 			rows.Close()
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
 			if strings.Contains(plan, "SCAN ") || !strings.Contains(plan, "SEARCH pp USING INTEGER PRIMARY KEY") {
 				t.Fatal(fmt.Sprintf("la table des titres lisibles est relue en entier :\n%s", plan))
 			}

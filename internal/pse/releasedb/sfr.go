@@ -301,10 +301,10 @@ LEFT JOIN pse_sfr_checked k ON k.title_key=c.key
 WHERE c.type IN ('movie','show') AND c.tmdb_id>0 AND (
  (COALESCE(k.checked_at,0)<? AND NOT EXISTS (SELECT 1 FROM pse_releases r WHERE r.source_id=? AND r.title_key=c.key))
  OR (COALESCE(k.checked_at,0)<? AND EXISTS (SELECT 1 FROM pse_releases r WHERE r.source_id=? AND r.title_key=c.key AND (
-       (r.cache_until>0 AND r.cache_until<=?) OR (? AND c.type='show' AND r.protocol='torrent' AND r.season=1 AND r.episode=0 AND r.cache_until=0)
+       (r.cache_until>0 AND r.cache_until<=?) OR (?=1 AND c.type='show' AND r.protocol='torrent' AND r.season=1 AND r.episode=0 AND r.cache_until=0)
  )))
 )
-ORDER BY COALESCE(k.checked_at,0),c.popularity DESC,c.key LIMIT ?`, before.Unix(), SFRSourceID, s.now().Add(-sfrDefaultStep).Unix(), SFRSourceID, s.now().Unix(), recheckUncachedPacks, limit)
+ORDER BY COALESCE(k.checked_at,0),c.popularity DESC,c.key LIMIT ?`, before.Unix(), SFRSourceID, s.now().Add(-sfrDefaultStep).Unix(), SFRSourceID, s.now().Unix(), boolInt(recheckUncachedPacks), limit)
 	if err != nil {
 		return nil, err
 	}

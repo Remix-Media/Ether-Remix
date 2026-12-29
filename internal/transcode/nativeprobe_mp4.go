@@ -45,7 +45,7 @@ func (s *nativeSource) mp4() (*core.MediaInfo, error) {
 			if size <= int64(s.left) || off+size <= int64(len(s.head)) {
 				moov, err = s.read(off, int(size))
 			} else {
-				moov, err = s.mp4ProbeBoxes("moov", off+header, off+size, 0)
+				moov, err = s.mp4ProbeBoxes("moov", off+header, off+size, 0, false)
 			}
 			if err != nil {
 				return nil, err
@@ -90,22 +90,56 @@ func (s *nativeSource) mp4BoxHeader(off, end int64) (string, int64, int64, error
 }
 
 // mp4ProbeBoxes retains the boxes read by mp4Info and skips large seek tables.
-// Keep stsz and stts intact for exact sample bitrate and frame-rate facts.
+// Keep video stsz and stts intact for exact bitrate and frame-rate facts.
 // Presence-only boxes preserve the parser's existing format checks.
-func (s *nativeSource) mp4ProbeBoxes(kind string, off, end int64, depth int) ([]byte, error) {
+func (s *nativeSource) mp4ProbeBoxes(kind string, off, end int64, depth int, audioTrack bool) ([]byte, error) {
 	if depth > 7 {
 		return nil, incomplete("MP4 box nesting exceeds probe limit")
 	}
 	data := make([]byte, 8)
 	copy(data[4:], kind)
+	var handlerSeen bool
+	var minfStart, minfEnd int64
 	for off < end {
+		// QuickTime may terminate user data with a four-byte zero.
+		if s.allowAudio && kind == "udta" && end-off == 4 {
+			tail, err := s.read(off, 4)
+			if err != nil {
+				return nil, err
+			}
+			if binary.BigEndian.Uint32(tail) != 0 {
+				return nil, incomplete("bad udta trailer")
+			}
+			break
+		}
 		child, size, header, err := s.mp4BoxHeader(off, end)
 		if err != nil {
 			return nil, err
 		}
+		// The chapter reader needs duration and track metadata, not one
+		// sample size per AAC frame. On long books this table alone
+		// exceeds the entire probe budget. Keep it for video probes.
+		if audioTrack && kind == "stbl" && (child == "stsz" || child == "stts") {
+			// Preserve the box identity for duplicate detection without
+			// reading any of the per-sample data.
+			data = binary.BigEndian.AppendUint32(data, 8)
+			data = append(data, child...)
+			off += size
+			continue
+		}
 		switch child {
 		case "trak", "mdia", "minf", "stbl", "edts", "tref", "udta":
-			nested, err := s.mp4ProbeBoxes(child, off+header, off+size, depth+1)
+			// Always defer the single minf, even if hdlr came first. This
+			// checks for duplicates before we spend the budget on a table
+			// and keeps the selected table independent of the box order.
+			if s.allowAudio && kind == "mdia" && child == "minf" {
+				if minfEnd != 0 {
+					return nil, incomplete("multiple media information boxes")
+				}
+				minfStart, minfEnd = off+header, off+size
+				break
+			}
+			nested, err := s.mp4ProbeBoxes(child, off+header, off+size, depth+1, audioTrack)
 			if err != nil {
 				return nil, err
 			}
@@ -115,12 +149,28 @@ func (s *nativeSource) mp4ProbeBoxes(kind string, off, end int64, depth int) ([]
 			if err != nil {
 				return nil, err
 			}
+			// Only the media handler identifies the track. A nested minf
+			// handler may describe data access instead (QuickTime).
+			if s.allowAudio && kind == "mdia" && child == "hdlr" && !handlerSeen {
+				handlerSeen = true
+				audioTrack = size >= header+12 && string(raw[header+8:header+12]) == "soun"
+			}
 			data = append(data, raw...)
 		case "mvex", "co64", "chap", "ctts":
 			data = binary.BigEndian.AppendUint32(data, 8)
 			data = append(data, child...)
 		}
 		off += size
+	}
+	if minfEnd != 0 {
+		if !handlerSeen {
+			return nil, incomplete("track without handler")
+		}
+		nested, err := s.mp4ProbeBoxes("minf", minfStart, minfEnd, depth+1, audioTrack)
+		if err != nil {
+			return nil, err
+		}
+		data = append(data, nested...)
 	}
 	binary.BigEndian.PutUint32(data, uint32(len(data)))
 	return data, nil
@@ -130,6 +180,56 @@ func (s *nativeSource) mp4ProbeBoxes(kind string, off, end int64, depth int) ([]
 // libavformat's mov demuxer reports it.
 func mp4Info(b []byte, size int64) (*core.MediaInfo, error) {
 	return mp4MediaInfo(b, size, false)
+}
+
+// child and path select the first matching box. Before using them on a
+// book, check the singleton metadata in both full and compact moov boxes.
+// Only descend along the fixed paths consumed by the probe. Each track
+// has its own media handler, distinct from a QuickTime data handler in minf.
+func checkAudioProbeBoxes(b []byte, parent string, kids []mp4Box, chapters *mp4Box) error {
+	seen := make(map[string]bool)
+	for _, k := range kids {
+		container := false
+		switch parent + "/" + k.typ {
+		case "moov/trak", "moov/udta", "trak/mdia", "trak/edts", "trak/tref", "mdia/minf", "minf/stbl":
+			container = true
+		case "moov/mvhd", "trak/tkhd", "edts/elst", "tref/chap", "mdia/mdhd", "mdia/hdlr",
+			"stbl/stsd", "stbl/stsz", "stbl/stts", "stbl/ctts", "stbl/co64":
+		case "udta/chpl":
+			// Different user-data boxes can hold unrelated metadata, but
+			// there must be only one movie chapter list across them.
+			if chapters.end != 0 {
+				return incomplete("multiple chapter lists")
+			}
+			*chapters = k
+			continue
+		default:
+			continue
+		}
+		if seen[k.typ] && k.typ != "trak" && k.typ != "udta" {
+			return incomplete("multiple %s boxes in %s", k.typ, parent)
+		}
+		seen[k.typ] = true
+		if container {
+			nested, err := readBoxes(b, k.start+k.hdr, k.end)
+			if k.typ == "udta" && err == errShortBox {
+				// The full probe sees the QuickTime terminator too.
+				start := k.start + k.hdr
+				if len(nested) > 0 {
+					start = nested[len(nested)-1].end
+				}
+				if k.end-start != 4 || binary.BigEndian.Uint32(b[start:k.end]) != 0 {
+					return incomplete("bad udta trailer")
+				}
+			} else if err != nil {
+				return incomplete("bad %s children", k.typ)
+			}
+			if err := checkAudioProbeBoxes(b, k.typ, nested, chapters); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func mp4MediaInfo(b []byte, size int64, allowAudio bool) (*core.MediaInfo, error) {
@@ -159,12 +259,16 @@ func mp4MediaInfo(b []byte, size int64, allowAudio bool) (*core.MediaInfo, error
 	if err != nil {
 		return nil, incomplete("bad moov children")
 	}
+	var chpl mp4Box
 	if allowAudio {
-		if udta, ok := child(b, moov, "udta"); ok {
-			if chpl, ok := child(b, udta, "chpl"); ok {
-				m.Chapters = neroChapters(chpl.payload(b), m.Duration)
-			}
+		if err := checkAudioProbeBoxes(b, "moov", kids, &chpl); err != nil {
+			return nil, err
 		}
+	} else if udta, ok := child(b, moov, "udta"); ok {
+		chpl, _ = child(b, udta, "chpl")
+	}
+	if chpl.end != 0 {
+		m.Chapters = neroChapters(chpl.payload(b), m.Duration)
 	}
 	hasVideo, hasAudio := false, false
 	allStartZero := true
@@ -202,11 +306,6 @@ func mp4MediaInfo(b []byte, size int64, allowAudio bool) (*core.MediaInfo, error
 	}
 	if !hasVideo && !(allowAudio && hasAudio) {
 		return nil, incomplete("no video stream")
-	}
-	if udta, ok := child(b, moov, "udta"); ok {
-		if chpl, ok := child(b, udta, "chpl"); ok {
-			m.Chapters = neroChapters(chpl.payload(b), m.Duration)
-		}
 	}
 	if allStartZero {
 		zero := time.Duration(0)

@@ -151,6 +151,9 @@ func (p *libnup) request(ctx context.Context, method, endpoint, ctype string, bo
 		case 507:
 			cause = ErrQuotaExceeded
 		}
+		if code == "STORAGE_FULL" && resp.StatusCode == http.StatusInsufficientStorage {
+			cause = errors.Join(ErrQuotaExceeded, ErrStorageFull)
+		}
 		if code == "QUOTA_EXCEEDED" {
 			cause = ErrQuotaExceeded
 		}
@@ -228,6 +231,9 @@ func (p *libnup) job(ctx context.Context, id string) (LibnupJob, error) {
 	}
 	return envelope.Job, err
 }
+
+func validLibnupLink(link string) bool { return len(link) > 0 && len(link) <= 4096 }
+
 func (p *libnup) add(ctx context.Context, protocol string, payload []byte, link string) (LibnupJob, error) {
 	var out struct {
 		Job LibnupJob `json:"job"`
@@ -250,7 +256,7 @@ func (p *libnup) add(ctx context.Context, protocol string, payload []byte, link 
 		body = payload
 		endpoint += "?filename=release." + ext + "&type=" + protocol
 	} else {
-		if len(link) == 0 || len(link) > 4096 {
+		if !validLibnupLink(link) {
 			return LibnupJob{}, core.ErrReleaseRejected
 		}
 		body, _ = json.Marshal(map[string]string{"link": link, "type": protocol})

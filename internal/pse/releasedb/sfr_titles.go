@@ -25,6 +25,11 @@ func init() {
   PRIMARY KEY(title_key, source_id)`
 	store.Register("pse_source_titles", 1, "CREATE TABLE pse_source_titles("+cols+"\n) WITHOUT ROWID;")
 	store.RegisterDialect("pse_source_titles", 1, store.Postgres, "CREATE TABLE pse_source_titles("+cols+"\n);")
+	// SQLite stocke déjà les clés sur 64 bits. La variante PostgreSQL de
+	// la v1 utilisait INTEGER (32 bits), insuffisant pour les RatingKey.
+	store.Register("pse_source_titles", 2, "SELECT 1;")
+	store.RegisterDialect("pse_source_titles", 2, store.Postgres,
+		"ALTER TABLE pse_source_titles ALTER COLUMN title_key TYPE BIGINT;")
 }
 
 // SourceTitle résume ce qu'une source annonce pour un titre.

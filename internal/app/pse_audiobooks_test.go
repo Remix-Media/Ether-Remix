@@ -48,7 +48,7 @@ func TestLocalAudiobookCataloguePlaybackAndPrivacy(t *testing.T) {
 		}
 	}
 	l := &localmedia.Library{DB: a.db, Publish: a.publishLocalMedia, Probe: func(context.Context, *os.File, string) (localmedia.File, error) {
-		return localmedia.File{Duration: 120, MIME: "audio/mp4"}, nil
+		return localmedia.File{Duration: 120, MIME: "audio/mp4", Author: "Local tag"}, nil
 	}}
 	if err = l.Add(ctx, localmedia.Root{Name: "Livres audio", Path: dir, Kind: "audiobook"}); err != nil {
 		t.Fatal(err)
@@ -206,6 +206,15 @@ func TestLocalAudiobookCataloguePlaybackAndPrivacy(t *testing.T) {
 	if err != nil || enriched.Key != book.Key || enriched.Title != "Titre enrichi" {
 		t.Fatal("enrichment changed identity or failed", err)
 	}
+	for _, part := range page.Items {
+		if part.Level != "part" {
+			continue
+		}
+		got, _, err := a.pluginsRT.pluginitems.GetByExternal(ctx, plugin, "audiobooks", part.ID)
+		if err != nil || got.Key != part.Key || got.Title != part.Title || string(got.Fields["authors"]) != string(enriched.Fields["authors"]) {
+			t.Errorf("part %s did not retain its identity and inherit the matched authors: %v", part.ID, err)
+		}
+	}
 	if _, err = a.openLocalAudiobook(denied, &core.User{ID: other}, leaf.Key); err == nil {
 		t.Fatal("enrichment changed sharing")
 	}
@@ -223,7 +232,7 @@ func TestLocalAudiobookCataloguePlaybackAndPrivacy(t *testing.T) {
 		t.Fatal("file changed")
 	}
 	again, _, err := a.pluginsRT.pluginitems.GetByExternal(ctx, plugin, "audiobooks", leaf.ID)
-	if err != nil || again.Key != leaf.Key {
-		t.Fatal("scan changed progress key", err)
+	if err != nil || again.Key != leaf.Key || string(again.Fields["authors"]) != string(leaf.Fields["authors"]) {
+		t.Fatal("reset changed progress key or did not restore local authors", err)
 	}
 }

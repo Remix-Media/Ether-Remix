@@ -53,14 +53,26 @@ func AudiobookItems(files []File) []core.KindItem {
 			title = filepath.Base(dir)
 		}
 		duration := 0
+		author := strings.TrimSpace(parts[0].Author)
 		for _, f := range parts {
 			duration += f.Duration
+			if !strings.EqualFold(author, strings.TrimSpace(f.Author)) {
+				author = ""
+			}
 		}
 		rawDuration, _ := json.Marshal(duration)
-		out = append(out, core.KindItem{ID: id, Level: "book", Title: title, ChildCount: len(parts), Fields: map[string]json.RawMessage{"durationSec": rawDuration}})
+		fields := map[string]json.RawMessage{"durationSec": rawDuration}
+		if author != "" {
+			fields["authors"], _ = json.Marshal([]map[string]string{{"name": author}})
+		}
+		out = append(out, core.KindItem{ID: id, Level: "book", Title: title, ChildCount: len(parts), Fields: fields})
 		for i, f := range parts {
 			dur, _ := json.Marshal(f.Duration)
-			out = append(out, core.KindItem{ID: "file-" + strconv.FormatInt(f.ID, 10), ParentID: id, Level: "part", Index: i + 1, Title: f.Name, Playable: true, Fields: map[string]json.RawMessage{"durationSec": dur}})
+			part := map[string]json.RawMessage{"durationSec": dur}
+			if authors := fields["authors"]; authors != nil {
+				part["authors"] = authors
+			}
+			out = append(out, core.KindItem{ID: "file-" + strconv.FormatInt(f.ID, 10), ParentID: id, Level: "part", Index: i + 1, Title: f.Name, Playable: true, Fields: part})
 		}
 	}
 	return out

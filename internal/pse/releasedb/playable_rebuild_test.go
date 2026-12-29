@@ -53,11 +53,16 @@ func TestPlayablePublicationRollsBackLaterBatchAndSignatureFailure(t *testing.T)
 			if err := st.publishPlayable(e.ctx, []playableCount{{key: 9999, releases: 7, anyLang: 8}}, "old"); err != nil {
 				t.Fatal(err)
 			}
-			trigger := `CREATE TRIGGER fail_publication BEFORE INSERT ON pse_playable WHEN NEW.title_key=251 BEGIN SELECT RAISE(ABORT,'batch failure'); END`
+			// A partial unique index can inject the same failure on both
+			// databases. Key 251 collides with key 1 only in the second batch.
+			fault := `CREATE UNIQUE INDEX fail_publication ON pse_playable(releases) WHERE title_key IN (1,251)`
 			if failure == "signature" {
-				trigger = `CREATE TRIGGER fail_publication BEFORE INSERT ON pse_state BEGIN SELECT RAISE(ABORT,'signature failure'); END`
+				if _, err := st.db.ExecContext(e.ctx, `INSERT INTO pse_state(k,v) VALUES('reserved_signature','new')`); err != nil {
+					t.Fatal(err)
+				}
+				fault = `CREATE UNIQUE INDEX fail_publication ON pse_state(v) WHERE k IN ('reserved_signature','playable_signature')`
 			}
-			if _, err := st.db.ExecContext(e.ctx, trigger); err != nil {
+			if _, err := st.db.ExecContext(e.ctx, fault); err != nil {
 				t.Fatal(err)
 			}
 			counts := make([]playableCount, 501)
@@ -78,7 +83,7 @@ func TestPlayablePublicationRollsBackLaterBatchAndSignatureFailure(t *testing.T)
 			if err := st.db.QueryRowContext(e.ctx, `SELECT v FROM pse_state WHERE k='playable_signature'`).Scan(&sig); err != nil || sig != "old" {
 				t.Fatalf("signature: %q, %v", sig, err)
 			}
-			if _, err := st.db.ExecContext(e.ctx, `DROP TRIGGER fail_publication`); err != nil {
+			if _, err := st.db.ExecContext(e.ctx, `DROP INDEX fail_publication`); err != nil {
 				t.Fatal(err)
 			}
 			if err := st.publishPlayable(e.ctx, counts, "new"); err != nil {

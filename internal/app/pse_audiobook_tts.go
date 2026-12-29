@@ -222,7 +222,7 @@ func (a *App) pseAudiobookTTSAPI(w http.ResponseWriter, r *http.Request) {
 			query.Del(key)
 		}
 	}
-	var body io.Reader = http.MaxBytesReader(w, r.Body, 25<<20)
+	var body io.Reader = http.MaxBytesReader(w, r.Body, audiobooktts.MaxEPUBBytes)
 	if importBook {
 		var input struct{ ID, Voice, Revision string }
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&input) != nil || !audiobooktts.ValidVoice(input.Voice) {

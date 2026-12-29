@@ -1132,6 +1132,17 @@ func (s *Server) sectionByID(id int) (Section, bool) {
 	return s.sectionByIDCtx(s.ctx, id)
 }
 
+// Private libraries are published for their viewer. Resolve and authorize
+// against the same catalogue, including calls outside an HTTP request.
+func (s *Server) visibleSectionByID(ctx context.Context, u *frontend.User, id int) (Section, bool) {
+	ctx = frontend.WithCatalogViewer(ctx, u)
+	sec, ok := s.sectionByIDCtx(ctx, id)
+	if !ok || !s.canSeeSectionCtx(ctx, u, id) {
+		return Section{}, false
+	}
+	return sec, true
+}
+
 func (s *Server) sectionByIDCtx(ctx context.Context, id int) (Section, bool) {
 	for _, sec := range s.withLibraryTitles(s.getSectionsCtx(ctx)) {
 		if sec.ID == id {
@@ -1183,7 +1194,7 @@ func (s *Server) untitledSectionForCtx(ctx context.Context, t frontend.MediaType
 
 // userSections lists the sections a user may see.
 func (s *Server) userSections(u *frontend.User) []Section {
-	return s.userSectionsCtx(s.ctx, u)
+	return s.userSectionsCtx(frontend.WithCatalogViewer(s.ctx, u), u)
 }
 
 func (s *Server) userSectionsCtx(ctx context.Context, u *frontend.User) []Section {
@@ -1201,7 +1212,7 @@ func (s *Server) userSectionsCtx(ctx context.Context, u *frontend.User) []Sectio
 }
 
 func (s *Server) canSeeSection(u *frontend.User, id int) bool {
-	return s.canSeeSectionCtx(s.ctx, u, id)
+	return s.canSeeSectionCtx(frontend.WithCatalogViewer(s.ctx, u), u, id)
 }
 
 func (s *Server) canSeeSectionCtx(ctx context.Context, u *frontend.User, id int) bool {

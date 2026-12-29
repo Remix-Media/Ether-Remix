@@ -73,3 +73,21 @@ func TestStagedPreventsDebrid(t *testing.T) {
 		t.Fatal("debrid during indexing")
 	}
 }
+
+func TestBookStorageCapacity(t *testing.T) {
+	for _, tc := range []struct {
+		total, used, size, margin int64
+		want                      error
+	}{
+		{100, 50, 40, 10, nil},
+		{100, 50, 41, 10, ErrStorageFull},
+		{100, 80, 1, 10, nil},
+		{100, 90, 1, 10, ErrStorageFull},
+		{0, 0, 1, 0, core.ErrDownloadRefused},
+		{100, 80, 0, 10, core.ErrDownloadRefused},
+	} {
+		if got := checkStorage(tc.total, tc.used, tc.size, tc.margin); got != tc.want {
+			t.Errorf("checkStorage(%d, %d, %d, %d) = %v, want %v", tc.total, tc.used, tc.size, tc.margin, got, tc.want)
+		}
+	}
+}

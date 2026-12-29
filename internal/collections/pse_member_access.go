@@ -53,13 +53,15 @@ func (s *Service) authorizedMembers(ctx context.Context, row *specRow, keys []co
 			rows.Close()
 			return nil, err
 		}
-		var origins []string
+		// Preserve JSON null as nil. Decoding it into a string would turn
+		// the missing origin into the explicit public marker "".
+		var origins []*string
 		// Legacy/malformed provenance fails closed until a background rebuild.
 		if json.Unmarshal([]byte(raw), &origins) != nil {
 			continue
 		}
 		for _, origin := range origins {
-			if allowed[origin] {
+			if origin != nil && allowed[*origin] {
 				visible[key] = true
 				break
 			}

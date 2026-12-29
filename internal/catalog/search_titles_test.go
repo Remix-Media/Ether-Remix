@@ -371,6 +371,12 @@ func TestSearchRecordsUsesCollectionIndexForFranchises(t *testing.T) {
 	if store.DialectOf(c.db) == store.SQLite && !strings.Contains(plan, "catalog_titles_collection") {
 		t.Fatalf("franchise lookup did not use catalog_titles_collection:\n%s", plan)
 	}
+	// PostgreSQL and SQLite during an index swap both omit INDEXED BY.
+	c.tier.hintsOff.Store(true)
+	defer c.tier.hintsOff.Store(false)
+	if _, err := c.readSearchRecords(ctx, "1=0"); err != nil {
+		t.Fatalf("franchise lookup without index hints: %v", err)
+	}
 }
 
 func TestShortChildLookupFollowsVisibilityAndKeepsLiteralMatch(t *testing.T) {

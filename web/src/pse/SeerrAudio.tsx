@@ -15,7 +15,9 @@ type Entry = {
 };
 type Choices = {
   requester?: string;
-  choices: { Label: string; Token: string }[];
+  streamFirst?: boolean;
+  incomplete?: boolean;
+  choices: { Label: string; Token: string; Playback: boolean }[];
   viewers?: { ID: number; Name: string }[];
 };
 const post = <T,>(body: unknown) =>
@@ -30,11 +32,24 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
   const music = row.Kind === "music";
   const ebook = row.Kind === "ebook";
   const statuses: Record<string, string> = {
+    stream: L(
+      "Édition sélectionnée dans Livres audio. La disponibilité se vérifie à la lecture.",
+      "Edition selected in Audiobooks. Availability is checked at playback.",
+    ),
+    importing: L(
+      "Vérification du fichier dans la bibliothèque locale",
+      "Checking the file in the local library",
+    ),
+    acquiring: L(
+      "Acquisition en cours. Remix vérifie le fichier à chaque synchronisation.",
+      "Acquisition in progress. Remix checks the file at each sync.",
+    ),
+    local: L("Fichier importé dans les livres audio locaux", "File imported into local audiobooks"),
     review: L("À confirmer", "Review required"),
     cancelled: L("Annulée", "Cancelled"),
     uncertain: L(
-      "Envoi à vérifier dans le service cible. Aucun renvoi automatique.",
-      "Check the destination before retrying. No automatic resend.",
+      "Vérifiez le service cible et, pour un import, la bibliothèque locale. Aucun renvoi automatique.",
+      "Check the destination service and, for imports, the local library. No automatic resend.",
     ),
     waiting: L(
       "EPUB en attente. Conservez la connexion EbookRequest et la voix choisie.",
@@ -58,7 +73,7 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
     wait(true);
     fail("");
     try {
-      if (action === "choices") {
+      if (["choices", "torrent", "download"].includes(action)) {
         select("");
         label(false);
         set(await post<Choices>({ action, id: row.ID }));
@@ -75,15 +90,18 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
       }
     } catch {
       set(undefined);
+      // A provider can accept a transfer before its confirmation times out.
+      // Refresh the persisted state without replaying the POST.
+      if (action === "confirm") await refresh();
       fail(
-        action === "choices"
+        ["choices", "download", "torrent"].includes(action)
           ? L(
-              "Vérifiez la source, les autorisations de téléchargement et, pour les EPUB, l’installation de Piper local.",
-              "Check the source, download permissions and local Piper installation for EPUBs.",
+              "Vérifiez les sources et les droits de téléchargement. Pour un livre audio, vérifiez les liens physiques dans la bibliothèque locale. Pour un EPUB, vérifiez Piper.",
+              "Check sources and download permissions. For audiobooks, check hard link support in the local library. For EPUBs, check Piper.",
             )
           : L(
-              "Actualisez la liste et vérifiez le service avant tout nouvel envoi.",
-              "Refresh the list and check the service before sending again.",
+              "Vérifiez la file et le service cible avant tout nouvel envoi. Un autre transfert de cette édition peut déjà être en cours.",
+              "Check the queue and the destination before retrying. This edition may already be transferring.",
             ),
       );
     } finally {
@@ -128,14 +146,39 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
           {L("Arrêter la conversion automatique", "Stop automatic conversion")}
         </Button>
       )}
+      {row.State === "stream" && (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void run("reopen")}>
+          {L("Flux indisponible ? Revoir les sources", "Stream unavailable? Review sources")}
+        </Button>
+      )}
       {row.State === "review" && (
         <div className="space-y-2">
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void run("choices")}>
               {ebook
-                ? L("Vérifier la voix", "Check voice")
+                ? L("Chercher un EPUB et vérifier la voix", "Find EPUB and check voice")
                 : L("Rechercher les éditions", "Find editions")}
             </Button>
+            {options?.streamFirst && !music && !ebook && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void run("download")}
+                >
+                  {L("Flux indisponible ? Chercher sur Usenet", "No stream? Search Usenet")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void run("torrent")}
+                >
+                  {L("Dernier recours · BitTorrent", "Last resort · BitTorrent")}
+                </Button>
+              </>
+            )}
             <Button
               size="sm"
               variant="outline"
@@ -155,10 +198,15 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
           {options &&
             (options.choices.length === 0 ? (
               <p>
-                {L(
-                  "Aucune correspondance exacte pour ce titre et ce nom. Vérifiez la source ou recherchez manuellement.",
-                  "No exact title and creator match. Check the source or search manually.",
-                )}
+                {options.incomplete
+                  ? L(
+                      "Recherche incomplète. Relancez la recherche des éditions dans quelques instants ou vérifiez les sources audio.",
+                      "Search incomplete. Try finding editions again in a moment or check your audiobook sources.",
+                    )
+                  : L(
+                      "Aucune correspondance exacte pour ce titre et ce nom. Vérifiez la source ou recherchez manuellement.",
+                      "No exact title and creator match. Check the source or search manually.",
+                    )}
               </p>
             ) : (
               <>
@@ -170,12 +218,12 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
                       )
                     : ebook
                       ? L(
-                          "EbookRequest recherchera le titre et l’auteur, sans garantie d’édition. À réception de l’EPUB, Piper le convertira automatiquement sur ce serveur.",
-                          "EbookRequest uses title and author and cannot guarantee an edition. Piper will automatically convert the completed EPUB on this server.",
+                          "Choisissez une édition ou EbookRequest selon les options disponibles. Vérifiez la voix avant de confirmer. Piper lit le texte localement.",
+                          "Choose an edition or EbookRequest from the available options. Check the voice before confirming. Piper runs locally.",
                         )
                       : L(
-                          "Vérifiez l’édition française et le narrateur avant de confirmer l’envoi.",
-                          "Check the French edition and narrator before confirming.",
+                          "Vérifiez la langue et le narrateur. Une fiche ne garantit pas de flux. Confirmez une release uniquement si vous souhaitez la télécharger.",
+                          "Check language and narrator. Catalog entries do not guarantee a stream. Only confirm a release if you want to download it.",
                         )}
                 </p>
                 {music && (
@@ -221,7 +269,9 @@ function AudioRow({ row, refresh }: { row: Entry; refresh: () => Promise<void> }
                         ? L("Créer la playlist", "Create playlist")
                         : ebook
                           ? L("Demander et convertir", "Request and convert")
-                          : L("Demander cette édition", "Request this edition")}
+                          : ch.Playback
+                            ? L("Choisir pour la lecture", "Select for playback")
+                            : L("Demander cette édition", "Request this edition")}
                     </Button>
                   </div>
                 ))}

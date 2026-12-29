@@ -33,7 +33,7 @@ func TestFrenchReleaseIndexUpgrade(t *testing.T) {
  VALUES(?,?,'show','test','test','test',?,1,1)`, i, key, lang)
 	}
 	settings := frenchcat.Settings{Enabled: true, Types: map[core.MediaType]bool{core.TypeShow: true}, Releases: []string{"french", "multi"}}
-	where, args := settings.SQL("t.key", "t.type", core.TypeShow, 0, false)
+	where, args := settings.SQL(store.DialectOf(db), "t.key", "t.type", core.TypeShow, 0, false)
 	query := "SELECT " + where + " FROM (SELECT ? AS key) t"
 	check := func() {
 		t.Helper()

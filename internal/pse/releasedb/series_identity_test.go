@@ -23,7 +23,7 @@ func TestSeriesIdentityCatalogueEvidence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := store.OpenTest(t)
-			_, err := db.Exec(`CREATE TABLE catalog_titles(key INTEGER PRIMARY KEY,type TEXT,title TEXT,original_title TEXT,year INTEGER); CREATE TABLE catalog_alt_titles(key INTEGER,title TEXT)`)
+			_, err := db.Exec(`CREATE TABLE catalog_titles(key BIGINT PRIMARY KEY,type TEXT,title TEXT,original_title TEXT,year INTEGER); CREATE TABLE catalog_alt_titles(key BIGINT,title TEXT)`)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -64,7 +64,7 @@ func TestSeriesIdentityCatalogueEvidence(t *testing.T) {
 
 func TestAssociationRequestsCarryYearlessEvidenceToEpisodes(t *testing.T) {
 	db := store.OpenTest(t)
-	_, err := db.Exec(`CREATE TABLE catalog_titles(key INTEGER PRIMARY KEY,type TEXT,tmdb_id INTEGER,imdb TEXT,tvdb INTEGER,title TEXT,original_title TEXT,year INTEGER,language TEXT);CREATE TABLE catalog_alt_titles(key INTEGER,title TEXT);`)
+	_, err := db.Exec(`CREATE TABLE catalog_titles(key BIGINT PRIMARY KEY,type TEXT,tmdb_id INTEGER,imdb TEXT,tvdb INTEGER,title TEXT,original_title TEXT,year INTEGER,language TEXT);CREATE TABLE catalog_alt_titles(key BIGINT,title TEXT);`)
 	if err != nil {
 		t.Fatal(err)
 	}

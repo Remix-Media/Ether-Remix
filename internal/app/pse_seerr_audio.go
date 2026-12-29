@@ -1,21 +1,22 @@
 package app
 
 import (
-	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/egress"
 	"github.com/braedonsaunders/ether/internal/pse/audiobooktts"
 	"github.com/braedonsaunders/ether/internal/pse/bookacquisition"
 	"github.com/braedonsaunders/ether/internal/pse/music"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/pse/requests"
 )
 
@@ -23,9 +24,22 @@ import (
 // local voice. No incoming SeerrNG credential can perform those operations.
 type audioChoice struct {
 	Requester               string
+	Stream                  int64
+	Release                 *core.Release
 	Album                   int64
 	Ticket, Revision, Voice string
 	Expires                 int64
+}
+
+// Only a failed preflight or a definite refusal can return to review.
+func bookRetryable(err error) bool {
+	if errors.Is(err, core.ErrSubmissionUncertain) {
+		return false
+	}
+	return errors.Is(err, core.ErrNotSubmitted) || errors.Is(err, core.ErrDownloadRefused) ||
+		errors.Is(err, debrid.ErrTooLarge) || errors.Is(err, debrid.ErrRateLimited) ||
+		errors.Is(err, debrid.ErrStorageFull) || errors.Is(err, debrid.ErrNoProvider) ||
+		errors.Is(err, debrid.ErrQuotaExceeded) || errors.Is(err, debrid.ErrAuth)
 }
 
 func audioName(a, b string) bool {
@@ -79,13 +93,21 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 		LabelRequester bool
 		ID, Viewer     int64
 	}
-	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&cmd) != nil || cmd.ID <= 0 {
+	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&cmd) != nil || cmd.ID <= 0 {
 		http.Error(w, "requête invalide", 400)
 		return
 	}
 	item, err := s.AudioItem(ctx, c, cmd.ID)
 	if err == nil && item.State == "waiting" && cmd.Action == "stop" {
 		if s.MoveAudio(ctx, c, item, "cancelled", "", "") != nil {
+			fail()
+			return
+		}
+		send(true)
+		return
+	}
+	if err == nil && item.Kind == "audiobook" && item.State == "stream" && cmd.Action == "reopen" {
+		if s.MoveAudio(ctx, c, item, "review", "", "") != nil {
 			fail()
 			return
 		}
@@ -99,19 +121,36 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 	name := fmt.Sprintf("seerr.audio/%s/%d/%d", c.Base, item.ID, actor)
 	books := &bookacquisition.Service{DB: a.db, Sealer: a.cfg, HTTP: egress.Client(egress.CapMetadata, 30*time.Second)}
 	tts := a.audioBooks()
-	if cmd.Action == "choices" {
-		type choice struct{ Label, Token string }
+	if cmd.Action == "choices" || item.Kind == "audiobook" && (cmd.Action == "download" || cmd.Action == "torrent") {
+		type choice struct {
+			Label, Token string
+			Playback     bool
+		}
 		options := []choice{}
 		var viewers []music.Viewer
 		var requester string
 		add := func(label string, v audioChoice) error {
 			v.Expires = time.Now().Add(10 * time.Minute).Unix()
-			raw, _ := json.Marshal(v)
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return err
+			}
 			token, err := a.cfg.Seal(name, raw)
 			if err == nil {
-				options = append(options, choice{label, token})
+				options = append(options, choice{Label: label, Token: token, Playback: v.Stream > 0})
 			}
 			return err
+		}
+		if item.Kind == "audiobook" {
+			handled, err := a.audiobookChoices(ctx, item, cmd.Action, add)
+			if err != nil {
+				fail()
+				return
+			}
+			if handled || cmd.Action != "choices" {
+				send(map[string]any{"choices": options, "viewers": viewers, "streamFirst": pseenv.StreamFirst(), "incomplete": cmd.Action == "choices" && len(options) == 0})
+				return
+			}
 		}
 		switch item.Kind {
 		case "music":
@@ -153,13 +192,21 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 			}
 		case "ebook":
 			voice := a.localVoice(ctx, tts)
+			// Read the local confirmation before any slow indexer query.
 			rev, err := tts.EbookConfirmation(ctx)
-			if err != nil || voice == "" || add("EPUB · Piper · "+voice, audioChoice{Voice: voice, Revision: rev}) != nil {
+			if err != nil {
+				rev = ""
+			}
+			var releases []core.Release
+			if voice != "" && pseenv.StreamFirst() {
+				releases = a.bookReleases(ctx, item, true)
+			}
+			if addSeerrEPUBChoices(voice, rev, releases, add) != nil || len(options) == 0 {
 				fail()
 				return
 			}
 		}
-		send(map[string]any{"choices": options, "viewers": viewers, "requester": requester})
+		send(map[string]any{"choices": options, "viewers": viewers, "requester": requester, "streamFirst": pseenv.StreamFirst()})
 		return
 	}
 	if cmd.Action == "dismiss" {
@@ -182,6 +229,13 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 		defer stop()
 		item.State = "uncertain"
 		if s.MoveAudio(save, c, item, state, receipt, revision) != nil {
+			if state == "acquiring" {
+				// The recovery poll may have acknowledged the same transfer.
+				if row, err := s.AudioItem(save, c, item.ID); err == nil && row.State == state && row.Receipt == receipt {
+					send(true)
+					return
+				}
+			}
 			fail()
 			return
 		}
@@ -190,6 +244,67 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 			return
 		}
 		send(true)
+	}
+	if (opt.Release != nil || opt.Stream > 0) && !pseenv.StreamFirst() {
+		fail()
+		return
+	}
+	if opt.Stream > 0 && item.Kind == "audiobook" {
+		list, _ := a.bookStreams(ctx, item)
+		for _, hit := range list {
+			if consoleKindItem(hit).Key == opt.Stream {
+				if s.MoveAudio(ctx, c, item, "stream", fmt.Sprint(opt.Stream), "") != nil {
+					fail()
+					return
+				}
+				send(true)
+				return
+			}
+		}
+		fail()
+		return
+	}
+	if opt.Release != nil && (item.Kind == "audiobook" || item.Kind == "ebook") {
+		if item.Kind == "ebook" && (opt.Voice == "" || opt.Voice != a.localVoice(ctx, tts)) {
+			fail()
+			return
+		}
+		// A poll must never reconcile a preflight still in progress.
+		if _, active := a.seerrSubmitting.LoadOrStore(item.ID, struct{}{}); active {
+			fail()
+			return
+		}
+		defer a.seerrSubmitting.Delete(item.ID)
+		// Reserve the row and its recoverable identity in one write.
+		prepare := func(tx *sql.Tx, pending bookReceipt) error {
+			pending.Pending = true
+			raw, err := json.Marshal(pending)
+			if err != nil {
+				return err
+			}
+			if tx != nil {
+				err = s.ReserveTransfer(ctx, tx, c, item, pending.Job.SourceKey, string(raw))
+			} else {
+				err = s.MoveAudio(ctx, c, item, "uncertain", string(raw), "")
+			}
+			if err != nil {
+				return err
+			}
+			item.State, item.Receipt = "uncertain", string(raw)
+			return nil
+		}
+		receipt, e := a.sendBook(ctx, item, *opt.Release, opt.Voice, prepare)
+		if bookRetryable(e) && item.State == "uncertain" {
+			finish("review", "", "")
+			return
+		}
+		if e != nil {
+			fail()
+			return
+		}
+		raw, _ := json.Marshal(receipt)
+		finish("acquiring", string(raw), "")
+		return
 	}
 	switch item.Kind {
 	case "music":
@@ -270,22 +385,33 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 	}
 }
 
-// One completed-list read per interval while EPUBs are outstanding. Even
-// after a restart the original account, book, author and voice must match.
-func (a *App) seerrAudioLoop(ctx context.Context) {
-	for {
-		c := requests.Load()
-		if c.AudioEnabled() {
-			run, stop := context.WithTimeout(ctx, 2*time.Minute)
-			a.convertSeerrBook(run, c, pseRuntimeOf(a).requests)
-			stop()
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(time.Duration(c.Minutes) * time.Minute):
+// Each worker has a single serial loop and shares the application lifecycle.
+func (a *App) seerrAudioLoop(poll func(context.Context, requests.Config, *requests.Service)) func(context.Context) {
+	return func(ctx context.Context) {
+		for ctx.Err() == nil {
+			c := requests.Load()
+			if c.AudioEnabled() {
+				poll(ctx, c, pseRuntimeOf(a).requests)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Duration(c.Minutes) * time.Minute):
+			}
 		}
 	}
+}
+
+// One completed-list read per interval while EPUBs are outstanding. Even
+// after a restart the original account, book, author and voice must match.
+func (a *App) pollSeerrConversions(ctx context.Context, c requests.Config, s *requests.Service) {
+	run, stop := context.WithTimeout(ctx, 2*time.Minute)
+	defer stop()
+	a.restoreSeerrConversions(run, c, s)
+	a.convertSeerrBook(run, c, s)
+	// Leave recovered EbookRequest rows waiting until the next pass so the
+	// owner can stop them before another download or conversion attempt.
+	a.findSeerrConversions(run, c, s)
 }
 
 func (a *App) convertSeerrBook(ctx context.Context, c requests.Config, s *requests.Service) {
@@ -329,16 +455,7 @@ func (a *App) convertSeerrBook(ctx context.Context, c requests.Config, s *reques
 			if current, err := tts.EbookConfirmation(ctx); err != nil || current != rev || voice != a.localVoice(ctx, tts) {
 				return
 			}
-			if s.MoveAudio(ctx, c, item, "uncertain", item.Receipt, revision) != nil {
-				return
-			}
-			job, err := queueSeerrEPUB(ctx, worker, transport, voice, data)
-			if err == nil {
-				item.State = "uncertain"
-				save, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				defer stop()
-				_ = s.MoveAudio(save, c, item, "conversion", job, revision)
-			}
+			a.startSeerrConversion(ctx, s, c, item, worker, transport, revision, data)
 			return
 		}
 	}
@@ -346,29 +463,4 @@ func (a *App) convertSeerrBook(ctx context.Context, c requests.Config, s *reques
 
 func sameSeerrBook(item requests.Audio, b audiobooktts.EPUB, voice string) bool {
 	return item.Kind == "ebook" && item.Receipt == b.ID && item.Revision == b.Revision+"/"+voice && audioName(item.Title, b.Title) && audioName(item.Creator, b.Author)
-}
-
-func queueSeerrEPUB(ctx context.Context, c audiobooktts.Settings, transport http.RoundTripper, voice string, data []byte) (string, error) {
-	invalid := errors.New("conversion locale indisponible")
-	if c.Mode != "local" || c.URL != "http://local-worker" || c.Token == "" || transport == nil || !audiobooktts.ValidVoice(voice) {
-		return "", invalid
-	}
-	query := url.Values{"engine": {"piper"}, "voice": {voice}, "remoteConsent": {"false"}, "budget": {"0"}}
-	req, err := http.NewRequestWithContext(ctx, "POST", c.URL+"/jobs?"+query.Encode(), bytes.NewReader(data))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	req.Header.Set("Content-Type", "application/epub+zip")
-	client := http.Client{Transport: transport, Timeout: 35 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	var job struct{ ID string }
-	if resp.StatusCode/100 != 2 || json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&job) != nil || !ttsRoute.MatchString("/jobs/"+job.ID) || len(job.ID) != 32 {
-		return "", invalid
-	}
-	return job.ID, nil
 }

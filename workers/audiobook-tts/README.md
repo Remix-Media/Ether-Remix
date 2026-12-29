@@ -50,7 +50,7 @@ Une fois tous les segments prêts, l'export assemble un M4B AAC avec chapitres, 
 
 Le Compose borne le worker à 2 CPU, 2 GiB de RAM et 128 processus. Il fonctionne sans privilèges, avec racine en lecture seule et sans socket Docker. La concurrence de synthèse est fixée à 1 ; ne lancez pas plusieurs processus Uvicorn sur les mêmes données. `TTS_MAX_STORAGE_MB=4096` borne les nouveaux travaux (cache des modèles compris). Une marge de 20 MiB est requise par segment et une marge équivalente aux WAV pour l'export. Le quota applicatif n'est pas un quota système strict : utilisez aussi un volume/quota filesystem si une limite physique est indispensable.
 
-`TTS_CACHE_DAYS=30` supprime les tâches terminées et leurs fichiers après ce délai sans mise à jour ; `0` désactive le nettoyage automatique. Les tâches en erreur ou en pause restent conservées. L'API `DELETE /jobs/{id}` permet leur suppression explicite, sauf pendant une synthèse. Le plafond de 100 tâches évite une file illimitée. La réservation cumulative des API n'est jamais effacée par le nettoyage. Sauvegardez le volume `/data` avec une sauvegarde cohérente SQLite.
+`TTS_CACHE_DAYS=30` supprime les tâches terminées et leurs fichiers après ce délai sans mise à jour ; `0` désactive le nettoyage automatique. Les tâches en erreur ou en pause restent conservées. L'API `DELETE /jobs/{id}` permet leur suppression explicite, sauf pendant une synthèse. Le plafond de 100 tâches évite une file illimitée. Après une suppression, SQLite conserve l’identifiant opaque dans `job_ids` pour empêcher sa réutilisation. Cette table ne contient ni le titre ni le texte du livre. La réservation cumulative des API n'est jamais effacée par le nettoyage. Sauvegardez le volume `/data` avec une sauvegarde cohérente SQLite.
 
 Remix démarre uniquement le processus local géré ; le déploiement externe démarre son propre worker. Aucun appel périodique distant n'est effectué tant que le panneau n'a pas été connecté explicitement ; le rafraîchissement de 5 secondes ne concerne que les conversions actives du panneau ouvert.
 
@@ -105,7 +105,9 @@ Mesurées le 12 décembre 2026 dans le worker Docker, limité à 2 CPU et 3 GiB,
 | kokoro | ff_siwis | 13.81 | 6.08 | 2.14× | 1853 |
 | kokoro | af_heart | 12.53 | 6.55 | 2.00× | 1753 |
 
-Le mode local et le mode externe conservent des files indépendantes. Changer de mode ne déplace ni ne supprime les conversions. Après une évolution du code du moteur embarqué, réutilisez le bouton d'installation pour actualiser les fichiers privés ; les voix vérifiées et conversions sont conservées.
+Le mode local et le mode externe conservent des files indépendantes. Changer de mode ne déplace ni ne supprime les conversions. Pour les demandes SeerrNG, Remix réserve un identifiant avant de transmettre l’EPUB à Piper local. En cas de réponse perdue, Remix recherche cet identifiant et la voix dans la file. Seul le processus privé sur socket Unix accepte l’en-tête `X-Remix-Job-ID`. Un identifiant déjà utilisé entraîne une erreur HTTP 409. Le processus local enregistre la réservation dans `job_ids`. Il peut invalider une réservation inutilisée pour empêcher un envoi tardif avant la reprise. Un numéro inconnu ou celui d’une tâche déjà acceptée, même supprimée, ne permet pas cette reprise.
+
+Si Remix reconnaît l’installation précédente intacte, il lance les scripts compatibles depuis un dossier temporaire privé et conserve vos voix et conversions. Les scripts installés restent inchangés. Pour une autre version signalée comme non installée, sauvegardez vos éventuels scripts personnalisés puis utilisez le bouton d’installation pour actualiser le moteur.
 
 ![Piper local](../../docs/assets/screenshots/piper-local-fr.png)
 ![Serveur externe et Compose](../../docs/assets/screenshots/piper-external-fr.png)

@@ -222,6 +222,27 @@ func (l *Library) Remove(ctx context.Context, id string) error {
 }
 func (l *Library) Status() Status { l.mu.Lock(); defer l.mu.Unlock(); return l.status }
 func (l *Library) Scan(ctx context.Context) error {
+	return l.ScanRoot(ctx, "")
+}
+
+// ScanRoot limits an import scan to its destination. An empty ID scans all roots.
+func (l *Library) ScanRoot(ctx context.Context, id string) error {
+	return l.scanRoots(ctx, id, nil)
+}
+
+// ErrBookProbe identifies a failed analysis of the exact imported file.
+// A busy scan, failed publication or unavailable root is a separate failure.
+var ErrBookProbe = errors.New("analyse du livre audio impossible")
+
+var errRootMissing = errors.New("racine d'analyse introuvable")
+
+// ScanImportedBook supplies missing tags for exactly the published file.
+// A scan racing publication may have already cached a filename-only title.
+func (l *Library) ScanImportedBook(ctx context.Context, book File) error {
+	return l.scanRoots(ctx, book.RootID, &book)
+}
+
+func (l *Library) scanRoots(ctx context.Context, id string, book *File) error {
 	l.mu.Lock()
 	if l.status.Running {
 		l.mu.Unlock()
@@ -235,24 +256,44 @@ func (l *Library) Scan(ctx context.Context) error {
 		return err
 	}
 	var failures []error
+	matched := false
 	for _, r := range roots {
-		if err = l.scanRoot(ctx, r); err != nil {
+		if (id != "" && r.ID != id) || (book != nil && (id == "" || r.Kind != "audiobook")) {
+			continue
+		}
+		matched = true
+		if err = l.scanRoot(ctx, r, book); err != nil {
+			// A full scan can skip roots removed while the scan was running.
+			if id == "" && errors.Is(err, errRootMissing) {
+				continue
+			}
 			failures = append(failures, err)
 			l.mu.Lock()
 			l.status.Errors++
 			l.status.LastError = r.Name + " : " + err.Error()
+			if errors.Is(err, ErrBookProbe) {
+				l.status.LastError = r.Name + " : " + ErrBookProbe.Error()
+			}
 			l.mu.Unlock()
 		}
 	}
+	if !matched && (id != "" || book != nil) {
+		l.mu.Lock()
+		l.status.Errors++
+		l.status.LastError = errRootMissing.Error()
+		l.mu.Unlock()
+		return errRootMissing
+	}
 	return errors.Join(failures...)
 }
-func (l *Library) scanRoot(ctx context.Context, r Root) error {
+func (l *Library) scanRoot(ctx context.Context, r Root, book *File) error {
 	root, err := os.OpenRoot(r.Path)
 	if err != nil {
 		return errors.New("dossier inaccessible ; catalogue précédent conservé")
 	}
 	defer root.Close()
 	files := []File{}
+	var importProbeErr error
 	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -290,7 +331,8 @@ func (l *Library) scanRoot(ctx context.Context, r Root) error {
 		id := ID(r.ID, path, base)
 		var raw string
 		var f File
-		if l.DB.QueryRowContext(ctx, "SELECT data FROM pse_local_files WHERE id=? AND root_id=? AND path=? AND size=? AND modified=?", id, r.ID, path, info.Size(), info.ModTime().UnixNano()).Scan(&raw) == nil && json.Unmarshal([]byte(raw), &f) == nil && (r.Kind != "audiobook" || f.BookTagVersion >= 1) {
+		imported := book != nil && r.Kind == "audiobook" && r.ID == book.RootID && path == book.Path && info.Size() == book.Size && info.ModTime().UnixNano() == book.Modified
+		if !imported && l.DB.QueryRowContext(ctx, "SELECT data FROM pse_local_files WHERE id=? AND root_id=? AND path=? AND size=? AND modified=?", id, r.ID, path, info.Size(), info.ModTime().UnixNano()).Scan(&raw) == nil && json.Unmarshal([]byte(raw), &f) == nil && (r.Kind != "audiobook" || f.BookTagVersion >= 1) {
 			f.Path = path
 			files = append(files, f)
 			return nil
@@ -306,6 +348,12 @@ func (l *Library) scanRoot(ctx context.Context, r Root) error {
 		f, err = probe(ctx, fh, ext)
 		fh.Close()
 		if err != nil {
+			if imported {
+				// Retaining an earlier scan's cached row would make the caller
+				// mark the import complete without applying the requested tags.
+				importProbeErr = errors.Join(ErrBookProbe, err)
+				return err
+			}
 			l.mu.Lock()
 			l.status.Errors++
 			l.status.LastError = "Fichier illisible : " + filepath.Base(path)
@@ -313,6 +361,14 @@ func (l *Library) scanRoot(ctx context.Context, r Root) error {
 			return nil
 		}
 		f.ID, f.RootID, f.Path, f.Kind, f.Size, f.Modified = id, r.ID, path, r.Kind, info.Size(), info.ModTime().UnixNano()
+		if imported {
+			if strings.TrimSpace(f.Name) == "" {
+				f.Name = book.Name
+			}
+			if strings.TrimSpace(f.Author) == "" {
+				f.Author = book.Author
+			}
+		}
 		if f.Name == "" {
 			f.Name = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		}
@@ -328,6 +384,9 @@ func (l *Library) scanRoot(ctx context.Context, r Root) error {
 		files = append(files, f)
 		return nil
 	})
+	if importProbeErr != nil {
+		return importProbeErr
+	}
 	if err != nil {
 		return errors.New("analyse interrompue ; catalogue précédent conservé")
 	}
@@ -344,7 +403,7 @@ func (l *Library) scanRoot(ctx context.Context, r Root) error {
 		return err
 	}
 	if exists == 0 {
-		return nil
+		return errRootMissing
 	}
 	// Retain absent entries: an empty or partially disconnected mount must never
 	// remove a library. Missing files remain diagnosable and recover on the next scan.

@@ -11,6 +11,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/libopts"
 	"github.com/braedonsaunders/ether/internal/pse/localmedia"
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
 // pseCatalogWhere ajoute les conditions de catalogue de PSE : « lisible
@@ -25,7 +26,7 @@ import (
 // dans Films, Séries ou l'accueil. Les rangées de l'accueil, les
 // collections et les titres similaires appliquent ces mêmes conditions dans
 // pse_discovery.go.
-func pseCatalogWhere(conds []string, args []any, f core.Filter, nowTS int64) ([]string, []any) {
+func (c *Catalog) pseCatalogWhere(conds []string, args []any, f core.Filter, nowTS int64) ([]string, []any) {
 	if (f.IncludeKeys != nil && !f.PSEThemed) || f.RuleVisibility != "" {
 		return conds, args
 	}
@@ -54,7 +55,7 @@ func pseCatalogWhere(conds []string, args []any, f core.Filter, nowTS int64) ([]
 	if clause, values := releasedb.Playable().PlayableSQL(col, f.PSELangFree); clause != "" {
 		conds, args = append(conds, "("+clause+" OR "+localmedia.KnownSQL(col, f.CatalogViewerID)+")"), append(args, values...)
 	}
-	if clause, values := frenchcat.Current().SQL(col, typeCol, f.Type, nowTS, f.PSELangFree); clause != "" {
+	if clause, values := frenchcat.Current().SQL(store.DialectOf(c.db), col, typeCol, f.Type, nowTS, f.PSELangFree); clause != "" {
 		conds, args = append(conds, "("+clause+" OR "+localmedia.KnownSQL(col, f.CatalogViewerID)+")"), append(args, values...)
 	}
 	return conds, args
@@ -87,8 +88,8 @@ func pseAlkoBrowsable(table string, typ core.MediaType) string {
 // pseFiltersCatalog indique si pseCatalogWhere restreint ce filtre : le
 // décompte précalculé d'Ether (browse_tally.go) ignore ces conditions et
 // doit alors céder la place au COUNT(*) complet.
-func pseFiltersCatalog(f core.Filter) bool {
-	conds, _ := pseCatalogWhere(nil, nil, f, 0)
+func (c *Catalog) pseFiltersCatalog(f core.Filter) bool {
+	conds, _ := c.pseCatalogWhere(nil, nil, f, 0)
 	return len(conds) > 0
 }
 

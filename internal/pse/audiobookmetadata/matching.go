@@ -104,7 +104,11 @@ func Overlay(item *core.KindItem, b Book) {
 	put("language", b.Language)
 	put("publisher", b.Publisher)
 	put("authors", b.Authors)
-	put("narrators", b.Narrators)
+	// A match can omit narration credits. Preserve local names and never
+	// send a null people field to the catalogue.
+	if len(b.Narrators) > 0 {
+		put("narrators", b.Narrators)
+	}
 	genres := []string{}
 	for _, g := range b.Genres {
 		genres = append(genres, g.Name)

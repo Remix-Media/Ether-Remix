@@ -56,9 +56,9 @@ func Allowed(ctx context.Context, db *sql.DB, source string, viewer int64) bool 
 	if viewer <= 0 {
 		return false
 	}
-	var ok int
+	var ok bool
 	err := db.QueryRowContext(ctx, "SELECT "+Predicate("?", viewer), source).Scan(&ok)
-	return err == nil && ok == 1
+	return err == nil && ok
 }
 
 // Update replaces sharing atomically. It cannot transfer ownership, and even a
@@ -90,7 +90,7 @@ func Update(ctx context.Context, db *sql.DB, source string, actor int64, p Polic
 		if viewer <= 0 {
 			return errors.New("spectateur invalide")
 		}
-		if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO pse_media_shares(source_id,viewer_id) VALUES(?,?)", source, viewer); err != nil {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO pse_media_shares(source_id,viewer_id) VALUES(?,?) ON CONFLICT(source_id,viewer_id) DO NOTHING", source, viewer); err != nil {
 			return err
 		}
 	}

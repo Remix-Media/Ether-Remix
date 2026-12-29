@@ -2,6 +2,7 @@ package collections
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,21 +70,24 @@ func TestRemixCollectionOriginsMigration(t *testing.T) {
 
 func TestRemixCollectionOriginsRepairRollsBackOnFailure(t *testing.T) {
 	db := store.OpenTest(t)
-	if store.DialectOf(db) != store.SQLite {
-		t.Skip("SQLite failure injection")
+	reject := `CREATE TRIGGER reject_collection_repair BEFORE UPDATE OF build_hash ON collections_specs BEGIN SELECT RAISE(ABORT,'reject_collection_repair'); END`
+	allow := `DROP TRIGGER reject_collection_repair`
+	if store.DialectOf(db) == store.Postgres {
+		reject = `ALTER TABLE collections_specs ADD CONSTRAINT reject_collection_repair CHECK (build_hash <> '')`
+		allow = `ALTER TABLE collections_specs DROP CONSTRAINT reject_collection_repair`
 	}
 	for _, q := range []string{
 		`INSERT INTO collections_specs(id,spec_json,build_hash) VALUES(876,'{}','kept')`,
 		`ALTER TABLE collections_members DROP COLUMN origins_json`,
 		`DELETE FROM schema_migrations WHERE component='collections_remix'`,
-		`CREATE TRIGGER reject_collection_repair BEFORE UPDATE OF build_hash ON collections_specs BEGIN SELECT RAISE(ABORT,'repair blocked'); END`,
+		reject,
 	} {
 		if _, err := db.ExecContext(t.Context(), q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := store.Migrate(t.Context(), db); err == nil {
-		t.Fatal("migration swallowed an SQL failure")
+	if err := store.Migrate(t.Context(), db); err == nil || !strings.Contains(err.Error(), "reject_collection_repair") {
+		t.Fatalf("expected injected repair failure, got %v", err)
 	}
 	var recorded int
 	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM schema_migrations WHERE component='collections_remix'`).Scan(&recorded); err != nil || recorded != 0 {
@@ -92,7 +96,7 @@ func TestRemixCollectionOriginsRepairRollsBackOnFailure(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), `SELECT origins_json FROM collections_members`); err == nil {
 		t.Fatal("column addition was not rolled back")
 	}
-	if _, err := db.ExecContext(t.Context(), `DROP TRIGGER reject_collection_repair`); err != nil {
+	if _, err := db.ExecContext(t.Context(), allow); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Migrate(t.Context(), db); err != nil {

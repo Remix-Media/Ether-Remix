@@ -41,9 +41,15 @@ func (s *Service) recordSourceHistory(ctx context.Context, e SearchEvent, now ti
 		animeSearches, animeFailed, animeDenied = searches, failed, denied
 	}
 	_, err := s.st.db.ExecContext(ctx, `INSERT INTO pse_index_source_history(day,source_id,media_type,searches,results,failed,denied,anime_searches,anime_failed,anime_denied,anime_since) VALUES(?,?,?,?,?,?,?,?,?,?,?)
-ON CONFLICT(day,source_id,media_type) DO UPDATE SET searches=searches+excluded.searches,results=results+excluded.results,failed=failed+excluded.failed,denied=denied+excluded.denied,
-anime_searches=anime_searches+excluded.anime_searches,anime_failed=anime_failed+excluded.anime_failed,anime_denied=anime_denied+excluded.anime_denied,
-anime_since=CASE WHEN anime_since='' THEN excluded.anime_since ELSE anime_since END`,
+ON CONFLICT(day,source_id,media_type) DO UPDATE SET
+  searches = pse_index_source_history.searches + excluded.searches,
+  results = pse_index_source_history.results + excluded.results,
+  failed = pse_index_source_history.failed + excluded.failed,
+  denied = pse_index_source_history.denied + excluded.denied,
+  anime_searches = pse_index_source_history.anime_searches + excluded.anime_searches,
+  anime_failed = pse_index_source_history.anime_failed + excluded.anime_failed,
+  anime_denied = pse_index_source_history.anime_denied + excluded.anime_denied,
+  anime_since = CASE WHEN pse_index_source_history.anime_since = '' THEN excluded.anime_since ELSE pse_index_source_history.anime_since END`,
 		now.UTC().Format("2006-01-02"), e.SourceID, string(e.Type), searches, e.Results, failed, denied, animeSearches, animeFailed, animeDenied, now.UTC().Format("2006-01-02"))
 	return err
 }

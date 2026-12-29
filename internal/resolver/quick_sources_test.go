@@ -3,6 +3,7 @@ package resolver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +15,8 @@ import (
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debrid"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/store"
 	"github.com/braedonsaunders/ether/internal/stremio"
 )
 
@@ -206,6 +209,23 @@ func TestQuickDisabledKeepsNormalResolver(t *testing.T) {
 	}
 }
 
+func TestStreamFirstKeepsVerifiedFilesInTheirOwnStage(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	r := alkoRelease("a", "title", 1)
+	if !quickReleaseAllowed("alko", r) || quickReleaseAllowed("addons", r) {
+		t.Fatal("an addon must not bypass the configured Alkodiques stage")
+	}
+	r.StreamDebrid = ""
+	r.StreamURL = "https://example.test/stream"
+	if !quickReleaseAllowed("addons", r) {
+		t.Fatal("direct HTTP stream refused")
+	}
+	r.StreamUncached = true
+	if quickReleaseAllowed("addons", r) {
+		t.Fatal("uncached stream admitted")
+	}
+}
+
 func TestQuickAlkoNeverAdmitsMagnets(t *testing.T) {
 	r := alkoRelease("a", "title", 1)
 	if !quickReleaseAllowed("alko", r) {
@@ -341,5 +361,381 @@ func TestQuickExplicitTorrentFallback(t *testing.T) {
 		if !reflect.DeepEqual(calls, want) {
 			t.Fatalf("calls=%v want=%v", calls, want)
 		}
+	}
+}
+
+type quickQueueIndexer struct {
+	fakeIndexer
+	failure error
+	queued  int
+}
+
+func (x *quickQueueIndexer) QueueUsenet(context.Context, core.Release) ([]byte, error) {
+	x.queued++
+	return nil, x.failure
+}
+func (x *quickQueueIndexer) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) {
+	if r.Protocol == core.ProtocolUsenet {
+		return nil, core.ErrArticleMissing
+	}
+	return x.fakeIndexer.FetchNZB(ctx, r)
+}
+
+type quickModeChangeIndexer struct {
+	fakeIndexer
+	title core.RatingKey
+}
+
+func (x *quickModeChangeIndexer) FetchNZB(context.Context, core.Release) ([]byte, error) {
+	pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})
+	return nil, core.ErrNotAvailable
+}
+
+func (x *quickModeChangeIndexer) QueueUsenet(_ context.Context, r core.Release) ([]byte, error) {
+	x.title = r.QueueTitleKey
+	return nil, core.ErrDownloadQueued
+}
+
+func TestQuickUsenetKeepsTitleAcrossModeChange(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "off"})()
+	cfg := testCfg()
+	cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"usenet"}}
+	ix := &quickModeChangeIndexer{}
+	svc := New(ix, fakeHealth{}, nil, cfg, Options{QuickSearch: func(context.Context, core.SearchRequest, string, string) ([]core.Release, error) {
+		r := rel("nz", "The.Signal.1999.1080p.WEB-DL.H.264", 6000)
+		r.Protocol = core.ProtocolUsenet
+		return []core.Release{r}, nil
+	}})
+	defer svc.Close()
+	ctx := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+	title := matrixTitle()
+	_, err := svc.Resolve(ctx, core.ResolveRequest{Title: title, Client: webCaps()})
+	if !errors.Is(err, core.ErrDownloadQueued) || ix.title == 0 || ix.title != title.Key {
+		t.Fatalf("queued title %v, want %v, error %v", ix.title, title.Key, err)
+	}
+}
+
+func TestQuickPreflightFallback(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	for _, err := range []error{errors.Join(core.ErrNotSubmitted, debrid.ErrAuth), core.ErrDownloadQueued, context.Canceled, debrid.ErrTransport, errors.Join(core.ErrSubmissionUncertain, debrid.ErrStorageFull), errors.Join(core.ErrSubmissionUncertain, core.ErrNotAvailable)} {
+		cfg := testCfg()
+		cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"usenet", "torrent"}}
+		ix := &quickQueueIndexer{failure: err}
+		next := false
+		svc := New(ix, fakeHealth{}, nil, cfg, Options{QuickSearch: func(_ context.Context, _ core.SearchRequest, source, _ string) ([]core.Release, error) {
+			r := rel(source, "The.Signal.1999.1080p.WEB-DL.H.264", 6000)
+			r.Protocol = core.ProtocolUsenet
+			if source == "torrent" {
+				next = true
+				r.Protocol = core.ProtocolTorrent
+				r.InfoHash = "0123456789abcdef0123456789abcdef01234567"
+			}
+			return []core.Release{r}, nil
+		}})
+		ctx := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+		got, e := svc.Resolve(ctx, core.ResolveRequest{Title: matrixTitle(), Client: webCaps()})
+		svc.Close()
+		if ix.queued != 1 || next != errors.Is(err, core.ErrNotSubmitted) || next != (got != nil && e == nil) {
+			t.Fatalf("failure=%v queued=%d fallback=%v err=%v", err, ix.queued, next, e)
+		}
+	}
+}
+
+type uncertainTorrentIndexer struct {
+	fakeIndexer
+	calls  int
+	result error
+}
+
+func (x *uncertainTorrentIndexer) FetchNZB(context.Context, core.Release) ([]byte, error) {
+	return nil, core.ErrNotCached
+}
+func (x *uncertainTorrentIndexer) QueueDownload(context.Context, core.Release) ([]byte, error) {
+	x.calls++
+	return nil, x.result
+}
+
+func TestQuickUncertainTorrentStopsFallback(t *testing.T) {
+	for _, result := range []error{core.ErrSubmissionUncertain, &core.PreparingError{RetryAfter: time.Second, Err: core.ErrDownloadWaiting}} {
+		t.Run(result.Error(), func(t *testing.T) {
+			testQuickTorrentStopsFallback(t, result)
+		})
+	}
+}
+
+func testQuickTorrentStopsFallback(t *testing.T, result error) {
+	t.Helper()
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	cfg := testCfg()
+	cfg.Debrid.CachedOnly = false
+	cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"torrent", "usenet"}}
+	ix := &uncertainTorrentIndexer{result: result}
+	svc := New(ix, fakeHealth{}, nil, cfg, Options{QuickSearch: func(_ context.Context, _ core.SearchRequest, source, _ string) ([]core.Release, error) {
+		if source != "torrent" {
+			t.Error("unexpected fallback", source)
+		}
+		a := torrent(rel("one", "The.Signal.1999.1080p.WEB-DL.H.264-A", 6000))
+		b := torrent(rel("two", "The.Signal.1999.1080p.WEB-DL.H.264-B", 5500))
+		a.InfoHash = "0123456789abcdef0123456789abcdef01234567"
+		b.InfoHash = "0123456789abcdef0123456789abcdef01234568"
+		return []core.Release{a, b}, nil
+	}})
+	defer svc.Close()
+	ctx := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+	_, err := svc.Resolve(ctx, core.ResolveRequest{Title: matrixTitle(), Client: webCaps()})
+	if !errors.Is(err, result) || errors.Is(err, core.ErrDownloadRefused) || ix.calls != 1 {
+		t.Fatal(err, ix.calls)
+	}
+}
+
+func TestQuickFollowNZBWithQueueDisabledAndMixedAccounts(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	var adds, reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer original" {
+			t.Error("contacted another account")
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /jobs":
+			fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+		case "POST /add":
+			adds.Add(1)
+			fmt.Fprint(w, `{"job":{"id":"tracked","status":"queued"}}`)
+		case "GET /jobs/tracked":
+			reads.Add(1)
+			fmt.Fprint(w, `{"job":{"id":"tracked","status":"completed","files":[{"id":"f","path":"The.Signal.1999.720p.WEB-DL.H.264.mkv","size":1000000000}]}}`)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	opts := debrid.Options{DB: store.OpenTest(t), ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()}}
+	cfg := testCfg()
+	account := config.DebridProvider{ID: "original", Kind: "libnup", Enabled: true, APIKey: "original", Libnup: config.LibnupOptions{Usenet: true}}
+	cfg.Debrid = config.Debrid{Providers: []config.DebridProvider{account}}
+	cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"usenet"}}
+	inner := &routeIndexer{}
+	ctx := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+	original := rel("original", "The.Signal.1999.720p.WEB-DL.H.264-A", 3000)
+	better := rel("better", "The.Signal.1999.1080p.WEB-DL.H.264-B", 6000)
+	original.Protocol, better.Protocol = core.ProtocolUsenet, core.ProtocolUsenet
+	original.IndexerID, better.IndexerID = "news", "news"
+	// Recreate the service to exclude any cached result or live queue claim.
+	resolve := func(caps core.ClientCaps, choices ...core.Release) (*core.Resolution, error) {
+		deb := debrid.NewService(cfg.Debrid, opts)
+		defer deb.Close()
+		ix := debrid.NewIndexer(inner, deb)
+		ix.SetUsenetReady(func() bool { return false })
+		svc := New(ix, fakeHealth{}, nil, cfg, Options{QuickSearch: func(context.Context, core.SearchRequest, string, string) ([]core.Release, error) {
+			return choices, nil
+		}})
+		defer svc.Close()
+		return svc.Resolve(ctx, core.ResolveRequest{Title: matrixTitle(), Client: caps})
+	}
+	if _, err := resolve(webCaps(), original); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 {
+		t.Fatal("initial queue", err, adds.Load())
+	}
+	other := account
+	other.ID, other.APIKey = "other", "other"
+	account.Libnup.AvailableOnly = true
+	cfg.Debrid.Providers = []config.DebridProvider{other, account}
+	cfg.Resolver.SourceOrder.Quick.AllowQueue = false
+	// The Apple TV profile requires 1080p. A 720p job must stay filtered.
+	if got, err := resolve(appleTVCaps(), better, original); err == nil || got != nil || reads.Load() != 0 {
+		t.Fatal("profile bypassed or untracked release submitted", err, reads.Load())
+	}
+	got, err := resolve(webCaps(), better, original)
+	if err != nil || got == nil || got.Release.ID != original.ID || reads.Load() != 1 || adds.Load() != 1 || len(inner.attempts) != 1 {
+		t.Fatalf("read-only resume: err=%v reads=%d adds=%d grabs=%d", err, reads.Load(), adds.Load(), len(inner.attempts))
+	}
+}
+
+type quickMarkedNZB struct {
+	fakeIndexer
+	mark func(context.Context, string) error
+}
+
+func (ix *quickMarkedNZB) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) {
+	if err := ix.mark(ctx, r.ID); err != nil {
+		return nil, err
+	}
+	return ix.fakeIndexer.FetchNZB(ctx, r)
+}
+
+func TestQuickCompletedNZBRespectsRejections(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	for _, scenario := range []string{"marked before ranking", "marked during fetch", "negative verdict", "native unavailable"} {
+		t.Run(scenario, func(t *testing.T) {
+			var adds, reads atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /jobs":
+					fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+				case "POST /add":
+					adds.Add(1)
+					fmt.Fprint(w, `{"job":{"id":"tracked","status":"queued"}}`)
+				case "GET /jobs/tracked":
+					reads.Add(1)
+					fmt.Fprint(w, `{"job":{"id":"tracked","status":"completed","files":[{"id":"f","path":"The.Signal.1999.720p.WEB-DL.H.264.mkv","size":1000000000}]}}`)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			cfg := testCfg()
+			cfg.Debrid = config.Debrid{Providers: []config.DebridProvider{{ID: "test", Kind: "libnup", Enabled: true, APIKey: "test", Libnup: config.LibnupOptions{Usenet: true}}}}
+			cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"usenet"}}
+			opts := debrid.Options{DB: store.OpenTest(t), ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()}}
+			ctx := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+			req := core.ResolveRequest{Title: matrixTitle(), Client: webCaps()}
+			r := rel("original", "The.Signal.1999.720p.WEB-DL.H.264-A", 3000)
+			r.Protocol, r.NZBURL = core.ProtocolUsenet, "https://example.invalid/original"
+			search := Options{QuickSearch: func(context.Context, core.SearchRequest, string, string) ([]core.Release, error) {
+				return []core.Release{r}, nil
+			}}
+			// Drop in-memory claims. Only the persisted job can supply the payload.
+			seed := debrid.NewService(cfg.Debrid, opts)
+			first := debrid.NewIndexer(&fakeIndexer{}, seed)
+			first.SetUsenetReady(func() bool { return false })
+			initial := New(first, fakeHealth{}, nil, cfg, search)
+			_, err := initial.Resolve(ctx, req)
+			initial.Close()
+			seed.Close()
+			if !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 {
+				t.Fatal("initial queue", err, adds.Load())
+			}
+			deb := debrid.NewService(cfg.Debrid, opts)
+			defer deb.Close()
+			inner := &quickMarkedNZB{}
+			ix := debrid.NewIndexer(inner, deb)
+			ix.SetUsenetReady(func() bool { return scenario == "marked during fetch" })
+			svc := New(ix, fakeHealth{}, nil, cfg, search)
+			defer svc.Close()
+			inner.mark = func(ctx context.Context, id string) error { return svc.MarkBad(ctx, id, "bad file") }
+			switch scenario {
+			case "marked before ranking":
+				if err := inner.mark(ctx, r.ID); err != nil {
+					t.Fatal(err)
+				}
+			case "negative verdict":
+				svc.recordUsenetVerdict(r, nil, false, "bad NZB")
+			}
+			got, err := svc.Resolve(ctx, req)
+			if scenario == "native unavailable" {
+				if err != nil || got == nil || got.Release.ID != r.ID || reads.Load() != 1 || adds.Load() != 1 {
+					t.Fatalf("saved job not resumed: err=%v reads=%d adds=%d", err, reads.Load(), adds.Load())
+				}
+				return
+			}
+			if err == nil || got != nil || reads.Load() != 0 || adds.Load() != 1 || !svc.Traces()[0].Candidates[0].Rejected {
+				t.Fatalf("rejection bypassed: err=%v reads=%d adds=%d", err, reads.Load(), adds.Load())
+			}
+		})
+	}
+}
+
+func TestQuickFollowQueuedNZBAfterReorder(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	for _, tc := range []struct {
+		state         string
+		availableOnly bool
+	}{{"completed", false}, {"failed", false}, {"completed", true}, {"downloading", true}} {
+		t.Run(fmt.Sprintf("%s/availableOnly=%t", tc.state, tc.availableOnly), func(t *testing.T) {
+			var adds, reads atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/jobs":
+					fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+				case "/add":
+					n := adds.Add(1)
+					fmt.Fprintf(w, `{"job":{"id":"%d","status":"queued"}}`, n)
+				case "/jobs/1":
+					reads.Add(1)
+					fmt.Fprintf(w, `{"job":{"id":"1","status":"%s","files":[{"id":"f","path":"The.Signal.1999.720p.WEB-DL.H.264.mkv","size":1000000000}]}}`, tc.state)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+					w.WriteHeader(404)
+				}
+			}))
+			defer server.Close()
+			cfg := testCfg()
+			cfg.Debrid = config.Debrid{Providers: []config.DebridProvider{{ID: "test", Kind: "libnup", Enabled: true, APIKey: "test", Libnup: config.LibnupOptions{Usenet: true}}}}
+			cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"usenet"}}
+			deb := debrid.NewService(cfg.Debrid, debrid.Options{DB: store.OpenTest(t), ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()}})
+			defer deb.Close()
+			ix := debrid.NewIndexer(&fakeIndexer{}, deb)
+			ix.SetUsenetReady(func() bool { return false })
+			original := rel("original", "The.Signal.1999.720p.WEB-DL.H.264-A", 3000)
+			better := rel("better", "The.Signal.1999.1080p.WEB-DL.H.264-B", 6000)
+			original.Protocol, better.Protocol = core.ProtocolUsenet, core.ProtocolUsenet
+			original.NZBURL, better.NZBURL = "https://example.invalid/original", "https://example.invalid/better"
+			var searches atomic.Int32
+			svc := New(ix, fakeHealth{}, nil, cfg, Options{QuickSearch: func(context.Context, core.SearchRequest, string, string) ([]core.Release, error) {
+				switch searches.Add(1) {
+				case 1:
+					return []core.Release{original}, nil
+				case 2:
+					// Matching the old ID must not reintroduce a filtered copy.
+					rejected := original
+					rejected.Name = "Wrong.Movie.1999.720p.WEB-DL.H.264-A"
+					return []core.Release{better, rejected}, nil
+				}
+				return []core.Release{better, original}, nil
+			}})
+			defer svc.Close()
+			ctx := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+			req := core.ResolveRequest{Title: matrixTitle(), Client: webCaps()}
+			if _, err := svc.Resolve(ctx, req); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 {
+				t.Fatal("initial queue", err, adds.Load())
+			}
+			if tc.availableOnly {
+				cfg.Debrid.Providers[0].Libnup.AvailableOnly = true
+				deb.UpdateConfig(cfg.Debrid)
+			}
+			if _, err := svc.Resolve(ctx, req); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 || reads.Load() != 0 {
+				t.Fatal("ineligible claim was opened or replaced", err, adds.Load(), reads.Load())
+			}
+			got, err := svc.Resolve(ctx, req)
+			if reads.Load() != 1 || adds.Load() != 1 {
+				t.Fatalf("expected read-only follow-up: reads=%d adds=%d err=%v", reads.Load(), adds.Load(), err)
+			}
+			if tc.state == "downloading" {
+				if !errors.Is(err, core.ErrDownloadQueued) {
+					t.Fatalf("queued job hidden: %v", err)
+				}
+				return
+			}
+			if tc.state == "completed" {
+				if err != nil || got == nil || got.Release.ID != original.ID {
+					t.Fatalf("wrong winning release: got=%v err=%v", got, err)
+				}
+				if !tc.availableOnly {
+					// QueueUsenet succeeded after validation and a ranking change.
+					// Only the winning candidate's old error should be cleared.
+					var winner, failed bool
+					for _, ct := range svc.Traces()[0].Candidates {
+						switch ct.ReleaseID {
+						case original.ID:
+							winner = ct.Outcome.State == core.AttemptSucceeded && ct.Attempted && ct.Healthy &&
+								!ct.Rejected && !ct.HealthChecked && ct.Reason == "" && ct.err == nil
+						case better.ID:
+							failed = ct.err != nil && ct.Reason != ""
+						}
+					}
+					if !winner || !failed || got.HealthVerified {
+						t.Fatalf("inconsistent queue trace: %+v, verified=%t", svc.Traces()[0].Candidates, got.HealthVerified)
+					}
+				}
+				return
+			}
+			if !errors.Is(err, core.ErrReleaseRejected) {
+				t.Fatalf("failed job hidden: %v", err)
+			}
+			if _, err := svc.Resolve(ctx, req); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 2 {
+				t.Fatal("failed job still holds title", err, adds.Load())
+			}
+		})
 	}
 }
