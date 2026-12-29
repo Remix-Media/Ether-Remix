@@ -1,0 +1,1 @@
+import{Wd as e,af as t,lf as n,qs as r}from"./index-BJALG35B.js";var i=n(t(),1),a=e();function o({src:e,fallback:t,size:n,className:o}){let s=e&&/^(https?:|data:image\/|\/)/i.test(e)?e:void 0,[c,l]=(0,i.useState)(),u=r(s);return!u||c===s?t:(0,a.jsx)(`img`,{src:u,alt:``,"aria-hidden":!0,width:n,height:n,className:o,onError:()=>l(s)})}export{o as t};
