@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
 type sfrFake struct {
@@ -75,7 +76,7 @@ func (f *sfrFake) wasAsked(id int64) bool {
 
 func sfrCatalog(t *testing.T, e *freshEnv, typ string, keys ...core.RatingKey) {
 	t.Helper()
-	if _, err := e.s.st.db.Exec(`CREATE TABLE IF NOT EXISTS catalog_titles(key INTEGER PRIMARY KEY,type TEXT,show_tmdb INTEGER,season INTEGER,tmdb_id INTEGER,popularity REAL NOT NULL DEFAULT 0, imdb TEXT NOT NULL DEFAULT '',tvdb INTEGER NOT NULL DEFAULT 0,title TEXT NOT NULL DEFAULT 'Film',original_title TEXT NOT NULL DEFAULT '',year INTEGER NOT NULL DEFAULT 2020,language TEXT NOT NULL DEFAULT ''); CREATE TABLE IF NOT EXISTS catalog_alt_titles(key INTEGER,title TEXT)`); err != nil {
+	if _, err := e.s.st.db.Exec(`CREATE TABLE IF NOT EXISTS catalog_titles(key BIGINT PRIMARY KEY,type TEXT,show_tmdb INTEGER,season INTEGER,tmdb_id INTEGER,popularity REAL NOT NULL DEFAULT 0, imdb TEXT NOT NULL DEFAULT '',tvdb INTEGER NOT NULL DEFAULT 0,title TEXT NOT NULL DEFAULT 'Film',original_title TEXT NOT NULL DEFAULT '',year INTEGER NOT NULL DEFAULT 2020,language TEXT NOT NULL DEFAULT ''); CREATE TABLE IF NOT EXISTS catalog_alt_titles(key BIGINT,title TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 	for _, k := range keys {
@@ -272,18 +273,24 @@ func TestSFRHashScopeFollowsCorrections(t *testing.T) {
 	}
 	for i, row := range []sfrRow{single, pack, pack, single} {
 		if i == 1 {
-			if _, err := e.s.st.db.Exec(`CREATE TRIGGER reject_pack BEFORE INSERT ON pse_releases
-WHEN NEW.episode=0 BEGIN SELECT RAISE(ABORT, 'pack refusé'); END`); err != nil {
+			reject := `CREATE TRIGGER reject_pack BEFORE INSERT ON pse_releases
+WHEN NEW.episode=0 BEGIN SELECT RAISE(ABORT, 'reject_pack'); END`
+			allow := `DROP TRIGGER reject_pack`
+			if store.DialectOf(e.s.st.db) == store.Postgres {
+				reject = `ALTER TABLE pse_releases ADD CONSTRAINT reject_pack CHECK (episode <> 0)`
+				allow = `ALTER TABLE pse_releases DROP CONSTRAINT reject_pack`
+			}
+			if _, err := e.s.st.db.Exec(reject); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := e.s.sfrSave(e.ctx, []sfrRow{pack}); err == nil {
-				t.Fatal("le refus SQLite devait interrompre le changement de portée")
+			if _, err := e.s.sfrSave(e.ctx, []sfrRow{pack}); err == nil || !strings.Contains(err.Error(), "reject_pack") {
+				t.Fatalf("refus du pack attendu lors du changement de portée, obtenu : %v", err)
 			}
 			rs, err := e.s.st.Releases(e.ctx, key, Filter{})
 			if err != nil || len(rs) != 1 || rs[0].Episode != 1 {
 				t.Fatalf("épisode original après rollback : %v (%v)", rs, err)
 			}
-			if _, err := e.s.st.db.Exec(`DROP TRIGGER reject_pack`); err != nil {
+			if _, err := e.s.st.db.Exec(allow); err != nil {
 				t.Fatal(err)
 			}
 		}

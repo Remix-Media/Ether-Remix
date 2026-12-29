@@ -16,35 +16,12 @@ func init() {
 	// rebuild queue Remix registered under the same number: a new database
 	// never gets it. Create it under a Remix-owned version.
 	store.Register("collections_remix", 2, "SELECT 1;")
-	for _, dialect := range []store.Dialect{store.SQLite, store.Postgres} {
-		d := dialect
-		bind := store.RegisterSQLiteApply
-		if d == store.Postgres {
-			bind = store.RegisterPostgresApply
-		}
-		bind("collections_remix", 1, func(ctx context.Context, tx *sql.Tx) error { return repairMemberOrigins(ctx, tx, d) })
-		bind("collections_remix", 2, func(ctx context.Context, tx *sql.Tx) error { return ensureRebuildQueue(ctx, tx, d) })
-	}
-}
-
-// tableHasColumn asks catalog metadata with a fixed one-column result. A
-// SELECT * would be prepared and cached by the PostgreSQL driver, and the
-// cached plan fails once a later migration in the same transaction drops a
-// column (collections/20 drops enabled).
-func tableHasColumn(ctx context.Context, tx *sql.Tx, dialect store.Dialect, table, column string) (bool, error) {
-	query := `SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`
-	if dialect == store.Postgres {
-		query = `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=? AND column_name=?`
-	}
-	var n int
-	if err := tx.QueryRowContext(ctx, query, table, column).Scan(&n); err != nil {
-		return false, err
-	}
-	return n > 0, nil
+	store.RegisterApplyByDialect("collections_remix", 1, repairMemberOrigins)
+	store.RegisterApplyByDialect("collections_remix", 2, ensureRebuildQueue)
 }
 
 func ensureRebuildQueue(ctx context.Context, tx *sql.Tx, dialect store.Dialect) error {
-	has, err := tableHasColumn(ctx, tx, dialect, "collections_specs", "rebuild_queued")
+	has, err := store.TableHasColumn(ctx, tx, dialect, "collections_specs", "rebuild_queued")
 	if err != nil {
 		return err
 	}
@@ -60,7 +37,7 @@ func ensureRebuildQueue(ctx context.Context, tx *sql.Tx, dialect store.Dialect) 
 func repairMemberOrigins(ctx context.Context, tx *sql.Tx, dialect store.Dialect) error {
 	// SQL identifiers are fixed; an unexpected schema or SQL error must abort
 	// the migration.
-	has, err := tableHasColumn(ctx, tx, dialect, "collections_members", "origins_json")
+	has, err := store.TableHasColumn(ctx, tx, dialect, "collections_members", "origins_json")
 	if err != nil || has {
 		return err
 	}

@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"strings"
+
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/releaseparse"
 	"github.com/braedonsaunders/ether/internal/store"
@@ -26,13 +29,29 @@ func AssociationRequests(ctx context.Context, db *sql.DB) (map[core.RatingKey]co
 }
 
 func AssociationRequestsFor(ctx context.Context, db *sql.DB, keys []core.RatingKey) (map[core.RatingKey]core.SearchRequest, error) {
+	if len(keys) <= 500 {
+		return associationRequestsBatch(ctx, db, keys)
+	}
+	out := map[core.RatingKey]core.SearchRequest{}
+	for batch := range store.Chunks(keys, 500) {
+		requests, err := associationRequestsBatch(ctx, db, batch)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(out, requests)
+	}
+	return out, nil
+}
+
+func associationRequestsBatch(ctx context.Context, db *sql.DB, keys []core.RatingKey) (map[core.RatingKey]core.SearchRequest, error) {
 	out := map[core.RatingKey]core.SearchRequest{}
 	where := ""
-	args := []any{}
+	args := make([]any, len(keys))
 	if keys != nil {
-		raw, _ := json.Marshal(keys)
-		where = " AND key IN (SELECT value FROM json_each(?))"
-		args = append(args, string(raw))
+		where = " AND key IN (" + store.Placeholders(len(keys)) + ")"
+		for i, k := range keys {
+			args[i] = k
+		}
 	}
 	rows, err := db.QueryContext(ctx, `SELECT key,type,tmdb_id,imdb,tvdb,title,original_title,year,language FROM catalog_titles WHERE type IN ('movie','show')`+where, args...)
 	if err != nil {
@@ -104,6 +123,70 @@ type AssociationAudit struct {
 	Sources     map[string]map[string]int `json:"sources"`
 }
 
+// Use each table's primary key so quarantining rows never shifts the next page.
+type associationRow struct {
+	title      core.RatingKey
+	source, id string
+}
+
+func associationBatch(ctx context.Context, db *sql.DB, table string, after *associationRow) (*sql.Rows, error) {
+	var args []any
+	var query string
+	if table == "pse_releases" {
+		query = `SELECT id,title_key,season,episode,source_id,source_name,protocol,name FROM pse_releases`
+		if after != nil {
+			query += " WHERE id>?"
+			args = []any{after.id}
+		}
+		query += " ORDER BY id LIMIT 500"
+	} else {
+		query = `SELECT release_id,title_key,0,0,source_id,'','',payload FROM pse_release_library`
+		if after != nil {
+			query += " WHERE (title_key,source_id,release_id)>(?,?,?)"
+			args = []any{after.title, after.source, after.id}
+		}
+		query += " ORDER BY title_key,source_id,release_id LIMIT 500"
+	}
+	return db.QueryContext(ctx, query, args...)
+}
+
+func restoreStableExpiry(ctx context.Context, db *sql.DB, stable []associationRow) error {
+	// Bound the number of parameters while updating many references at once.
+	for batch := range store.Chunks(stable, 300) {
+		args := make([]any, 1, 1+3*len(batch))
+		args[0] = StableReferenceExpiry
+		for _, row := range batch {
+			args = append(args, row.title, row.source, row.id)
+		}
+		values := strings.TrimSuffix(strings.Repeat("(CAST(? AS BIGINT),?,?),", len(batch)), ",")
+		if _, err := db.ExecContext(ctx, `UPDATE pse_release_library SET expires=? WHERE (title_key,source_id,release_id) IN (VALUES `+values+`)`, args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func quarantineAssociation(ctx context.Context, tx *sql.Tx, dialect store.Dialect, table string, row associationRow, reason string) error {
+	where := " WHERE id=?"
+	args := []any{reason, row.id}
+	if table == "pse_release_library" {
+		where = " WHERE title_key=? AND source_id=? AND release_id=?"
+		args = []any{reason, row.title, row.source, row.id}
+	}
+	query := `INSERT INTO ` + table + `_quarantine SELECT *,? FROM ` + table + where + store.ForUpdate(dialect)
+	result, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	if copied, err := result.RowsAffected(); err != nil {
+		return err
+	} else if copied != 1 {
+		return fmt.Errorf("association audit: expected one row in %s, copied %d", table, copied)
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM `+table+where, args[1:]...)
+	return err
+}
+
 // AuditAssociations can run read-only. Applying preserves every excluded row in
 // a private quarantine table; no descriptor or private URL enters the report.
 // Call with indexing stopped. Batches bound write transactions and memory.
@@ -120,53 +203,52 @@ func AuditAssociations(ctx context.Context, db *sql.DB, open func(string) (strin
 		}
 	}
 	report := AssociationAudit{Sources: map[string]map[string]int{}}
+	dialect := store.DialectOf(db)
 	requests, err := AssociationRequests(ctx, db)
 	if err != nil {
 		return report, err
 	}
 	if apply {
-		if _, err = db.ExecContext(ctx, referenceBackfillSchema); err != nil {
+		schema := referenceBackfillSchema
+		if dialect == store.Postgres {
+			schema = store.TranslateDDL(schema)
+		}
+		if _, err = db.ExecContext(ctx, schema); err != nil {
 			return report, err
 		}
-		if _, err = db.ExecContext(ctx, `INSERT OR IGNORE INTO pse_reference_backfill(title_key) SELECT title_key FROM pse_releases UNION SELECT title_key FROM pse_index_titles UNION SELECT title_key FROM pse_release_library`); err != nil {
+		if _, err = db.ExecContext(ctx, `INSERT INTO pse_reference_backfill(title_key) SELECT title_key FROM pse_releases UNION SELECT title_key FROM pse_index_titles UNION SELECT title_key FROM pse_release_library WHERE TRUE ON CONFLICT(title_key) DO NOTHING`); err != nil {
 			return report, err
 		}
 	}
 	for _, table := range []string{"pse_release_library", "pse_releases"} {
 		if apply {
-			if _, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS `+table+`_quarantine AS SELECT *, '' AS association_reason FROM `+table+` WHERE 0`); err != nil {
+			if _, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS `+table+`_quarantine AS SELECT *, '' AS association_reason FROM `+table+` WHERE FALSE`); err != nil {
 				return report, err
 			}
 		}
-		var after int64
+		var after *associationRow
 		for {
-			query := `SELECT rowid,title_key,0,0,source_id,'','',payload FROM pse_release_library WHERE rowid>? ORDER BY rowid LIMIT 500`
-			if table == "pse_releases" {
-				query = `SELECT rowid,title_key,season,episode,source_id,source_name,protocol,name FROM pse_releases WHERE rowid>? ORDER BY rowid LIMIT 500`
-			}
-			rows, e := db.QueryContext(ctx, query, after)
+			rows, e := associationBatch(ctx, db, table, after)
 			if e != nil {
 				return report, e
 			}
 			type rejected struct {
-				id     int64
+				associationRow
 				reason string
 			}
 			var bad []rejected
-			var stable []int64
+			var stable []associationRow
 			n := 0
+			var row associationRow
 			for rows.Next() {
-				var id int64
-				var key core.RatingKey
 				var season, episode int
-				var source, label, protocol, raw string
-				if e = rows.Scan(&id, &key, &season, &episode, &source, &label, &protocol, &raw); e != nil {
+				var label, protocol, raw string
+				if e = rows.Scan(&row.id, &row.title, &season, &episode, &row.source, &label, &protocol, &raw); e != nil {
 					break
 				}
-				after = id
 				n++
 				report.Checked++
-				q, known := AssociationRequest(requests, key, season, episode)
+				q, known := AssociationRequest(requests, row.title, season, episode)
 				rel := core.Release{Name: raw}
 				reason := ""
 				if table == "pse_release_library" {
@@ -177,7 +259,7 @@ func AuditAssociations(ctx context.Context, db *sql.DB, open func(string) (strin
 						reason = "invalid_descriptor"
 					}
 					label = rel.Indexer
-				} else if source == SFRSourceID && protocol == core.ProtocolTorrent && q.Type == core.TypeShow && season == 1 && episode == 0 {
+				} else if row.source == SFRSourceID && protocol == core.ProtocolTorrent && q.Type == core.TypeShow && season == 1 && episode == 0 {
 					info := releaseparse.Parse(raw)
 					if !sfrSeasonOnePackName(raw, info) {
 						reason = "episode_conflict"
@@ -198,7 +280,7 @@ func AuditAssociations(ctx context.Context, db *sql.DB, open func(string) (strin
 					}
 				}
 				if label == "" {
-					label = source
+					label = row.source
 				}
 				group := table + ":" + label
 				if report.Sources[group] == nil {
@@ -208,13 +290,13 @@ func AuditAssociations(ctx context.Context, db *sql.DB, open func(string) (strin
 				if status == "" {
 					status = "confirmed"
 					if table == "pse_release_library" && releaseparse.StableReference(rel) {
-						stable = append(stable, id)
+						stable = append(stable, row)
 					}
 				}
 				report.Sources[group][status]++
 				if reason != "" {
 					report.Quarantined++
-					bad = append(bad, rejected{id, reason})
+					bad = append(bad, rejected{row, reason})
 				}
 			}
 			if e == nil {
@@ -225,8 +307,7 @@ func AuditAssociations(ctx context.Context, db *sql.DB, open func(string) (strin
 				return report, e
 			}
 			if apply && len(stable) > 0 {
-				raw, _ := json.Marshal(stable)
-				if _, e = db.ExecContext(ctx, `UPDATE pse_release_library SET expires=? WHERE rowid IN (SELECT value FROM json_each(?))`, StableReferenceExpiry, string(raw)); e != nil {
+				if e = restoreStableExpiry(ctx, db, stable); e != nil {
 					return report, e
 				}
 			}
@@ -236,10 +317,7 @@ func AuditAssociations(ctx context.Context, db *sql.DB, open func(string) (strin
 					return report, e
 				}
 				for _, b := range bad {
-					if _, e = tx.ExecContext(ctx, `INSERT INTO `+table+`_quarantine SELECT *,? FROM `+table+` WHERE rowid=?`, b.reason, b.id); e == nil {
-						_, e = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE rowid=?`, b.id)
-					}
-					if e != nil {
+					if e = quarantineAssociation(ctx, tx, dialect, table, b.associationRow, b.reason); e != nil {
 						break
 					}
 				}
@@ -254,13 +332,18 @@ func AuditAssociations(ctx context.Context, db *sql.DB, open func(string) (strin
 			if n == 0 {
 				break
 			}
+			after = &row
 		}
 	}
 	if apply {
 		// Old positive visibility evidence must be evaluated under the new rule.
+		query := store.SQLiteOnly + `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)`
+		if dialect == store.Postgres {
+			query = `SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name=?)`
+		}
 		for _, table := range []string{"resolver_availability", "availability_gate"} {
 			var exists bool
-			if e := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)`, table).Scan(&exists); e != nil {
+			if e := db.QueryRowContext(ctx, query, table).Scan(&exists); e != nil {
 				return report, e
 			}
 			if exists {
@@ -277,7 +360,10 @@ func AuditAssociations(ctx context.Context, db *sql.DB, open func(string) (strin
 		if err = db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM pse_releases_quarantine)+(SELECT COUNT(*) FROM pse_release_library_quarantine)`).Scan(&totalQuarantined); err != nil {
 			return report, err
 		}
-		_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS pse_association_audit(version INTEGER PRIMARY KEY,checked INTEGER NOT NULL,quarantined INTEGER NOT NULL); INSERT OR IGNORE INTO pse_association_audit VALUES(?, ?,?)`, AssociationAuditVersion, report.Checked+totalQuarantined-report.Quarantined, totalQuarantined)
+		if _, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS pse_association_audit(version BIGINT PRIMARY KEY,checked BIGINT NOT NULL,quarantined BIGINT NOT NULL)`); err != nil {
+			return report, err
+		}
+		_, err = db.ExecContext(ctx, `INSERT INTO pse_association_audit(version,checked,quarantined) VALUES(?,?,?) ON CONFLICT(version) DO NOTHING`, AssociationAuditVersion, report.Checked+totalQuarantined-report.Quarantined, totalQuarantined)
 		if err != nil {
 			return report, fmt.Errorf("record association audit: %w", err)
 		}
