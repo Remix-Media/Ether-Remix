@@ -917,7 +917,7 @@ func (c *Catalog) browseWhereTierWithMembership(f core.Filter, membershipOnly bo
 		}
 	}
 	// PSE-HOOK: catalogue lisible uniquement et en français — voir docs/pse/FORK.fr.md
-	conds, args = pseCatalogWhere(conds, args, f, nowTS)
+	conds, args = c.pseCatalogWhere(conds, args, f, nowTS)
 	if c.localMedia.Load() {
 		conds = append(conds, localMediaWhere(f.CatalogViewerID))
 	}

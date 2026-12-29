@@ -212,6 +212,25 @@ it("précise quand réessayer un plugin après la lecture de la note sur les quo
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+it("affiche les nouveautés des collections sans répéter la note SeerrNG déjà lue", async () => {
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.274.1", ids: ["2026-12-28-seerrng-playback"] }),
+  );
+  const first = render(<RemixUpdates version={version} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent(/listes de collections|collection lists/i);
+  expect(dialog).toHaveTextContent("foXaCe");
+  expect(dialog).toHaveTextContent("MULTi");
+  expect(dialog).not.toHaveTextContent("SeerrNG");
+  fireEvent.click(screen.getByRole("button", { name: /Full history|Historique complet/ }));
+  expect(dialog).toHaveTextContent("SeerrNG");
+  dismiss();
+  first.unmount();
+  render(<RemixUpdates version={version} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 it("conserve la note VFQ dans l’historique après sa lecture et présente les nouveautés SeerrNG", async () => {
   localStorage.setItem(
     readKey,
