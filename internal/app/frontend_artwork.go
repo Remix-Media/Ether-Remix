@@ -16,6 +16,17 @@ import (
 	"github.com/braedonsaunders/ether/internal/frontend"
 )
 
+func (a *App) refreshArtworkAccess(ctx context.Context, req frontend.ArtworkRequest) (context.Context, *core.User, error) {
+	viewer, err := a.users.PolicyUser(ctx, req.Viewer.ID)
+	if err != nil {
+		return ctx, nil, err
+	}
+	if req.Viewer.Delegated {
+		viewer.Delegated, viewer.IsOwner = true, false
+	}
+	return frontend.WithFreshArtworkRows(core.WithCatalogViewer(ctx, viewer)), viewer, nil
+}
+
 // newSharedArtwork composes domain services without constructing a protocol server.
 func (a *App) newSharedArtwork(ctx context.Context) (*artworkservice.Source, func()) {
 	now := parityClock()
@@ -57,6 +68,7 @@ func (a *App) newSharedArtwork(ctx context.Context) (*artworkservice.Source, fun
 	}, []experience.Library{{ID: 1, Type: core.TypeMovie}, {ID: 2, Type: core.TypeShow}})
 	visibility.CustomLibrary = a.customLibraryGrant("")
 	source := &artworkservice.Source{Keep: a.keepArtwork, ManualArtworkDB: a.db, ManualArtworkChanged: a.catalog.CatalogueSourcesChanged, OwnerEnabled: func() bool { enabled := a.cfg.Read().Posters.OwnerEnabled; return enabled == nil || *enabled }, PosterGen: func() uint64 { return a.cfg.Read().Posters.Generation }, Assets: &artwork.LocalAssets{}, AssetFolder: func() string { return a.cfg.Read().Posters.AssetFolder }, OwnerDir: filepath.Join(a.opts.DataDir, "artwork", "owner"), Catalog: pluginArtworkTitles{catalog: a.catalog, app: a}, Collections: collections, Playlists: a.playlists, Visibility: visibility, Discovery: a.discoveryFeatures.Frontend(), Images: images, ImageURL: imageURL, Palettes: palettes, Now: now, Raster: artwork.NewSVGRasterizer()}
+	source.RefreshArtworkAccess = a.refreshArtworkAccess
 	if a.collections != nil {
 		source.CollectionCards = a.collections.CollectionCardHeaders
 	}

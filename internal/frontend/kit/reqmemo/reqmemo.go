@@ -89,3 +89,19 @@ func ForgetPrefix(ctx context.Context, prefix string) {
 		m.mu.Unlock()
 	}
 }
+
+// Lookup reads a fresh entry without loading or extending its lifetime.
+func Lookup[T any](ctx context.Context, key string) (T, bool) {
+	var zero T
+	m, _ := ctx.Value(memoKey{}).(*memo)
+	if m == nil {
+		return zero, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if e, ok := m.m[key]; ok && time.Since(e.at) < ttl {
+		value, valid := e.v.(T)
+		return value, valid
+	}
+	return zero, false
+}

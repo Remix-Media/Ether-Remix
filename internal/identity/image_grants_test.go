@@ -475,3 +475,132 @@ func TestImageGrantServeSkipsMetadataAndAuthorizesVariants(t *testing.T) {
 		t.Fatal("Serve authorization did not narrow artwork kinds to the granted image kind")
 	}
 }
+
+type rowArtworkExperience struct {
+	frontendtest.Experience
+	current frontend.Image
+	denied  bool
+}
+
+func (e *rowArtworkExperience) ItemArtwork(context.Context, *core.Viewer, core.Device, core.RatingKey) ([]frontend.Image, bool, error) {
+	if e.denied {
+		return nil, true, core.ErrUnauthorized
+	}
+	return []frontend.Image{e.current}, true, nil
+}
+
+type staleArtworkSource struct {
+	frontendtest.Artwork
+	read []string
+}
+
+func (f *staleArtworkSource) Read(_ context.Context, _ frontend.ArtworkRequest, image frontend.Image, _ frontend.ArtworkTransform) ([]byte, string, error) {
+	f.read = append(f.read, image.Path)
+	return []byte(image.Path), "image/png", nil
+}
+
+// A Silo row can seal a poster rendition the item no longer lists. Silo
+// keeps the card and never asks again. Serve only the rendition the viewer
+// can see now and never read a descriptor that is no longer authorized.
+func TestSiloRowPosterServesCurrentArtwork(t *testing.T) {
+	ctx := context.Background()
+	db := store.OpenTest(t)
+	if _, err := db.ExecContext(ctx, `INSERT INTO auth_users(id,plex_id,created_at,updated_at) VALUES(1,123,0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	grants, err := identity.NewGrants(db, members{db}, time.Hour, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := core.Device{ID: "tv", Language: "en"}
+	current := frontend.Image{Kind: frontend.ImagePoster, Path: "/current", Tag: "v2"}
+	experience := &rowArtworkExperience{}
+	// The row seals the rendition the item listed then; the item lists
+	// another one by the time the client fetches it.
+	serve := func(surface frontend.Protocol, row frontend.Image, source *staleArtworkSource, revoke bool) *httptest.ResponseRecorder {
+		experience.current = row
+		experience.denied = false
+		credential, err := grants.Issue(ctx, 1, nil, string(surface), device)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := identity.NewArtworkImageGrantService(db, surface, grants, func() frontend.Experience { return experience }, source, time.Minute, time.Now, identity.ImageGrantOptions{Token: authhdr.MediaBrowserToken})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secret, err := s.Issue(ctx, frontend.ImageGrantRequest{Credential: credential, Device: device, Item: core.MovieKey(42), Image: row})
+		if err != nil {
+			t.Fatal(err)
+		}
+		experience.current = current
+		experience.denied = revoke
+		w := httptest.NewRecorder()
+		s.Serve(w, httptest.NewRequest("GET", "/", nil), secret)
+		return w
+	}
+	row := frontend.Image{Kind: frontend.ImagePoster, Path: "/row-copy", Tag: "v1"}
+	source := &staleArtworkSource{}
+	if w := serve("silo", row, source, false); w.Code != 200 || w.Body.String() != "/current" ||
+		len(source.read) != 1 || source.read[0] != "/current" || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+		t.Fatalf("stale row copy: %d %q (read %v, cache %q)", w.Code, w.Body.String(), source.read, w.Header().Get("Cache-Control"))
+	}
+	backdrop := frontend.Image{Kind: frontend.ImageBackdrop, Path: "/row-backdrop"}
+	if w := serve("silo", backdrop, &staleArtworkSource{}, false); w.Code != 404 {
+		t.Fatalf("kind the item does not list: %d", w.Code)
+	}
+	if w := serve("jellyfin", row, &staleArtworkSource{}, false); w.Code != 404 {
+		t.Fatalf("other surfaces keep exact matching: %d", w.Code)
+	}
+	source = &staleArtworkSource{}
+	if w := serve("silo", row, source, true); w.Code != 404 || len(source.read) != 0 {
+		t.Fatalf("revoked item: %d (read %v)", w.Code, source.read)
+	}
+}
+
+func TestHouseholdSiloImageUsesSelectedProfile(t *testing.T) {
+	ctx, now := t.Context(), time.Now()
+	db := store.OpenTest(t)
+	if _, err := db.ExecContext(ctx, `INSERT INTO auth_users(id,username,origin,created_at,updated_at) VALUES(2,'bea','local',0,0),(3,'adam','local',0,0),(4,'friend','local',0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	g := householdGrants(t, db, &now, householdSealer(t))
+	if _, err := g.SaveProfileGroup(ctx, identity.ProfileGroup{Name: "Family", ViewerIDs: []int64{2, 3}}); err != nil {
+		t.Fatal(err)
+	}
+	device := core.Device{ID: "tv"}
+	token, err := g.Issue(ctx, 2, nil, "silo", device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := frontend.Image{Kind: frontend.ImagePoster, Path: "/poster", Tag: "v1"}
+	exp := &rowArtworkExperience{current: row}
+	source := &scopedArtworkFixture{}
+	s, err := identity.NewArtworkImageGrantService(db, "silo", g, func() frontend.Experience { return exp }, source, time.Minute, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := frontend.ImageGrantRequest{Credential: token, Device: device, Item: core.MovieKey(42), Image: row}
+	switched := frontend.WithHouseholdArtwork(ctx, 2, 3, "")
+	secret, err := s.Issue(switched, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve := func(ctx context.Context) int {
+		r := httptest.NewRequestWithContext(ctx, "GET", "/", nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		s.Serve(w, r, secret)
+		return w.Code
+	}
+	if code := serve(switched); code != 200 || source.request.Viewer == nil || source.request.Viewer.ID != 3 {
+		t.Fatalf("selected profile: %d, viewer %v", code, source.request.Viewer)
+	}
+	if code := serve(ctx); code != 404 {
+		t.Fatalf("other profile read switched image: %d", code)
+	}
+	for _, other := range []context.Context{frontend.WithHouseholdArtwork(ctx, 2, 4, ""), frontend.WithHouseholdArtwork(ctx, 3, 2, "")} {
+		if _, err := s.Issue(other, req); err == nil {
+			t.Fatal("issued artwork outside the authorized switch")
+		}
+	}
+}

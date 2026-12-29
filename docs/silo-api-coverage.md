@@ -4,7 +4,7 @@ Server baseline [Silo main at 2df1b4b77de5860c89f1e114c1b13bc5fcc5f88e](https://
 
 The matrix compares method and normalized path in Ether’s mounted Silo adapter against the upstream OpenAPI artifact, media registrations and operational probes. Implemented means the mounted handler provides the operation’s primary behavior. Partial includes known behavioral gaps, disabled capabilities and route families where full parity is unverified. Missing means no matching mounted operation. Route use summarizes the upstream operation and adds app-specific observations for [S1](silo-s1.md), [S3](silo-s3.md), and [S4](silo-s4.md). Admin operations are included because the upstream web client ships an admin console. Internal node APIs and Jellyfin compatibility routes use separate protocols.
 
-1027 operations. 35 implemented, 84 partial, 908 missing.
+1027 operations. 35 implemented, 86 partial, 906 missing.
 
 ## account
 
@@ -322,7 +322,7 @@ The matrix compares method and normalized path in Ether’s mounted Silo adapter
 
 | Operation | Coverage | Upstream use | Ether behavior |
 | --- | --- | --- | --- |
-| `GET /api/v2/history` | Missing | List history |  |
+| `GET /api/v2/history` | Partial | List history | Lists distinct titles by latest viewing, with a cursor based on raw history rows. |
 | `POST /api/v2/history/remove` | Missing | Remove history entries |  |
 
 ## history-imports
@@ -344,7 +344,7 @@ The matrix compares method and normalized path in Ether’s mounted Silo adapter
 | --- | --- | --- | --- |
 | `GET /api/v2/home/capabilities` | Implemented | Read home capabilities |  |
 | `DELETE /api/v2/home/dismissals/{surface}/{item_id}` | Missing | Undismiss home item |  |
-| `PUT /api/v2/home/dismissals/{surface}/{item_id}` | Missing | Dismiss home item |  |
+| `PUT /api/v2/home/dismissals/{surface}/{item_id}` | Partial | Dismiss home item | Removes the movie or the episode's show from Continue Watching and Next Up and keeps the resume point. A card overtaken by newer progress removes nothing and still answers 204. |
 | `GET /api/v2/home/layout` | Partial | Read home layout | Uses Ether Home layout and shared viewer row visibility. |
 | `GET /api/v2/home/sections` | Partial | List home sections | Populated Home rows from Ether’s layout, including shared viewer visibility. |
 | `GET /api/v2/home/sections/{id}/items` | Implemented | Read home section items |  |
@@ -610,8 +610,8 @@ The matrix compares method and normalized path in Ether’s mounted Silo adapter
 
 | Operation | Coverage | Upstream use | Ether behavior |
 | --- | --- | --- | --- |
-| `GET /api/v2/profiles` | Partial | Apple, Android and web discover the signed-in profile and gate Add or Switch Profile | The signed-in Ether viewer is the single primary profile. `max_profiles: 1` and `has_pin: false` reflect the owner-managed account model. |
-| `POST /api/v2/profiles` | Partial | Household profile creation | Returns the profile ceiling conflict for authenticated callers. Onboard a separate Ether account through the owner. |
+| `GET /api/v2/profiles` | Partial | Apple, Android and web discover the signed-in profile and gate Add or Switch Profile | Lists the signed-in viewer first and eligible members of the viewer's groups. The server manages membership and PINs. |
+| `POST /api/v2/profiles` | Partial | Household profile creation | Returns 409. Add viewers to groups in the console. |
 | `GET /api/v2/profiles/household/sessions` | Missing | List household sessions |  |
 | `DELETE /api/v2/profiles/{id}` | Missing | Delete profile |  |
 | `PATCH /api/v2/profiles/{id}` | Partial | Update profile and playback preferences | Supported profile properties only. PIN changes return a structured capability error. |
@@ -624,7 +624,7 @@ The matrix compares method and normalized path in Ether’s mounted Silo adapter
 | `PUT /api/v2/profiles/{id}/allowed-titles/{item_id}` | Missing | Allow title |  |
 | `DELETE /api/v2/profiles/{id}/avatar` | Missing | Delete profile avatar |  |
 | `PUT /api/v2/profiles/{id}/avatar` | Missing | Upload profile avatar |  |
-| `POST /api/v2/profiles/{id}/verify-pin` | Partial | Client unlocks a PIN-protected profile before selection | The current account has no Silo profile PIN and receives a structured unsupported response. Other viewer IDs return 404. |
+| `POST /api/v2/profiles/{id}/verify-pin` | Partial | Client unlocks a PIN-protected profile before selection | Returns a time-limited approval bound to both viewers and the current PIN. Membership is checked again on each switch. |
 
 ## progress
 

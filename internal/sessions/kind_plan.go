@@ -233,18 +233,8 @@ func (b *Broker) planKind(ctx context.Context, req frontend.PlanRequest, v *core
 		return frontend.PlayPlan{}, err
 	}
 
-	if b.deps.SelectScopedTracks != nil || b.deps.SelectTracks != nil {
-		var selected core.DecideOptions
-		var terr error
-		if b.deps.SelectScopedTracks != nil {
-			selected, terr = b.deps.SelectScopedTracks(ctx, v, req.Device, in.Title, ps.Info, req.Intent.Options, req.Intent.AudioSet, req.Intent.SubtitleSet)
-		} else {
-			selected, terr = b.deps.SelectTracks(ctx, v, in.Title, ps.Info, req.Intent.Options, req.Intent.AudioSet, req.Intent.SubtitleSet)
-		}
-		if terr != nil {
-			return frontend.PlayPlan{}, terr
-		}
-		req.Intent.Options = selected
+	if err := b.selectKindTracks(ctx, &req, v, in.Title, ps.Info); err != nil {
+		return frontend.PlayPlan{}, err
 	}
 	dec, originalChoice, err := b.admitWithClientCap(ps, &req, clientCap, b.startupAdmission(ctx))
 	if err != nil {
@@ -282,4 +272,17 @@ func (b *Broker) planKind(ctx context.Context, req frontend.PlanRequest, v *core
 		relID = ps.Resolution.Release.ID
 	}
 	return frontend.PlayPlan{ID: id, Media: publicMedia(ps.Info), Decision: dec, SelectedSubtitle: sideSubtitleStream(ps, req, dec), DirectPlay: direct, DirectStream: remux, Transcoding: transcoding, VideoTranscodingOff: req.Channel == "" && b.videoOff(req.Caps), HLS: hls, HLSContainer: hlsContainer, HTTP: httpOK, HTTPContainer: httpContainer, ETag: etag, VersionHandle: versionHandle, ReleaseID: relID, ReleaseName: frontend.PlayingReleaseName(ps), SourceOrigin: frontend.PlayingSourceOrigin(ps), OriginalOverClientCap: originalChoice}, nil
+}
+
+func (b *Broker) selectKindTracks(ctx context.Context, req *frontend.PlanRequest, viewer *core.Viewer, title *core.Title, info core.MediaInfo) error {
+	return selectInPickedLanguage(&req.Intent, info, req.Intent.AudioSet, func(opts core.DecideOptions, audioSet bool) (core.DecideOptions, error) {
+		switch {
+		case b.deps.SelectScopedTracks != nil:
+			return b.deps.SelectScopedTracks(ctx, viewer, req.Device, title, info, opts, audioSet, req.Intent.SubtitleSet)
+		case b.deps.SelectTracks != nil:
+			return b.deps.SelectTracks(ctx, viewer, title, info, opts, audioSet, req.Intent.SubtitleSet)
+		default:
+			return opts, nil
+		}
+	})
 }

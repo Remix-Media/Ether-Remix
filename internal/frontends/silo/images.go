@@ -300,6 +300,12 @@ func (i *instance) imageRoutes() error {
 				http.NotFound(w, r)
 				return
 			}
+			if r.Header.Get("Authorization") != "" && r.Header.Get("X-Profile-Id") != "" {
+				if v, _, err := i.viewer(r); err != nil || v == nil {
+					http.NotFound(w, r)
+					return
+				}
+			}
 			i.host.ImageGrants.Serve(w, r, r.PathValue("ticket"))
 		})); err != nil {
 			return err

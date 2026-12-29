@@ -15,6 +15,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/handles/capability"
+	"github.com/braedonsaunders/ether/internal/langtag"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -118,7 +119,7 @@ func (s *sourceOffers) selector(ctx context.Context, tx *sql.Tx, scope frontend.
 	}
 	if target.DetailSource != "" {
 		kind, reference, revision = "detail", normalizeVersionHandle(target.DetailSource), target.ETag
-		if reference == "" || revision == "" || len(revision) > 512 || target.ListedRelease != "" {
+		if reference == "" || revision == "" || len(revision) > 512 || target.ListedRelease != "" || target.EstimatedAudio != "" {
 			return offerSelector{}, 0, core.ErrNotFound
 		}
 		query := `SELECT item_id,expires FROM sessions_detail_sources WHERE handle=? AND viewer_id=? AND surface=? AND device_id=? AND revision=? AND expires>?`
@@ -154,6 +155,12 @@ func (s *sourceOffers) selector(ctx context.Context, tx *sql.Tx, scope frontend.
 		expires = until
 		if validateOffer && !allowed[release] {
 			return offerSelector{}, 0, core.ErrNotFound
+		}
+		if target.EstimatedAudio != "" {
+			if s.protocol != "silo" || !validEstimatedAudio(target.EstimatedAudio) {
+				return offerSelector{}, 0, core.ErrNotFound
+			}
+			reference += "~" + target.EstimatedAudio
 		}
 		if target.ListedRelease != "" {
 			if s.protocol != "silo" || len(target.ListedRelease) > 512 || core.IsAutoVersionSelector(target.ListedRelease) || core.IsExplicitVersionSlotSelector(target.ListedRelease) {
@@ -283,12 +290,7 @@ func (s *sourceOffers) IssueBatch(ctx context.Context, scope frontend.VersionSco
 				return nil, err
 			}
 		}
-		resolved := frontend.SourceOfferTarget{Item: item}
-		if selector.kind == "detail" {
-			resolved.DetailSource, resolved.ETag = selector.reference, selector.revision
-		} else {
-			resolved.VersionHandle, resolved.ListedRelease, _ = strings.Cut(selector.reference, "|")
-		}
+		resolved := selector.target(item)
 		result = append(result, frontend.SourceOffer{ID: strconv.FormatInt(id, 10), ExpiresAt: time.UnixMilli(expires).UTC(), Target: resolved})
 	}
 	if err = tx.Commit(); err != nil {
@@ -334,7 +336,7 @@ func (s *sourceOffers) read(ctx context.Context, scope frontend.VersionScope, id
 	if kind == "detail" {
 		out.Target.DetailSource, out.Target.ETag = reference, revision
 	} else if kind == "version" {
-		out.Target.VersionHandle, out.Target.ListedRelease, _ = strings.Cut(reference, "|")
+		out.Target = (offerSelector{kind, reference, revision}).target(core.RatingKey(item))
 	} else {
 		return frontend.SourceOffer{}, h, frontend.ErrSourceGone
 	}
@@ -454,4 +456,28 @@ func (s *sourceOffers) Revoke(ctx context.Context, scope frontend.VersionScope, 
 		return frontend.ErrSourceGone
 	}
 	return tx.Commit()
+}
+
+func (s offerSelector) target(item core.RatingKey) frontend.SourceOfferTarget {
+	out := frontend.SourceOfferTarget{Item: item}
+	if s.kind == "detail" {
+		out.DetailSource, out.ETag = s.reference, s.revision
+	} else {
+		var version string
+		version, out.ListedRelease, _ = strings.Cut(s.reference, "|")
+		out.VersionHandle, out.EstimatedAudio, _ = strings.Cut(version, "~")
+	}
+	return out
+}
+
+func validEstimatedAudio(languages string) bool {
+	if len(languages) > 512 {
+		return false
+	}
+	for _, language := range strings.Split(languages, ",") {
+		if language == "" || langtag.CanonicalBCP47(language) != language {
+			return false
+		}
+	}
+	return true
 }

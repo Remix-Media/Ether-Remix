@@ -1229,7 +1229,7 @@ func (b *Broker) plan(ctx context.Context, req frontend.PlanRequest, play bool) 
 		ps, err = b.prepareSurface(prepareCtx, playback, v, req.Item, req.Caps, release, prepareExact)
 		if err != nil && !errors.Is(err, core.ErrPrepareSlow) && allowListedLookup && !req.Intent.KeepVersion && prepareExact && versionHandle != "" && !autoRelease && !core.IsAutoVersionSelector(selector) {
 			offered = b.listedVersionOffer(req.Item, release, versionDeliveryFacts(chosen, offered))
-			audio := ""
+			audio := req.Intent.AudioLanguage
 			if track, _ := selectedOfferedAudio(&req.Intent, offered.Info); track != nil {
 				audio = track.Language
 			}
@@ -1407,28 +1407,11 @@ func (b *Broker) plan(ctx context.Context, req frontend.PlanRequest, play bool) 
 	if ps.Resolution != nil {
 		fulfilled = ps.Resolution.VersionSelector
 	}
-	applyLanguageSlotAudio(&req.Intent, ps.Info, fulfilled, chosenID, selector, req.Version)
-	audioSet, subtitleSet := req.Intent.AudioSet, req.Intent.SubtitleSet
-	if defaults := ps.AudioFallback; defaults != nil {
-		if !audioSet && defaults.Audio >= 0 {
-			req.Intent.Options.AudioStream, audioSet = defaults.Audio, true
-		}
-		if !subtitleSet && defaults.Subtitle >= 0 {
-			req.Intent.Options.SubtitleStream, subtitleSet = defaults.Subtitle, true
-		}
+	if pickedLanguageTrack(req.Intent, ps.Info) < 0 {
+		applyLanguageSlotAudio(&req.Intent, ps.Info, fulfilled, chosenID, selector, req.Version)
 	}
-	if b.deps.SelectScopedTracks != nil || b.deps.SelectTracks != nil {
-		var selected core.DecideOptions
-		var err error
-		if b.deps.SelectScopedTracks != nil {
-			selected, err = b.deps.SelectScopedTracks(ctx, v, req.Device, title, ps.Info, req.Intent.Options, audioSet, subtitleSet)
-		} else {
-			selected, err = b.deps.SelectTracks(ctx, v, title, ps.Info, req.Intent.Options, audioSet, subtitleSet)
-		}
-		if err != nil {
-			return frontend.PlayPlan{}, err
-		}
-		req.Intent.Options = selected
+	if err := b.selectPlanTracks(ctx, &req, v, title, ps); err != nil {
+		return frontend.PlayPlan{}, err
 	}
 	planClientCap := clientCap
 	if selectedDisc {

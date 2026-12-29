@@ -40,7 +40,7 @@ WITH s AS (
 SELECT u.id,u.username,u.title,u.profile_name,p.password_hash,p.revision,s.active_id,s.anchor_id,s.family_id,s.session_id,s.generation,s.absolute_expiry
 FROM s JOIN auth_users u ON u.active=1 AND u.origin<>'dlna_guest'
 LEFT JOIN vela_profile_pins p ON p.viewer_id=u.id
-WHERE (u.id=s.active_id OR ((p.viewer_id IS NOT NULL OR NOT ` + profileRequiresPIN + ` )
+WHERE (u.id=s.active_id OR (` + profileSwitchable + `
  AND (u.id=s.anchor_id OR ` + profileCommonGroup + `)))
 `
 

@@ -14,3 +14,7 @@ func Do[T any](ctx context.Context, key string, load func() (T, error)) (T, erro
 }
 func Forget(ctx context.Context, key string)          { kit.Forget(ctx, key) }
 func ForgetPrefix(ctx context.Context, prefix string) { kit.ForgetPrefix(ctx, prefix) }
+
+func Lookup[T any](ctx context.Context, key string) (T, bool) {
+	return kit.Lookup[T](ctx, key)
+}

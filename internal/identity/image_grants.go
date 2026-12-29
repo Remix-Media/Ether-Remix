@@ -243,10 +243,28 @@ func (s *ImageGrantService) resolveCredential(ctx context.Context, credential st
 		}
 		return nil, "", err
 	}
+	if anchor, target, approval, ok := frontend.HouseholdArtwork(ctx); ok && s.surface == "silo" {
+		if anchor != viewer.ID {
+			return nil, "", core.ErrUnauthorized
+		}
+		viewer, err = reqmemo.Do(ctx, memoKey+":profile:"+strconv.FormatInt(target, 10), func() (*core.Viewer, error) {
+			return s.grants.HouseholdViewer(ctx, anchor, target, approval)
+		})
+		if err != nil || viewer == nil {
+			return nil, "", core.ErrUnauthorized
+		}
+	}
 	return viewer, source, nil
 }
 
 func (s *ImageGrantService) sourceStillLive(ctx context.Context, viewerID int64, source string) error {
+	// The bearer belongs to the account, not to the profile on the image.
+	if anchor, target, _, ok := frontend.HouseholdArtwork(ctx); ok && s.surface == "silo" {
+		if target != viewerID {
+			return core.ErrUnauthorized
+		}
+		viewerID = anchor
+	}
 	var live int
 	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM identity_grants g JOIN auth_users u ON u.id=g.viewer_id WHERE g.hash=? AND g.viewer_id=? AND g.surface=? AND g.revoked=0 AND g.expires>? AND u.active=1`, source, viewerID, string(s.surface), s.now().UnixMilli()).Scan(&live)
 	if err != nil {
@@ -431,7 +449,7 @@ func (s *ImageGrantService) Serve(w http.ResponseWriter, r *http.Request, secret
 		return
 	}
 	if cred := s.requestCredential(r); cred != "" {
-		reqViewer, err := s.grants.Resolve(r.Context(), string(s.surface), cred)
+		reqViewer, _, err := s.resolveCredential(r.Context(), cred)
 		if err != nil || reqViewer == nil || reqViewer.ID != claims.Viewer {
 			http.NotFound(w, r)
 			return
@@ -462,11 +480,25 @@ func (s *ImageGrantService) Serve(w http.ResponseWriter, r *http.Request, secret
 		}
 	}
 	r = artworkRowsRequest(r, img)
-	if err = s.authorized(r.Context(), viewer, device, core.RatingKey(claims.Item), claims.Channel, img); err != nil {
-		http.NotFound(w, r)
-		return
+	item := core.RatingKey(claims.Item)
+	if err = s.authorized(r.Context(), viewer, device, item, claims.Channel, img); err != nil {
+		if s.surface != "silo" || item == 0 || claims.Channel != "" || !errors.Is(err, core.ErrUnauthorized) {
+			http.NotFound(w, r)
+			return
+		}
+		// The row may outlive the artwork it sealed. Serve only a current
+		// descriptor that passes the ordinary exact authorization.
+		current, ok := s.currentItemImage(r.Context(), viewer, device, item, img)
+		if !ok || s.authorized(r.Context(), viewer, device, item, "", current) != nil {
+			http.NotFound(w, r)
+			return
+		}
+		img = current
+		ctx := kitimages.TrackCachePolicy(r.Context())
+		kitimages.MarkNoStore(ctx)
+		r = artworkRowsRequest(r.WithContext(ctx), img)
 	}
-	s.writeGrantedImage(w, r, viewer, device, core.RatingKey(claims.Item), claims.Channel, img)
+	s.writeGrantedImage(w, r, viewer, device, item, claims.Channel, img)
 }
 
 // artworkRowsRequest lets an image read authorize and list its title from
@@ -543,6 +575,12 @@ func (s *ImageGrantService) writeGrantedImage(w http.ResponseWriter, r *http.Req
 		// cannot draw: every live card was blank. Rasterize it for Silo.
 		format = "png"
 	}
+	// Silo crops every live card to a poster or a backdrop. Its cards ask
+	// for the logo centred on a plate of that shape (channelTile).
+	tile := ""
+	if s.surface == "silo" && channel != "" && validChannelTile(r.URL.Query().Get("tile")) {
+		tile = r.URL.Query().Get("tile")
+	}
 	blur := r.URL.Query().Get("blur") == "1"
 	if s.artwork != nil {
 		if height < 0 || height > 4000 {
@@ -562,12 +600,12 @@ func (s *ImageGrantService) writeGrantedImage(w http.ResponseWriter, r *http.Req
 	// artwork descriptors authorize a selection and can resolve to new pixels
 	// after a provider refresh. Collage grants must revalidate because their
 	// selection can become unauthorized when the viewer's policy changes.
-	immutable := (s.artwork == nil && !strings.HasPrefix(img.Path, frontend.LibraryLiveThumbPrefix) &&
+	immutable := !kitimages.NoStore(r.Context()) && ((s.artwork == nil && !strings.HasPrefix(img.Path, frontend.LibraryLiveThumbPrefix) &&
 		!strings.HasPrefix(img.Path, frontend.PluginImagePrefix) && !strings.HasPrefix(img.Path, frontend.PersonalPosterPrefix) && !strings.HasPrefix(img.Path, frontend.LibraryCollagePrefix)) ||
-		strings.HasPrefix(img.Path, frontend.ImmutableArtworkPrefix)
+		strings.HasPrefix(img.Path, frontend.ImmutableArtworkPrefix))
 	var etag string
 	if immutable {
-		etag = imageETag(img, width, height, format+strconv.Itoa(quality), blur)
+		etag = imageETag(img, width, height, format+strconv.Itoa(quality)+tile, blur)
 		if etag != "" {
 			w.Header().Set("Cache-Control", kitimages.Immutable)
 			if kitimages.NotModified(w, r, etag) {
@@ -615,12 +653,23 @@ func (s *ImageGrantService) writeGrantedImage(w http.ResponseWriter, r *http.Req
 		// A missing image is a 404, never a gateway error: clients treat
 		// 502 as a server fault and retry in a loop (#614). Only a
 		// failure that is not "the image does not exist" stays 502.
-		if errors.Is(err, core.ErrNotFound) || errors.Is(err, fs.ErrNotExist) || errors.Is(err, artwork.ErrNotFound) {
+		if errors.Is(err, core.ErrNotFound) || errors.Is(err, fs.ErrNotExist) || errors.Is(err, artwork.ErrNotFound) ||
+			(s.surface == "vela" || s.surface == "silo") && errors.Is(err, core.ErrUnauthorized) {
 			http.NotFound(w, r)
 			return
 		}
 		http.Error(w, "image unavailable", 502)
 		return
+	}
+	if len(data) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	if tile != "" {
+		// A logo that does not decode is served as it is.
+		if tiled, tiledType, tileErr := channelTile(data, tile); tileErr == nil {
+			data, contentType = tiled, tiledType
+		}
 	}
 	// A portrait or viewer-avatar fetch may cross I/O after its first
 	// authorization. Check current membership and fresh policy again before
@@ -713,4 +762,30 @@ func grantedArtworkRequest(viewer *core.Viewer, device core.Device, item core.Ra
 		return channelImageRequest(viewer, device, channel, image)
 	}
 	return frontend.ArtworkRequest{Viewer: viewer, Device: device, Item: item}
+}
+
+// currentItemImage returns the item's current artwork of img's kind when it
+// differs from img (poster, backdrop or logo only).
+func (s *ImageGrantService) currentItemImage(ctx context.Context, viewer *core.Viewer, device core.Device, item core.RatingKey, img frontend.Image) (frontend.Image, bool) {
+	_, rank, _, rankErr := frontend.UnrankArtwork(img)
+	if rankErr != nil || rank != 0 || (img.Kind != frontend.ImagePoster && img.Kind != frontend.ImageBackdrop && img.Kind != frontend.ImageLogo) ||
+		img.Subject != "" || strings.HasPrefix(img.Path, frontend.LibraryCollagePrefix) {
+		return frontend.Image{}, false
+	}
+	experience := s.experience()
+	scoped, ok := experience.(frontend.ItemArtwork)
+	if experience == nil || !ok {
+		return frontend.Image{}, false
+	}
+	authCtx := frontend.WithArtworkKinds(frontend.WithoutArtworkMetadata(ctx), map[string]bool{img.Kind: true})
+	images, complete, err := scoped.ItemArtwork(authCtx, viewer, device, item)
+	if err != nil || !complete {
+		return frontend.Image{}, false
+	}
+	for _, candidate := range images {
+		if candidate.Kind == img.Kind && candidate.Subject == img.Subject && !frontend.SameImage(candidate, img) {
+			return candidate, true
+		}
+	}
+	return frontend.Image{}, false
 }

@@ -72,6 +72,9 @@ type Source struct {
 	Generated interface {
 		Title(context.Context, artwork.TitlePoster) ([]byte, string, error)
 	}
+	// RefreshArtworkAccess rechecks the viewer and local-library admission
+	// after a cold localization lookup. Nil leaves recovery disabled.
+	RefreshArtworkAccess func(context.Context, frontend.ArtworkRequest) (context.Context, *core.User, error)
 }
 type artworkVirtualSeasonKey struct{}
 
@@ -268,6 +271,10 @@ func (a Source) ChannelImage(viewer *core.Viewer, channel livetv.Channel) fronte
 }
 
 func (a Source) entries(ctx context.Context, req frontend.ArtworkRequest) ([]frontendArtworkEntry, bool, error) {
+	return a.entriesForRead(ctx, req, nil)
+}
+
+func (a Source) entriesForRead(ctx context.Context, req frontend.ArtworkRequest, coldTitle **core.Title) ([]frontendArtworkEntry, bool, error) {
 	if frontend.CollectionCardArtwork(ctx) && req.Item.Kind() == core.KindSmart && req.Viewer != nil {
 		return a.collectionCardEntries(ctx, req)
 	}
@@ -408,6 +415,9 @@ func (a Source) entries(ctx context.Context, req frontend.ArtworkRequest) ([]fro
 	var selected frontend.DiscoveryArtworkSelection
 	if title != nil && virtualSeason == nil && s.Discovery != nil && experience.TitleAllowed(s.Visibility.Policy, req.Viewer, title) {
 		selected = s.Discovery.SelectArtwork(ctx, req.Viewer, title, req.Device.Language)
+		if coldTitle != nil && selected.Enabled && selected.Title == title {
+			*coldTitle = title
+		}
 	}
 	for _, item := range []struct{ kind, element string }{{frontend.ImagePoster, "poster"}, {frontend.ImageThumb, "thumb"}, {frontend.ImageBackdrop, "art"}, {frontend.ImageLogo, "logo"}, {frontend.ImageBanner, "banner"}} {
 		if !frontend.ArtworkKindWanted(ctx, item.kind) {
