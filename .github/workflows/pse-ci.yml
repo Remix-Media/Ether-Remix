@@ -37,8 +37,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          FILE_COUNT: ${{ github.event.pull_request.changed_files }}
         run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
+          # L’API des fichiers de PR s’arrête à 3 000 fichiers. Une grande
+          # synchronisation doit toujours vérifier le serveur et l’interface.
+          if [ "${{ github.event_name }}" != "pull_request" ] || [ "${FILE_COUNT:-0}" -ge 3000 ]; then
             echo "web=true" >> "$GITHUB_OUTPUT"
             echo "code=true" >> "$GITHUB_OUTPUT"
             echo "postgres=true" >> "$GITHUB_OUTPUT"; exit 0
@@ -67,13 +70,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     # Lots en parallèle. internal/app est de loin le paquet le plus long : ses tests
-    # sont coupés en deux (un sur deux avec -run, tout le reste avec -skip).
+    # sont répartis en quatre groupes sans répétition.
     strategy:
       fail-fast: false
       matrix:
-        lot: [controles, app-1, app-2, autres]
+        lot: [controles, app-1, app-2, app-3, app-4, autres]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,13 +133,17 @@ jobs:
             pkgs="$(echo "$pkgs" | grep -vFx "$app" || true)"
           else
             pkgs="$(echo "$pkgs" | grep -Fx "$app" || true)"
-            half="$(grep -hoE '^func Test[A-Za-z0-9_]*\(' internal/app/*_test.go | sed -E 's/^func //; s/\($//' | grep -vx TestMain | LC_ALL=C sort -u | awk 'NR % 2' | paste -sd'|')"
-            test -n "$half"
-            if [ "$LOT" = app-1 ]; then select=(-run "^($half)\$"); else select=(-skip "^($half)\$"); fi
+            # Le dernier lot couvre aussi les tests dont la déclaration
+            # ne suit pas le format usuel et les tests générés.
+            part="${LOT#app-}"
+            names="$(grep -hoE '^func Test[A-Za-z0-9_]*\(' internal/app/*_test.go | sed -E 's/^func //; s/\($//' | grep -vx TestMain | LC_ALL=C sort -u)"
+            pattern="$(echo "$names" | awk -v part="$part" 'part == 4 ? NR % 4 != 0 : NR % 4 == part' | paste -sd'|')"
+            test -n "$pattern"
+            if [ "$part" = 4 ]; then select=(-skip "^($pattern)\$"); else select=(-run "^($pattern)\$"); fi
           fi
           if [ -n "$(echo $pkgs | tr -d ' ')" ]; then
             # shellcheck disable=SC2086 # one argument per package
-            go test -count=1 -timeout 25m "${select[@]}" $pkgs
+            go test -count=1 -timeout 45m "${select[@]}" $pkgs
           else
             echo "Aucun paquet du fork à tester."
           fi

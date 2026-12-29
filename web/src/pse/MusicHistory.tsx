@@ -58,6 +58,7 @@ export function MusicHistory({
   filterQuery,
   error,
   onRetry,
+  ...filters
 }: {
   query: string;
   viewers: EtherUser[];
@@ -67,7 +68,10 @@ export function MusicHistory({
   filterQuery: string;
   error: unknown;
   onRetry: () => void;
-}) {
+} & Pick<
+  React.ComponentProps<typeof PlayHistory>,
+  "filter" | "onFilterChange" | "years" | "searchDraft"
+>) {
   const music = useAsync(
     (signal) => apiFetch<MusicPage>(`/pse/music/history${filterQuery}&limit=500`, { signal }),
     [filterQuery],
@@ -79,6 +83,8 @@ export function MusicHistory({
         <ErrorPanel error={music.error} onRetry={() => void music.reload()} />
       )}
       <PlayHistory
+        {...filters}
+        viewers={viewers}
         history={
           history && music.data ? combineHistory(history, music.data.plays, viewers) : undefined
         }

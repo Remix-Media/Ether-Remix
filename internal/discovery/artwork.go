@@ -21,6 +21,8 @@ func (d *Features) SelectArtwork(ctx context.Context, viewer *core.User, t *core
 	}
 	cfg, _ := d.Overlays.Settings(ctx)
 	out.Enabled = cfg.Enabled
+	out.PinnedChildPath = d.Overlays.PinnedChildArtworkPath(ctx, t)
+	out.ReleaseFrame = cfg.Enabled && cfg.StatusFrame != nil && cfg.StatusFrame.Enabled
 	if d.localizesArtwork(cfg, t) && lang != "" {
 		localized := recoveredArtwork(ctx, t, lang)
 		if localized == nil {
@@ -34,12 +36,20 @@ func (d *Features) SelectArtwork(ctx context.Context, viewer *core.User, t *core
 	versionLoaded := false
 	overlayVersion := func() string {
 		if !versionLoaded {
-			version = d.Overlays.Version(ctx, viewer, out.Title, lang)
+			version, out.ReleaseLabel = d.Overlays.VersionWithReleaseLabel(ctx, viewer, out.Title, lang)
 			versionLoaded = true
 		}
 		return version
 	}
-	if (cfg.Enabled && (out.Title.Type != core.TypeEpisode || cfg.BadgesOnEpisodes()) && (out.Title.PosterPath != "" || (out.Title.Type == core.TypeEpisode && out.Title.StillPath != ""))) || (d.Overlays.CustomPostersEnabled() && (out.Title.Type == core.TypeMovie || out.Title.Type == core.TypeShow)) {
+	slot, path := frontend.ImagePoster, out.Title.PosterPath
+	if out.Title.Type == core.TypeEpisode {
+		slot, path = frontend.ImageStill, out.Title.StillPath
+	}
+	owner := d.Overlays.OwnerArtworkVersion(ctx, out.Title, slot) != ""
+	hasBase := path != "" || out.PinnedChildPath != "" || owner
+	hasOverlays := cfg.Enabled && (out.Title.Type != core.TypeEpisode || cfg.BadgesOnEpisodes())
+	customPosters := d.Overlays.CustomPostersEnabled() && (out.Title.Type == core.TypeMovie || out.Title.Type == core.TypeShow)
+	if hasOverlays && hasBase || customPosters {
 		out.PosterVersion = overlayVersion()
 	}
 	if cfg.Enabled {
@@ -85,17 +95,8 @@ func (d *Features) RecoverArtwork(ctx context.Context, t *core.Title, lang strin
 	if !d.localizesArtwork(cfg, t) {
 		return ctx, false
 	}
-	// A foreground recovery already performs the lookup. Do not enqueue
-	// a second request for the same title on a cache miss.
-	d.init()
-	key := localizedKey(t, lang)
-	d.mu.Lock()
-	entry, _ := d.cache.Get(key)
-	d.mu.Unlock()
-	var localized *core.Title
-	if entry.text != nil {
-		localized = entry.text.apply(t)
-	} else {
+	localized := d.CachedLocalized(t, lang)
+	if localized == nil {
 		bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 		var err error
@@ -104,12 +105,7 @@ func (d *Features) RecoverArtwork(ctx context.Context, t *core.Title, lang strin
 			return ctx, false
 		}
 	}
-	result := recoveredLocalization{key: key, fields: localizationFields(localized)}
-	if entry.text == nil {
-		d.mu.Lock()
-		d.store(key, discoveryEntry{at: time.Now(), text: &result.fields})
-		d.mu.Unlock()
-	}
+	result := recoveredLocalization{key: localizedKey(t, lang), fields: localizationFields(localized)}
 	// Keep this answer for the match and render even if the LRU budget is zero.
 	return context.WithValue(ctx, recoveredArtworkKey{}, result), true
 }

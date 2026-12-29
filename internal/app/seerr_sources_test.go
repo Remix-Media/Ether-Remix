@@ -298,7 +298,7 @@ func TestSeerrGroupedBookStreaming(t *testing.T) {
 	}
 	adminTestAudio(t, a, s, confirm, 200)
 	adminTestAudio(t, a, s, confirm, 409)
-	if row, err := s.AudioItem(ctx, c, b.ID); err != nil || row.State != "stream" || row.Receipt != fmt.Sprint(consoleKindItem(choices[0]).Key) {
+	if row, err := s.AudioItem(ctx, c, b.ID); err != nil || row.State != "stream" || row.Receipt != fmt.Sprint(int64(choices[0].Identity().MemberKey)) {
 		t.Fatalf("stream receipt: %+v %v", row, err)
 	}
 }

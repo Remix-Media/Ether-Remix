@@ -56,7 +56,7 @@ func (h *Handler) handleMeSeason(w http.ResponseWriter, r *http.Request) {
 // seasonal theme choice on /ether/me. PUT answers with the occasion the
 // portal shows now, so the page can redraw at once.
 func (h *Handler) handleMeSeasonPrefs(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodPut && !csrfOK(r) {
+	if r.Method == http.MethodPut && !csrfOK(w, r) {
 		writeError(w, http.StatusForbidden, "csrf", "request rejected")
 		return
 	}

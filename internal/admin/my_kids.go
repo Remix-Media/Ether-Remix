@@ -46,7 +46,7 @@ const maxMyKidsBody = 64 << 10
 // after answering.
 func (h *Handler) myKidsParent(w http.ResponseWriter, r *http.Request) (*core.Viewer, bool) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, http.StatusForbidden, "csrf", "request rejected")
 		return nil, false
 	}
@@ -106,7 +106,7 @@ func (h *Handler) handleMyContentGuide(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if r.Method == http.MethodGet {
+	if r.Method != http.MethodPut {
 		v, err := h.deps.MyKids.SelfContentGuide(r.Context(), viewer.ID)
 		h.myKidsReply(w, r, v, err)
 		return

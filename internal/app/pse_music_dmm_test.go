@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/braedonsaunders/ether/internal/config"
@@ -20,7 +21,8 @@ func TestPSEMusicDMMStreamsDistinctTracksAndRemovesUncachedAlbum(t *testing.T) {
 	for _, uncached := range []bool{false, true} {
 		t.Run(fmt.Sprint(uncached), func(t *testing.T) {
 			selection := ""
-			deleted, searches, added := 0, 0, 0
+			var deleted atomic.Int32
+			searches, added := 0, 0
 			hash := strings.Repeat("a", 40)
 			mux := http.NewServeMux()
 			mux.HandleFunc("GET /torrents", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `[]`) })
@@ -30,6 +32,7 @@ func TestPSEMusicDMMStreamsDistinctTracksAndRemovesUncachedAlbum(t *testing.T) {
 					t.Error("DMM hash lost")
 				}
 				added++
+				w.WriteHeader(http.StatusCreated)
 				fmt.Fprint(w, `{"id":"T1"}`)
 			})
 			mux.HandleFunc("GET /torrents/info/T1", func(w http.ResponseWriter, r *http.Request) {
@@ -50,14 +53,14 @@ func TestPSEMusicDMMStreamsDistinctTracksAndRemovesUncachedAlbum(t *testing.T) {
 				}
 				w.WriteHeader(204)
 			})
-			mux.HandleFunc("DELETE /torrents/delete/T1", func(w http.ResponseWriter, r *http.Request) { deleted++; w.WriteHeader(204) })
+			mux.HandleFunc("DELETE /torrents/delete/T1", func(w http.ResponseWriter, r *http.Request) { deleted.Add(1); w.WriteHeader(204) })
 			mux.HandleFunc("POST /unrestrict/link", func(w http.ResponseWriter, r *http.Request) {
 				_ = r.ParseForm()
 				fmt.Fprintf(w, `{"download":%q}`, strings.Replace(r.Form.Get("link"), "rd.example", "audio.example", 1))
 			})
 			srv := httptest.NewServer(mux)
 			defer srv.Close()
-			acc := musicTestAccount(config.DebridRealDebrid, srv.URL)
+			acc := cachedMusicAccount(t, srv.URL)
 			acc.dmm = true
 			finder := &music.DMMFinder{HTTP: &http.Client{Transport: dmmHTTP(func(r *http.Request) (*http.Response, error) {
 				searches++
@@ -73,8 +76,8 @@ func TestPSEMusicDMMStreamsDistinctTracksAndRemovesUncachedAlbum(t *testing.T) {
 			for i, title := range []string{"First", "Second"} {
 				st, err := res.Resolve(t.Context(), music.Track{ID: int64(i + 1), Title: title, Number: i + 1, Artist: music.Artist{Name: "Artist"}, Album: music.Album{ID: 1, Title: "Album"}})
 				if uncached {
-					if err == nil || deleted != 1 {
-						t.Fatal("uncached album retained", err, deleted)
+					if err == nil || musicRemovals(&deleted) != 1 {
+						t.Fatal("uncached album retained", err, deleted.Load())
 					}
 					return
 				}
@@ -83,8 +86,8 @@ func TestPSEMusicDMMStreamsDistinctTracksAndRemovesUncachedAlbum(t *testing.T) {
 					t.Fatal(st, err)
 				}
 			}
-			if added != 1 || searches != 1 || deleted != 0 {
-				t.Fatal("album not reused", added, searches, deleted)
+			if added != 1 || searches != 1 || deleted.Load() != 0 {
+				t.Fatal("album not reused", added, searches, deleted.Load())
 			}
 		})
 	}

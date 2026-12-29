@@ -12,7 +12,7 @@ func (h *Handler) portalOwnedMedia(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 401, "unauthorized", "sign in required")
 		return
 	}
-	if r.Method != "GET" && !csrfOK(r) {
+	if r.Method != "GET" && !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}

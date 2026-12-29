@@ -21,7 +21,7 @@ func (s *Service) AddPortableLayoutHooks(hooks *layouts.PortableHooks) {
 			return 0, fmt.Errorf("%w: library needs a name and a movie or show type", ErrInvalid)
 		}
 		rules = core.NormalizeLibraryRules(rules)
-		if _, err := s.compileCatalogueRules(rules, fallback); err != nil {
+		if _, err := s.compileCatalogueRules(ctx, rules, fallback); err != nil {
 			return 0, fmt.Errorf("%w: %v", ErrInvalid, err)
 		}
 		id, err := nextID(ctx, tx)

@@ -267,7 +267,7 @@ func hasLanguage(target string, languages []string) bool {
 		// Normalize preserves a region only when it distinguishes variants,
 		// including zh-Hant and zh-Hans. LanguageName would collapse both
 		// to "chinese". Keep the fallback for parser names and aliases (VFF).
-		if !strings.Contains(langtag.Normalize(language), "-") && releaseparse.LanguageName(language) == releaseparse.LanguageName(target) {
+		if !strings.Contains(langtag.Normalize(language), "-") && releaseparse.LanguageMatch(language, target) == releaseparse.LanguageExactMatch {
 			return true
 		}
 	}

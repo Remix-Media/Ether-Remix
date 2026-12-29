@@ -119,9 +119,13 @@ func TestPSEContinueFallsBackWhenTableNotFilled(t *testing.T) {
 // Un épisode suivant vu par import d'état (sans historique) : la série est recalculée.
 func TestPSEContinueTableRecomputesWhenNextAlreadyWatched(t *testing.T) {
 	s := pseTable(t)
-	if _, err := s.DB.Exec(`CREATE TABLE IF NOT EXISTS state_history(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,rating_key INTEGER,viewed_at INTEGER,completed INTEGER);
-CREATE TABLE IF NOT EXISTS state_watch(user_id INTEGER,rating_key INTEGER,view_offset_ns INTEGER DEFAULT 0,view_count INTEGER DEFAULT 0,PRIMARY KEY(user_id,rating_key));
-CREATE TABLE IF NOT EXISTS catalog_titles(key INTEGER PRIMARY KEY,type TEXT,show_key INTEGER,season INTEGER,episode INTEGER,released_ts INTEGER DEFAULT 0,adult INTEGER DEFAULT 0)`); err != nil {
+	pk := "INTEGER PRIMARY KEY AUTOINCREMENT"
+	if store.DialectOf(s.DB) == store.Postgres {
+		pk = "BIGSERIAL PRIMARY KEY"
+	}
+	if _, err := s.DB.Exec(`CREATE TABLE IF NOT EXISTS state_history(id ` + pk + `,user_id INTEGER,rating_key BIGINT,viewed_at BIGINT,completed INTEGER);
+CREATE TABLE IF NOT EXISTS state_watch(user_id INTEGER,rating_key BIGINT,view_offset_ns INTEGER DEFAULT 0,view_count INTEGER DEFAULT 0,PRIMARY KEY(user_id,rating_key));
+CREATE TABLE IF NOT EXISTS catalog_titles(key BIGINT PRIMARY KEY,type TEXT,show_key BIGINT,season INTEGER,episode INTEGER,released_ts INTEGER DEFAULT 0,adult INTEGER DEFAULT 0)`); err != nil {
 		t.Fatal(err)
 	}
 	p := pseShow{tmdb: 7, viewed: daysAgo(3), released: daysAgo(500)}

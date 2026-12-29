@@ -107,8 +107,8 @@ func (a *App) startSeerrCatalog() {
 	})
 	a.closers = append(a.closers, rt.requests.Close)
 	// Keep the existing EbookRequest poll independent of slow book transfers.
-	a.background.Start(a.seerrAudioLoop(a.pollSeerrConversions))
-	a.background.Start(a.seerrAudioLoop(a.receiveSeerrFile))
+	a.workers.Start(a.seerrAudioLoop(a.pollSeerrConversions))
+	a.workers.Start(a.seerrAudioLoop(a.receiveSeerrFile))
 }
 
 func (a *App) ensureSeerrCatalogMetadata(ctx context.Context, key core.RatingKey) error {

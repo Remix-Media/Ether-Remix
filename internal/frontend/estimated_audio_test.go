@@ -13,7 +13,7 @@ func TestEstimatedAudioLanguagesNormalizeAndDeduplicate(t *testing.T) {
 		{Type: "subtitle", Language: "de"},
 		{Type: "audio", Language: "pt-br"},
 	}}
-	if got := EstimatedAudioLanguages(info); got != "fr,pt-BR" {
+	if got := EstimatedAudioLanguages(info); got != "fr,en,pt-BR" {
 		t.Fatalf("languages = %q", got)
 	}
 	info.Estimated = false

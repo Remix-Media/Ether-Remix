@@ -89,7 +89,7 @@ func TestVisibilityFirstMatchAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Hidden(&core.Title{Type: core.TypeMovie, Year: 1990}) {
+	if f.Hidden(t.Context(), &core.Title{Type: core.TypeMovie, Year: 1990}) {
 		t.Fatal("first match ignored")
 	}
 	p.Rules[0].Scope = "discovery"

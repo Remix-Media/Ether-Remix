@@ -252,7 +252,7 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 	if opt.Stream > 0 && item.Kind == "audiobook" {
 		list, _ := a.bookStreams(ctx, item)
 		for _, hit := range list {
-			if consoleKindItem(hit).Key == opt.Stream {
+			if int64(hit.Identity().MemberKey) == opt.Stream {
 				if s.MoveAudio(ctx, c, item, "stream", fmt.Sprint(opt.Stream), "") != nil {
 					fail()
 					return

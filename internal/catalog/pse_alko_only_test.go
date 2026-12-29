@@ -65,7 +65,7 @@ func TestPSEAlkoOnly(t *testing.T) {
 	}
 	movie := core.Filter{Type: core.TypeMovie}
 
-	off, _, err := c.browseWhereTier(movie, false, browseAllTiers, c.config(), 0)
+	off, _, err := c.browseWhereTier(t.Context(), movie, false, browseAllTiers, c.config(), 0)
 	if err != nil || strings.Contains(off, "pse_alko") {
 		t.Fatalf("requête modifiée sans le réglage : %s %v", off, err)
 	}

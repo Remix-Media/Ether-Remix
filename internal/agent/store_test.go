@@ -10,6 +10,43 @@ import (
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
+func TestMessageOrderBackfillBeforeAppend(t *testing.T) {
+	db := store.OpenTest(t)
+	ctx := t.Context()
+	s := NewStore(db)
+	th, err := s.CreateThread(ctx, "ordre")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := s.AppendMessage(ctx, th.ID, "user", json.RawMessage("[]")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE agent_messages SET seq=4 WHERE thread_id=? AND seq=2`, th.ID); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	chunk := messageOrderChunk
+	if store.DialectOf(db) == store.Postgres {
+		chunk = messageOrderPostgres
+	}
+	if _, _, err := chunk(ctx, tx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := s.AppendMessage(ctx, th.ID, "user", json.RawMessage("[]"))
+	if err != nil || msg.seq != 3 {
+		t.Fatalf("numéro après migration = %d, erreur = %v", msg.seq, err)
+	}
+}
+
 func TestStoreSQLiteMigrationsAndPaging(t *testing.T) {
 	db := store.OpenTest(t) // applies every registered migration, including "agent"
 	s := NewStore(db)

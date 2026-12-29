@@ -101,11 +101,11 @@ func TestPSEThemeGrant(t *testing.T) {
 	// Visibility : la base refusée est contournée par le thème, pas pour le reste.
 	v := Visibility{SectionFor: func(core.MediaType) (int, bool) { return 1, true }, ThemeGrant: PSEThemeGrant}
 	movie.Type = core.TypeMovie
-	if !v.TitleAllowed(kid, movie) {
+	if !v.TitleAllowedContext(t.Context(), kid, movie) {
 		t.Fatal("Visibility.TitleAllowed refuse le titre du thème")
 	}
 	other := &core.Title{Key: core.MovieKey(99), Type: core.TypeMovie}
-	if v.TitleAllowed(kid, other) {
+	if v.TitleAllowedContext(t.Context(), kid, other) {
 		t.Fatal("Visibility.TitleAllowed accepte un titre hors thème")
 	}
 	// cache : pas de nouvel appel tant que la génération ne change pas

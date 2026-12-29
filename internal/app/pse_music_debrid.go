@@ -15,6 +15,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/egress"
+	"github.com/braedonsaunders/ether/internal/newznab"
 	"github.com/braedonsaunders/ether/internal/pse/music"
 	"github.com/braedonsaunders/ether/internal/pse/peerclient"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
@@ -209,13 +210,19 @@ func (d *pseDebridAccount) OpenCached(ctx context.Context, hit music.TorrentHit)
 	if err != nil {
 		return nil, err
 	}
+	if hash := newznab.InfoHashFromMagnet(hit.Magnet); hash != "" {
+		if hit.InfoHash != "" && !strings.EqualFold(hash, hit.InfoHash) {
+			return nil, music.ErrNotCached
+		}
+		hit.InfoHash = hash
+	}
 	id := ""
 	if hit.InfoHash != "" {
 		if found, err := prov.Find(ctx, hit.InfoHash); err == nil {
 			id = found
 		}
 	}
-	acquired, err := prov.Acquire(ctx, debrid.AcquireRequest{
+	req := debrid.AcquireRequest{
 		InfoHash: hit.InfoHash, Magnet: hit.Magnet, TorrentID: id,
 		CachedOnly: true, RemoveUncached: true,
 		SelectFiles: func(fs []debrid.File, chosen debrid.File) []string {
@@ -260,7 +267,20 @@ func (d *pseDebridAccount) OpenCached(ctx context.Context, hit music.TorrentHit)
 			}
 			return debrid.File{}, music.ErrNotCached
 		},
-	})
+	}
+	var acquired *debrid.Acquired
+	if d.service != nil {
+		account, ok := d.account()
+		d.mu.Lock()
+		same := ok && d.key == account.APIKey && d.prov == prov
+		d.mu.Unlock()
+		if !same {
+			return nil, music.ErrNotCached
+		}
+		acquired, err = d.service.AcquireCachedAlbum(ctx, account, req)
+	} else {
+		acquired, err = prov.Acquire(ctx, req)
+	}
 	if err != nil {
 		if errors.Is(err, core.ErrNotCached) {
 			return nil, music.ErrNotCached

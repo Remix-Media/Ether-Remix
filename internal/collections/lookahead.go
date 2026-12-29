@@ -15,7 +15,8 @@ type LookAhead struct {
 }
 
 func init() {
-	store.Register("collections", 18, `CREATE INDEX collections_calendar_shared_members
+	// Remix uses collections/18 for the browse triggers. Repair the missing index separately.
+	store.Register("collections_remix", 3, `CREATE INDEX IF NOT EXISTS collections_calendar_shared_members
 		ON collections_members(spec_id,key) WHERE shared=1`)
 }
 

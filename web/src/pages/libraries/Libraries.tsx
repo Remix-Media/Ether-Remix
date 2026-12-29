@@ -12,7 +12,16 @@ import {
   toast,
   type ContextMenuEntry,
 } from "@braedonsaunders/appkit-ui";
-import { ArrowLeft, ArrowRight, Clapperboard, EyeOff, Plus, RefreshCw, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpDown,
+  Clapperboard,
+  EyeOff,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
 import { useApp } from "../../app-context";
@@ -24,9 +33,10 @@ import { LevelBadge } from "../../components/status";
 import { getLocale, t, tn, tx } from "../../i18n";
 import { errorMessage } from "../../lib/api";
 import { formatNumber } from "../../lib/format";
-import { useAsync } from "../../lib/hooks";
+import { useAsync, useMediaQuery } from "../../lib/hooks";
 import { librariesApi, publishedTo, type Library, type LibrarySync } from "./api";
 import { NewLibraryDrawer } from "./LibraryEditor";
+import { TitleInspector } from "./browser/TitleInspector";
 import { LibraryPage } from "./LibraryPage";
 import { LibraryVisibilityWarning } from "./LibraryVisibilityWarning";
 import { ThemeLibraries } from "../../pse/ThemeLibraries";
@@ -64,12 +74,6 @@ export function libraryWorkspaceHref(key: string): string {
   return key === "remix" ? "/libraries?view=remix" : "/libraries";
 }
 
-function LibrariesIndex() {
-  const [params] = useSearchParams();
-  if (params.get("view") === "remix") return <RemixLibrariesPage />;
-  return <LibrariesList />;
-}
-
 function RemixLibrariesPage() {
   return (
     <DomainPage
@@ -84,9 +88,39 @@ function RemixLibrariesPage() {
   );
 }
 
+function LibrariesIndex() {
+  const [params, setParams] = useSearchParams();
+  if (params.get("view") === "remix") return <RemixLibrariesPage />;
+  const titleKey = params.get("title");
+  const startWithFolder = params.get("new") === "folder";
+  return (
+    <>
+      <LibrariesList
+        startWithFolder={startWithFolder}
+        onDismissFolder={() => {
+          const next = new URLSearchParams(params);
+          next.delete("new");
+          setParams(next, { replace: true });
+        }}
+      />
+      {titleKey ? (
+        <TitleInspector
+          key={titleKey}
+          titleKey={titleKey}
+          onClose={() => {
+            const next = new URLSearchParams(params);
+            next.delete("title");
+            setParams(next, { replace: true });
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
 function sourceBadge(lib: Library): string {
   if (lib.source === "builtin") return lib.mediaType === "show" ? t("TV shows") : t("Movies");
-  if (lib.source === "local-folders") return t("Local folders");
+  if (lib.mediaType === "home-video") return t("Home videos");
   if (lib.source === "catalogue") return t("Catalogue sources");
   if (lib.source === "collection") return t("Collection");
   return lib.pluginName || lib.pluginId || t("Plugin");
@@ -140,16 +174,28 @@ export function formatLibrarySyncError(raw: string, sync?: LibrarySync | null): 
   return raw.replace(/^plugins:\s*/i, "");
 }
 
-function LibrariesList() {
+function LibrariesList({
+  startWithFolder,
+  onDismissFolder,
+}: {
+  startWithFolder: boolean;
+  onDismissFolder: () => void;
+}) {
   const navigate = useNavigate();
   const { health } = useApp();
   const list = useAsync((signal) => librariesApi.list(signal), []);
   const registry = useAsync((signal) => librariesApi.catalogueSources(signal), []);
+  const isPhone = useMediaQuery("(max-width: 767px)");
   const [creating, setCreating] = useState(false);
+  const [editingOrder, setEditingOrder] = useState(false);
   const [busy, setBusy] = useState(false);
   const catalogHealth = health.find((h) => h.id === "catalog");
   const libs = list.data ?? [];
   const needsRefresh = libs.some((l) => l.sync?.running || l.visibilityPending);
+
+  useEffect(() => {
+    if (!isPhone || libs.length === 0) setEditingOrder(false);
+  }, [isPhone, libs.length]);
 
   useEffect(() => {
     if (!needsRefresh) return;
@@ -196,14 +242,13 @@ function LibrariesList() {
   const confirmDelete = async (lib: Library) => {
     const ok = await confirmDialog({
       title: t("Delete {name}?", { name: lib.name }),
-      message:
-        lib.source === "local-folders"
-          ? t("Delete the library “{name}”? Your files on disk and watch history are kept.", {
-              name: lib.name,
-            })
-          : t("Delete the library “{name}”? Media and watch history are kept.", {
-              name: lib.name,
-            }),
+      message: lib.sources?.some((id) => id.startsWith("folder:"))
+        ? t("Delete the library “{name}”? Your files on disk and watch history are kept.", {
+            name: lib.name,
+          })
+        : t("Delete the library “{name}”? Media and watch history are kept.", {
+            name: lib.name,
+          }),
       confirmLabel: t("Delete"),
       tone: "danger",
     });
@@ -219,10 +264,39 @@ function LibrariesList() {
       tabHref={libraryWorkspaceHref}
       actions={
         <>
-          <LayoutTemplates />
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus size={14} /> {t("New library")}
-          </Button>
+          {" "}
+          <LayoutTemplates />{" "}
+          {isPhone ? (
+            editingOrder ? (
+              <Button size="sm" onClick={() => setEditingOrder(false)}>
+                {t("Done")}
+              </Button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Button size="sm" onClick={() => setCreating(true)}>
+                  <Plus size={14} /> {t("New library")}
+                </Button>
+                {libs.length > 0 ? (
+                  <ActionMenu
+                    variant="outline"
+                    label={t("More actions")}
+                    items={[
+                      {
+                        key: "edit-order",
+                        label: t("Edit order"),
+                        icon: ArrowUpDown,
+                        onSelect: () => setEditingOrder(true),
+                      },
+                    ]}
+                  />
+                ) : null}
+              </div>
+            )
+          ) : (
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <Plus size={14} /> {t("New library")}
+            </Button>
+          )}
         </>
       }
     >
@@ -244,24 +318,19 @@ function LibrariesList() {
             const sources =
               lib.source === "collection"
                 ? t("Collection")
-                : lib.source === "local-folders"
-                  ? t("Local folders")
-                  : registry.data
-                      ?.filter(
-                        (source) =>
-                          lib.sources?.includes(source.id) ||
-                          source.libraries.some((item) => item.id === lib.id),
-                      )
-                      .map(sourceLabel)
-                      .join(", ");
+                : registry.data
+                    ?.filter(
+                      (source) =>
+                        lib.sources?.includes(source.id) ||
+                        source.libraries.some((item) => item.id === lib.id),
+                    )
+                    .map(sourceLabel)
+                    .join(", ");
             const syncBad = lib.sync?.lastError;
             const syncGuard = lib.sync?.running ? null : resolveDeleteGuard(lib.sync);
             const pluginDisabled = isDisabledPluginError(syncBad);
             const removable =
-              lib.source === "catalogue" ||
-              lib.source === "collection" ||
-              lib.source === "plugin" ||
-              lib.source === "local-folders";
+              lib.source === "catalogue" || lib.source === "collection" || lib.source === "plugin";
             const menuItems: ContextMenuEntry[] = [
               ...(libs.length > 1
                 ? ([
@@ -295,8 +364,21 @@ function LibrariesList() {
                   ] satisfies ContextMenuEntry[])
                 : []),
             ];
+            const tapCardOpens = isPhone && !editingOrder;
             return (
-              <section data-card-actions className="library-card" aria-label={lib.name}>
+              <section
+                data-card-actions={tapCardOpens ? undefined : true}
+                className={tapCardOpens ? "library-card library-card-interactive" : "library-card"}
+                aria-label={lib.name}
+                onClick={
+                  tapCardOpens
+                    ? (event) => {
+                        if ((event.target as Element).closest("a, button, input, label")) return;
+                        navigate(`/libraries/${lib.id}`);
+                      }
+                    : undefined
+                }
+              >
                 <div className="library-card-head">
                   <span className="library-card-icon">
                     <LibrarySourceIcon library={lib} />
@@ -315,7 +397,7 @@ function LibrariesList() {
                         ? ` · ${formatCatalogueHierarchy(lib) ?? formatItemStorageSummary(lib)}`
                         : typeof lib.itemCount === "number"
                           ? ` · ${
-                              lib.source === "local-folders"
+                              typeof lib.fileCount === "number"
                                 ? tn(lib.itemCount, "{count} title", "{count} titles", {
                                     count: formatNumber(lib.itemCount, 0),
                                   })
@@ -324,7 +406,7 @@ function LibrariesList() {
                                   })
                             }`
                           : ""}
-                      {lib.source === "local-folders" && typeof lib.fileCount === "number"
+                      {typeof lib.fileCount === "number"
                         ? ` · ${tn(lib.fileCount, "{count} file", "{count} files", {
                             count: formatNumber(lib.fileCount, 0),
                           })}`
@@ -386,48 +468,58 @@ function LibrariesList() {
                 {lib.sync?.failure && !syncGuard ? (
                   <PluginFailureDetails failure={lib.sync.failure} />
                 ) : null}
-                <div className="library-card-actions">
-                  <Button size="sm" onClick={() => navigate(`/libraries/${lib.id}`)}>
-                    {t("Open")}
-                  </Button>
-                  <label className="library-card-hide">
-                    <Switch
-                      aria-label={t("Hide {name} from apps", { name: lib.name })}
-                      checked={lib.hidden}
-                      disabled={busy}
-                      onChange={(e) =>
-                        void act(() => librariesApi.patch(lib.id, { hidden: e.target.checked }))
-                      }
+                {!tapCardOpens ? (
+                  <div className="library-card-actions">
+                    {!isPhone ? (
+                      <Button size="sm" onClick={() => navigate(`/libraries/${lib.id}`)}>
+                        {t("Open")}
+                      </Button>
+                    ) : null}
+                    <label className="library-card-hide">
+                      <Switch
+                        aria-label={t("Hide {name} from apps", { name: lib.name })}
+                        checked={lib.hidden}
+                        disabled={busy}
+                        onChange={(e) =>
+                          void act(() => librariesApi.patch(lib.id, { hidden: e.target.checked }))
+                        }
+                      />
+                      <span>{t("Hide from apps")}</span>
+                    </label>
+                    <span className="flex-1" />
+                    {libs.length > 1 ? (
+                      <DragHandle handle={handle} label={t("Reorder {name}", { name: lib.name })} />
+                    ) : null}
+                    <ActionMenu
+                      card
+                      label={t("More actions for {name}", { name: lib.name })}
+                      items={menuItems}
                     />
-                    <span>{t("Hidden")}</span>
-                  </label>
-                  <span className="flex-1" />
-                  {libs.length > 1 ? (
-                    <DragHandle handle={handle} label={t("Reorder {name}", { name: lib.name })} />
-                  ) : null}
-                  <ActionMenu
-                    card
-                    label={t("More actions for {name}", { name: lib.name })}
-                    items={menuItems}
-                  />
-                </div>
+                  </div>
+                ) : null}
               </section>
             );
           }}
         />
       )}
-      {creating ? (
+      {creating || startWithFolder ? (
         <NewLibraryDrawer
-          onClose={() => setCreating(false)}
+          key={startWithFolder ? "folder" : "new"}
+          startWithFolder={startWithFolder}
+          onClose={() => {
+            setCreating(false);
+            if (startWithFolder) onDismissFolder();
+          }}
           onCreated={(lib) => {
             setCreating(false);
             void list.reload();
-            navigate(`/libraries/${lib.id}`);
+            navigate(`/libraries/${lib.id}`, { replace: startWithFolder });
           }}
           onPluginOpened={(libId) => {
             setCreating(false);
             void list.reload();
-            if (libId) navigate(`/libraries/${libId}`);
+            if (libId) navigate(`/libraries/${libId}`, { replace: startWithFolder });
+            else if (startWithFolder) onDismissFolder();
           }}
         />
       ) : null}

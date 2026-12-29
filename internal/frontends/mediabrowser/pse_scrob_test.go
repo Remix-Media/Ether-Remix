@@ -17,7 +17,7 @@ import (
 
 // Rejoue les appels Jellyfin de Scrob (backend/core/jellyfin.py).
 func TestPSEScrobLibraries(t *testing.T) {
-	viewer := &frontend.Viewer{ID: 7}
+	viewer := &frontend.Viewer{ID: 7, IsOwner: true}
 	movie, show, ep1, ep2, rated := core.MovieKey(550), core.ShowKey(100), core.EpisodeKey(100, 1, 1), core.EpisodeKey(100, 1, 2), core.MovieKey(551)
 	catalogue := map[core.RatingKey]core.Title{
 		movie: {Key: movie, Type: core.TypeMovie, Title: "Fjord Harbor", IDs: core.IDs{TMDB: 550}},
@@ -124,7 +124,7 @@ func TestPSEScrobLibraries(t *testing.T) {
 		},
 	}
 	ident := frontendtest.Identity{ResolveFunc: func(context.Context, string) (*frontend.Viewer, error) { return viewer, nil }}
-	inst, err := (Jellyfin{MachineID: "test"}).Mount(context.Background(), frontend.Host{Identity: ident, Experience: exp})
+	inst, err := (Jellyfin{MachineID: "test"}).Mount(context.Background(), frontend.Host{Identity: ident, Experience: exp, LibraryScanner: &mediaScanFixture{}})
 	if err != nil {
 		t.Fatal(err)
 	}

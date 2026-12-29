@@ -75,7 +75,7 @@ func TestChangesSingleDayLimit(t *testing.T) {
 	day := c.now().UTC().Truncate(24 * time.Hour)
 	for _, limit := range []int{499, 500, 700} {
 		s := &limitedChangesFeed{day: day, limit: limit}
-		ids, next, err := c.changedIDs(context.Background(), s, true, day, day, nil)
+		ids, next, _, err := c.changedIDs(context.Background(), s, true, day, day, nil)
 		if limit < changesPageLimit {
 			if err == nil {
 				t.Fatal("unexpected rejection ignored")
@@ -105,7 +105,7 @@ func TestChangesSplitBeforeLimit(t *testing.T) {
 	c := universeCatalog(t, newUniverse(), config.Catalog{}, false)
 	today := c.now().UTC().Truncate(24 * time.Hour)
 	yesterday := today.AddDate(0, 0, -1)
-	ids, next, err := c.changedIDs(context.Background(), splitChangesFeed{}, false, yesterday, today, nil)
+	ids, next, _, err := c.changedIDs(context.Background(), splitChangesFeed{}, false, yesterday, today, nil)
 	if err != nil || next != nil || len(ids) != 2 || ids[0] != yesterday.Unix() || ids[1] != today.Unix() {
 		t.Fatalf("ids=%v next=%v err=%v", ids, next, err)
 	}

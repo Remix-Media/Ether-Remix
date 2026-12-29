@@ -24,6 +24,5 @@ func (m *Manager) SetManifestRefresh(ctx context.Context, id string, hours int) 
 	if !r.Manifest.IsStremioOnly() || r.SourceKind != "url" {
 		return ErrUnavailable
 	}
-	_, err = m.store.db.ExecContext(ctx, `UPDATE plugins_installed SET manifest_refresh_hours=? WHERE id=?`, hours, id)
-	return err
+	return m.store.writeHostAccess(ctx, `UPDATE plugins_installed SET manifest_refresh_hours=? WHERE id=?`, hours, id)
 }

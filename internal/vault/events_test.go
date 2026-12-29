@@ -87,11 +87,12 @@ func TestVaultEmitsAllEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := MarkObservedHealth(ctx, s, k1, observed.Health, observed.HealthAt, HealthOK); err != nil {
-		t.Fatal(err)
+	writer := s.(ObservedHealthWriter)
+	if changed, err := writer.MarkHealthIfUnchanged(ctx, observed, HealthOK); err != nil || !changed {
+		t.Fatalf("premier verdict %v, erreur %v", changed, err)
 	}
-	if err := MarkObservedHealth(ctx, s, k1, observed.Health, observed.HealthAt, HealthDead); err != nil {
-		t.Fatal(err)
+	if changed, err := writer.MarkHealthIfUnchanged(ctx, observed, HealthDead); err != nil || changed {
+		t.Fatalf("ancien verdict accepté %v, erreur %v", changed, err)
 	}
 	if got, err := s.Entry(ctx, k1); err != nil || got.Health != HealthOK {
 		t.Fatalf("stale health update: health=%v err=%v", got.Health, err)

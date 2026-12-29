@@ -57,7 +57,7 @@ func (a *App) pseThemes() *themes.Service {
 		}
 		if svc != nil {
 			rt.exemptKick = make(chan struct{}, 1)
-			a.background.Start(func(ctx context.Context) { a.runPSELangExempt(ctx, svc, rt.exemptKick) })
+			a.workers.Start(func(ctx context.Context) { a.runPSELangExempt(ctx, svc, rt.exemptKick) })
 			if a.collections != nil {
 				a.background.Start(func(ctx context.Context) {
 					if err := svc.UpgradeConcertCollections(ctx, a.collections); err != nil && ctx.Err() == nil {

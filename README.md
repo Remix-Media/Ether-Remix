@@ -78,6 +78,12 @@ Pour un accès depuis Internet, configurez HTTPS. Le [guide d’installation](do
 
 ### Mettre à jour Remix ou migrer depuis Ether
 
+<a id="ether-042"></a>
+
+**[Ether 0.4.2](https://github.com/braedonsaunders/ether/releases/tag/v0.4.2)** permet de combiner dossiers et sources du catalogue dans une même bibliothèque. Plex sur Apple TV peut à nouveau lire la 4K et le Dolby Vision sur les appareils compatibles. Remix conserve les profils Silo avec PIN, les chaînes récentes et les réglages de langue apportés par [foXaCe](https://github.com/foXaCe).
+
+Avant le premier démarrage, prévoyez environ deux fois la taille de la base en espace libre pour la mise à niveau SQLite. **Avec PostgreSQL, faites aussi une sauvegarde séparée de la base.** Le catalogue poursuit sa mise à niveau en arrière-plan. Pour revenir à la version précédente, utilisez la sauvegarde réalisée avant le changement.
+
 Arrêtez le serveur et sauvegardez **tout le volume `/config`**, y compris la base de données et la clé qui protège les identifiants. Récupérez l’image de Remix, recréez le conteneur avec les mêmes volumes, chemins, ports et variables, puis laissez les migrations se terminer.
 
 Pour revenir en arrière, restaurez la sauvegarde avec l’image correspondante. Si vous utilisez encore `ghcr.io/aerya/ether-remix:latest`, le miroir reste disponible.

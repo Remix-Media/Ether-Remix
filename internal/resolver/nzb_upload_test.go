@@ -207,10 +207,9 @@ func TestConsoleAddNZBMovieEpisodeDuplicateInvalidAndMissing(t *testing.T) {
 		Season:    2,
 		Episode:   3,
 	}
-	// Force the successful playback check to persist after the newer manual
-	// verdict, including when both checks land in the same second.
-	release := holdBookkeeping(t, svc)
-	defer release()
+	// Keep the healthy playback result queued until after the explicit check.
+	releaseBookkeeping := holdBookkeeping(t, svc)
+	defer releaseBookkeeping()
 	epRes, err := svc.Resolve(ctx, core.ResolveRequest{Title: epWithShow, Client: webCaps()})
 	if err != nil || epRes.Release.ID != epAdded.Release.ID {
 		t.Fatalf("Resolve episode got %+v, err=%v; want %s", epRes, err, epAdded.Release.ID)
@@ -225,12 +224,16 @@ func TestConsoleAddNZBMovieEpisodeDuplicateInvalidAndMissing(t *testing.T) {
 	if hc.Healthy || !hc.Blocked {
 		t.Fatalf("CheckRelease on missing articles = %+v, want Healthy=false Blocked=true", hc)
 	}
-	release()
-	if err := svc.flushBookkeeping(ctx); err != nil {
-		t.Fatal(err)
-	}
 	entry, err := vstore.Entry(ctx, vault.Key(epAdded.VaultKey))
 	if err != nil || entry.Health != vault.HealthDead {
 		t.Fatalf("vault entry after missing articles = %+v, err=%v; want HealthDead", entry, err)
+	}
+	releaseBookkeeping()
+	if err := svc.flushBookkeeping(ctx); err != nil {
+		t.Fatal(err)
+	}
+	entry, err = vstore.Entry(ctx, vault.Key(epAdded.VaultKey))
+	if err != nil || entry.Health != vault.HealthDead {
+		t.Fatalf("vault entry after queued playback health = %+v, err=%v; want HealthDead", entry, err)
 	}
 }
