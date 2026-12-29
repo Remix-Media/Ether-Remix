@@ -2,7 +2,6 @@
 
 import fcntl
 import hashlib
-import html
 import json
 import math
 import os
@@ -18,6 +17,23 @@ import urllib.request
 import wave
 
 root = pathlib.Path(__file__).resolve().parent
+
+# Match vodInputFormats in internal/transcode/input_safety.go. Even a
+# loopback source can contain a manifest that opens additional inputs.
+VOD_INPUT_FORMATS = (
+    "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts,asf,mpeg,mpegvideo,ogg,flv,"
+    "mp3,flac,aac,wav,aiff,caf,wv,ape,ac3,eac3,dts,truehd"
+)
+
+
+def cue_text(value):
+    # SRT carries plain dialogue. Keep bare ampersands and comparisons
+    # literal, but prevent untrusted text from introducing tags, entities,
+    # timestamps or extra cues. The VTT renderer escapes bare characters.
+    text = " ".join(value.split())
+    text = re.sub(r"&(?=[#a-zA-Z0-9]+;)", "&amp;", text)
+    text = re.sub(r"<(?=[^\s0-9]|[0-9]+:)", "&lt;", text)
+    return text.replace("-->", "--&gt;")
 
 
 class InvalidTranslation(ValueError):
@@ -123,7 +139,7 @@ def request_translation(lines, key, folder):
             or "-->" in value
         ):
             return None
-        return html.escape(" ".join(value.split()), quote=False)
+        return cue_text(value)
 
     return [clean(result.get(k)) for k in indexed]
 
@@ -301,7 +317,7 @@ def process_chunk(chunk, td, offset, index, chunks, progress, key):
         ]
         if language == "fr":
             for row, cue in zip(rows, cues, strict=True):
-                row[2] = html.escape(" ".join(cue["text"].split()), quote=False)
+                row[2] = cue_text(cue["text"])
         chunks.append(
             {
                 "audio": digest,
@@ -351,6 +367,8 @@ def transcribe(x, cache):
         "error",
         "-threads",
         "1",
+        "-format_whitelist",
+        VOD_INPUT_FORMATS,
         "-protocol_whitelist",
         "file" if test else "http,tcp",
         "-i",

@@ -18,6 +18,75 @@ class CaptionsTest(unittest.TestCase):
         body = {"choices": [{"message": {"content": json.dumps(lines)}}]}
         return io.BytesIO(json.dumps(body).encode())
 
+    def test_srt_text_keeps_comparisons_and_blocks_markup(self):
+        line = "Toi & moi\n\n2 < 3 et 5 > 4 <i>texte</i> &lt; <00:01.000>"
+        expected = "Toi & moi 2 < 3 et 5 > 4 &lt;i>texte&lt;/i> &amp;lt; &lt;00:01.000>"
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch("urllib.request.build_opener") as client,
+            patch.object(captions, "recognize") as recognize,
+        ):
+            base = Path(d)
+            client.return_value.open.return_value = self.translation(
+                {"L001": line, "L002": "00:00:00,000 --> 00:01:00,000"}
+            )
+            self.assertEqual(
+                captions.request_translation(["One", "Two"], "fixture", base),
+                [expected, None],
+            )
+            recognize.return_value = (
+                "fr",
+                [{"offsets": {"from": 0, "to": 500}, "text": line + " -->"}],
+            )
+            parts = []
+            captions.process_chunk(b"audio", d, 0, 0, parts, base / "state", "fixture")
+            self.assertEqual(parts[0]["rows"], [[0, 500, expected + " --&gt;"]])
+            self.assertEqual(client.return_value.open.call_count, 1)
+
+    def test_loopback_input_only_allows_standalone_media(self):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch.object(captions, "root", Path(d, "voice")),
+            patch("subprocess.Popen") as source,
+        ):
+            base = Path(d)
+            (base / "router.key").write_text("fixture")
+            job = {
+                "url": "http://127.0.0.1:1234/src/session/token?background=1",
+                "id": "a" * 64,
+            }
+            source.return_value.stdout.read.return_value = b""
+            source.return_value.wait.return_value = 1
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                captions.transcribe(job, base)
+            cmd = source.call_args.args[0]
+            opts = cmd[: cmd.index("-i")]
+            self.assertEqual(opts[opts.index("-protocol_whitelist") + 1], "http,tcp")
+            formats = set(opts[opts.index("-format_whitelist") + 1].split(","))
+            self.assertTrue({"matroska", "mov", "mp4"} <= formats)
+            self.assertFalse({"hls", "dash", "concat"} & formats)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg unavailable")
+    def test_playlist_disguised_as_movie_cannot_open_another_input(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            (base / "router.key").write_text("fixture")
+            with wave.open(str(base / "clip.wav"), "wb") as w:
+                w.setparams((1, 2, 16000, 0, "NONE", ""))
+                w.writeframes(bytes(32000))
+            movie = base / "movie.mkv"
+            movie.write_text("ffconcat version 1.0\nfile 'clip.wav'\n")
+            job = {"test": True, "url": str(movie), "id": "a" * 64, "ffmpeg": "ffmpeg"}
+            with (
+                patch.object(captions, "root", base / "voice"),
+                patch.object(captions, "recognize") as recognize,
+                self.assertRaisesRegex(ValueError, "incomplete"),
+            ):
+                recognize.return_value = ("fr", [])
+                captions.transcribe(job, base)
+            self.assertEqual(recognize.call_count, 0)
+            self.assertFalse((base / (job["id"] + ".srt")).exists())
+
     def test_long_movie_resumes_across_daily_quota(self):
         # 49 three-minute chunks with a single cue apiece. All media and
         # translation requests are local fixtures.

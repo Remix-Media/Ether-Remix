@@ -817,7 +817,7 @@ func TestFailoverHLS(t *testing.T) {
 	hls := h.tr.addHLS(ps.ID)
 	oldURL := h.m.InputURL(ps.ID)
 	before, src, life := h.m.TranscriptionInput(ps.ID)
-	if before == nil || before.Resolution.Release.ID != "A" || src != oldURL+"?background=1&subtitle=1" || life.Err() != nil {
+	if before == nil || before.Resolution.Release.ID != "A" || src != oldURL+"?background=1" || life.Err() != nil {
 		t.Fatal("invalid transcription input")
 	}
 
@@ -831,7 +831,7 @@ func TestFailoverHLS(t *testing.T) {
 	sw := <-hls.swapC
 	newURL := h.m.InputURL(ps.ID)
 	after, src, next := h.m.TranscriptionInput(ps.ID)
-	if after == nil || after.Resolution.Release.ID != "B" || src != newURL+"?background=1&subtitle=1" || next.Err() != nil || life.Err() == nil {
+	if after == nil || after.Resolution.Release.ID != "B" || src != newURL+"?background=1" || next.Err() != nil || life.Err() == nil {
 		t.Fatal("stale transcription after failover")
 	}
 	if sw.URL != newURL || sw.At != 42*time.Second || sw.Info.Size != 300_000 || newURL == oldURL {

@@ -193,6 +193,16 @@ func TestGroupAndTitleAreNotSubtitleMetadata(t *testing.T) {
 
 func TestSubmakerSkipsFrenchReleaseMetadata(t *testing.T) {
 	s, req, rel, _ := fixture(t, false)
+	for _, tag := range []string{"VOST", "STFR", "VOSTFR"} {
+		tagged := rel
+		tagged.Name = "Example.Movie.2024." + tag + ".1080p.WEB-DL-GROUP"
+		if s.AllowFrenchFallback(t.Context(), req, tagged) {
+			t.Errorf("allowed transcription of a release tagged %q", tag)
+		}
+		if proof, queued := s.Ensure(t.Context(), req, tagged); proof != nil || queued {
+			t.Errorf("queued a release tagged %q", tag)
+		}
+	}
 	for _, lang := range []string{"french", "fr_CA", "fra", "fre"} {
 		rel.Info.SubtitleLanguages = []string{lang}
 		if proof, queued := s.Ensure(t.Context(), req, rel); proof != nil || queued {

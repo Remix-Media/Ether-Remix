@@ -178,7 +178,7 @@ func fingerprint(c Settings, req core.SearchRequest, r core.Release) string {
 	return hex.EncodeToString(h[:])
 }
 
-var hasFrenchTag = regexp.MustCompile(`(?i)(?:^|[ ._-])(?:truefrench|french|vf|vff|vfq|vfi|vf2|subfrench|vostfr|subfr)(?:[ ._-]|$)`)
+var hasFrenchTag = regexp.MustCompile(`(?i)(?:^|[ ._-])(?:truefrench|french|vf|vff|vfq|vfi|vf2|subfrench|vostfr|vost|stfr|subfr)(?:[ ._-]|$)`)
 var subSuffix = regexp.MustCompile(`(?i)(?:[._](?:fr|fre|fra|en|eng|sdh|hi))+(?:\.srt|\.vtt|\.ass|\.ssa)$`)
 var separators = regexp.MustCompile(`[^\pL\pN]+`)
 

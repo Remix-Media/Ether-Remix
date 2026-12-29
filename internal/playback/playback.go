@@ -2665,7 +2665,9 @@ func (m *Manager) TranscriptionInput(id string) (*core.PlaySession, string, cont
 	if s.current() != g || g.ctx.Err() != nil {
 		return nil, "", nil
 	}
-	return ps, m.urlFor(g) + "?background=1&subtitle=1", g.ctx
+	// A full audio read needs link refresh and range retries. Only short
+	// subtitle extraction reads opt out of those with subtitle=1.
+	return ps, m.urlFor(g) + "?background=1", g.ctx
 }
 
 // SourceKey names the release the session currently reads, the same for
