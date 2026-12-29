@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-29-listes-collections-rapides",
+    id: "2026-12-29-pistes-audiodescription",
     version: "current",
+    date: "2026-12-29",
+    title: ["La vraie VF avant l’audiodescription", "Main French dub before audio description"],
+    items: [
+      [
+        "Une piste nommée « AD (French) », « audiodescription » ou « commentaires » ne passe plus devant la VF principale. Vous pouvez toujours la choisir dans le lecteur.",
+        "A track named “AD (French)”, “audiodescription” or “commentaires” no longer comes before the main French dub. You can still pick it in the player.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-29-listes-collections-rapides",
+    version: "0.2.37-remix.275.1",
     date: "2026-12-29",
     title: ["Listes de collections plus rapides", "Faster collection lists"],
     items: [

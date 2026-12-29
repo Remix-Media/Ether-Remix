@@ -2,6 +2,7 @@
 
 ## Ether-Remix - 2026-12-29
 
+- Une piste nommée « AD (French) », « audiodescription » ou « commentaires » ne passe plus devant la VF principale. Elle reste disponible dans le lecteur. Aucune action requise.
 - Les listes de collections s’ouvrent plus vite avec le filtre "lisible uniquement", surtout avec un grand catalogue. Les titres affichés restent les mêmes. Merci à [foXaCe](https://github.com/foXaCe) pour cette [optimisation](https://github.com/Remix-Media/Ether-Remix/pull/399).
 - Avec PostgreSQL, le filtre français peut de nouveau chercher les versions MULTi et tenir compte du choix des doublages québécois.
 - PostgreSQL. Remix peut de nouveau initialiser ou mettre à niveau les plugins et le suivi Plex. Les tâches des plugins conservent leurs horaires. L’index de recherche retrouve les films d’une saga et accepte les grands identifiants StreamFusion. Le nombre de titres affiché tient compte des dossiers partagés avec chaque lecteur. Si le démarrage avait échoué, relancez Remix après la mise à jour en conservant votre base.
