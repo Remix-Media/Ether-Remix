@@ -2450,7 +2450,8 @@ func (s *Service) QueueDownload(ctx context.Context, rel core.Release) ([]byte, 
 // Libnup persists each source. Keep a separate title claim as well: after a
 // queued or ambiguous POST a retry may rank another release or protocol first.
 func (s *Service) submitLibnupClaim(ctx context.Context, key string, q queuedDownload, rel core.Release, fetch func(context.Context, core.Release) ([]byte, error)) ([]byte, error) {
-	if fetch != nil && s.db != nil {
+	// Torrent submissions already checked the receipt before choosing a queue.
+	if rel.Protocol == core.ProtocolUsenet && fetch != nil && s.db != nil {
 		if data, err, found := s.recoverFallback(ctx, key, q.hash, rel); found {
 			s.forgetQueuedKey(key, q)
 			return data, err
@@ -2531,7 +2532,11 @@ func (s *Service) confirmQueued(ctx context.Context, key string, q *queuedDownlo
 		}
 		lookup, cancel := context.WithTimeout(ctx, providerOpTimeout)
 		defer cancel()
+		if e.acquire(lookup) != nil {
+			return false
+		}
 		id, err := e.p.Find(lookup, q.hash)
+		e.release()
 		if err != nil || !strings.EqualFold(id, q.hash) {
 			return false
 		}
@@ -2623,6 +2628,14 @@ func (s *Service) queueDownload(ctx context.Context, rel core.Release, fetch fun
 	s.queuedMu.Unlock()
 	if !admitted {
 		return nil, &core.PreparingError{RetryAfter: time.Second, Err: core.ErrDownloadWaiting}
+	}
+	// A restart can disable stream-first and leave only the native queue.
+	// Its nil fetch callback does not invalidate a prior VPN submission.
+	if s.db != nil {
+		if data, err, found := s.recoverFallback(ctx, key, hash, rel); found {
+			s.forgetQueuedKey(key, claim)
+			return data, err
+		}
 	}
 	if fetch != nil {
 		data, err := s.submitLibnupClaim(ctx, key, claim, rel, fetch)

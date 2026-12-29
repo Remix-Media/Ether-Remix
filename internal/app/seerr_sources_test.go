@@ -267,6 +267,12 @@ func TestSeerrGroupedBookStreaming(t *testing.T) {
 	if got, _ := a.bookStreams(denied, b); len(got) != 0 {
 		t.Fatal("private books exposed to another viewer")
 	}
+	// No credential key: a token cannot be issued. Don't report a pending
+	// search, return partial choices, or expose the encryption error.
+	unsealed := &App{db: a.db, users: a.users, libraries: a.libraries, pluginsRT: a.pluginsRT, cfg: &config.Store{}}
+	if body := adminTestAudio(t, unsealed, s, fmt.Sprintf(`{"id":%d,"action":"choices"}`, b.ID), 409); strings.TrimSpace(body) != "action indisponible" {
+		t.Fatal("unexpected response to a failed token seal")
+	}
 	confirm := audioSelection(t, a, s, b.ID)
 	disabled := pseenv.Snapshot()
 	disabled["PSE_AUDIOBOOK_LOCAL"] = "off"

@@ -110,10 +110,13 @@ func (p *Provider) CheckCached(ctx context.Context, hashes []string) (map[string
 
 // find cherche le torrent sur les clients, dans l'ordre. Une panne d'un
 // client ne cache pas un torrent présent sur un autre.
-func (p *Provider) find(ctx context.Context, hash string) (*Slot, *Torrent, error) {
+func (p *Provider) find(ctx context.Context, hash string, acceptPending func(*Slot, *Torrent) bool) (*Slot, *Torrent, error) {
 	var firstErr error
-	var pendingSlot *Slot
-	var pendingTorrent *Torrent
+	type match struct {
+		slot    *Slot
+		torrent *Torrent
+	}
+	var pending []match
 	answered := false
 	for _, s := range p.Slots {
 		t, err := s.Client.Get(ctx, hash)
@@ -127,12 +130,19 @@ func (p *Provider) find(ctx context.Context, hash string) (*Slot, *Torrent, erro
 		if t != nil && t.Done {
 			return s, t, nil
 		}
-		if t != nil && pendingTorrent == nil {
-			pendingSlot, pendingTorrent = s, t
+		if t != nil && (acceptPending != nil || len(pending) == 0) {
+			pending = append(pending, match{s, t})
 		}
 	}
-	if pendingTorrent != nil {
-		return pendingSlot, pendingTorrent, nil
+	// Prefer a completed copy before checking the VPN of pending copies.
+	// An existing job on an unsuitable client must never trigger a new add.
+	for _, m := range pending {
+		if acceptPending == nil || acceptPending(m.slot, m.torrent) {
+			return m.slot, m.torrent, nil
+		}
+	}
+	if len(pending) > 0 {
+		return nil, nil, core.ErrDownloadRefused
 	}
 	// Un client indisponible ne bloque pas les ajouts sur les clients sains.
 	if answered {
@@ -160,7 +170,7 @@ func (p *Provider) FindStorageFallback(ctx context.Context, hash, target string)
 }
 
 func (p *Provider) Find(ctx context.Context, hash string) (string, error) {
-	_, t, err := p.find(ctx, normHash(hash))
+	_, t, err := p.find(ctx, normHash(hash), nil)
 	if t != nil {
 		return t.Hash, nil
 	}
@@ -240,7 +250,19 @@ func (p *Provider) acquire(ctx context.Context, req debrid.AcquireRequest, music
 	if !validHash(hash) {
 		return nil, fmt.Errorf("client torrent : empreinte invalide : %w", core.ErrReleaseRejected)
 	}
-	slot, t, err := p.find(ctx, hash)
+	var acceptPending func(*Slot, *Torrent) bool
+	var target string
+	if debrid.StorageFallback(ctx) {
+		acceptPending = func(s *Slot, t *Torrent) bool {
+			q, ok := s.Client.(*QBittorrent)
+			if !ok || !strings.EqualFold(t.Hash, hash) || t.Category != p.Settings.Category || q.VerifyTarget(ctx, p.Settings.Category, "VPN1") != nil {
+				return false
+			}
+			target = q.fallbackTarget(p.Settings.Category)
+			return true
+		}
+	}
+	slot, t, err := p.find(ctx, hash, acceptPending)
 	if t == nil && err != nil {
 		return nil, p.wrap(err)
 	}
@@ -254,11 +276,7 @@ func (p *Provider) acquire(ctx context.Context, req debrid.AcquireRequest, music
 		if debrid.StorageFallback(ctx) {
 			// A job already present on this target needs the same durable
 			// receipt as an add, but must not consume a slot or issue a POST.
-			q, ok := slot.Client.(*QBittorrent)
-			if !ok || !strings.EqualFold(t.Hash, hash) || t.Category != p.Settings.Category || q.VerifyTarget(ctx, p.Settings.Category, "VPN1") != nil {
-				return nil, core.ErrDownloadRefused
-			}
-			if err := debrid.SubmitStorageFallback(ctx, hash, q.fallbackTarget(p.Settings.Category), func() error { return nil }); err != nil {
+			if err := debrid.SubmitStorageFallback(ctx, hash, target, func() error { return nil }); err != nil {
 				return nil, err
 			}
 		}
@@ -396,7 +414,7 @@ func (p *Provider) localFile(ctx context.Context, h debrid.Handle) (string, int6
 	if hash == "" {
 		hash = normHash(h.InfoHash)
 	}
-	slot, t, err := p.find(ctx, hash)
+	slot, t, err := p.find(ctx, hash, nil)
 	if t == nil && err != nil {
 		return "", 0, p.wrap(err)
 	}

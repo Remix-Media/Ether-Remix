@@ -260,10 +260,18 @@ it("indique les trois réglages de la recherche par étapes dans les deux langue
   expect(en).toContain("keep your database");
   expect(fr).toContain("dossiers partagés");
   expect(en).toContain("folders shared");
+  expect(fr).toContain("vérifiez le compte d’origine");
+  expect(en).toContain("check the original account");
   expect(fr).toContain("transferts Libnup par titre ou épisode");
   expect(en).toContain("Libnup transfers by title or episode");
   expect(fr).toContain("reprendre la traduction");
   expect(en).toContain("resume translation");
+  expect(fr).toContain("première piste audio");
+  expect(en).toContain("first audio track");
+  expect(fr).toContain("Si Piper manque de place");
+  expect(fr).toContain("30 secondes");
+  expect(en).toContain("30 seconds");
+  expect(en).toContain("If Piper runs out of space");
   expect(fr).toContain("six heures");
   expect(en).toContain("six hours");
   expect(fr).toContain("second envoi à Libnup");

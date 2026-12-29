@@ -337,8 +337,10 @@ type healthObservation struct {
 type healthObservationKey struct{}
 
 // MarkObservedHealth records a deferred check only if the stored verdict
-// still matches the one we observed before checking. Explicit checks keep
-// using MarkHealth so they can revoke or restore a release immediately.
+// still matches the one we observed before checking. When concurrent checks
+// share a snapshot, the first to change it wins. A late outcome has no
+// stronger claim to freshness, even if it is negative. Explicit checks
+// use MarkHealth to revoke or restore a release immediately.
 func MarkObservedHealth(ctx context.Context, s Store, key Key, previous Health, checkedAt time.Time, result Health) error {
 	observed := healthObservation{key: key, health: previous}
 	if !checkedAt.IsZero() {

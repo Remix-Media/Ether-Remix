@@ -2,8 +2,12 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -107,6 +111,72 @@ func TestWhisperSourceRetirementAllowsImmediateRetry(t *testing.T) {
 	})
 	if at := done["release"]; err == nil || at.Before(before) || at.After(workerStarted) {
 		t.Fatal("ordinary errors must back off from the start of the attempt")
+	}
+}
+
+func TestWhisperCooldownSurvivesRestart(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "cache")
+	ctx := t.Context()
+	done, err := loadWhisperAttempts(dir, time.Now())
+	if err != nil || len(done) != 0 {
+		t.Fatal("new cache", err)
+	}
+	id := whisperID(core.MovieKey(42), core.Release{ID: "one"})
+	other := whisperID(core.MovieKey(43), core.Release{ID: "two"})
+	allowed := func(context.Context) bool { return true }
+	failure := errors.New("translation failed")
+	before := time.Now()
+	var workerStarted time.Time
+	if err := done.attempt(ctx, ctx, nil, id, allowed, func(context.Context) error {
+		workerStarted = time.Now()
+		return failure
+	}); err != failure {
+		t.Fatal(err)
+	}
+	if err := done.attempt(ctx, ctx, nil, other, allowed, func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := done.save(dir); err != nil {
+		t.Fatal(err)
+	}
+	at := done[id]
+	restarted, err := loadWhisperAttempts(dir, at.Add(6*time.Hour-time.Nanosecond))
+	if err != nil || !restarted[id].Equal(at) || !restarted[other].Equal(done[other]) ||
+		restarted[id].Before(before) || restarted[id].After(workerStarted) {
+		t.Fatal("restart lost an attempt's original start time", err)
+	}
+	restarted.expire(at.Add(6 * time.Hour))
+	if !restarted[id].IsZero() {
+		t.Fatal("cooldown did not expire after six hours")
+	}
+	if reloaded, err := loadWhisperAttempts(dir, done[other].Add(6*time.Hour)); err != nil || len(reloaded) != 0 {
+		t.Fatal("restart revived expired attempts", err)
+	}
+}
+
+func TestWhisperAttemptCacheBounds(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, whisperHistory)
+	now := time.Now().UTC()
+	id := whisperID(core.MovieKey(42), core.Release{ID: "one"})
+	future := whisperID(core.MovieKey(43), core.Release{ID: "two"})
+	data, err := json.Marshal(whisperAttempts{id: now, future: now.Add(time.Hour), "../invalid": now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := loadWhisperAttempts(dir, now); err != nil || len(done) != 1 || !done[id].Equal(now) {
+		t.Fatal("expected only the valid release ID", err)
+	}
+	for _, invalid := range []string{"null", "{", "{}" + strings.Repeat(" ", whisperHistoryLimit)} {
+		if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if done, err := loadWhisperAttempts(dir, now); err == nil || done == nil || len(done) != 0 {
+			t.Fatal("invalid history must leave a usable empty cache", err)
+		}
 	}
 }
 

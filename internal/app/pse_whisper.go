@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/atomicfile"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/pse/submaker"
@@ -115,7 +118,10 @@ func (a *App) whisperLoop(ctx context.Context) {
 	}
 	timer := time.NewTicker(20 * time.Second)
 	defer timer.Stop()
-	done := whisperAttempts{}
+	done, err := loadWhisperAttempts(whisperDir, time.Now())
+	if err != nil {
+		a.log.Warn("Whisper FR: historique des tentatives illisible")
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -125,11 +131,7 @@ func (a *App) whisperLoop(ctx context.Context) {
 		if !whisperEnabled() || a.playback == nil {
 			continue
 		}
-		for k, at := range done {
-			if time.Since(at) > 6*time.Hour {
-				delete(done, k)
-			}
-		}
+		done.expire(time.Now())
 		for _, candidate := range a.playback.Sessions() {
 			if !whisperPlaying(candidate, time.Now()) {
 				continue
@@ -161,6 +163,9 @@ func (a *App) whisperLoop(ctx context.Context) {
 			err = done.attempt(ctx, sourceCtx, timer.C, id, allowed, func(worker context.Context) error {
 				return runWhisper(worker, id, url)
 			})
+			if !done[id].IsZero() && done.save(whisperDir) != nil {
+				a.log.Warn("Whisper FR: délai de nouvelle tentative conservé en mémoire seulement")
+			}
 			if err != nil {
 				a.log.Warn("Whisper FR: transcription interrompue, aucun sous-titre incomplet publié")
 			} else {
@@ -173,6 +178,71 @@ func (a *App) whisperLoop(ctx context.Context) {
 
 type whisperAttempts map[string]time.Time
 
+const (
+	whisperCooldown = 6 * time.Hour
+	whisperHistory  = ".attempts.json"
+	// One serial attempt per 20s tick is about 1,080 entries in six
+	// hours. Store only SHA-256 IDs and UTC start timestamps.
+	whisperHistoryLimit = 128 << 10
+)
+
+func (done whisperAttempts) expire(now time.Time) {
+	for id, at := range done {
+		if at.After(now) || now.Sub(at) >= whisperCooldown {
+			delete(done, id)
+		}
+	}
+}
+
+func loadWhisperAttempts(dir string, now time.Time) (whisperAttempts, error) {
+	path := filepath.Join(dir, whisperHistory)
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return whisperAttempts{}, nil
+	}
+	if err != nil {
+		return whisperAttempts{}, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > whisperHistoryLimit {
+		return whisperAttempts{}, fs.ErrInvalid
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return whisperAttempts{}, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, whisperHistoryLimit+1))
+	if err != nil {
+		return whisperAttempts{}, err
+	}
+	var done whisperAttempts
+	if len(raw) > whisperHistoryLimit || json.Unmarshal(raw, &done) != nil || done == nil {
+		return whisperAttempts{}, fs.ErrInvalid
+	}
+	for id := range done {
+		if _, err := hex.DecodeString(id); err != nil || len(id) != 2*sha256.Size {
+			delete(done, id)
+		}
+	}
+	done.expire(now)
+	return done, nil
+}
+
+func (done whisperAttempts) save(dir string) error {
+	done.expire(time.Now())
+	raw, err := json.Marshal(done)
+	if err != nil {
+		return err
+	}
+	if len(raw) > whisperHistoryLimit {
+		return fs.ErrInvalid
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	return atomicfile.Write(filepath.Join(dir, whisperHistory), raw, 0600)
+}
+
 func whisperEligibility(svc *submaker.Service, req core.SearchRequest, rel core.Release) func(context.Context) bool {
 	return func(ctx context.Context) bool {
 		return whisperEnabled() && svc != nil && svc.AllowFrenchFallback(ctx, req, rel)
@@ -180,10 +250,10 @@ func whisperEligibility(svc *submaker.Service, req core.SearchRequest, rel core.
 }
 
 // The six-hour limit is between attempt starts, including processing time.
-// This serial loop records the start only after the outcome is known so a
-// retired source can be retried immediately from another session.
+// Record the start only after the outcome is known so retiring a source,
+// revoking eligibility or stopping Remix permits immediate resumption.
 func (done whisperAttempts) attempt(ctx, source context.Context, ticks <-chan time.Time, id string, allowed func(context.Context) bool, worker func(context.Context) error) error {
-	started := time.Now()
+	started := time.Now().UTC()
 	run, cancel := context.WithTimeout(ctx, 4*time.Hour)
 	defer cancel()
 	stop := context.AfterFunc(source, cancel)
@@ -193,7 +263,7 @@ func (done whisperAttempts) attempt(ctx, source context.Context, ticks <-chan ti
 		eligible = allowed(run)
 		return eligible
 	}, worker)
-	if err == nil || (source.Err() == nil && eligible) {
+	if err == nil || (ctx.Err() == nil && source.Err() == nil && eligible) {
 		done[id] = started
 	}
 	return err

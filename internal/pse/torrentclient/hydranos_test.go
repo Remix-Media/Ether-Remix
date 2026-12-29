@@ -1,9 +1,11 @@
 package torrentclient
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -265,5 +267,93 @@ func TestGuardedAddRefundsOnlyBeforeClientCall(t *testing.T) {
 		if !errors.Is(err, tc.want) || p.added != tc.cost || len(p.addedSet) != tc.cost || int(adds.Load()) != tc.cost {
 			t.Fatalf("title %d: error=%v quota=%d hashes=%d posts=%d", i+1, err, p.added, len(p.addedSet), adds.Load())
 		}
+	}
+}
+
+func TestStorageFallbackFollowsLaterVerifiedSlot(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	db := store.OpenTest(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/user":
+			fmt.Fprint(w, `{"storage":{"total":100,"used":100}}`)
+		case "/api/v2/torrents/info":
+			fmt.Fprintf(w, `[{"hash":"%s","category":"books","progress":0.2,"state":"downloading"}]`, hashA)
+		case "/api/status":
+			fmt.Fprint(w, `{"version":"4.10.0"}`)
+		case "/api/categories":
+			fmt.Fprint(w, `[{"name":"books","targets":["VPN1"]}]`)
+		case "/api/engines":
+			fmt.Fprintf(w, `[{"id":"VPN1","bind_interface":"hgvpn1","listening":%t}]`, r.Header.Get("X-Api-Key") == "ready")
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+	p := &Provider{Settings: Settings{Download: true, Category: "books"}}
+	var target string
+	for _, key := range []string{"offline", "ready"} {
+		q, err := NewHydranos(server.URL, key, server.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Slots = append(p.Slots, &Slot{Client: q})
+		target = q.fallbackTarget(p.Settings.Category)
+	}
+	cfg := config.DebridProvider{ID: "ln", Kind: "libnup", APIKey: "fixture", Enabled: true, Libnup: config.LibnupOptions{Torrent: true}}
+	svc := debrid.NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, debrid.Options{
+		DB: db, ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()},
+	})
+	defer svc.Close()
+	svc.RegisterPluginProvider(ProviderID, "Hydranos", p)
+	indexer := debrid.NewIndexer(&debrid.Indexer{}, svc)
+	play := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+	ctx := core.WithQuickSource(play, "torrent", nil)
+	rel := core.Release{ID: "book", QueueTitleKey: 1, Protocol: core.ProtocolTorrent, InfoHash: hashA, Size: 12}
+	if _, err := indexer.QueueDownload(ctx, rel); !errors.Is(err, core.ErrDownloadQueued) {
+		t.Fatalf("pending on second client: %v", err)
+	}
+	var saved string
+	if err := db.QueryRow("SELECT destination FROM debrid_storage_fallbacks WHERE info_hash=? AND confirmed_until>0", hashA).Scan(&saved); err != nil || saved != target || p.added != 0 {
+		t.Fatalf("pending torrent receipt: err=%v target matches=%v quota=%d", err, saved == target, p.added)
+	}
+}
+
+func TestHydranosCancellationBeforeDispatch(t *testing.T) {
+	for _, stage := range []string{"before", "dial", "received"} {
+		t.Run(stage, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var posts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				posts.Add(1)
+				cancel()
+				w.WriteHeader(http.StatusBadGateway)
+			}))
+			defer server.Close()
+			client := server.Client()
+			switch stage {
+			case "before":
+				cancel()
+			case "dial":
+				client.Transport = &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+					cancel()
+					return nil, context.Canceled
+				}}
+			}
+			q, err := NewHydranos(server.URL, "key", client)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = q.addGuarded(ctx, url.Values{"engine": {"VPN1"}, "category": {"books"}}, []byte("book"))
+			if stage == "received" {
+				if posts.Load() != 1 || !errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrNotSubmitted) {
+					t.Fatalf("lost response: posts=%d err=%v", posts.Load(), err)
+				}
+			} else if posts.Load() != 0 || !errors.Is(err, core.ErrNotSubmitted) || !errors.Is(err, context.Canceled) || errors.Is(err, core.ErrSubmissionUncertain) {
+				t.Fatalf("pre-dispatch: posts=%d err=%v", posts.Load(), err)
+			}
+		})
 	}
 }

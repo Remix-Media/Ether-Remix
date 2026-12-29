@@ -3,6 +3,8 @@ package debrid
 import (
 	"context"
 	"database/sql"
+	"encoding/base32"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
@@ -59,10 +62,10 @@ func TestStorageFallbackReservations(t *testing.T) {
 	}
 	// The legacy playback path and other nodes must honor the same fence.
 	source := libnupSourceKey("torrent", a, nil, "")
-	if _, _, err := svc.reserveLibnup(ctx, nil, nil, "test", source, "", "{}", nil); !errors.Is(err, core.ErrSubmissionUncertain) {
+	if _, _, err := svc.reserveLibnup(ctx, nil, nil, source, libnupPlayback{key: "test"}, nil); !errors.Is(err, core.ErrSubmissionUncertain) {
 		t.Fatal("Libnup ignored an uncertain native fallback", err)
 	}
-	if _, _, err := svc.reserveLibnup(ctx, nil, nil, "test", "different-source", fallbackTitle("title"), "{}", nil); !errors.Is(err, core.ErrSubmissionUncertain) {
+	if _, _, err := svc.reserveLibnup(ctx, nil, nil, "different-source", libnupPlayback{key: "test", title: fallbackTitle("title")}, nil); !errors.Is(err, core.ErrSubmissionUncertain) {
 		t.Fatal("Libnup ignored another source of the same title", err)
 	}
 	if _, err := db.Exec("INSERT INTO libnup_submissions(account,source_key) VALUES(?,?)", "test", libnupSourceKey("torrent", b, nil, "")); err != nil {
@@ -88,6 +91,74 @@ func (p *fallbackProbe) FindStorageFallback(_ context.Context, hash, target stri
 	return target == p.target && p.torrents[hash] != "", nil
 }
 
+func (p *fallbackProbe) LocalDownloads() bool { return true }
+
+func TestStorageFallbackSurvivesStreamFirstDisabled(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	db := store.OpenTest(t)
+	first := torrentRelease("first")
+	first.QueueTitleKey = 17
+	before := &Service{db: db, now: time.Now}
+	ctx := context.WithValue(t.Context(), storageFallback{}, fallbackAttempt{before, queueKey(first), first.InfoHash})
+	if err := SubmitStorageFallback(ctx, first.InfoHash, "original", func() error {
+		return core.ErrSubmissionUncertain
+	}); !errors.Is(err, core.ErrSubmissionUncertain) {
+		t.Fatal(err)
+	}
+
+	// Restart with no in-memory claim. The other client could accept an add.
+	s := NewService(config.Debrid{}, Options{DB: db})
+	defer s.Close()
+	p := &fallbackProbe{newFakeProvider("remix-torrent", nil, nil), "other"}
+	s.RegisterPluginProvider("remix-torrent", "local", p)
+	if _, err := s.queueDownload(t.Context(), first, func(context.Context, core.Release) ([]byte, error) {
+		t.Fatal("Libnup fetch while the original outcome is unknown")
+		return nil, nil
+	}); !errors.Is(err, core.ErrSubmissionUncertain) {
+		t.Fatal("stream-first retry", err)
+	}
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "off"})()
+	next := first
+	next.InfoHash = strings.Repeat("b", 40)
+	alias := first
+	alias.QueueTitleKey = 18
+	hash, err := hex.DecodeString(first.InfoHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias.InfoHash = base32.StdEncoding.EncodeToString(hash)
+	for _, retry := range []core.Release{first, next, alias} {
+		if _, err := s.QueueDownload(t.Context(), retry); !errors.Is(err, core.ErrSubmissionUncertain) || p.adds != 0 {
+			t.Fatalf("native retry bypassed receipt: adds=%d err=%v", p.adds, err)
+		}
+		if _, _, ok := s.queuedFor(retry); ok {
+			t.Fatal("temporary claim masks the persisted receipt")
+		}
+	}
+	p.torrents[first.InfoHash] = first.InfoHash
+	if _, err := s.QueueDownload(t.Context(), next); !errors.Is(err, core.ErrSubmissionUncertain) {
+		t.Fatal("wrong client confirmed the original submission", err)
+	}
+	p.target = "original"
+	if _, err := s.QueueDownload(t.Context(), next); !errors.Is(err, core.ErrDownloadQueued) || p.adds != 0 {
+		t.Fatal("did not confirm the original destination", err, p.adds)
+	}
+	var until int64
+	if err := db.QueryRow("SELECT confirmed_until FROM debrid_storage_fallbacks WHERE info_hash=?", first.InfoHash).Scan(&until); err != nil || until == 0 {
+		t.Fatal("receipt still uncertain", err)
+	}
+	// A confirmed retry may read the native torrent, never probe a remote
+	// debrider or leave another download on a client.
+	other := newFakeProvider("other", nil, nil)
+	s.RegisterPluginProvider("other", "remote", other)
+	if _, err := s.QueueDownload(t.Context(), first); !errors.Is(err, core.ErrNotCached) {
+		t.Fatal("expected the native client's cache miss", err)
+	}
+	if p.callCount("acquire") != 1 || p.adds != 0 || other.callCount("find")+other.callCount("acquire") != 0 {
+		t.Fatal("confirmed recovery did not stay read-only and local")
+	}
+}
+
 func TestStorageFallbackProbesLaterDestination(t *testing.T) {
 	s := NewService(config.Debrid{}, Options{DB: store.OpenTest(t)})
 	defer s.Close()
@@ -103,6 +174,17 @@ func TestStorageFallbackProbesLaterDestination(t *testing.T) {
 		e.p = p
 		s.entries = append(s.entries, e)
 	}
+	last := s.entries[1]
+	if err := last.acquire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	limited, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	last.sem.onSaturated = func(int, int, int) { cancel() }
+	if _, err, found := s.recoverFallback(limited, "title", strings.Repeat("b", 40), core.Release{Protocol: core.ProtocolTorrent}); !found || !errors.Is(err, core.ErrSubmissionUncertain) {
+		t.Fatal("fallback confirmation bypassed provider concurrency limit", err)
+	}
+	last.release()
 	_, err, found := s.recoverFallback(t.Context(), "title", strings.Repeat("b", 40), core.Release{Protocol: core.ProtocolTorrent})
 	if !found || !errors.Is(err, core.ErrDownloadQueued) {
 		t.Fatalf("later destination was not reconciled: %v", err)
@@ -118,11 +200,17 @@ func TestStorageFallbackHonorsLibnupTitle(t *testing.T) {
 	defer s.Close()
 	entries := s.libnupEntries("torrent")
 	r := func(key string) error {
-		_, _, err := s.reserveLibnup(t.Context(), entries, entries[0], key, "source-"+key, fallbackTitle("title"), "{}", nil)
+		_, _, err := s.reserveLibnup(t.Context(), entries, entries[0], "source-"+key, libnupPlayback{key: key, title: fallbackTitle("title"), metadata: "{}"}, nil)
 		return err
 	}
 	if err := r("first"); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO libnup_submissions(account,source_key,remote_id) VALUES('other','source-first','different')`); err != nil {
+		t.Fatal(err)
+	}
+	if q, found, err := s.loadLibnupClaim(t.Context(), fallbackTitle("title")); err != nil || !found || !q.uncertain {
+		t.Fatal("acknowledgement from another account was accepted", err)
 	}
 	ctx := context.WithValue(t.Context(), storageFallback{}, fallbackAttempt{s, "title", strings.Repeat("a", 40)})
 	native := func() error {
@@ -146,6 +234,14 @@ func TestStorageFallbackHonorsLibnupTitle(t *testing.T) {
 	if err := s.ackLibnup(t.Context(), account, "source-second", "id", true); err != nil {
 		t.Fatal(err)
 	}
+	// Older versions persisted the submission ID before updating the job.
+	if _, err := s.db.Exec(`UPDATE libnup_jobs SET remote_id='' WHERE account=? AND source_key='source-second'`, account); err != nil {
+		t.Fatal(err)
+	}
+	q, found, err := s.loadLibnupClaim(t.Context(), fallbackTitle("title"))
+	if err != nil || !found || q.uncertain {
+		t.Fatal("accepted submission classified as uncertain", err)
+	}
 	if err := native(); !errors.Is(err, core.ErrDownloadQueued) {
 		t.Fatal("acknowledged Libnup reservation bypassed", err)
 	}
@@ -165,7 +261,7 @@ func TestStorageFallbackRacesLibnupTitle(t *testing.T) {
 	done := make(chan error, 2)
 	go func() {
 		<-start
-		_, _, err := s.reserveLibnup(t.Context(), entries, entries[0], "first", "different-source", fallbackTitle("title"), "{}", nil)
+		_, _, err := s.reserveLibnup(t.Context(), entries, entries[0], "different-source", libnupPlayback{key: "first", title: fallbackTitle("title"), metadata: "{}"}, nil)
 		done <- err
 	}()
 	go func() {
@@ -191,7 +287,7 @@ func TestStorageFallbackPreCommitFailure(t *testing.T) {
 			return nil
 		})
 	}
-	// Break the INSERT's source check after the transaction and lock succeed.
+	// Break the source lookup after the transaction and lock succeed.
 	if _, err := db.Exec("ALTER TABLE libnup_submissions RENAME TO unavailable_submissions"); err != nil {
 		t.Fatal(err)
 	}

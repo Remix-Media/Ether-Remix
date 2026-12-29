@@ -2,6 +2,7 @@ package debrid
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,49 @@ import (
 func libnupConfig() config.DebridProvider {
 	return config.DebridProvider{ID: "ln", Kind: "libnup", APIKey: "private-key", Enabled: true, Libnup: config.LibnupOptions{Torrent: true, Usenet: true, DDL: true}}
 }
+func TestLibnupLegacyNZBSourcePreservesExactIdentity(t *testing.T) {
+	for _, id := range []string{"", "old"} {
+		t.Run(fmt.Sprintf("confirmed=%t", id != ""), func(t *testing.T) {
+			var adds, reads atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /jobs/old":
+					reads.Add(1)
+					fmt.Fprint(w, `{"job":{"id":"old","status":"queued"}}`)
+				case "GET /jobs":
+					fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+				case "POST /add":
+					adds.Add(1)
+					fmt.Fprint(w, `{"job":{"id":"new","status":"queued"}}`)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+				}
+			}))
+			defer server.Close()
+			s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: server.URL}})
+			defer s.Close()
+			r := core.Release{ID: "pack", IndexerID: "indexer", NZBURL: "https://example.invalid/pack", Protocol: core.ProtocolUsenet, Target: &core.ReleaseTarget{Season: 1, Episode: 2}}
+			source := fmt.Sprintf("%x", sha256.Sum256([]byte("indexer\x00pack\x00https://example.invalid/pack\x00")))
+			account := libnupAccount(s.active()[0].p.(*libnup))
+			if _, err := s.db.Exec(`INSERT INTO libnup_submissions(account,source_key,remote_id) VALUES(?,?,?)`, account, source, id); err != nil {
+				t.Fatal(err)
+			}
+			fetch := func(_ context.Context, r core.Release) ([]byte, error) { return []byte("descriptor-" + r.ID), nil }
+			want, lookups := core.ErrSubmissionUncertain, int32(0)
+			if id != "" {
+				want, lookups = core.ErrDownloadQueued, 1
+			}
+			if _, err := s.acquireLibnup(t.Context(), r, fetch); !errors.Is(err, want) || adds.Load() != 0 || reads.Load() != lookups {
+				t.Fatalf("legacy transfer missed: %v, adds=%d reads=%d", err, adds.Load(), reads.Load())
+			}
+			r.ID, r.NZBURL = "unrelated", "https://example.invalid/other"
+			if _, err := s.acquireLibnup(t.Context(), r, fetch); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 {
+				t.Fatalf("unrelated NZB blocked: %v, adds=%d", err, adds.Load())
+			}
+		})
+	}
+}
+
 func TestLibnupBearerUploadAndLimits(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

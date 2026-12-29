@@ -2,6 +2,7 @@ package debrid
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -18,6 +19,197 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/store"
 )
+
+func TestBookLostReservationCommitReply(t *testing.T) {
+	var adds atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/user" {
+			fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+			return
+		}
+		adds.Add(1)
+		http.Error(w, "unexpected call", http.StatusBadRequest)
+	}))
+	defer server.Close()
+	for _, mode := range []string{"new", "receipt unavailable", "reused"} {
+		t.Run(mode, func(t *testing.T) {
+			db := store.OpenTest(t)
+			s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: server.URL}})
+			defer s.Close()
+			ctx := t.Context()
+			data := []byte("book")
+			if mode == "reused" {
+				account := libnupAccount(s.libnupEntries("nzb")[0].p.(*libnup))
+				source := libnupSourceKey("nzb", "", data, "")
+				if _, err := db.Exec(`INSERT INTO libnup_submissions(account,source_key,book_token,remote_id) VALUES(?,?,'original','known')`, account, source); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Commit both records, then drop the acknowledgement before the POST.
+			lostReply := func(ctx context.Context, entries []*entry, e *entry, source string, play libnupPlayback, prepare func(*sql.Tx, string, bool) (string, error)) (*entry, string, error) {
+				selected, id, err := s.reserveLibnup(ctx, entries, e, source, play, prepare)
+				if err == nil {
+					err = io.ErrUnexpectedEOF
+				}
+				return selected, id, err
+			}
+			if _, err := db.Exec(`CREATE TABLE book_receipt (token TEXT PRIMARY KEY, refused INTEGER NOT NULL)`); err != nil {
+				t.Fatal(err)
+			}
+			var pending BookJob
+			prepare := func(tx *sql.Tx, b BookJob) error {
+				if tx != nil {
+					pending = b
+					_, err := tx.Exec(`INSERT INTO book_receipt(token, refused) VALUES(?,0)`, b.Token)
+					return err
+				}
+				if !b.Refused || b.Token == "" || b.Token != pending.Token || mode == "reused" {
+					t.Fatal("invalid cleanup marker")
+				}
+				if mode == "receipt unavailable" {
+					return io.ErrClosedPipe
+				}
+				_, err := db.Exec(`UPDATE book_receipt SET refused=1 WHERE token=?`, b.Token)
+				return err
+			}
+			b, err := s.submitBook(ctx, "nzb", 10, data, prepare, lostReply)
+			if !errors.Is(err, io.ErrUnexpectedEOF) || pending.Token == "" || adds.Load() != 0 {
+				t.Fatal("did not lose the local commit response before POST", err)
+			}
+			var refused int
+			if err := db.QueryRow(`SELECT refused FROM book_receipt WHERE token=?`, pending.Token).Scan(&refused); err != nil {
+				t.Fatal(err)
+			}
+			var id string
+			lookup := db.QueryRow(`SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=? AND book_token=?`, pending.Account, pending.SourceKey, pending.Token).Scan(&id)
+			if mode == "new" {
+				if !errors.Is(err, core.ErrNotSubmitted) || !errors.Is(lookup, sql.ErrNoRows) || refused != 1 {
+					t.Fatal("request retryable while its source remained reserved", err, lookup)
+				}
+				return
+			}
+			if lookup != nil || !errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrNotSubmitted) || b.Token != pending.Token || refused != 0 {
+				t.Fatal("lost the pending receipt or returned to review prematurely", err, lookup)
+			}
+			if mode == "reused" {
+				if b.Refused || id != "known" || b.Token != "original" {
+					t.Fatal("accepted operation treated as refused")
+				}
+				return
+			}
+			if !b.Refused || !errors.Is(err, io.ErrClosedPipe) || s.ReleaseRefusedBook(ctx, b) != nil {
+				t.Fatal("could not resume cleanup with the saved acknowledgement", err)
+			}
+		})
+	}
+}
+
+func TestLibnupLegacyNZBPackWithPartialLocator(t *testing.T) {
+	var reads, adds atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/jobs/old":
+			reads.Add(1)
+			fmt.Fprint(w, `{"job":{"id":"old","status":"queued"}}`)
+		case "/jobs":
+			fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+		default:
+			adds.Add(1)
+			http.Error(w, "unexpected call", http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+	for _, r := range []core.Release{
+		{ID: "pack", NZBURL: "https://example.invalid/pack"},
+		{ID: "pack", IndexerID: "indexer"},
+		{ID: "pack"},
+		{NZBURL: "https://example.invalid/pack"},
+	} {
+		t.Run(r.IndexerID+"-"+r.ID+"-"+fmt.Sprint(r.NZBURL != ""), func(t *testing.T) {
+			s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: server.URL}})
+			defer s.Close()
+			r.Protocol = core.ProtocolUsenet
+			r.Target = &core.ReleaseTarget{Season: 1, Episode: 1}
+			source := fmt.Sprintf("%x", sha256.Sum256([]byte(r.IndexerID+"\x00"+r.ID+"\x00"+r.NZBURL+"\x00")))
+			account := libnupAccount(s.active()[0].p.(*libnup))
+			if _, err := s.db.Exec(`INSERT INTO libnup_submissions(account,source_key,remote_id) VALUES(?,?,'old')`, account, source); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.Exec(`INSERT INTO libnup_jobs(account,release_key,source_key,remote_id,metadata,snapshot,created_at) VALUES(?,?,?,'old','{}','{}',1)`, account, payloadKey(r), source); err != nil {
+				t.Fatal(err)
+			}
+			r.Target.Episode = 2
+			before := reads.Load()
+			fetch := func(context.Context, core.Release) ([]byte, error) { return []byte("descriptor"), nil }
+			if _, err := s.acquireLibnup(t.Context(), r, fetch); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 0 || reads.Load() != before+1 {
+				t.Fatal("episode 2 did not reuse the original pack", err)
+			}
+		})
+	}
+}
+
+func TestBookUncertainSourceDoesNotMaskConfirmedReuse(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Error(w, "unexpected call", http.StatusBadRequest)
+	}))
+	defer server.Close()
+	s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{
+		DB: store.OpenTest(t), ProviderOptions: ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()},
+	})
+	defer s.Close()
+	ctx := t.Context()
+	data := []byte("same descriptor")
+	source := libnupSourceKey("nzb", "", data, "")
+	// A historical account is no longer configured. Its unknown result
+	// prevents a new submission even before book storage is checked.
+	if _, err := s.db.Exec(`INSERT INTO libnup_submissions(account,source_key) VALUES('retired',?)`, source); err != nil {
+		t.Fatal(err)
+	}
+	prepared := 0
+	prepare := func(*sql.Tx, BookJob) error { prepared++; return nil }
+	if _, err := s.SubmitBook(ctx, "nzb", 10, data, prepare); !errors.Is(err, core.ErrSubmissionUncertain) || prepared != 0 || calls.Load() != 0 {
+		t.Fatal("unconfirmed book source was not fenced", err, prepared, calls.Load())
+	}
+	// Old installations may also hold a confirmed job under the active
+	// account. A read-only follow is safe and must not consume storage.
+	account := libnupAccount(s.libnupEntries("nzb")[0].p.(*libnup))
+	if _, err := s.db.Exec(`INSERT INTO libnup_submissions(account,source_key,remote_id) VALUES(?,?,'known')`, account, source); err != nil {
+		t.Fatal(err)
+	}
+	job, err := s.SubmitBook(ctx, "nzb", 10, data, prepare)
+	if err != nil || job.ID != "known" || job.Account != account || prepared != 1 || calls.Load() != 0 {
+		t.Fatal("confirmed book not reused", err, prepared, calls.Load())
+	}
+}
+
+func TestLibnupFollowCannotTurnIntoFreshAdd(t *testing.T) {
+	s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{DB: store.OpenTest(t)})
+	defer s.Close()
+	ctx := t.Context()
+	entries := s.libnupEntries("nzb")
+	account := libnupAccount(entries[0].p.(*libnup))
+	const source = "same-source"
+	if _, err := s.db.Exec(`INSERT INTO libnup_submissions(account,source_key,remote_id) VALUES(?,?,'known')`, account, source); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a cleanup between account selection and reservation.
+	_, _, err := s.reserveLibnup(ctx, entries, entries[0], source, libnupPlayback{}, func(tx *sql.Tx, selected string, existing bool) (string, error) {
+		if !existing || selected != account {
+			t.Fatal("expected to follow the existing job")
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM libnup_submissions WHERE account=? AND source_key=?`, selected, source)
+		return "", err
+	})
+	if !errors.Is(err, core.ErrSubmissionUncertain) {
+		t.Fatal("a disappearing receipt authorized a new add", err)
+	}
+	var id string
+	if err := s.db.QueryRow(`SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=?`, account, source).Scan(&id); err != nil || id != "known" {
+		t.Fatal("replacement was not rolled back", err)
+	}
+}
 
 func TestBookSkipsOnlyUnclaimedPausedAccount(t *testing.T) {
 	first, next := libnupConfig(), libnupConfig()
@@ -269,6 +461,32 @@ func TestBookProviderPauses(t *testing.T) {
 			}
 			if calls.Load() != tc.wantCalls {
 				t.Fatalf("got %d provider calls, want %d", calls.Load(), tc.wantCalls)
+			}
+		})
+	}
+}
+
+func TestOpenBookRejectsMultipleMatchesEvenWithoutFileID(t *testing.T) {
+	for _, audio := range []bool{false, true} {
+		name := "book.epub"
+		if audio {
+			name = "book.m4b"
+		}
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/jobs/123" {
+					t.Errorf("ambiguous book reached file selection: %s", r.URL.Path)
+					http.NotFound(w, r)
+					return
+				}
+				fmt.Fprintf(w, `{"job":{"id":"123","status":"completed","files":[{"name":"first-%s","size":4},{"id":"f","name":"second-%s","size":5}]}}`, name, name)
+			}))
+			defer srv.Close()
+			s := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{ProviderOptions: ProviderOptions{BaseURL: srv.URL}})
+			defer s.Close()
+			b := BookJob{Account: libnupAccount(s.active()[0].p.(*libnup)), Protocol: "nzb", ID: "123"}
+			if _, _, _, err := s.OpenBook(t.Context(), b, audio); !errors.Is(err, core.ErrWrongContent) {
+				t.Fatal("expected ambiguous content", err)
 			}
 		})
 	}

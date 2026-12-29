@@ -32,11 +32,17 @@ type BookJob struct {
 	Refused                                    bool   `json:",omitempty"`
 }
 
+type bookReserve func(context.Context, []*entry, *entry, string, libnupPlayback, func(*sql.Tx, string, bool) (string, error)) (*entry, string, error)
+
 // SubmitBook stores the account and source on the request before any POST.
 // A concurrent confirmation reuses the remote ID or waits for reconciliation.
-// On explicit refusal, prepare is called again with a nil transaction to
-// persist Refused on the existing request before its claim is released.
+// If the POST was never attempted or was explicitly refused, persist Refused
+// on the existing request with a nil transaction before releasing its claim.
 func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, data []byte, prepare func(*sql.Tx, BookJob) error) (BookJob, error) {
+	return s.submitBook(ctx, protocol, size, data, prepare, s.reserveLibnup)
+}
+
+func (s *Service) submitBook(ctx context.Context, protocol string, size int64, data []byte, prepare func(*sql.Tx, BookJob) error, reserveClaim bookReserve) (BookJob, error) {
 	var empty BookJob
 	if s.db == nil || prepare == nil || s.Config().CachedOnly || pseenv.ProtectedWork(ctx) || (protocol != "torrent" && protocol != "nzb") || size <= 0 || len(data) == 0 {
 		return empty, core.ErrDownloadRefused
@@ -67,7 +73,7 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 				return nil, "", core.ErrDownloadRefused
 			}
 			defer s.libnupMaintenance.Unlock()
-			return s.reserveLibnup(ctx, entries, candidate, "", source, "", "", func(tx *sql.Tx, account string, existing bool) (string, error) {
+			return reserveClaim(ctx, entries, candidate, source, libnupPlayback{}, func(tx *sql.Tx, account string, existing bool) (string, error) {
 				b.Account = account
 				if !existing && storageErr != nil {
 					return "", storageErr
@@ -112,11 +118,20 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 			if checkErr != nil {
 				s.observe(candidate, checkErr)
 			}
-			if errors.Is(err, ErrStorageFull) {
+			if e == nil && errors.Is(err, ErrStorageFull) {
 				// The caller needs the validated hash and source to claim
 				// the Hydranos fallback without an empty Libnup reservation.
 				return b, errors.Join(core.ErrNotSubmitted, err)
 			}
+		}
+		if err != nil && e != nil {
+			// The COMMIT reply was lost. An existing job must only be
+			// reconciled, never released. A fresh reservation cannot have
+			// reached /add yet, so record cleanup against this exact token.
+			if id != "" || b.Token == "" {
+				return b, errors.Join(core.ErrSubmissionUncertain, err)
+			}
+			return s.cleanupUnsubmittedBook(ctx, b, prepare, err)
 		}
 		if errors.Is(err, errBookAccountPaused) {
 			paused = err
@@ -141,18 +156,7 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 				s.observe(e, err)
 			}
 			if libnupRefused(err) {
-				b.Refused = true
-				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				defer cancel()
-				// A crash during handoff to Hydranos must still leave evidence
-				// that Libnup refused this specific attempt.
-				if saveErr := prepare(nil, b); saveErr != nil {
-					return b, errors.Join(core.ErrSubmissionUncertain, err, saveErr)
-				}
-				if releaseErr := s.ReleaseRefusedBook(cleanup, b); releaseErr != nil {
-					return b, errors.Join(core.ErrSubmissionUncertain, err, releaseErr)
-				}
-				return empty, errors.Join(core.ErrNotSubmitted, err)
+				return s.cleanupUnsubmittedBook(ctx, b, prepare, err)
 			}
 			return empty, errors.Join(core.ErrSubmissionUncertain, err)
 		}
@@ -168,7 +172,22 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 	return empty, ErrNoProvider
 }
 
-// ReleaseRefusedBook can retry local cleanup after an explicit refusal. The
+// The request may return to review or switch to Hydranos only after cleanup.
+// Persist the marker first, so an interrupted cleanup is safe to replay.
+func (s *Service) cleanupUnsubmittedBook(ctx context.Context, b BookJob, prepare func(*sql.Tx, BookJob) error, cause error) (BookJob, error) {
+	b.Refused = true
+	if err := prepare(nil, b); err != nil {
+		return b, errors.Join(core.ErrSubmissionUncertain, cause, err)
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := s.ReleaseRefusedBook(cleanup, b); err != nil {
+		return b, errors.Join(core.ErrSubmissionUncertain, cause, err)
+	}
+	return BookJob{}, errors.Join(core.ErrNotSubmitted, cause)
+}
+
+// ReleaseRefusedBook can retry local cleanup after a confirmed non-add. The
 // token is unique to this attempt, including across a lost commit response.
 func (s *Service) ReleaseRefusedBook(ctx context.Context, b BookJob) error {
 	if !b.Refused || b.ID != "" || b.Account == "" || b.SourceKey == "" || b.Token == "" {
@@ -282,16 +301,17 @@ func (s *Service) OpenBook(ctx context.Context, b BookJob, audio bool) (io.ReadC
 		if j.Status != "completed" {
 			return nil, "", 0, core.ErrDownloadQueued
 		}
-		var file libnupFile
-		for _, f := range j.Files {
+		var file *libnupFile
+		for i := range j.Files {
+			f := &j.Files[i]
 			if BookFile(f.Name, audio) {
-				if file.ID != "" {
+				if file != nil {
 					return nil, "", 0, core.ErrWrongContent
 				}
 				file = f
 			}
 		}
-		if file.ID == "" || file.Size <= 0 {
+		if file == nil || file.ID == "" || file.Size <= 0 {
 			return nil, "", 0, core.ErrWrongContent
 		}
 		if err := e.blocked(s.now()); err != nil {

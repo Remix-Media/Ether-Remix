@@ -862,9 +862,9 @@ func addSeerrEPUBChoices(voice, revision string, releases []core.Release, add fu
 	return nil
 }
 
-func (a *App) audiobookChoices(ctx context.Context, b requests.Audio, stage string, add func(string, audioChoice) error) bool {
+func (a *App) audiobookChoices(ctx context.Context, b requests.Audio, stage string, add func(string, audioChoice) error) (bool, error) {
 	if !pseenv.StreamFirst() || b.Kind != "audiobook" {
-		return false
+		return false, nil
 	}
 	if stage == "choices" {
 		list, pending := a.bookStreams(ctx, b)
@@ -874,28 +874,34 @@ func (a *App) audiobookChoices(ctx context.Context, b requests.Audio, stage stri
 			if json.Unmarshal(hit.Fields["source"], &source) == nil {
 				label += " · " + source
 			}
-			_ = add(label, audioChoice{Stream: int64(consoleKindItem(hit).Key)})
+			if err := add(label, audioChoice{Stream: int64(consoleKindItem(hit).Key)}); err != nil {
+				return false, err
+			}
 		}
 		if len(list) > 0 || pending {
-			return true
+			return true, nil
 		}
 	}
 	if stage != "torrent" {
 		if releases := a.bookReleases(ctx, b, false); len(releases) > 0 {
 			for _, r := range releases {
-				_ = add("Usenet · Libnup · "+r.Name, audioChoice{Release: &r})
+				if err := add("Usenet · Libnup · "+r.Name, audioChoice{Release: &r}); err != nil {
+					return false, err
+				}
 			}
-			return true
+			return true, nil
 		}
 	}
 	if stage == "download" {
-		return false
+		return false, nil
 	}
 	if releases := a.bookReleases(ctx, b, true); len(releases) > 0 {
 		for _, r := range releases {
-			_ = add("Libnup / VPN1 · "+r.Name, audioChoice{Release: &r})
+			if err := add("Libnup / VPN1 · "+r.Name, audioChoice{Release: &r}); err != nil {
+				return false, err
+			}
 		}
-		return true
+		return true, nil
 	}
-	return false
+	return false, nil
 }

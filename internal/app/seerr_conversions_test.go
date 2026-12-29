@@ -90,6 +90,7 @@ func TestSeerrConversionLostPiperReply(t *testing.T) {
 
 func TestSeerrConversionRefusedPiperID(t *testing.T) {
 	a, s := audioFixture(t)
+	a.background.Close()
 	ctx, c := t.Context(), requests.Load()
 	const voice = "fr_FR-siwis-medium"
 	worker := audiobooktts.Settings{Mode: "local", URL: "http://local-worker", Token: "test"}
@@ -129,9 +130,93 @@ func TestSeerrConversionRefusedPiperID(t *testing.T) {
 	}
 }
 
+func TestSeerrConversionWorkerHTTPStatus(t *testing.T) {
+	const voice = "fr_FR-siwis-medium"
+	worker := audiobooktts.Settings{Mode: "local", URL: "http://local-worker", Token: "test"}
+	for _, tt := range []struct {
+		status  int
+		initial string
+		refused bool
+	}{
+		{400, "acquiring", true},
+		{413, "waiting", true},
+		{422, "waiting", true},
+		{408, "waiting", false},
+		{429, "acquiring", false},
+		{500, "acquiring", false},
+	} {
+		t.Run(fmt.Sprint(tt.status), func(t *testing.T) {
+			a, s := audioFixture(t)
+			a.background.Close()
+			ctx, c := t.Context(), requests.Load()
+			dispatchTestAudio(t, a, "bookorbit/api/v1/book-requests", `{"mediaKind":"ebook","title":"Volume","authors":["Test"]}`)
+			rows, err := s.AudioList(ctx, c, "review")
+			if err != nil || len(rows) != 1 {
+				t.Fatal("missing review", err)
+			}
+			b := rows[0]
+			revision := voice
+			if tt.initial == "waiting" {
+				revision = "original/" + voice
+				b.Revision = revision
+			}
+			if err := s.MoveAudio(ctx, c, b, tt.initial, "source", b.Revision); err != nil {
+				t.Fatal(err)
+			}
+			b.State, b.Receipt = tt.initial, "source"
+			var id string
+			posts := 0
+			transport := seerrPiperTransport(func(r *http.Request) (*http.Response, error) {
+				switch r.Method {
+				case http.MethodPut:
+					return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
+				case http.MethodPost:
+					r.Body.Close()
+					posts++
+					id = r.Header.Get("X-Remix-Job-ID")
+					return &http.Response{StatusCode: tt.status, Body: http.NoBody}, nil
+				case http.MethodGet:
+					list := fmt.Sprintf(`[{"id":%q,"engine":"piper","voice":%q}]`, id, voice)
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(list))}, nil
+				default:
+					t.Fatal("unexpected method", r.Method)
+					return nil, nil
+				}
+			})
+			a.startSeerrConversion(ctx, s, c, b, worker, transport, revision, []byte("epub"))
+			// A stale poll cannot submit the same EPUB again.
+			a.startSeerrConversion(ctx, s, c, b, worker, transport, revision, []byte("epub"))
+			row, err := s.AudioItem(ctx, c, b.ID)
+			if err != nil || posts != 1 || id == "" {
+				t.Fatal("submission", posts, err)
+			}
+			if tt.refused {
+				if row.State != "review" || row.Revision != "" || row.Receipt != "" {
+					t.Fatalf("refusal stranded request in %s", row.State)
+				}
+				return
+			}
+			if row.State != "uncertain" || row.Receipt != b.Receipt || row.Revision != "piper/"+id+"/"+revision {
+				t.Fatal("lost worker identity after ambiguous response", row.State)
+			}
+			reconcileSeerrJobs(ctx, c, s, []requests.Audio{row}, worker, transport, voice)
+			row, err = s.AudioItem(ctx, c, b.ID)
+			if err != nil || row.State != "conversion" || row.Receipt != id || posts != 1 {
+				t.Fatal("unreconciled job", row.State, posts, err)
+			}
+		})
+	}
+}
+
 func TestSeerrConversionInterruptedBeforeUpload(t *testing.T) {
-	for _, initial := range []string{"waiting", "acquiring"} {
-		t.Run(initial, func(t *testing.T) {
+	for _, tt := range []struct{ initial, refusal string }{
+		{"waiting", ""},
+		{"acquiring", ""},
+		{"acquiring", "100 job limit; clean old jobs"},
+		{"waiting", "Storage limit reached; clean completed jobs or increase quota"},
+	} {
+		initial := tt.initial
+		t.Run(initial+"/"+tt.refusal, func(t *testing.T) {
 			a, s := audioFixture(t)
 			ctx, c := t.Context(), requests.Load()
 			const voice = "fr_FR-siwis-medium"
@@ -168,6 +253,10 @@ func TestSeerrConversionInterruptedBeforeUpload(t *testing.T) {
 					r.Body.Close()
 					if r.Header.Get("X-Remix-Job-ID") != reservation {
 						t.Fatal("unreserved upload")
+					}
+					if tt.refusal != "" {
+						body := fmt.Sprintf(`{"detail":%q}`, tt.refusal)
+						return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(body))}, nil
 					}
 					return nil, io.ErrUnexpectedEOF // nothing reached the worker
 				case http.MethodGet:

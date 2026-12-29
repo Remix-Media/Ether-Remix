@@ -517,6 +517,91 @@ func TestQuickFollowNZBWithQueueDisabledAndMixedAccounts(t *testing.T) {
 	}
 }
 
+type quickMarkedNZB struct {
+	fakeIndexer
+	mark func(context.Context, string) error
+}
+
+func (ix *quickMarkedNZB) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) {
+	if err := ix.mark(ctx, r.ID); err != nil {
+		return nil, err
+	}
+	return ix.fakeIndexer.FetchNZB(ctx, r)
+}
+
+func TestQuickCompletedNZBRespectsRejections(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	for _, scenario := range []string{"marked before ranking", "marked during fetch", "negative verdict", "native unavailable"} {
+		t.Run(scenario, func(t *testing.T) {
+			var adds, reads atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /jobs":
+					fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+				case "POST /add":
+					adds.Add(1)
+					fmt.Fprint(w, `{"job":{"id":"tracked","status":"queued"}}`)
+				case "GET /jobs/tracked":
+					reads.Add(1)
+					fmt.Fprint(w, `{"job":{"id":"tracked","status":"completed","files":[{"id":"f","path":"The.Signal.1999.720p.WEB-DL.H.264.mkv","size":1000000000}]}}`)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			cfg := testCfg()
+			cfg.Debrid = config.Debrid{Providers: []config.DebridProvider{{ID: "test", Kind: "libnup", Enabled: true, APIKey: "test", Libnup: config.LibnupOptions{Usenet: true}}}}
+			cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"usenet"}}
+			opts := debrid.Options{DB: store.OpenTest(t), ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()}}
+			ctx := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+			req := core.ResolveRequest{Title: matrixTitle(), Client: webCaps()}
+			r := rel("original", "The.Signal.1999.720p.WEB-DL.H.264-A", 3000)
+			r.Protocol, r.NZBURL = core.ProtocolUsenet, "https://example.invalid/original"
+			search := Options{QuickSearch: func(context.Context, core.SearchRequest, string, string) ([]core.Release, error) {
+				return []core.Release{r}, nil
+			}}
+			// Drop in-memory claims. Only the persisted job can supply the payload.
+			seed := debrid.NewService(cfg.Debrid, opts)
+			first := debrid.NewIndexer(&fakeIndexer{}, seed)
+			first.SetUsenetReady(func() bool { return false })
+			initial := New(first, fakeHealth{}, nil, cfg, search)
+			_, err := initial.Resolve(ctx, req)
+			initial.Close()
+			seed.Close()
+			if !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 {
+				t.Fatal("initial queue", err, adds.Load())
+			}
+			deb := debrid.NewService(cfg.Debrid, opts)
+			defer deb.Close()
+			inner := &quickMarkedNZB{}
+			ix := debrid.NewIndexer(inner, deb)
+			ix.SetUsenetReady(func() bool { return scenario == "marked during fetch" })
+			svc := New(ix, fakeHealth{}, nil, cfg, search)
+			defer svc.Close()
+			inner.mark = func(ctx context.Context, id string) error { return svc.MarkBad(ctx, id, "bad file") }
+			switch scenario {
+			case "marked before ranking":
+				if err := inner.mark(ctx, r.ID); err != nil {
+					t.Fatal(err)
+				}
+			case "negative verdict":
+				svc.recordUsenetVerdict(r, nil, false, "bad NZB")
+			}
+			got, err := svc.Resolve(ctx, req)
+			if scenario == "native unavailable" {
+				if err != nil || got == nil || got.Release.ID != r.ID || reads.Load() != 1 || adds.Load() != 1 {
+					t.Fatalf("saved job not resumed: err=%v reads=%d adds=%d", err, reads.Load(), adds.Load())
+				}
+				return
+			}
+			if err == nil || got != nil || reads.Load() != 0 || adds.Load() != 1 || !svc.Traces()[0].Candidates[0].Rejected {
+				t.Fatalf("rejection bypassed: err=%v reads=%d adds=%d", err, reads.Load(), adds.Load())
+			}
+		})
+	}
+}
+
 func TestQuickFollowQueuedNZBAfterReorder(t *testing.T) {
 	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
 	for _, tc := range []struct {

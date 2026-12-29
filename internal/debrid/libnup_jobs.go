@@ -42,6 +42,10 @@ CREATE TABLE libnup_deletions(account TEXT NOT NULL,remote_id TEXT NOT NULL,reas
 ALTER TABLE libnup_jobs ADD COLUMN title_key TEXT NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX libnup_jobs_by_title ON libnup_jobs(title_key) WHERE title_key<>'';
 `)
+	// Retain older receipts, including any duplicates. Only unresolved
+	// submissions need to be checked across accounts before a new add.
+	store.Register("debrid", 14, `CREATE INDEX libnup_submissions_unconfirmed_source
+		ON libnup_submissions(source_key) WHERE remote_id='';`)
 }
 
 type LibnupDownload struct {
@@ -106,8 +110,7 @@ func (s *Service) hasLibnup(protocol string) bool {
 }
 
 // An owner may change account priority while a transfer is in progress.
-// Look for this exact descriptor on the currently eligible accounts before
-// considering another submission, even when the release ID changed.
+// Prefer a job on an eligible account, including an in-flight book receipt.
 func (s *Service) libnupSourceEntry(ctx context.Context, tx *sql.Tx, entries []*entry, source string) (*entry, error) {
 	for _, e := range entries {
 		var exists int
@@ -119,9 +122,20 @@ func (s *Service) libnupSourceEntry(ctx context.Context, tx *sql.Tx, entries []*
 			return nil, err
 		}
 		if e.p.(*libnup).cfg.Libnup.AvailableOnly || e.blocked(s.now()) != nil {
-			return nil, core.ErrSubmissionUncertain
+			return nil, errors.Join(errTransferClaimed, core.ErrSubmissionUncertain)
 		}
 		return e, nil
+	}
+	// A lost POST response survives key rotation and account removal. Its
+	// descriptor can be selected for another episode even when the title and
+	// release keys differ. A refusal removes the row and an ack fills its ID.
+	var uncertain bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM libnup_submissions
+		WHERE source_key=? AND remote_id='')`, source).Scan(&uncertain); err != nil {
+		return nil, err
+	}
+	if uncertain {
+		return nil, errors.Join(errTransferClaimed, core.ErrSubmissionUncertain)
 	}
 	return nil, nil
 }
@@ -306,8 +320,16 @@ func (s *Service) acquireLibnupForTitle(ctx context.Context, r core.Release, fet
 		raw, _ := json.Marshal(saved)
 		// Reserve before POST. A crash or transport failure stays ambiguous rather
 		// than resubmitting a billable add. The unique key also fences other nodes.
-		sourceKey := libnupSourceKey(protocol, r.InfoHash, payload, r.IndexerID+"\x00"+r.ID+"\x00"+r.NZBURL+"\x00"+link)
-		e, id, err := s.reserveLibnup(ctx, entries, e, key, sourceKey, title, string(raw), nil)
+		fallback := r.IndexerID + "\x00" + r.ID + "\x00" + r.NZBURL + "\x00" + link
+		sourceKey := libnupSourceKey(protocol, r.InfoHash, payload, fallback)
+		play := libnupPlayback{key: key, title: title, metadata: string(raw)}
+		if protocol == "nzb" && r.InfoHash == "" && (r.ID != "" || r.NZBURL != "") {
+			// Older versions hashed the original locator, including empty
+			// components. Require at least one descriptor identifier. Never
+			// guess a changed ID or URL from the sanitized metadata.
+			play.legacyNZB = libnupSourceKey(protocol, "", nil, fallback)
+		}
+		e, id, err := s.reserveLibnup(ctx, entries, e, sourceKey, play, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -412,12 +434,17 @@ func (s *Service) attachLibnupTitle(ctx context.Context, account, key, source, t
 	return nil
 }
 
+// Older versions could stop between acknowledging a source and recording
+// the same ID on the job. The account and source must both match.
+const libnupTitleReceipt = `COALESCE(NULLIF(j.remote_id,''),s.remote_id,'')
+	FROM libnup_jobs j LEFT JOIN libnup_submissions s ON j.account=s.account AND j.source_key=s.source_key
+	WHERE j.title_key<>'' AND j.title_key=?`
+
 // Keep only a digest of the title in the database. The stable queue key
 // can be a plugin rating key that is absent from the sanitized metadata.
 func (s *Service) loadLibnupClaim(ctx context.Context, title string) (queuedDownload, bool, error) {
 	var account, key, remote, metadata string
-	err := s.db.QueryRowContext(ctx, `SELECT account,release_key,remote_id,metadata FROM libnup_jobs
-		WHERE title_key<>'' AND title_key=?`, title).Scan(&account, &key, &remote, &metadata)
+	err := s.db.QueryRowContext(ctx, `SELECT j.account,j.release_key,j.metadata,`+libnupTitleReceipt, title).Scan(&account, &key, &metadata, &remote)
 	if errors.Is(err, sql.ErrNoRows) {
 		return queuedDownload{}, false, nil
 	}
@@ -438,7 +465,7 @@ func (s *Service) lockTransferTitle(ctx context.Context, tx *sql.Tx, title strin
 		return err
 	}
 	var remote string
-	err := tx.QueryRowContext(ctx, `SELECT remote_id FROM libnup_jobs WHERE title_key<>'' AND title_key=?`, title).Scan(&remote)
+	err := tx.QueryRowContext(ctx, "SELECT "+libnupTitleReceipt, title).Scan(&remote)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil
@@ -451,7 +478,7 @@ func (s *Service) lockTransferTitle(ctx context.Context, tx *sql.Tx, title strin
 	}
 }
 
-var errTransferClaimed = errors.New("another transfer owns the title")
+var errTransferClaimed = errors.New("another transfer owns the title or source")
 
 // The provider has already accepted the transfer. Finish the two local
 // writes together even if the player disconnected while reading the reply.
@@ -566,22 +593,35 @@ func (s *Service) lockLibnupTransfer(ctx context.Context, tx *sql.Tx, sourceKey,
 	return nil
 }
 
+type libnupPlayback struct {
+	key, title, metadata string
+	legacyNZB            string // lookup only, never used for a fresh add
+}
+
 // Reserve both identities together. If another release already owns the
 // source, only keep our job row when it can follow a known remote ID.
-func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate *entry, key, sourceKey, title, metadata string, prepare func(*sql.Tx, string, bool) (string, error)) (*entry, string, error) {
+func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate *entry, sourceKey string, play libnupPlayback, prepare func(*sql.Tx, string, bool) (string, error)) (*entry, string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, "", err
 	}
 	defer tx.Rollback()
-	if err := s.lockLibnupTransfer(ctx, tx, sourceKey, title); err != nil {
+	if err := s.lockLibnupTransfer(ctx, tx, sourceKey, play.title); err != nil {
 		return nil, "", err
 	}
-	var prior *entry
-	if len(entries) > 1 || prepare != nil {
-		prior, err = s.libnupSourceEntry(ctx, tx, entries, sourceKey)
+	prior, err := s.libnupSourceEntry(ctx, tx, entries, sourceKey)
+	if err != nil {
+		return nil, "", err
+	}
+	if prior == nil && play.legacyNZB != "" {
+		prior, err = s.libnupSourceEntry(ctx, tx, entries, play.legacyNZB)
 		if err != nil {
 			return nil, "", err
+		}
+		if prior != nil {
+			// Keep the original receipt. Do not equate freshly fetched bytes
+			// with a previous descriptor whose digest was never recorded.
+			sourceKey = play.legacyNZB
 		}
 	}
 	if prior != nil {
@@ -604,8 +644,9 @@ func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate
 	}
 	// Book requests use their own receipt, without creating a playback
 	// job or making it eligible for video retention policies.
+	key := play.key
 	if key != "" {
-		result, err := tx.ExecContext(ctx, `INSERT INTO libnup_jobs(account,release_key,source_key,title_key,metadata,snapshot,created_at) VALUES(?,?,?,?,?,'{"status":"submitting"}',?) ON CONFLICT(account,release_key) DO NOTHING`, account, key, sourceKey, title, metadata, s.now().Unix())
+		result, err := tx.ExecContext(ctx, `INSERT INTO libnup_jobs(account,release_key,source_key,title_key,metadata,snapshot,created_at) VALUES(?,?,?,?,?,'{"status":"submitting"}',?) ON CONFLICT(account,release_key) DO NOTHING`, account, key, sourceKey, play.title, play.metadata, s.now().Unix())
 		if err != nil {
 			return nil, "", err
 		}
@@ -622,12 +663,18 @@ func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate
 	var id string
 	if n, err := result.RowsAffected(); err != nil {
 		return nil, "", err
+	} else if n != 0 && prior != nil {
+		// Retention or a refused attempt removed the row after selection.
+		// Roll back the replacement. A follow must never become a paid add.
+		return nil, "", errors.Join(errTransferClaimed, core.ErrSubmissionUncertain)
 	} else if n == 0 {
 		if err := tx.QueryRowContext(ctx, `SELECT remote_id FROM libnup_submissions WHERE account=? AND source_key=?`, account, sourceKey).Scan(&id); err != nil {
 			return nil, "", err
 		}
 		if id == "" {
-			return nil, "", core.ErrSubmissionUncertain
+			// This transaction rolls back its playback row. Do not retain a
+			// selection for the alias that would mask a later acknowledgement.
+			return nil, "", errors.Join(errTransferClaimed, core.ErrSubmissionUncertain)
 		}
 		if key != "" {
 			_, err = tx.ExecContext(ctx, `UPDATE libnup_jobs SET remote_id=?,owned=CASE WHEN EXISTS(
@@ -638,6 +685,8 @@ func (s *Service) reserveLibnup(ctx context.Context, entries []*entry, candidate
 			}
 		}
 	}
+	// Only a COMMIT error returns a selected account alongside the error.
+	// The receipt and reservation may both be durable despite a lost reply.
 	return candidate, id, tx.Commit()
 }
 

@@ -79,7 +79,10 @@ func (a fallbackAttempt) reserve(ctx context.Context, destination, id string) er
 	}
 	title := fallbackTitle(a.key)
 	if err := a.s.lockTransferTitle(ctx, tx, title); err != nil {
-		return err
+		if errors.Is(err, errTransferClaimed) {
+			return err
+		}
+		return errors.Join(core.ErrNotSubmitted, err)
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM debrid_storage_fallbacks WHERE confirmed_until>0 AND confirmed_until<=?", a.s.now().Unix()); err != nil {
 		return errors.Join(core.ErrNotSubmitted, err)
@@ -110,9 +113,15 @@ func (s *Service) confirmFallback(ctx context.Context, id string) {
 	_, _ = s.db.ExecContext(ctx, "UPDATE debrid_storage_fallbacks SET confirmed_until=? WHERE attempt=? AND confirmed_until=0", s.now().Add(queuedTTL).Unix(), id)
 }
 
-// Check the persisted fallback before allowing another Libnup submission,
+// Check the persisted fallback before allowing another submission,
 // including a different release or protocol for the same title.
 func (s *Service) recoverFallback(ctx context.Context, key, hash string, rel core.Release) ([]byte, error, bool) {
+	// A legacy native retry may still use the base32 form of a stored hex hash.
+	if len(hash) == 32 {
+		if h := normalizeBareHash(hash); h != "" {
+			hash, rel.InfoHash = h, h
+		}
+	}
 	var saved, destination, id string
 	var until int64
 	err := s.db.QueryRowContext(ctx, `SELECT info_hash,destination,attempt,confirmed_until FROM debrid_storage_fallbacks
@@ -136,7 +145,12 @@ func (s *Service) recoverFallback(ctx context.Context, key, hash string, rel cor
 			continue
 		}
 		lookup, cancel := context.WithTimeout(ctx, providerOpTimeout)
+		if e.acquire(lookup) != nil {
+			cancel()
+			break
+		}
 		found, err := p.FindStorageFallback(lookup, saved, destination)
+		e.release()
 		cancel()
 		if err != nil {
 			break
@@ -150,7 +164,10 @@ func (s *Service) recoverFallback(ctx context.Context, key, hash string, rel cor
 		if !strings.EqualFold(saved, hash) {
 			return nil, queuedDownloadError(rel.Name, displayName(e.config()), nil), true
 		}
-		// No storageFallback capability here. Acquire can only read.
+		// Restrict recovery to a native lookup, even on the legacy route.
+		if core.QuickSource(ctx) != "torrent" {
+			ctx = core.WithQuickSource(ctx, "torrent", nil)
+		}
 		data, err := s.Acquire(ctx, rel)
 		return data, err, true
 	}

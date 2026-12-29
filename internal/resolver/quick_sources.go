@@ -10,6 +10,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/releasehealth"
 )
 
 // resolveQuick keeps discovery, ranking and validation inside each source.
@@ -160,18 +161,17 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 			return nil, err
 		}
 		if index < 0 && source == "usenet" && pseenv.StreamFirst() && cfg.AllowQueue && core.PlaybackIntent(stage) && !core.NoDownloadQueue(stage) && len(candidates) > 0 {
+			rel := candidates[0].rel
+			ct := &trace.Candidates[candidates[0].trace]
 			if queue, ok := s.indexer.(interface {
 				QueueUsenet(context.Context, core.Release) ([]byte, error)
-			}); ok {
-				rel := candidates[0].rel
-				rel.QueueTitleKey = req.Title.Key
+			}); ok && s.quickUsenetQueueAllowed(stage, rel, ct.err) {
 				if s.releaseHealth != nil && !core.IsOwnerPinnedRelease(stage, rel.ID) {
 					stage = debrid.WithOriginalUsenetCheck(stage, s.checkReleaseChoice)
 				}
 				if data, e := queue.QueueUsenet(stage, rel); e == nil {
 					// The Libnup payload supersedes the failed native attempt.
 					// No health result for the descriptor applies to this file.
-					ct := &trace.Candidates[candidates[0].trace]
 					ct.Attempted, ct.Rejected, ct.Healthy = true, false, true
 					ct.err, ct.Reason = nil, ""
 					ct.HealthChecked, ct.reusedVerified, ct.stagedHealth, ct.HealthDuration = false, false, nil, 0
@@ -196,6 +196,27 @@ func (s *Service) resolveQuick(ctx context.Context, req core.ResolveRequest, pro
 	}
 	trace.Err = "quick sources exhausted"
 	return nil, errors.Join(append(failures, core.ErrNotAvailable)...)
+}
+
+// A completed job can return without fetching the original descriptor. It
+// replaces native delivery, not a local rejection or a negative NZB verdict.
+func (s *Service) quickUsenetQueueAllowed(ctx context.Context, rel core.Release, err error) bool {
+	if errors.Is(err, core.ErrReleaseRejected) || errors.Is(err, releasehealth.ErrBlocked) ||
+		errors.Is(err, core.ErrWrongContent) || errors.Is(err, core.ErrUnauthorized) ||
+		errors.Is(err, core.ErrPolicyUnconfirmed) || errors.Is(err, core.ErrPlaybackContentPolicy) ||
+		errors.Is(err, core.ErrContentRating) || errors.Is(err, core.ErrForegroundOnly) {
+		return false
+	}
+	if core.IsOwnerPinnedRelease(ctx, rel.ID) {
+		return true
+	}
+	if s.isBadRelease(rel) || s.rejectedFor(rel.QueueTitleKey, rel) {
+		return false
+	}
+	// Validation may have learned a content identity after ranking.
+	urlKey, hash, contentID := s.usenetVerdictKeys(rel, nil)
+	verdict, ok := s.usenetVerdicts.Lookup(s.now(), urlKey, hash, contentID)
+	return !ok || verdict.Available
 }
 
 func (s *Service) preferQueuedSelection(title core.RatingKey, candidates []candidate) {

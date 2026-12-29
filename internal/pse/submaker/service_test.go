@@ -191,16 +191,43 @@ func TestGroupAndTitleAreNotSubtitleMetadata(t *testing.T) {
 	}
 }
 
+func TestFrenchMetadataOutsideTitle(t *testing.T) {
+	if !frenchMetadata("FRENCH.Example.Movie.2024.1080p", "Example Movie") ||
+		frenchMetadata("FRENCH.KISS.1995.1080p", "French Kiss") ||
+		frenchMetadata("French.Kiss.1995.1080p • [French]") {
+		t.Fatal("French prefix or provider label confused with a title")
+	}
+	for name, want := range map[string]bool{
+		"[VOSTFR] The.French.Dispatch.2021.1080p.WEB-DL": true,
+		"[FRENCH] Example.Movie.2024.1080p.WEB-DL":       true,
+		"VOSTFR.Example.Movie.2024.1080p.WEB-DL":         true,
+		"VF.Example.Movie.2024.1080p.WEB-DL":             true,
+		"FR.Example.Movie.2024.1080p.WEB-DL":             true,
+		"[FR] French.Kiss.1995.1080p.WEB-DL":             true,
+		"VOSTFR.The.French.Show.S01E02.1080p.WEB-DL":     true,
+		"The.French.Show.S01E02.VOSTFR.1080p.WEB-DL":     true,
+		"The.French.Show.S01E02.1080p.WEB-DL":            false,
+		"The.French.Dispatch.2021.1080p.WEB-DL":          false,
+		"French.Kiss.1995.1080p.WEB-DL":                  false,
+		"[GROUP] French.Kiss.1995.1080p.WEB-DL":          false,
+	} {
+		if got := frenchMetadata(name); got != want {
+			t.Errorf("%s: got %t, want %t", name, got, want)
+		}
+	}
+}
+
 func TestSubmakerSkipsFrenchReleaseMetadata(t *testing.T) {
 	s, req, rel, _ := fixture(t, false)
-	for _, tag := range []string{"VOST", "STFR", "VOSTFR"} {
+	for _, name := range []string{"Example.Movie.2024.VOST", "Example.Movie.2024.STFR", "Example.Movie.2024.VOSTFR",
+		"VOSTFR.Example.Movie.2024", "[FR] Example.Movie.2024", "FRENCH.Example.Movie.2024"} {
 		tagged := rel
-		tagged.Name = "Example.Movie.2024." + tag + ".1080p.WEB-DL-GROUP"
+		tagged.Name = name + ".1080p.WEB-DL-GROUP"
 		if s.AllowFrenchFallback(t.Context(), req, tagged) {
-			t.Errorf("allowed transcription of a release tagged %q", tag)
+			t.Errorf("allowed transcription of %q", name)
 		}
 		if proof, queued := s.Ensure(t.Context(), req, tagged); proof != nil || queued {
-			t.Errorf("queued a release tagged %q", tag)
+			t.Errorf("queued %q", name)
 		}
 	}
 	for _, lang := range []string{"french", "fr_CA", "fra", "fre"} {

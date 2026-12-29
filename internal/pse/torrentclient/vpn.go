@@ -8,9 +8,11 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/braedonsaunders/ether/internal/core"
 )
@@ -127,8 +129,23 @@ func (q *QBittorrent) addGuarded(ctx context.Context, form url.Values, data []by
 	req.Header.Set("X-Api-Key", q.key)
 	req.Header.Set("Content-Type", m.FormDataContentType())
 	q.origin(req)
+	// A cancelled dial cannot have sent the multipart body. Once a connection
+	// was obtained (including a redirect), keep the receipt on every error.
+	// An uninstrumented transport gives us no proof either way.
+	var dialing, connected atomic.Bool
+	trace := &httptrace.ClientTrace{
+		GetConn: func(string) { dialing.Store(true) },
+		GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
+	}
+	req = req.WithContext(httptrace.WithClientTrace(ctx, trace))
+	if err := ctx.Err(); err != nil {
+		return errors.Join(core.ErrNotSubmitted, err)
+	}
 	res, err := q.hc.Do(req)
 	if err != nil {
+		if dialing.Load() && !connected.Load() && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+			return errors.Join(core.ErrNotSubmitted, err)
+		}
 		return core.ErrSubmissionUncertain
 	}
 	defer res.Body.Close()

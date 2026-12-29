@@ -240,6 +240,101 @@ func TestLibnupLegacyTitleRestoredAndReleasedByPoll(t *testing.T) {
 	}
 }
 
+func TestLibnupUncertainSourceSurvivesAccountRotation(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	var adds, checks atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /user":
+			checks.Add(1)
+			fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+		case "GET /jobs":
+			fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+		case "POST /add":
+			if adds.Add(1) == 1 {
+				fmt.Fprint(w, "{") // the provider may already have accepted the pack
+				return
+			}
+			fmt.Fprint(w, `{"job":{"id":"second","status":"queued"}}`)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	db := store.OpenTest(t)
+	open := func(providers ...config.DebridProvider) *Indexer {
+		s := NewService(config.Debrid{Providers: providers}, Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()}})
+		t.Cleanup(s.Close)
+		return NewIndexer(&fakeInner{}, s)
+	}
+	cfg := libnupConfig()
+	before := open(cfg)
+	ctx := core.WithQuickSource(core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback), "torrent", nil)
+	first := core.Release{ID: "pack", Name: "Show", Protocol: core.ProtocolTorrent, InfoHash: strings.Repeat("a", 40), QueueTitleKey: 10, Target: &core.ReleaseTarget{Season: 1, Episode: 1}, Size: 12}
+	if _, err := before.QueueDownload(ctx, first); !errors.Is(err, core.ErrSubmissionUncertain) || adds.Load() != 1 {
+		t.Fatal("expected one ambiguous submission", err, adds.Load())
+	}
+	// A second episode has a different title and playback key but the exact
+	// same torrent source. Neither new credentials nor a restart clear it.
+	next := first
+	next.QueueTitleKey, next.Target = 11, &core.ReleaseTarget{Season: 1, Episode: 2}
+	cfg.APIKey = "rotated"
+	after := open(cfg)
+	if _, err := after.QueueDownload(ctx, next); !errors.Is(err, core.ErrSubmissionUncertain) || adds.Load() != 1 || checks.Load() != 1 {
+		t.Fatalf("ambiguous pack submitted again after rotation: %v, adds=%d checks=%d", err, adds.Load(), checks.Load())
+	}
+	// A definite refusal on the original account frees the source without
+	// leaving a second reservation in memory or in the persistent queue.
+	owner := libnupAccount(before.svc.libnupEntries("torrent")[0].p.(*libnup))
+	if err := before.svc.releaseLibnup(ctx, owner, payloadKey(first), libnupSourceKey("torrent", first.InfoHash, nil, "")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := after.QueueDownload(ctx, next); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 2 {
+		t.Fatal("the released pack is still blocked", err, adds.Load())
+	}
+}
+
+func TestLibnupUnconfirmedSourceIndex(t *testing.T) {
+	db := store.OpenTest(t)
+	ctx := t.Context()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	postgres := store.DialectOf(db) == store.Postgres
+	prefix := "EXPLAIN QUERY PLAN "
+	if postgres {
+		// The empty test schema would otherwise favor a sequential scan.
+		if _, err := tx.ExecContext(ctx, "SET LOCAL enable_seqscan=off"); err != nil {
+			t.Fatal(err)
+		}
+		prefix = "EXPLAIN "
+	}
+	rows, err := tx.QueryContext(ctx, prefix+`SELECT EXISTS (SELECT 1 FROM libnup_submissions WHERE source_key=? AND remote_id='')`, "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan strings.Builder
+	for rows.Next() {
+		var line string
+		if postgres {
+			err = rows.Scan(&line)
+		} else {
+			var id, parent, unused int
+			err = rows.Scan(&id, &parent, &unused, &line)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan.WriteString(line)
+	}
+	if err := rows.Err(); err != nil || !strings.Contains(plan.String(), "libnup_submissions_unconfirmed_source") {
+		t.Fatal("missing source index in query plan", plan.String(), err)
+	}
+}
+
 func TestCanPlayNZBRequiresDatabase(t *testing.T) {
 	svc := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{})
 	defer svc.Close()

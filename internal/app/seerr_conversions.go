@@ -137,11 +137,16 @@ func (a *App) startSeerrConversion(ctx context.Context, s *requests.Service, c r
 	b.State, b.Revision = "uncertain", pending
 	if err := queueSeerrEPUB(ctx, worker, transport, voice, id, data); err == nil {
 		a.saveSeerrConversion(ctx, s, c, b, id, revision)
-	} else if errors.Is(err, errSeerrWorkerRefused) {
-		// In particular, never attach the preexisting job after HTTP 409.
+	} else if errors.Is(err, errSeerrWorkerConflict) || errors.Is(err, errSeerrWorkerRefused) {
 		save, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer stop()
-		_ = s.MoveAudio(save, c, b, "uncertain", b.Receipt, revision)
+		if errors.Is(err, errSeerrWorkerConflict) {
+			// Never attach an existing job or retry a reused ID automatically.
+			_ = s.MoveAudio(save, c, b, "uncertain", b.Receipt, revision)
+			return
+		}
+		// A definitive rejection lets the owner select a corrected source.
+		_ = s.MoveAudio(save, c, b, "review", "", "")
 	}
 }
 
@@ -239,7 +244,10 @@ func reconcileSeerrJobs(ctx context.Context, c requests.Config, s *requests.Serv
 	}
 }
 
-var errSeerrWorkerRefused = errors.New("conversion locale refusée")
+var (
+	errSeerrWorkerRefused  = errors.New("conversion locale refusée")
+	errSeerrWorkerConflict = errors.New("identifiant de conversion déjà utilisé")
+)
 
 func queueSeerrEPUB(ctx context.Context, c audiobooktts.Settings, transport http.RoundTripper, voice, id string, data []byte) error {
 	invalid := errors.New("conversion locale indisponible")
@@ -260,7 +268,26 @@ func queueSeerrEPUB(ctx context.Context, c audiobooktts.Settings, transport http
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+	// Only explicit local worker refusals release the request. Timeouts,
+	// throttling and unknown responses retain the ID for reconciliation.
+	switch resp.StatusCode {
+	case http.StatusConflict:
+		return errSeerrWorkerConflict
+	case http.StatusBadRequest:
+		// The bundled worker reports both capacity limits and invalid EPUBs
+		// as 400. Keep the reservation for capacity failures. Reconciliation
+		// must retire it before reusing the original transfer or subscription.
+		var problem struct{ Detail string }
+		if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&problem) == nil {
+			switch problem.Detail {
+			case "100 job limit; clean old jobs", "Storage limit reached; clean completed jobs or increase quota":
+				return invalid
+			}
+		}
+		return errSeerrWorkerRefused
+	case http.StatusUnauthorized, http.StatusForbidden,
+		http.StatusNotFound, http.StatusMethodNotAllowed,
+		http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
 		return errSeerrWorkerRefused
 	}
 	var job struct{ ID, Engine, Voice string }

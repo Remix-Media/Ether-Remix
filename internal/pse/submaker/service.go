@@ -178,7 +178,8 @@ func fingerprint(c Settings, req core.SearchRequest, r core.Release) string {
 	return hex.EncodeToString(h[:])
 }
 
-var hasFrenchTag = regexp.MustCompile(`(?i)(?:^|[ ._-])(?:truefrench|french|vf|vff|vfq|vfi|vf2|subfrench|vostfr|vost|stfr|subfr)(?:[ ._-]|$)`)
+var hasFrenchTag = regexp.MustCompile(` (?:truefrench|fr|vf|vff|vfq|vfi|vf2|subfrench|vostfr|vost|stfr|subfr) `)
+var bracketedFrench = regexp.MustCompile(`(?i)[\[({]\s*french\s*[\])}]`)
 var subSuffix = regexp.MustCompile(`(?i)(?:[._](?:fr|fre|fra|en|eng|sdh|hi))+(?:\.srt|\.vtt|\.ass|\.ssa)$`)
 var separators = regexp.MustCompile(`[^\pL\pN]+`)
 
@@ -197,15 +198,30 @@ func matchesRelease(label, release string) bool {
 	return false
 }
 
-func frenchMetadata(name string) bool {
-	stem := Canonical(name)
+func frenchMetadata(name string, titles ...string) bool {
+	name, _, _ = strings.Cut(name, " • ")
+	stem := " " + Canonical(name) + " "
+	// Prefixes like VOSTFR can be parsed as part of the title. Only
+	// "French" is also a common title word (French Kiss, The French Dispatch).
+	if hasFrenchTag.MatchString(stem) || bracketedFrench.MatchString(name) {
+		return true
+	}
+	if !strings.Contains(stem, " french ") {
+		return false
+	}
 	title := Canonical(releaseparse.Parse(name).Title)
-	if title != "" {
-		if _, tail, ok := strings.Cut(" "+stem+" ", " "+title+" "); ok {
-			stem = tail
+	// A bare "FRENCH" prefix is ambiguous without a known title.
+	if rest, ok := strings.CutPrefix(title, "french "); ok {
+		for _, candidate := range titles {
+			if rest == Canonical(candidate) {
+				return true
+			}
 		}
 	}
-	return hasFrenchTag.MatchString(stem)
+	if title != "" {
+		stem = strings.Replace(stem, " "+title+" ", " ", 1)
+	}
+	return strings.Contains(stem, " french ")
 }
 
 var providerVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9.-]+)?$`)
@@ -249,16 +265,16 @@ func hasLanguage(target string, languages []string) bool {
 	return false
 }
 
-func releaseHasLanguage(target string, rel core.Release) bool {
+func releaseHasLanguage(target string, req core.SearchRequest, rel core.Release) bool {
 	return hasLanguage(target, rel.Info.Languages) || hasLanguage(target, rel.Info.SubtitleLanguages) ||
-		(target == "fr" && frenchMetadata(rel.Name))
+		(target == "fr" && frenchMetadata(rel.Name, req.Title, req.OriginalTitle, req.EnglishTitle))
 }
 
 // AllowFrenchFallback keeps a queued or running French SubMaker request ahead of
 // transcription. A database error must not trigger an external translation.
 func (s *Service) AllowFrenchFallback(ctx context.Context, req core.SearchRequest, rel core.Release) bool {
 	c := Load()
-	if !c.Enabled || !s.Allowed(ctx, req) || releaseHasLanguage("fr", rel) {
+	if !c.Enabled || !s.Allowed(ctx, req) || releaseHasLanguage("fr", req, rel) {
 		return false
 	}
 	// The configured target may have changed since a French job was queued.
@@ -278,7 +294,7 @@ func (s *Service) Ensure(ctx context.Context, req core.SearchRequest, rel core.R
 	if _, _, e := Endpoint(c.Manifest); e != nil {
 		return nil, false
 	}
-	if releaseHasLanguage(c.Target, rel) {
+	if releaseHasLanguage(c.Target, req, rel) {
 		return nil, false
 	}
 	if len(Canonical(rel.Name)) < 12 {

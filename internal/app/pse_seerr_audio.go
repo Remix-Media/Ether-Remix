@@ -128,16 +128,26 @@ func (a *App) seerrAudioAdmin(w http.ResponseWriter, r *http.Request, s *request
 		var requester string
 		add := func(label string, v audioChoice) error {
 			v.Expires = time.Now().Add(10 * time.Minute).Unix()
-			raw, _ := json.Marshal(v)
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return err
+			}
 			token, err := a.cfg.Seal(name, raw)
 			if err == nil {
 				options = append(options, choice{label, token})
 			}
 			return err
 		}
-		if item.Kind == "audiobook" && (a.audiobookChoices(ctx, item, cmd.Action, add) || cmd.Action != "choices") {
-			send(map[string]any{"choices": options, "viewers": viewers, "streamFirst": pseenv.StreamFirst(), "incomplete": cmd.Action == "choices" && len(options) == 0})
-			return
+		if item.Kind == "audiobook" {
+			handled, err := a.audiobookChoices(ctx, item, cmd.Action, add)
+			if err != nil {
+				fail()
+				return
+			}
+			if handled || cmd.Action != "choices" {
+				send(map[string]any{"choices": options, "viewers": viewers, "streamFirst": pseenv.StreamFirst(), "incomplete": cmd.Action == "choices" && len(options) == 0})
+				return
+			}
 		}
 		switch item.Kind {
 		case "music":

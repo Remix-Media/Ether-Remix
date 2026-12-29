@@ -42,7 +42,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
   const pending = useRef<Promise<void>>(Promise.resolve());
   const conflict = useRef(false);
   const generation = useRef(0);
-  const reloading = useRef(false);
+  const reloading = useRef<AbortController | null>(null);
   const seek = useRef(0);
   const switching = useRef(false);
   const [book, setBook] = useState<Book | null>(null);
@@ -87,14 +87,25 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
   }, [itemRef]);
   const load = useCallback(async () => {
     const request = ++generation.current;
-    reloading.current = true;
+    reloading.current?.abort();
+    const controller = new AbortController();
+    reloading.current = controller;
+    // Bound the entire reload, including the wait for any queued save.
+    // A save may still finish, but a late book response must not reset playback.
+    const timer = window.setTimeout(() => controller.abort(), 30_000);
+    const aborted = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener("abort", reject, { once: true });
+    });
     setBusy(true);
     switching.current = true;
     audio.current?.pause();
     try {
-      await pending.current;
+      await Promise.race([pending.current, aborted]);
       if (request !== generation.current) return;
-      const b = await apiFetch<Book>(path(itemRef, "book"));
+      const b = await Promise.race([
+        apiFetch<Book>(path(itemRef, "book"), { signal: controller.signal }),
+        aborted,
+      ]);
       if (request !== generation.current) return;
       setUrl("");
       setChapters([]);
@@ -109,10 +120,15 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
     } catch (e) {
       if (request !== generation.current) return;
       switching.current = false;
-      setError(errorMessage(e));
+      setError(
+        controller.signal.aborted
+          ? L("Le serveur ne répond pas. Réessayez.", "The server is not responding. Try again.")
+          : errorMessage(e),
+      );
     } finally {
+      clearTimeout(timer);
       if (request === generation.current) {
-        reloading.current = false;
+        reloading.current = null;
         setBusy(false);
       }
     }
@@ -124,6 +140,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
       .catch(() => {});
     return () => {
       generation.current++;
+      reloading.current?.abort();
       void save();
     };
   }, [load, save, itemRef]);
@@ -197,8 +214,20 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
     current.current = { ...current.current, bookmarks: next };
     void save();
   }
+  const reloadButton = (
+    <button className="underline" disabled={busy} onClick={() => void load()}>
+      {L("Recharger la reprise du serveur", "Reload server progress")}
+    </button>
+  );
   if (!book)
-    return <p role={error ? "alert" : "status"}>{error || L("Chargement…", "Loading…")}</p>;
+    return error ? (
+      <div role="alert">
+        <p>{error}</p>
+        {reloadButton}
+      </div>
+    ) : (
+      <p role="status">{L("Chargement…", "Loading…")}</p>
+    );
   const global = globalPosition(book.parts, part, position);
   let chapterIndex: number | "" = "";
   for (const [i, c] of chapters.entries()) {
@@ -403,15 +432,7 @@ function Reader({ itemRef, onOpenItem }: { itemRef: string; onOpenItem: (ref: st
       {error && (
         <div role="alert">
           <p>{error}</p>
-          <button
-            className="underline"
-            disabled={busy}
-            onClick={() => {
-              void load();
-            }}
-          >
-            {L("Recharger la reprise du serveur", "Reload server progress")}
-          </button>
+          {reloadButton}
           <button className="underline ml-3" disabled={busy} onClick={() => void save()}>
             {L("Réessayer la sauvegarde", "Retry saving")}
           </button>

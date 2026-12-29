@@ -19,6 +19,33 @@ type localFake struct {
 
 func (l *localFake) LocalDownloads() bool { return l.downloads }
 
+func TestNativeConfirmationHonorsProviderLimit(t *testing.T) {
+	s := NewService(config.Debrid{}, Options{})
+	defer s.Close()
+	e := newEntry(config.DebridProvider{ID: "local", Kind: "plugin:remix-torrent", Enabled: true}, 1)
+	local := newFakeProvider("remix-torrent", nil, nil)
+	e.p = local
+	q := queuedDownload{hash: strings.Repeat("a", 40), provider: "local", uncertain: true}
+	local.torrents[q.hash] = q.hash
+	if err := e.acquire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	e.sem.onSaturated = func(int, int, int) { cancel() }
+	if s.confirmQueued(ctx, "title", &q, []*entry{e}) || !q.uncertain || local.callCount("find") != 0 {
+		t.Fatal("confirmation bypassed provider concurrency limit")
+	}
+	e.release()
+	if !s.confirmQueued(t.Context(), "title", &q, []*entry{e}) || q.uncertain || local.callCount("find") != 1 {
+		t.Fatal("confirmation did not resume")
+	}
+	if !e.sem.tryAcquire(0) {
+		t.Fatal("confirmation leaked a slot")
+	}
+	e.release()
+}
+
 func TestNativeUncertainSurvivesQueueExpiration(t *testing.T) {
 	clock := newClock()
 	s := NewService(config.Debrid{}, Options{Now: clock.now})
