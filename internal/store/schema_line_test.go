@@ -121,12 +121,18 @@ func TestConnectionsReadAChangedSchemaInTurn(t *testing.T) {
 		}
 		return fresh, len(pool.idle)
 	}
+	// Les connexions ouvertes à l'avance lisent aussi le schéma. Les laisser
+	// rejoindre le pool avant la modification pour isoler le rafraîchissement.
+	waitFor(t, "ouverture des connexions SQLite en avance", func() bool {
+		held, waiting := poolState(pool)
+		return held == 0 && waiting == 0
+	})
 	change(1)
 	for fresh, _ := count(); fresh < schemaFreshIdle || gate.schemaFreshening.Load(); fresh, _ = count() {
 		runtime.Gosched()
 	}
 	if fresh, idle := count(); fresh != schemaFreshIdle || idle < readers {
-		t.Fatalf("%d of %d idle connections have read the schema, want %d of %d", fresh, idle, schemaFreshIdle, readers)
+		t.Fatalf("%d of %d idle connections have read the schema, want %d of at least %d", fresh, idle, schemaFreshIdle, readers)
 	}
 
 	// Somebody reads it, for long: a question is answered all the same.

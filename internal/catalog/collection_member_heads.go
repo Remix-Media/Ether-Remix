@@ -29,7 +29,7 @@ func (m *Mirror) CollectionReleasedMemberPresence(ctx context.Context, ids []int
 	}
 	now := m.now().Unix()
 	encoded, _ := json.Marshal(ids)
-	rows, err := m.db.QueryContext(ctx, collectionMemberPresenceSQL(m.db, false, "t.adult=0 AND "+collectionMemberReleasedSQL),
+	rows, err := m.db.QueryContext(ctx, collectionMemberPresenceSQL(m.db, "", "t.adult=0 AND "+collectionMemberReleasedSQL),
 		string(encoded), now, now)
 	return scanCollectionMemberValues(rows, err, len(ids))
 }

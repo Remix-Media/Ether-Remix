@@ -222,9 +222,7 @@ func (s *Server) continueExperienceForSection(pr *Request, scope Section) fronte
 		// Continue vérifie déjà chaque titre avec la visibilité Plex, y
 		// compris les bibliothèques personnalisées. Un second contrôle
 		// limité aux sections par défaut en écarterait des titres autorisés.
-		if scoped, ok := personal.(interface {
-			FilterContinueScoped(context.Context, *frontend.User, []frontend.Title) []frontend.Title
-		}); ok && frontend.LibraryRestricted(pr.User) {
+		if scoped, ok := personal.(frontend.ScopedContinueFilter); ok && frontend.LibraryRestricted(pr.User) {
 			opts.Filter = scoped.FilterContinueScoped
 		}
 	}

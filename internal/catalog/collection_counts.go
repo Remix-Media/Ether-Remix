@@ -54,11 +54,12 @@ func (c *Catalog) CollectionMemberPresence(ctx context.Context, f core.Filter, i
 		return nil, err
 	}
 	encoded, _ := json.Marshal(ids)
-	query := collectionMemberPresenceSQL(c.db, true, where)
+	origins := pseLocalOriginsPredicate(c, ctx)
+	query := collectionMemberPresenceSQL(c.db, " AND cm.shared=1"+origins, where)
 	requestedArgs := []any{string(encoded)}
 	if store.DialectOf(c.db) == store.SQLite && len(ids) > 1 && len(f.IncludeCollectionNames) > 0 &&
 		len(args) <= sharefilter.SQLiteCollectionMemberVisibilityMaxArgs {
-		query, args = sharefilter.SQLiteCollectionMemberVisibilityCTEs(jsonIntegerRows(c.db), where, requestedArgs, args)
+		query, args = sharefilter.SQLiteScopedCollectionMemberVisibilityCTEs(jsonIntegerRows(c.db), origins, where, requestedArgs, args)
 		query += ` SELECT spec_id, present FROM collection_visibility`
 	} else {
 		args = append(requestedArgs, args...)
@@ -70,11 +71,7 @@ func (c *Catalog) CollectionMemberPresence(ctx context.Context, f core.Filter, i
 // Keep both PostgreSQL probes correlated. Walk only the requested spec's
 // current members, look each title up by key, and stop at the first match.
 // SQLite uses the same indexed lookups.
-func collectionMemberPresenceSQL(db *sql.DB, sharedOnly bool, titleCondition string) string {
-	memberCondition := ""
-	if sharedOnly {
-		memberCondition = " AND cm.shared=1"
-	}
+func collectionMemberPresenceSQL(db *sql.DB, memberCondition, titleCondition string) string {
 	return `WITH requested(spec_id) AS (` + jsonIntegerRows(db) + `)
 	SELECT r.spec_id, CASE WHEN EXISTS (
 		SELECT 1 FROM collections_members cm

@@ -71,6 +71,12 @@ type DiscoveryPersonal interface {
 	FilterContinue(ctx context.Context, viewer *core.User, titles []core.Title) []core.Title
 }
 
+// ScopedContinueFilter applique les choix de reprise après le contrôle
+// d'accès aux titres dans les bibliothèques visibles du profil.
+type ScopedContinueFilter interface {
+	FilterContinueScoped(ctx context.Context, viewer *core.User, titles []core.Title) []core.Title
+}
+
 type DiscoveryLLM interface {
 	NaturalSearch(ctx context.Context, viewer *core.User, query string, limit int) ([]core.Title, error)
 }

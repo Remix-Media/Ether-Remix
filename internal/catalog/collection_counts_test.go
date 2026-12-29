@@ -7,16 +7,14 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/mediaaccess"
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
-func TestCollectionMemberPresenceMatchesCounts(t *testing.T) {
-	c := newChunkTestCatalog(t)
-	t.Cleanup(c.Close)
+// Les lignes sans provenance utilisent les sources décrites par la collection.
+func collectionMemberFixtures(t *testing.T, c *Catalog, count int) func(string, ...any) {
+	t.Helper()
 	ctx := t.Context()
-	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	c.SetNow(func() time.Time { return now })
-	mirror := NewMirror(c.db, func() time.Time { return now })
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := c.db.ExecContext(ctx, query, args...); err != nil {
@@ -27,6 +25,21 @@ func TestCollectionMemberPresenceMatchesCounts(t *testing.T) {
 		spec_id BIGINT NOT NULL, pos INTEGER NOT NULL, key BIGINT NOT NULL, shared INTEGER NOT NULL, origins_json TEXT NOT NULL DEFAULT '[]',
 		PRIMARY KEY (spec_id,pos))`)
 	exec(`CREATE INDEX collections_members_profile_lookup ON collections_members(spec_id,key,shared)`)
+	exec(`CREATE TABLE collections_specs(id BIGINT PRIMARY KEY, spec_json TEXT NOT NULL)`)
+	for id := 1; id <= count; id++ {
+		exec(`INSERT INTO collections_specs VALUES (?, '{"sources":[{"kind":"catalog"}]}')`, id)
+	}
+	return exec
+}
+
+func TestCollectionMemberPresenceMatchesCounts(t *testing.T) {
+	c := newChunkTestCatalog(t)
+	t.Cleanup(c.Close)
+	ctx := t.Context()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c.SetNow(func() time.Time { return now })
+	mirror := NewMirror(c.db, func() time.Time { return now })
+	exec := collectionMemberFixtures(t, c, 7)
 	const released, blocked, future, digital, adult, series = 1, 2, 3, 4, 5, 6
 	for _, title := range []core.Title{
 		{Key: core.MovieKey(released), Type: core.TypeMovie, Released: now.Add(-time.Hour), ContentRating: "PG"},
@@ -96,16 +109,7 @@ func TestCollectionMemberCountsCapDistinctAdmittedKeys(t *testing.T) {
 	c := newChunkTestCatalog(t)
 	t.Cleanup(c.Close)
 	ctx := t.Context()
-	exec := func(query string, args ...any) {
-		t.Helper()
-		if _, err := c.db.ExecContext(ctx, query, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	exec(`CREATE TABLE collections_members (
-		spec_id BIGINT NOT NULL, pos INTEGER NOT NULL, key BIGINT NOT NULL, shared INTEGER NOT NULL, origins_json TEXT NOT NULL DEFAULT '[]',
-		PRIMARY KEY (spec_id,pos))`)
-	exec(`CREATE INDEX collections_members_profile_lookup ON collections_members(spec_id,key,shared)`)
+	exec := collectionMemberFixtures(t, c, 3)
 	upsertGenreMovies(t, ctx, c, 1028)
 	// The first two keys fail different parts of admission. Duplicate rows
 	// cannot consume slots, and an unshared row cannot hide a shared copy.
@@ -135,16 +139,7 @@ func TestCollectionMemberLabelPresenceTracksLiveGrants(t *testing.T) {
 	c := newChunkTestCatalog(t)
 	t.Cleanup(c.Close)
 	ctx := t.Context()
-	exec := func(query string, args ...any) {
-		t.Helper()
-		if _, err := c.db.ExecContext(ctx, query, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	exec(`CREATE TABLE collections_members (
-		spec_id BIGINT NOT NULL, pos INTEGER NOT NULL, key BIGINT NOT NULL, shared INTEGER NOT NULL, origins_json TEXT NOT NULL DEFAULT '[]',
-		PRIMARY KEY (spec_id,pos))`)
-	exec(`CREATE INDEX collections_members_profile_lookup ON collections_members(spec_id,key,shared)`)
+	exec := collectionMemberFixtures(t, c, 7)
 	upsertGenreMovies(t, ctx, c, 4)
 	named, tagged, shared, denied := core.MovieKey(1), core.MovieKey(2), core.MovieKey(3), core.MovieKey(4)
 	exec(`UPDATE catalog_titles SET collection_name=' Family ' WHERE key=? OR key=?`, named, denied)
@@ -152,10 +147,22 @@ func TestCollectionMemberLabelPresenceTracksLiveGrants(t *testing.T) {
 	exec(`INSERT INTO collections_members(spec_id,pos,key,shared) VALUES
 		(1,0,?,1),(1,1,?,1),(2,0,?,1),(2,1,?,1),(3,0,?,0),(4,0,?,1),(5,0,?,1)`,
 		tagged, denied, denied, tagged, named, named, shared)
-	ids := []int64{1, 2, 3, 4, 5, 1}
+	// Même titre dans une autre collection, mais issu d'un dossier privé.
+	if err := mediaaccess.Create(ctx, c.db, "local:prive", 11); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO collections_members(spec_id,pos,key,shared,origins_json) VALUES
+		(6,0,?,1,'["local:prive"]'),(7,0,?,1,'[]')`, named, named)
+	exec(`UPDATE collections_specs SET spec_json='{"sources":[{"kind":"localFiles","label":"prive"}]}' WHERE id=7`)
+	ctx = core.WithCatalogViewer(ctx, &core.User{ID: 22})
+	ids := []int64{1, 2, 3, 4, 5, 6, 7, 1}
 	filter := core.Filter{Type: core.TypeMovie, LocalOnly: true, IncludeCollectionNames: []string{"FAMILY"}, ExcludeCollectionNames: []string{"hidden"}}
 	check := func(want map[int64]int) {
 		t.Helper()
+		counts, err := c.CollectionMemberCounts(ctx, filter, ids)
+		if err != nil || !maps.Equal(counts, want) {
+			t.Fatalf("décompte par profil = %v, attendu %v : %v", counts, want, err)
+		}
 		presence, err := c.CollectionMemberPresence(ctx, filter, ids)
 		if err != nil || !maps.Equal(presence, want) {
 			t.Fatalf("visible presence = %v, want %v: %v", presence, want, err)
@@ -167,13 +174,15 @@ func TestCollectionMemberLabelPresenceTracksLiveGrants(t *testing.T) {
 			}
 		}
 	}
-	check(map[int64]int{1: 1, 2: 1, 3: 0, 4: 1, 5: 0})
+	check(map[int64]int{1: 1, 2: 1, 3: 0, 4: 1, 5: 0, 6: 0, 7: 0})
 	exec(`DELETE FROM catalog_owner_tags WHERE key=? AND tag='family'`, tagged)
 	// A title without a collection name doesn't carry the label, whether or
 	// not another title has it as a tag.
-	check(map[int64]int{1: 0, 2: 0, 3: 0, 4: 1, 5: 0})
+	check(map[int64]int{1: 0, 2: 0, 3: 0, 4: 1, 5: 0, 6: 0, 7: 0})
 	exec(`UPDATE catalog_titles SET collection_name='Family' WHERE key=?`, tagged)
-	check(map[int64]int{1: 1, 2: 1, 3: 0, 4: 1, 5: 0})
+	check(map[int64]int{1: 1, 2: 1, 3: 0, 4: 1, 5: 0, 6: 0, 7: 0})
+	ctx = core.WithCatalogViewer(ctx, &core.User{ID: 11})
+	check(map[int64]int{1: 1, 2: 1, 3: 0, 4: 1, 5: 0, 6: 1, 7: 1})
 }
 
 func TestPostgresCollectionPresenceStopsAtFirstMember(t *testing.T) {
@@ -183,11 +192,7 @@ func TestPostgresCollectionPresenceStopsAtFirstMember(t *testing.T) {
 		t.Skip("PostgreSQL execution plan")
 	}
 	ctx := t.Context()
-	if _, err := c.db.ExecContext(ctx, `CREATE TABLE collections_members (
-		spec_id BIGINT NOT NULL, pos INTEGER NOT NULL, key BIGINT NOT NULL, shared INTEGER NOT NULL, origins_json TEXT NOT NULL DEFAULT '[]',
-		PRIMARY KEY (spec_id,pos))`); err != nil {
-		t.Fatal(err)
-	}
+	collectionMemberFixtures(t, c, 1)
 	upsertGenreMovies(t, ctx, c, 256)
 	if _, err := c.db.ExecContext(ctx, `INSERT INTO collections_members(spec_id,pos,key,shared)
 		SELECT 1, CAST(row_number() OVER (ORDER BY key) AS INTEGER), key, 1 FROM catalog_titles`); err != nil {
@@ -197,7 +202,11 @@ func TestPostgresCollectionPresenceStopsAtFirstMember(t *testing.T) {
 	check := func(sharedOnly bool, where string, args ...any) {
 		t.Helper()
 		var raw []byte
-		query := collectionMemberPresenceSQL(c.db, sharedOnly, where)
+		condition := ""
+		if sharedOnly {
+			condition = " AND cm.shared=1" + pseLocalOriginsPredicate(c, ctx)
+		}
+		query := collectionMemberPresenceSQL(c.db, condition, where)
 		if err := c.db.QueryRowContext(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+query, append([]any{"[1]"}, args...)...).Scan(&raw); err != nil {
 			t.Fatal(err)
 		}
