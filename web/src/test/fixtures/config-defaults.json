@@ -416,6 +416,7 @@
         "maxConcurrent": 1
       },
       "seekPreviews": true,
+      "plexMediaDir": "",
       "videoTranscoding": "on",
       "ffmpegPath": "",
       "ffprobePath": "",
@@ -423,7 +424,8 @@
       "vaapiDevice": "",
       "tempDir": "/var/lib/ether/transcode",
       "pauseReleaseMinutes": 15,
-      "maxTranscodes": 2,
+      "maxTranscodes": -1,
+      "automaticLimitMigrated": true,
       "remoteMaxBitrateKbps": 0,
       "remoteUploadBudgetKbps": 0,
       "fastStart": true,
@@ -452,6 +454,9 @@
     "mdblist": {
       "enabled": false
     },
+    "mediux": {
+      "disabled": false
+    },
     "plexServers": {
       "enabled": true
     },
@@ -473,6 +478,12 @@
     "addic7ed": {
       "enabled": false,
       "cookie": ""
+    },
+    "napisy24": {
+      "enabled": false
+    },
+    "napiprojekt": {
+      "enabled": false
     },
     "subtitles": {
       "translateMissing": false
@@ -530,6 +541,43 @@
       "enabled": false
     },
     "personalize": {
+      "homeNetworkCollections": [
+        "HBO Max",
+        "Netflix",
+        "Disney+",
+        "Hulu",
+        "Prime Video",
+        "Apple TV+",
+        "Paramount+",
+        "Peacock",
+        "Starz",
+        "AMC+",
+        "ABC",
+        "Adult Swim",
+        "AMC",
+        "BBC One",
+        "BBC Two",
+        "Cartoon Network",
+        "CBS",
+        "Channel 4",
+        "Comedy Central",
+        "Crunchyroll",
+        "Discovery",
+        "Disney Channel",
+        "FOX",
+        "FX",
+        "HBO",
+        "ITV",
+        "National Geographic",
+        "NBC",
+        "Nickelodeon",
+        "PBS",
+        "Showtime",
+        "Syfy",
+        "The CW",
+        "TNT",
+        "USA Network"
+      ],
       "postPlay": true,
       "postPlayPrebuffer": true,
       "microReasons": true,

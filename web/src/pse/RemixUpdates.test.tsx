@@ -212,6 +212,24 @@ it("précise quand réessayer un plugin après la lecture de la note sur les quo
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+it("présente Ether 0.4.2 sans répéter la note sur les collections déjà lue", async () => {
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.275.1", ids: ["2026-12-29-listes-collections-rapides"] }),
+  );
+  const first = render(<RemixUpdates version={version} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("Ether 0.4.2");
+  expect(dialog).toHaveTextContent("Silo");
+  expect(dialog).not.toHaveTextContent(/listes de collections|collection lists/i);
+  fireEvent.click(screen.getByRole("button", { name: /Full history|Historique complet/ }));
+  expect(dialog).toHaveTextContent(/listes de collections|collection lists/i);
+  dismiss();
+  first.unmount();
+  render(<RemixUpdates version={version} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 it("affiche les nouveautés des collections sans répéter la note SeerrNG déjà lue", async () => {
   localStorage.setItem(
     readKey,

@@ -1,9 +1,7 @@
 package mediabrowser
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -15,8 +13,7 @@ import (
 
 // Ajouts PSE pour Scrob (voir docs/pse/FORK.fr.md) :
 //   - bibliothèques « Vus et notés » (PSE_SCROB_VIEWS=on) ;
-//   - /Items?AnyProviderIdEquals=Tmdb.123 ;
-//   - POST /Users/{userId}/Items/{itemId}/UserData (note, vu, favori).
+//   - /Items?AnyProviderIdEquals=Tmdb.123.
 
 // pseViews ajoute les bibliothèques PSE à /Users/{id}/Views.
 func (i *instance) pseViews(r *http.Request, v *frontend.Viewer, items []any) []any {
@@ -154,84 +151,4 @@ func (i *instance) pseScrobEpisode(w http.ResponseWriter, r *http.Request, v *fr
 	}
 	i.page(w, r, v, page, q.Offset)
 	return true
-}
-
-// pseRoutes enregistre POST /Users/{userId}/Items/{itemId}/UserData, que
-// Scrob utilise pour envoyer une note (échelle 0–10).
-func (i *instance) pseRoutes() error {
-	// This server serves a live virtual catalogue: there are no local media
-	// folders to scan. Acknowledge Jellyfin's refresh request immediately;
-	// do not trigger a global TMDB crawl or a release-indexing job.
-	if err := i.router.Handle("POST", "/Library/Refresh", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if v, _, err := i.viewer(r); err != nil || v == nil {
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})); err != nil {
-		return err
-	}
-	return nil
-}
-
-func (i *instance) pseUpdateUserData(w http.ResponseWriter, r *http.Request) {
-	v, _, err := i.viewer(r)
-	if err != nil || v == nil {
-		http.Error(w, "Unauthorized", 401)
-		return
-	}
-	if i.host.Experience == nil {
-		http.Error(w, "Unavailable", 503)
-		return
-	}
-	key, err := ids.ParseRatingKeyGUID(r.PathValue("itemId"))
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	var body struct {
-		Rating     *float64 `json:"Rating"`
-		Played     *bool    `json:"Played"`
-		IsFavorite *bool    `json:"IsFavorite"`
-	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
-	if err != nil || (len(raw) > 0 && json.Unmarshal(raw, &body) != nil) {
-		http.Error(w, "Bad Request", 400)
-		return
-	}
-	ctx := r.Context()
-	if body.Rating != nil {
-		rating := *body.Rating
-		if rating < 0 || rating > 10 {
-			http.Error(w, "Bad Request", 400)
-			return
-		}
-		if err := i.host.Experience.SetRating(ctx, v, key, rating); err != nil {
-			http.Error(w, "Unavailable", 503)
-			return
-		}
-	}
-	if body.Played != nil {
-		if *body.Played {
-			err = i.host.Experience.SetPlayed(ctx, v, key)
-		} else {
-			err = i.host.Experience.SetUnplayed(ctx, v, key)
-		}
-		if err != nil {
-			http.Error(w, "Unavailable", 503)
-			return
-		}
-	}
-	if body.IsFavorite != nil {
-		if err := i.host.Experience.SetFavorite(ctx, v, key, *body.IsFavorite); err != nil {
-			http.Error(w, "Unavailable", 503)
-			return
-		}
-	}
-	data, err := i.host.Experience.UserData(ctx, v, []frontend.RatingKey{key})
-	if err != nil {
-		http.Error(w, "Unavailable", 503)
-		return
-	}
-	jsonReply(w, i.userDataDTO(ids.RatingKeyGUID(key), data[key]))
 }

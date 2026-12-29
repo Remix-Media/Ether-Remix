@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,7 +42,7 @@ func (i *instance) catalog(w http.ResponseWriter, r *http.Request) {
 		catalogValidation(w, r, "group", "Unknown catalog grouping.")
 		return
 	}
-	if q.Get("group") == "work" {
+	if q.Get("group") == "work" && !isCatchUpLibrary(q.Get("library_id")) {
 		switch catalogMediaType(q.Get("type")) {
 		case "movie", "series", "video":
 		default:
@@ -131,6 +132,10 @@ func (i *instance) catalog(w http.ResponseWriter, r *http.Request) {
 		}
 		if q.Get("person_id") != "" {
 			catalogUnsupported(w, "Person filtering is unavailable for Catch-up.")
+			return
+		}
+		if catchUpFiltered(q, query) {
+			catalogUnsupported(w, "Filters are unavailable for Catch-up.")
 			return
 		}
 		window.Offset = offset
@@ -236,7 +241,7 @@ func (i *instance) catalog(w http.ResponseWriter, r *http.Request) {
 	more := false
 	browseWindow := false
 	keyset := false
-	if term := q.Get("q"); term != "" && q.Get("library_id") == "" && query.Sort == "" && query.Filter.Group == nil && source != "favorites" && source != "watchlist" && source != "history" && q.Get("name_prefix") == "" && !q.Has("genre") && !q.Has("year_min") && !q.Has("year_max") && !q.Has("content_rating") {
+	if term := q.Get("q"); term != "" && q.Get("library_id") != nowAvailableLibraryID && query.Sort == "" && query.Filter.Group == nil && source != "favorites" && source != "watchlist" && source != "history" && q.Get("name_prefix") == "" && !q.Has("genre") && !q.Has("year_min") && !q.Has("year_max") && !q.Has("content_rating") {
 		// The global search window starts with matching Catch-up shows.
 		// Offset the regular search by the length of that bounded prefix.
 		archiveCount := 0
@@ -251,9 +256,20 @@ func (i *instance) catalog(w http.ResponseWriter, r *http.Request) {
 			query.Offset = max(0, offset-archiveCount)
 			query.Limit = max(1, limit-len(archive))
 		}
+		if lib := q.Get("library_id"); lib != "" {
+			// A search inside one library is ranked like the global one
+			// (best match first), scoped to that library, instead of a
+			// title-sorted browse that buries an exact match.
+			view, e := i.nativeID(r.Context(), "library", lib)
+			if e != nil {
+				notFound(w)
+				return
+			}
+			query.SearchView = view
+		}
 		result, e := i.host.Experience.Search(r.Context(), v, device(r), term, query)
 		if e != nil {
-			http.Error(w, "Unavailable", 503)
+			catalogReadError(w, e)
 			return
 		}
 		page = result.Page
@@ -308,7 +324,11 @@ func (i *instance) catalog(w http.ResponseWriter, r *http.Request) {
 			catalogUnsupported(w, "Deep catalog windows require a letter boundary or a continuation.")
 			return
 		}
-		page, err = i.host.Experience.LibraryItems(r.Context(), v, device(r), view, query)
+		ctx := frontend.WithClientCatalogueCount(r.Context())
+		if !letterSeek {
+			ctx = frontend.WithPluginLibraryOpen(ctx)
+		}
+		page, err = i.host.Experience.LibraryItems(ctx, v, device(r), view, query)
 		if err != nil {
 			catalogReadError(w, err)
 			return
@@ -520,6 +540,8 @@ func (i *instance) childItems(w http.ResponseWriter, r *http.Request) {
 			watched, unplayed, progressing := 0, 1, 0
 			if played {
 				watched, unplayed = 1, 0
+			} else if t.AwaitingEpisodeRelease {
+				unplayed = 0 // nobody can have played it yet
 			}
 			if inProgress {
 				progressing = 1
@@ -832,6 +854,13 @@ type captureWriter struct {
 func (c *captureWriter) Header() http.Header         { return c.header }
 func (c *captureWriter) Write(b []byte) (int, error) { return c.body.Write(b) }
 func (c *captureWriter) WriteHeader(status int)      { c.status = status }
+
+// catchUpFiltered reports a catalog request carrying a filter the
+// Catch-up library cannot apply.
+func catchUpFiltered(q url.Values, query frontend.ItemQuery) bool {
+	return query.Filter.Group != nil || q.Get("name_prefix") != "" || q.Get("group") != "" ||
+		q.Has("genre") || q.Has("content_rating") || q.Has("year_min") || q.Has("year_max")
+}
 
 const (
 	seasonRollupPage  = 200

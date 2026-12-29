@@ -874,7 +874,7 @@ func (a *App) audiobookChoices(ctx context.Context, b requests.Audio, stage stri
 			if json.Unmarshal(hit.Fields["source"], &source) == nil {
 				label += " · " + source
 			}
-			if err := add(label, audioChoice{Stream: int64(consoleKindItem(hit).Key)}); err != nil {
+			if err := add(label, audioChoice{Stream: int64(hit.Identity().MemberKey)}); err != nil {
 				return false, err
 			}
 		}

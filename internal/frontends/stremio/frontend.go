@@ -2,11 +2,13 @@
 package stremio
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -89,15 +91,12 @@ func (i *instance) registerRoutes() error {
 	if err := i.router.Handle(http.MethodGet, "/{credential}/stream/{type}/{id}", http.HandlerFunc(i.stream)); err != nil {
 		return err
 	}
-	if err := i.registerPSEFilesOnlyRoutes(); err != nil { // PSE-HOOK: lien Stremio fichiers seuls — voir docs/pse/FORK.fr.md
-		return err
-	}
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
-		if err := i.router.Handle(method, "/sessions/lazy/{rest...}", http.HandlerFunc(i.serveLazy)); err != nil {
+		if err := i.router.Handle(method, frontend.LazyStreamPathPrefix+"{rest...}", http.HandlerFunc(i.serveLazy)); err != nil {
 			return err
 		}
 	}
-	return nil
+	return i.registerPSEFilesOnlyRoutes()
 }
 
 type instance struct {
@@ -120,6 +119,7 @@ type catalogPages struct {
 type catalogPage struct {
 	fresh       frontend.PageFreshness
 	at          time.Time
+	until       time.Time
 	cards       []catalogCard
 	impressions []frontend.NeutralImpression
 }
@@ -144,6 +144,7 @@ func (i *instance) Handler() http.Handler {
 	}, i.router)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Expose-Headers", frontend.EncoderPacedHeader)
 		w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range")
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -206,7 +207,36 @@ func (i *instance) manifest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	catalogs := manifestCatalogs(views)
+	catalogs := []any{}
+	genres := map[string][]string{}
+	// Genres are read in full on the request's own context from the
+	// maintained facet tallies: a picker is never cut short by a timer.
+	genreCtx := frontend.WithIndexedFacetReads(r.Context())
+	for _, catalog := range catalogDescriptors(views) {
+		extras := make([]any, 0, len(catalog.extras))
+		for _, name := range catalog.extras {
+			extra := map[string]any{"name": name}
+			if name == "genre" {
+				// Stremio shows a genre picker only for an extra that lists
+				// its options; without them Discover offers no genre filter.
+				options, ok := genres[catalog.typ]
+				if !ok {
+					options, err = i.genreOptions(genreCtx, viewer, deviceFor(credential), views, catalog.typ)
+					if err != nil {
+						slog.Error("read genre options", "component", "stremio", "type", catalog.typ, "err", err)
+						http.Error(w, "Unavailable", http.StatusServiceUnavailable)
+						return
+					}
+					genres[catalog.typ] = options
+				}
+				if len(options) > 0 {
+					extra["options"] = options
+				}
+			}
+			extras = append(extras, extra)
+		}
+		catalogs = append(catalogs, map[string]any{"type": catalog.typ, "id": catalog.id, "name": catalog.name, "extra": extras})
+	}
 	collections, err := i.collectionCatalogs(r, viewer, deviceFor(credential))
 	if err != nil {
 		http.Error(w, "Unavailable", http.StatusServiceUnavailable)
@@ -220,4 +250,51 @@ func (i *instance) manifest(w http.ResponseWriter, r *http.Request) {
 		"idPrefixes": []string{"tmdb:", "tt", "pk:", catalogKeyPrefix},
 		"catalogs":   catalogs,
 	})
+}
+
+// maxGenreOptions bounds the genre picker a catalogue declares.
+const maxGenreOptions = 100
+
+// genreOptions lists the genres of the catalogue libraries of one Stremio
+// type, as the values the catalog's genre extra filters by. A library
+// without a genre facet adds none; no genres leaves the extra as it was. Any
+// other read failure fails the manifest rather than listing genres missing.
+func (i *instance) genreOptions(ctx context.Context, viewer *frontend.Viewer, device frontend.Device, views []frontend.View, typ string) ([]string, error) {
+	read := i.host.Experience.Facets
+	if reader, ok := i.host.Experience.(frontend.FilterFacetReader); ok {
+		read = reader.FilterFacets
+	}
+	counts := make(map[string]int)
+	for _, view := range views {
+		if view.PluginID != "" || stremioLibraryType(view) != typ {
+			continue
+		}
+		facets, err := read(ctx, viewer, device, view.ID, "genre")
+		if errors.Is(err, frontend.ErrNotFound) || errors.Is(err, frontend.ErrNotAvailable) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, facet := range facets {
+			if facet.Key != "" {
+				counts[facet.Key] += facet.Count
+			}
+		}
+	}
+	out := make([]string, 0, len(counts))
+	for key := range counts {
+		out = append(out, key)
+	}
+	slices.SortFunc(out, func(a, b string) int {
+		if order := cmp.Compare(counts[b], counts[a]); order != 0 {
+			return order
+		}
+		return strings.Compare(a, b)
+	})
+	if len(out) > maxGenreOptions {
+		out = out[:maxGenreOptions]
+	}
+	slices.Sort(out)
+	return out, nil
 }

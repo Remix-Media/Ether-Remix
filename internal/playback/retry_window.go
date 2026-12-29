@@ -39,6 +39,12 @@ type recentFailure struct {
 // now (as opposed to a cancelled request, a stream limit or a slow start,
 // which a retry may resolve at once).
 func retryableByWindow(err error) bool {
+	// The provider manages its own cooldown. A channel can immediately
+	// retry with the bitrate learned from the prior delivery decision.
+	var limit *core.ChannelSourceLimitError
+	if !core.SourceRetryAt(err).IsZero() || errors.As(err, &limit) {
+		return false
+	}
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, core.ErrPrepareSlow) {
 		return false
 	}

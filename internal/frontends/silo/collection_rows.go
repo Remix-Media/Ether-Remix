@@ -3,6 +3,7 @@ package silo
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/ids"
@@ -15,7 +16,7 @@ func (i *instance) countCollectionCards(ctx context.Context, row frontend.Row, v
 		if entry.Kind != frontend.RowEntryCollection || c == nil {
 			continue
 		}
-		view := collectionViewFor(c.Type, views)
+		view := collectionCardView(c, views)
 		if view == "" {
 			continue
 		}
@@ -27,25 +28,15 @@ func (i *instance) countCollectionCards(ctx context.Context, row frontend.Row, v
 	return n
 }
 
-func (i *instance) collectionSection(r *http.Request, v *frontend.Viewer, credential string, row frontend.Row, views []frontend.View) map[string]any {
+func (i *instance) collectionSection(r *http.Request, v *frontend.Viewer, credential string, row frontend.Row, views []frontend.View, art map[frontend.RatingKey][]frontend.GrantedImage) map[string]any {
 	var cards []any
-	var keys []frontend.Title
-	for _, e := range row.Entries {
-		if e.Kind == frontend.RowEntryCollection && e.Collection != nil {
-			keys = append(keys, frontend.Title{Key: e.Collection.Key, Type: "boxset"})
-		}
-	}
-	if len(keys) == 0 {
-		return nil
-	}
-	art := i.sectionArtwork(r.WithContext(frontend.WithCollectionCardArtwork(r.Context())), v, credential, keys)
 	var heroKeys []frontend.RatingKey
 	for _, entry := range row.Entries {
 		c := entry.Collection
 		if entry.Kind != frontend.RowEntryCollection || c == nil {
 			continue
 		}
-		view := collectionViewFor(c.Type, views)
+		view := collectionCardView(c, views)
 		if view == "" {
 			continue
 		}
@@ -54,8 +45,11 @@ func (i *instance) collectionSection(r *http.Request, v *frontend.Viewer, creden
 			continue
 		}
 		card := map[string]any{
-			"id": ids.RatingKeyGUID(c.Key), "source": "library", "title": c.Title, "item_count": c.ChildCount,
+			"id": ids.RatingKeyGUID(c.Key), "source": "library", "title": c.Title,
 			"library_id": libraryID, "poster_is_collage": false,
+		}
+		if !c.Key.IsHomeNetwork() {
+			card["item_count"] = c.ChildCount
 		}
 		i.paintCatalogArtwork(r, art[c.Key], card)
 		if row.Layout.Present.Card == "landscape" && card["backdrop_url"] != nil {
@@ -82,6 +76,21 @@ func (i *instance) collectionSection(r *http.Request, v *frontend.Viewer, creden
 		"featured": false, "is_custom": false, "item_limit": len(cards), "total_count": len(cards),
 		"items": []any{}, "collections": cards,
 	}
+}
+
+func collectionCardView(c *frontend.Collection, views []frontend.View) string {
+	if c.Key.IsHomeNetwork() {
+		if view := collectionViewFor(frontend.TypeShow, views); view != "" {
+			return view
+		}
+		if index := slices.IndexFunc(views, func(view frontend.View) bool {
+			return !view.Subset && view.PluginID == "" && view.Type == ""
+		}); index >= 0 {
+			return views[index].ID
+		}
+		return ""
+	}
+	return collectionViewFor(c.Type, views)
 }
 
 func collectionViewFor(typ frontend.MediaType, views []frontend.View) string {

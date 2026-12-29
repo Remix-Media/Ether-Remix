@@ -28,7 +28,7 @@ func (c *Catalog) PSELangAdded(ctx context.Context, with, without core.Filter, o
 		if err := c.ensureCatalogueSources(ctx, f); err != nil {
 			return nil, 0, err
 		}
-		w, a, err := c.browseWhere(f)
+		w, a, err := c.browseWhere(ctx, f)
 		if err != nil {
 			return nil, 0, err
 		}

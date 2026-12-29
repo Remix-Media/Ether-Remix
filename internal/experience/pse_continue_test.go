@@ -240,7 +240,7 @@ func TestPSEContinueShowOnDeckPath(t *testing.T) {
 	s := continuewatch.Defaults()
 	s.WatchDays = 90
 	c, _ := pseContinueFor([]pseShow{old, stale}, &s)
-	c.PrepareShowOnDeck = func(_ context.Context, shows []core.RatingKey) { prepared = shows }
+	c.PrepareShowOnDeck = func(ctx context.Context, shows []core.RatingKey) context.Context { prepared = shows; return ctx }
 	c.ShowOnDeck = func(_ context.Context, show core.RatingKey) (*core.Title, map[core.RatingKey]core.WatchStatus) {
 		p := pseShow{tmdb: show.TMDB()}
 		rel := old.released
@@ -336,7 +336,7 @@ func TestPSEContinueFavoritesStillFirst(t *testing.T) {
 	fav := pseShow{tmdb: 1, viewed: daysAgo(400), released: daysAgo(500)} // pas de nouvel épisode
 	fresh := pseShow{tmdb: 2, viewed: daysAgo(300), released: daysAgo(5)} // nouvel épisode
 	c, _ := pseContinueFor([]pseShow{fresh, fav}, pseDefaults())
-	c.FavoriteShows = func(context.Context, *core.User) (map[core.RatingKey]bool, error) {
+	c.FavoriteShowsFor = func(context.Context, *core.User, []core.RatingKey) (map[core.RatingKey]bool, error) {
 		return map[core.RatingKey]bool{core.ShowKey(fav.tmdb): true}, nil
 	}
 	got, _ := c.InProgress(context.Background(), &core.User{ID: 1}, core.TypeShow, 5)
@@ -433,7 +433,10 @@ func TestPSEContinueShowOnDeckWithRealDeck(t *testing.T) {
 	var prepared int
 	c, _ := pseContinueFor(shows, pseDefaults())
 	c.ShowOnDeck = deck.Select
-	c.PrepareShowOnDeck = func(ctx context.Context, keys []core.RatingKey) { prepared = len(keys); deck.Prepare(ctx, keys) }
+	c.PrepareShowOnDeck = func(ctx context.Context, keys []core.RatingKey) context.Context {
+		prepared = len(keys)
+		return deck.Prepare(ctx, keys)
+	}
 	got, _ := c.InProgress(context.Background(), &core.User{ID: 1}, core.TypeShow, 5)
 	if len(got) != 2 || got[0].Key != shows[1].next() || got[1].Key != shows[0].next() || prepared != 3 {
 		t.Fatalf("ContinueDeck : %v, %d séries préparées", pseKeys(got), prepared)

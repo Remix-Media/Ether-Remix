@@ -53,6 +53,18 @@ func (s *Server) pseRecommendHomeRow(ctx context.Context, pr *Request, id string
 	return frontend.Hub{}, false
 }
 
+func (s *Server) liveSessionOnClient(pr *Request) bool {
+	if s.playback() == nil || pr.ClientID == "" {
+		return false
+	}
+	for _, ps := range s.playback().Sessions() {
+		if ps != nil && ps.UserID == pr.User.ID && ps.ClientID == pr.ClientID {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) pseRecommendHome(ctx context.Context, pr *Request, count int) ([]frontend.Hub, error) {
 	hc := s.hubContext(pr, 0)
 	if pr.User == nil || s.liveSessionOnClient(pr) {
@@ -65,7 +77,7 @@ func (s *Server) pseRecommendHome(ctx context.Context, pr *Request, count int) (
 	}
 	// L'empreinte « hard » porte les droits, l'état de lecture, les masquages, la
 	// disposition et les réglages ; shelfScopeHash porte le client.
-	hard, _ := s.homeStamps(pr, rev)
+	hard, _ := s.homeStamps(ctx, pr, rev, "hubs")
 	k := pseHomeRowsKey{s, hard.authorization + "|" + s.shelfScopeHash(pr, rev) + "|" + hc.Bucket() + "|" + strconv.Itoa(hc.Now.Hour()) + "|" + strconv.Itoa(count)}
 
 	pseHomeRowsMu.Lock()

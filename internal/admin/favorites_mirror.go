@@ -28,7 +28,7 @@ func (h *Handler) favoritesMirror(w http.ResponseWriter, r *http.Request, viewer
 		writeJSON(w, 200, map[string]bool{"enabled": enabled})
 		return
 	}
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}

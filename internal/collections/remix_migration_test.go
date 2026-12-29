@@ -27,10 +27,15 @@ func TestRemixCollectionOriginsMigration(t *testing.T) {
 			// Ether has already recorded the overlapping collections versions,
 			// including /9, but its members table has no Remix provenance column.
 			if missing {
+				if store.DialectOf(db) == store.SQLite {
+					exec(`DROP TRIGGER IF EXISTS viewer_policy_collections_members_update`)
+				} else {
+					exec(`DROP TRIGGER IF EXISTS viewer_policy_collections_members_update ON collections_members`)
+				}
 				exec(`ALTER TABLE collections_members DROP COLUMN origins_json`)
 			}
 			exec(`INSERT INTO schema_migrations(component,version) VALUES('collections',22) ON CONFLICT DO NOTHING`)
-			exec(`DELETE FROM schema_migrations WHERE component='collections_remix'`)
+			exec(`DELETE FROM schema_migrations WHERE component IN ('collections_remix','collections_remix_origins_backfill')`)
 			for range 2 {
 				if err := store.Migrate(ctx, db); err != nil {
 					t.Fatal(err)
@@ -61,7 +66,7 @@ func TestRemixCollectionOriginsMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := db.QueryRowContext(ctx, `SELECT key,shared,origins_json FROM collections_members WHERE spec_id=876 AND pos=0`).Scan(&key, &shared, &origins); err != nil || key != 456 || shared != 1 || origins != `["local:private"]` {
+			if err := db.QueryRowContext(ctx, `SELECT key,shared,origins_json FROM collections_members WHERE spec_id=876 AND key=456`).Scan(&key, &shared, &origins); err != nil || key != 456 || shared != 1 || origins != `["local:private"]` {
 				t.Fatalf("reconstruction: %d %d %s %v", key, shared, origins, err)
 			}
 		})
@@ -70,16 +75,19 @@ func TestRemixCollectionOriginsMigration(t *testing.T) {
 
 func TestRemixCollectionOriginsRepairRollsBackOnFailure(t *testing.T) {
 	db := store.OpenTest(t)
-	reject := `CREATE TRIGGER reject_collection_repair BEFORE UPDATE OF build_hash ON collections_specs BEGIN SELECT RAISE(ABORT,'reject_collection_repair'); END`
+	drop := `DROP TRIGGER IF EXISTS viewer_policy_collections_members_update`
+	reject := `CREATE TRIGGER reject_collection_repair BEFORE INSERT ON schema_migration_progress WHEN NEW.component='collections_remix_origins_backfill' BEGIN SELECT RAISE(ABORT,'reject_collection_repair'); END`
 	allow := `DROP TRIGGER reject_collection_repair`
 	if store.DialectOf(db) == store.Postgres {
-		reject = `ALTER TABLE collections_specs ADD CONSTRAINT reject_collection_repair CHECK (build_hash <> '')`
-		allow = `ALTER TABLE collections_specs DROP CONSTRAINT reject_collection_repair`
+		drop += " ON collections_members"
+		reject = `ALTER TABLE schema_migration_progress ADD CONSTRAINT reject_collection_repair CHECK (component <> 'collections_remix_origins_backfill')`
+		allow = `ALTER TABLE schema_migration_progress DROP CONSTRAINT reject_collection_repair`
 	}
 	for _, q := range []string{
 		`INSERT INTO collections_specs(id,spec_json,build_hash) VALUES(876,'{}','kept')`,
+		drop,
 		`ALTER TABLE collections_members DROP COLUMN origins_json`,
-		`DELETE FROM schema_migrations WHERE component='collections_remix'`,
+		`DELETE FROM schema_migrations WHERE component IN ('collections_remix','collections_remix_origins_backfill')`,
 		reject,
 	} {
 		if _, err := db.ExecContext(t.Context(), q); err != nil {

@@ -134,6 +134,10 @@ ALTER TABLE plexwatch_pms_viewer ADD COLUMN in_library_start INTEGER NOT NULL DE
 	store.Register("plexwatch_pms", 10, `
 ALTER TABLE plexwatch_pms_held_item ADD COLUMN identity BLOB;
 `)
+	store.Register("plexwatch_pms", 12, `
+ALTER TABLE plexwatch_pms ADD COLUMN unreachable_since INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE plexwatch_pms ADD COLUMN held_inventory_rev BIGINT NOT NULL DEFAULT 0;
+`)
 
 	// Ether and Remix shipped different version 6 migrations. Keep the
 	// Remix history and fill in missing columns on either upgrade path.

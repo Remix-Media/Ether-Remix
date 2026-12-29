@@ -38,7 +38,7 @@ func (h *Handler) handleOwnerProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleOwnProfile(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, http.StatusForbidden, "csrf", "request rejected")
 		return
 	}

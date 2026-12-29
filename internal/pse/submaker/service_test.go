@@ -360,6 +360,8 @@ func TestSubmakerPreservesRegionalLanguageDistinctions(t *testing.T) {
 		{"pt-br", "portuguese-brazil", true},
 		{"fr", "french", true},
 		{"fr", "VFF", true},
+		{"fr", "VFQ", true},
+		{"fr", "french-canada", true},
 	} {
 		if got := hasLanguage(tc.target, []string{tc.track}); got != tc.match {
 			t.Errorf("hasLanguage(%q, %q) = %t, want %t", tc.target, tc.track, got, tc.match)

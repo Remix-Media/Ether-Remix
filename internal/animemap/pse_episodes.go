@@ -291,8 +291,8 @@ func (s *Service) PSEStatus() map[string]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	count := 0
-	if s.idx != nil {
-		count = len(s.idx.pseEpisodes)
+	if idx := s.idx.Load(); idx != nil {
+		count = len(idx.pseEpisodes)
 	}
 	feed := s.feeds[primaryFeed]
 	var failed time.Time

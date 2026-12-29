@@ -181,6 +181,19 @@ git push origin sync/manuel
 
 La CI du fork vérifie que `internal/admin/dist` correspond exactement à la compilation Linux. En cas d'écart, elle conserve pendant sept jours l'artefact `embedded-web-dist`, produit par le même commit, pour comparer les fichiers ou récupérer le bundle attendu. Vérifier le SHA de la PR avant de remplacer le dist ; le contrôle reste obligatoire après cette correction.
 
+### Migrations de la synchronisation Ether 0.4.2
+
+Lors des prochaines synchronisations, vérifier les numéros dans le registre, les contrôles de version et les tâches de rattrapage. Les bases Remix existantes ont déjà exécuté certaines versions pour d'autres opérations.
+
+| Composant | Ether 0.4.2 | Remix |
+| --- | --- | --- |
+| `debrid` | 8 à 13 | 11 à 16, après les migrations Libnup |
+| `plexwatch_pms` | 11 | 12 |
+| `plugins` | 16 à 19 | 18 à 21, puis 22 pour actualiser les autorisations existantes |
+| Index `collections_calendar_shared_members` | `collections` 18 | `collections_remix` 3 |
+
+Le contrôle `TestIndexManifests` compare les index du moteur actif à son manifeste. Le lancer une fois sur SQLite, puis séparément avec `ETHER_TEST_POSTGRES` sur une base PostgreSQL de test. Vérifier également la reconstruction d'un index manquant et la mise à niveau d'une base existante.
+
 ## Workflows d'Ether désactivés
 
 `ci.yml`, `api-drift.yml`, `plex-parity.yml`, `reference-drift.yml`, `refresh-update-feed.yml` et `release.yml` restent présents (pour éviter les conflits) mais sont désactivés dans les réglages Actions du dépôt : ils publient les releases d'Ether ou consomment beaucoup de minutes (matrice Windows/macOS) sur un dépôt privé.

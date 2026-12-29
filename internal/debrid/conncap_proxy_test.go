@@ -11,8 +11,6 @@ import (
 	"net/url"
 	"testing"
 	"time"
-
-	"github.com/braedonsaunders/ether/internal/egress"
 )
 
 // openCount reads the open-connection count for key under the lock.
@@ -73,7 +71,7 @@ func newProxyRig(t *testing.T) *proxyRig {
 	p := connectProxy(t)
 	pu, _ := url.Parse(p.URL)
 	r.proxy = pu.Host
-	tr := streamingTransport(r.limit, egress.CapDebrid)
+	tr := newStreamingTransport(r.limit)
 	tr.Proxy = http.ProxyURL(pu)
 	tr.ForceAttemptHTTP2 = false
 	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}

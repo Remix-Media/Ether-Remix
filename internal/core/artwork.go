@@ -30,4 +30,5 @@ type ArtworkImages struct {
 	Posters   []ArtworkImageFile `json:"posters"`
 	Logos     []ArtworkImageFile `json:"logos"`
 	Still     []ArtworkImageFile `json:"stills"`
+	Thumbs    []ArtworkImageFile `json:"thumbs,omitempty"`
 }

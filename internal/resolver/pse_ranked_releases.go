@@ -32,7 +32,7 @@ func (s *Service) RankedReleases(ctx context.Context, req core.ResolveRequest) (
 	out := make([]core.ReleaseVariant, 0, len(ranked))
 	for _, c := range ranked {
 		v := core.ReleaseVariant{ID: c.rel.ID, Label: c.rel.Name, Release: browserRelease(c.rel)}
-		if info, ok := s.probedMediaFor(c.rel); ok {
+		if info, ok := s.probedMediaIn(ctx, c.rel); ok {
 			v.Info = info
 		}
 		out = append(out, v)

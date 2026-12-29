@@ -41,7 +41,7 @@ func (h *Handler) readLocalLogin(w http.ResponseWriter, r *http.Request) (localL
 		writeError(w, 503, "unavailable", "sign in unavailable")
 		return localLogin{}, false
 	}
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return localLogin{}, false
 	}
@@ -68,16 +68,25 @@ func (h *Handler) localLogin(w http.ResponseWriter, r *http.Request, surface str
 	if surface == "owner" {
 		appName = "Ether console"
 	}
-	allowed, _, err := h.deps.IdentityLimiter.AllowPasswordWithRetry(identity.WithRateLimitApp(r.Context(), appName), body.Username, ip)
+	attempt, allowed, _, err := h.deps.IdentityLimiter.AdmitPassword(identity.WithRateLimitApp(r.Context(), appName), body.Username, ip)
 	if err != nil || !allowed {
 		h.emitLoginFailed(body.Username, "password", "rate_limited", "Ether browser", "Web", ip.String())
 		writeError(w, 429, "rate_limit", "try again later")
 		return
 	}
-	viewerID, identityID, err := h.deps.LocalIdentity.SignInPassword(r.Context(), body.Username, body.Password)
-	if errors.Is(err, frontend.ErrIdentityUnavailable) {
+	unavailable := func(err error) bool {
+		if !errors.Is(err, frontend.ErrIdentityUnavailable) && !errors.Is(err, identity.ErrNotJudged) {
+			return false
+		}
+		if errors.Is(err, identity.ErrNotJudged) {
+			attempt.Refund(r.Context())
+		}
 		h.emitLoginFailed(body.Username, "password", "unavailable", "Ether browser", "Web", ip.String())
 		writeError(w, 503, "unavailable", "Sign-in is temporarily unavailable. Try again later.")
+		return true
+	}
+	viewerID, identityID, err := h.deps.LocalIdentity.SignInPassword(r.Context(), body.Username, body.Password)
+	if unavailable(err) {
 		return
 	}
 	if err != nil {
@@ -101,6 +110,9 @@ func (h *Handler) localLogin(w http.ResponseWriter, r *http.Request, surface str
 			}
 			unlock()
 		}
+	}
+	if unavailable(err) {
+		return
 	}
 	if err != nil {
 		h.emitLoginFailed(body.Username, "password", "grant_refused", "Ether browser", "Web", ip.String())
@@ -158,7 +170,7 @@ func (h *Handler) ownerCredentialChanged(r *http.Request) {
 	}
 }
 func (h *Handler) handleOwnerReset(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) || !sameOrigin(r) {
+	if !csrfOK(w, r) || !sameOrigin(r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -183,7 +195,7 @@ func (h *Handler) handleLocalViewerLogin(w http.ResponseWriter, r *http.Request)
 	h.localLogin(w, r, "viewer-portal")
 }
 func (h *Handler) handleLocalSetup(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) || !h.setupAccess(r, h.setupClosed(r)) {
+	if !csrfOK(w, r) || !h.setupAccess(r, h.setupClosed(r)) {
 		writeError(w, 403, "forbidden", "setup is local only")
 		return
 	}
@@ -264,7 +276,7 @@ func (h *Handler) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, body)
 }
 func (h *Handler) handleApproveQuickConnect(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -340,7 +352,7 @@ func quickConnectApproval(r *http.Request, h *Handler, code string, viewerID int
 }
 
 func (h *Handler) handlePortalPIN(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -348,17 +360,12 @@ func (h *Handler) handlePortalPIN(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, "unavailable", "sign in unavailable")
 		return
 	}
-	forward := ""
-	if origin, ok := clientnet.Origin(r, h.proxyPrefixes()...); ok {
-		forward = origin.BaseURL("/ether/me")
-	} else {
-		scheme := "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		forward = scheme + "://" + r.Host + "/ether/me"
+	origin, ok := clientnet.Origin(r, h.proxyPrefixes()...)
+	if !ok {
+		writeError(w, 400, "invalid_origin", "could not determine the sign-in address")
+		return
 	}
-	id, code, url, err := h.deps.SignIn.StartPIN(r.Context(), forward)
+	id, code, url, err := h.deps.SignIn.StartPIN(r.Context(), origin.BaseURL("/ether/me"))
 	if err != nil {
 		writeError(w, 502, "plextv", "sign in unavailable")
 		return
@@ -421,7 +428,7 @@ func (h *Handler) handleMeIdentities(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"identities": items, "hasPassword": hasPassword})
 }
 func (h *Handler) handleMePassword(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -463,7 +470,7 @@ func (h *Handler) handleMeDevices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"devices": items})
 }
 func (h *Handler) handleMeRevoke(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -518,7 +525,7 @@ func (h *Handler) handleOwnerQuickConnect(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -535,7 +542,7 @@ func (h *Handler) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"url": h.inviteURL(secret)})
 }
 func (h *Handler) handleInviteRedeem(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -579,15 +586,16 @@ func (h *Handler) ownerIdentityManagement(w http.ResponseWriter, r *http.Request
 		writeError(w, 400, "invalid", "invalid viewer")
 		return
 	}
+	read := r.Method == http.MethodGet || r.Method == http.MethodHead
 	switch {
-	case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/identities"):
+	case read && strings.HasSuffix(r.URL.Path, "/identities"):
 		items, e := h.deps.LocalIdentity.Links(r.Context(), id)
 		if e != nil {
 			writeError(w, 500, "unavailable", "unavailable")
 			return
 		}
 		writeJSON(w, 200, map[string]any{"identities": items})
-	case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/devices"):
+	case read && strings.HasSuffix(r.URL.Path, "/devices"):
 		items, e := h.deps.IdentityGrants.List(r.Context(), id)
 		if e != nil {
 			writeError(w, 500, "unavailable", "unavailable")
@@ -652,7 +660,7 @@ func (h *Handler) limitIdentityAuth(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (h *Handler) handlePlexLinkStart(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -661,17 +669,12 @@ func (h *Handler) handlePlexLinkStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 401, "unauthorized", "sign in required")
 		return
 	}
-	forward := ""
-	if origin, ok := clientnet.Origin(r, h.proxyPrefixes()...); ok {
-		forward = origin.BaseURL("/ether/me")
-	} else {
-		scheme := "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		forward = scheme + "://" + r.Host + "/ether/me"
+	origin, ok := clientnet.Origin(r, h.proxyPrefixes()...)
+	if !ok {
+		writeError(w, 400, "invalid_origin", "could not determine the sign-in address")
+		return
 	}
-	id, code, url, err := h.deps.SignIn.StartPIN(r.Context(), forward)
+	id, code, url, err := h.deps.SignIn.StartPIN(r.Context(), origin.BaseURL("/ether/me"))
 	if err != nil {
 		writeError(w, 502, "plextv", "sign in unavailable")
 		return
@@ -706,18 +709,39 @@ func (h *Handler) handlePlexLinkPoll(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"done": true})
 }
 
+// CreateLocalViewerRequest is shared by the owner API and approved MCP calls.
+type CreateLocalViewerRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Name     string `json:"name,omitempty"`
+	identity.ViewerSettings
+}
+
+type CreateInviteViewerRequest struct {
+	Display string `json:"display"`
+	identity.ViewerSettings
+}
+
+func (b CreateLocalViewerRequest) Validate() bool {
+	return (b.Name == "" || validProfileName(strings.TrimSpace(b.Name))) && b.ViewerSettings.Valid()
+}
+
 func (h *Handler) handleCreateLocalViewer(w http.ResponseWriter, r *http.Request) {
 	access, _ := RequestAccess(r.Context())
 	if !access.Owner || h.deps.LocalIdentity == nil || h.deps.RefreshViewers == nil {
 		writeError(w, 403, "forbidden", "owner required")
 		return
 	}
-	var body localLogin
-	if decodeJSON(r, &body) != nil {
-		writeError(w, 400, "invalid", "invalid request")
+	var body CreateLocalViewerRequest
+	if decodeJSON(r, &body) != nil || !body.Validate() {
+		writeError(w, 400, "invalid", "invalid viewer settings")
 		return
 	}
-	id, err := h.deps.LocalIdentity.CreateViewer(r.Context(), body.Username, body.Password)
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
+		name = body.Username
+	}
+	id, err := h.deps.LocalIdentity.CreateNamedViewer(r.Context(), body.Username, name, body.Password, body.ViewerSettings)
 	switch {
 	case errors.Is(err, identity.ErrPasswordTooShort), errors.Is(err, identity.ErrInvalidUsername), errors.Is(err, identity.ErrUsernameExists):
 		writePasswordError(w, err, "could not create viewer")
@@ -735,14 +759,12 @@ func (h *Handler) handleCreateInviteViewer(w http.ResponseWriter, r *http.Reques
 		writeError(w, 403, "forbidden", "owner required")
 		return
 	}
-	var body struct {
-		Display string `json:"display"`
-	}
-	if decodeJSON(r, &body) != nil {
-		writeError(w, 400, "invalid", "invalid request")
+	var body CreateInviteViewerRequest
+	if decodeJSON(r, &body) != nil || !body.ViewerSettings.Valid() {
+		writeError(w, 400, "invalid", "invalid viewer settings")
 		return
 	}
-	id, secret, err := h.deps.Invites.CreateViewerForRequest(r.Context(), body.Display, r.Header.Get("Idempotency-Key"))
+	id, secret, err := h.deps.Invites.CreateViewerWithSettings(r.Context(), body.Display, r.Header.Get("Idempotency-Key"), body.ViewerSettings)
 	switch {
 	case errors.Is(err, identity.ErrInvalidInviteRequest):
 		writeError(w, 400, "invalid", "could not create viewer")
@@ -752,6 +774,7 @@ func (h *Handler) handleCreateInviteViewer(w http.ResponseWriter, r *http.Reques
 		writeError(w, 500, "unavailable", "could not create viewer")
 	default:
 		h.refreshAfterViewerCreation(r.Context(), id)
+		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, 201, map[string]any{"id": id, "url": h.inviteURL(secret)})
 	}
 }

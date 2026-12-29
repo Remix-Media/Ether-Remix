@@ -28,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/config"
@@ -56,18 +57,22 @@ type Options struct {
 	Config             config.OpenSubtitles
 	SubDL              config.SubDL
 	SubSource          config.SubSource
-	Addic7ed           config.Addic7ed
-	Addic7edURL        string                                                     // test override only
-	Addic7edShowLookup func(context.Context, core.RatingKey) (*core.Title, error) // cached series identity only
+	Napisy24           config.Napisy24
+	NapiProjekt        config.NapiProjekt
 	Providers          []config.SubtitleProvider
 	CacheDir           string // data dir subfolder for downloaded subtitles
 	BaseURL            string // override for tests
 	SubDLURL           string // override for tests
 	SubDLDownloadURL   string // override for tests
 	SubSourceURL       string // override for tests
+	Napisy24URL        string // override for tests
+	NapiProjektURL     string // override for tests
 	HTTPClient         *http.Client
 	Logger             *slog.Logger
 	UserAgent          string // OpenSubtitles requires an app User-Agent
+	Addic7ed           config.Addic7ed
+	Addic7edURL        string                                                     // test override only
+	Addic7edShowLookup func(context.Context, core.RatingKey) (*core.Title, error) // cached series identity only
 	// NegativeTTL is how long "no subtitle found" for a title+language is
 	// remembered before searching again (default 6h).
 	NegativeTTL time.Duration
@@ -95,6 +100,8 @@ type Service struct {
 	addicShowLookup func(context.Context, core.RatingKey) (*core.Title, error)
 	addicMu         sync.Mutex
 	addicState      addic7edState
+	napisy24        config.Napisy24
+	napiprojekt     config.NapiProjekt
 	providers       []config.SubtitleProvider
 	pluginProviders map[string]PluginProvider
 	dir             string
@@ -102,6 +109,8 @@ type Service struct {
 	subdlBase       string
 	subdlDownload   string
 	subsourceBase   string
+	napisy24Base    string
+	napiprojektBase string
 	http            *http.Client
 	log             *slog.Logger
 	agent           string
@@ -118,6 +127,8 @@ type Service struct {
 	subsourceBlockedUntil time.Time
 	quotaTill             time.Time // downloads refused until then
 	videoHashes           map[videoHashKey]videoHashEntry
+	napiHashes            map[videoHashKey]string
+	providerKept          map[string]keptSubtitle
 
 	// pickMu serialises writes of a title's picked subtitle: concurrent
 	// picks of one file rename onto the same path, which Windows refuses
@@ -140,6 +151,7 @@ type Service struct {
 	// Viewer-driven search results awaiting a pick (see ondemand.go).
 	offersMu sync.Mutex
 	offers   map[offerKey]offer
+	prepared preparedTracks
 
 	correctionMu   sync.Mutex
 	correctFlights flightGroup
@@ -148,6 +160,11 @@ type Service struct {
 	ffmpeg         string
 
 	addonSubtitleSealer config.FieldSealer
+	// pluginURLs authorizes a plugin's subtitle file URLs against its
+	// network grants at fetch time; nil refuses them.
+	pluginURLs atomic.Pointer[PluginURLAuthorizer]
+	// addonClient overrides addonSubtitleClient in tests.
+	addonClient *http.Client
 }
 
 // New builds the subtitle service and cache.
@@ -166,6 +183,12 @@ func New(opts Options) *Service {
 	}
 	if opts.SubSourceURL == "" {
 		opts.SubSourceURL = subsourceBaseURL
+	}
+	if opts.Napisy24URL == "" {
+		opts.Napisy24URL = napisy24BaseURL
+	}
+	if opts.NapiProjektURL == "" {
+		opts.NapiProjektURL = napiprojektBaseURL
 	}
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = egress.Client(egress.CapMetadata, 30*time.Second)
@@ -203,15 +226,19 @@ func New(opts Options) *Service {
 		cfg:             opts.Config,
 		subdl:           opts.SubDL,
 		subsource:       opts.SubSource,
-		addic7ed:        opts.Addic7ed,
-		addicBase:       strings.TrimRight(opts.Addic7edURL, "/"),
-		addicShowLookup: opts.Addic7edShowLookup,
+		napisy24:        opts.Napisy24,
+		napiprojekt:     opts.NapiProjekt,
 		providers:       append([]config.SubtitleProvider(nil), opts.Providers...),
 		dir:             opts.CacheDir,
 		base:            strings.TrimSuffix(opts.BaseURL, "/"),
 		subdlBase:       strings.TrimSuffix(opts.SubDLURL, "/"),
 		subdlDownload:   strings.TrimSuffix(opts.SubDLDownloadURL, "/"),
 		subsourceBase:   strings.TrimSuffix(opts.SubSourceURL, "/"),
+		napisy24Base:    strings.TrimSuffix(opts.Napisy24URL, "/"),
+		napiprojektBase: strings.TrimSuffix(opts.NapiProjektURL, "/"),
+		addic7ed:        opts.Addic7ed,
+		addicBase:       strings.TrimRight(opts.Addic7edURL, "/"),
+		addicShowLookup: opts.Addic7edShowLookup,
 		http:            opts.HTTPClient, log: opts.Logger, agent: opts.UserAgent,
 		negative:        map[string]time.Time{},
 		subsourceMovies: map[string]subsourceMovieCacheEntry{},
@@ -318,8 +345,13 @@ type Candidate struct {
 	Uploader       string
 	UploaderRank   string
 	HearingImp     bool
-	AITranslated   bool
-	HashMatch      bool
+	// AITranslated is the provider's AI-translation flag (OpenSubtitles and
+	// SubDL ai_translated, SubSource, a plugin's aiTranslated).
+	// MachineTranslated is OpenSubtitles' separate machine_translated flag.
+	// Either one means no person translated the file; see Machine.
+	AITranslated      bool
+	MachineTranslated bool
+	HashMatch         bool
 	// Forced marks a real forced track: OpenSubtitles'
 	// foreign_parts_only and NOT hearing_impaired (a HI
 	// foreign-parts track is SDH, not forced; HearingImp
@@ -336,8 +368,14 @@ type Candidate struct {
 	PluginSubtitleID string
 	PluginFormat     string
 	addonOrigin      string
+	addonPlugin      string
 	providerOrder    int
+	// providerKey is the Napisy24 or NapiProjekt lookup a pick downloads by.
+	providerKey string
 }
+
+// Machine reports a file the provider marks as AI or machine translated.
+func (c Candidate) Machine() bool { return c.AITranslated || c.MachineTranslated }
 
 type searchResponse struct {
 	Data []struct {
@@ -350,6 +388,7 @@ type searchResponse struct {
 			Release       string  `json:"release"`
 			HearingImp    bool    `json:"hearing_impaired"`
 			AITranslated  bool    `json:"ai_translated"`
+			Machine       bool    `json:"machine_translated"`
 			ForeignOnly   bool    `json:"foreign_parts_only"`
 			Uploader      struct {
 				Name string `json:"name"`
@@ -501,7 +540,7 @@ func (s *Service) searchWithHashAndSize(ctx context.Context, title *core.Title, 
 			HashMatch: a.HashMatch, FileID: a.Files[0].FileID, FileName: a.Files[0].FileName, Language: a.Language,
 			Release: a.Release, FPS: a.FPS, DownloadCount: a.DownloadCount, Ratings: a.Ratings,
 			Uploader: a.Uploader.Name, UploaderRank: a.Uploader.Rank,
-			HearingImp: a.HearingImp, AITranslated: a.AITranslated, Forced: a.ForeignOnly && !a.HearingImp,
+			HearingImp: a.HearingImp, AITranslated: a.AITranslated, MachineTranslated: a.Machine, Forced: a.ForeignOnly && !a.HearingImp,
 		})
 	}
 	if len(out) == 0 {
@@ -509,6 +548,17 @@ func (s *Service) searchWithHashAndSize(ctx context.Context, title *core.Title, 
 	}
 	Rank(out, releaseName)
 	return out, nil
+}
+
+func (s *Service) negativeHit(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	until, ok := s.negative[key]
+	if ok && !s.now().Before(until) {
+		delete(s.negative, key)
+		return false
+	}
+	return ok
 }
 
 func (s *Service) recordNegative(ctx context.Context, cacheKey string) {
@@ -580,7 +630,7 @@ func Rank(cands []Candidate, releaseName string) {
 			}
 			score += 30 * float64(hit) / float64(len(want))
 		}
-		if c.AITranslated {
+		if c.Machine() {
 			score -= 20
 		}
 		if c.HearingImp {
@@ -663,7 +713,7 @@ func (s *Service) requestLink(ctx context.Context, c Candidate) (string, error) 
 	quota := s.quotaTill
 	s.mu.Unlock()
 	if s.now().Before(quota) {
-		return "", ErrQuota
+		return "", &refusedError{err: ErrQuota, until: quota, unasked: true}
 	}
 	for attempt := 0; attempt < 2; attempt++ {
 		if err := s.login(ctx); err != nil {
@@ -720,9 +770,9 @@ func (s *Service) requestLink(ctx context.Context, c Candidate) (string, error) 
 				}
 			}
 			s.log.Warn("opensubtitles download quota exhausted", "resets", till.UTC().Format(time.RFC3339))
-			return "", ErrQuota
+			return "", &refusedError{err: ErrQuota, until: till}
 		case resp.StatusCode != http.StatusOK:
-			return "", fmt.Errorf("opensubtitles download: %s: %s", resp.Status, truncate(string(b), 200))
+			return "", refusedResponse(fmt.Errorf("opensubtitles download: %s: %s", resp.Status, truncate(string(b), 200)), resp, s.now())
 		}
 		var dr struct {
 			Link      string `json:"link"`
@@ -777,8 +827,19 @@ func acquireDownloadHost(ctx context.Context, host string) (func(), error) {
 }
 
 func (s *Service) download(ctx context.Context, c Candidate) ([]byte, error) {
+	if c.addonPlugin != "" {
+		raw, err := s.fetchPluginSubtitle(ctx, c.addonPlugin, c.DownloadURL)
+		if err != nil {
+			return nil, err
+		}
+		return unzipSubtitleCandidate(raw, c)
+	}
 	if c.addonOrigin != "" {
-		raw, err := fetchAddonSubtitle(ctx, c.addonOrigin, c.DownloadURL)
+		client := s.addonClient
+		if client == nil {
+			client = addonSubtitleClient
+		}
+		raw, err := fetchAddonSubtitle(ctx, client, c.addonOrigin, c.DownloadURL)
 		if err != nil {
 			return nil, err
 		}
@@ -826,6 +887,20 @@ func (s *Service) download(ctx context.Context, c Candidate) ([]byte, error) {
 			defer release()
 		}
 		return s.downloadSubSource(ctx, c)
+	}
+	if c.ProviderID == config.SubtitleProviderNapisy24 || c.ProviderID == config.SubtitleProviderNapiProjekt {
+		base, download := s.napisy24Base, s.downloadNapisy24
+		if c.ProviderID == config.SubtitleProviderNapiProjekt {
+			base, download = s.napiprojektBase, s.downloadNapiProjekt
+		}
+		if parsed, err := url.Parse(base); err == nil && parsed.Host != "" {
+			release, err := acquireDownloadHost(ctx, strings.ToLower(parsed.Host))
+			if err != nil {
+				return nil, err
+			}
+			defer release()
+		}
+		return download(ctx, c)
 	}
 	link, err := s.requestLink(ctx, c)
 	if err != nil {
@@ -1161,7 +1236,7 @@ func (s *Service) fetchAndCache(ctx context.Context, id string, c Candidate, key
 		if err != nil {
 			return "", err
 		}
-		srt, vtt, err := NormalizeLang(raw, c.Language)
+		srt, vtt, err := normalizeDownload(ctx, raw, c)
 		if err != nil {
 			return "", err
 		}

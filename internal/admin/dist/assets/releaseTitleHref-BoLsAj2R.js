@@ -1,1 +1,0 @@
-var e=1e15;function t(t){let n=/^(\d+)\.s\d+\.e\d+$/.exec(t),r=Number(t),i=Math.floor(r/e),a=i===4,o=n!==null||a,s=r>9007199e9&&r<900719925e7,c=(n==null?void 0:n[1])??(a?String(2*e+Math.floor(r%e/1e7)):null),l=new URLSearchParams({title:c??t,inspector:`availability`});return o&&l.set(`episode`,t),`/libraries/${o||s||i===2?2:1}?${l}`}export{t};
