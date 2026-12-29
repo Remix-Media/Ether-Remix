@@ -54,6 +54,84 @@ func TestConnCapNoIdleSweepForSamePool(t *testing.T) {
 	})
 }
 
+// La première demande arrive pendant que le second transport lit
+// encore. Sa connexion devient ensuite inactive sans fermer le socket.
+func TestConnCapRechecksBusyPeerPool(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const addr = "media.invalid:443"
+		limit := newConnCap(1)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		if err := limit.acquire(ctx, addr); err != nil {
+			t.Fatal(err)
+		}
+		var idle atomic.Bool
+		var calls atomic.Int32
+		limit.closeIdle = func() {
+			calls.Add(1)
+			if idle.CompareAndSwap(true, false) {
+				limit.release(addr)
+			}
+		}
+		result := make(chan error, 1)
+		go func() { result <- limit.acquire(ctx, addr) }()
+		synctest.Wait()
+		if calls.Load() != 1 {
+			t.Fatal("première demande attendue pendant la lecture")
+		}
+		idle.Store(true)
+		if err := <-result; err != nil {
+			t.Fatalf("connexion restée bloquée après la lecture : %v", err)
+		}
+		limit.release(addr)
+		synctest.Wait()
+		if calls.Load() != 2 || limit.inUse(addr) != 0 {
+			t.Fatalf("demandes %d, connexions %d", calls.Load(), limit.inUse(addr))
+		}
+	})
+}
+
+type onCapWaitRecord struct {
+	context.Context
+	onRecord func()
+}
+
+func (c onCapWaitRecord) Value(key any) any {
+	if _, ok := key.(capWaitKey); ok {
+		c.onRecord()
+	}
+	return c.Context.Value(key)
+}
+
+// Simuler la libération d'une connexion et l'arrivée d'une autre demande
+// pendant l'enregistrement de la durée d'attente de la demande annulée.
+func TestConnCapCancelledWaiterCannotReceiveSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const addr = "media.invalid:443"
+		limit := newConnCap(1)
+		if err := limit.acquire(t.Context(), addr); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		seen := false
+		err := limit.acquire(onCapWaitRecord{ctx, func() {
+			seen = true
+			limit.release(addr)
+			next, stop := context.WithTimeout(t.Context(), time.Second)
+			defer stop()
+			if err := limit.acquire(next, addr); err != nil {
+				t.Errorf("connexion réservée à une demande annulée : %v", err)
+				return
+			}
+			limit.release(addr)
+		}}, addr)
+		if !errors.Is(err, context.DeadlineExceeded) || !seen || limit.inUse(addr) != 0 {
+			t.Fatalf("annulation %v, durée enregistrée %v, connexions %d", err, seen, limit.inUse(addr))
+		}
+	})
+}
+
 func TestConnCapNeverExceedsHostLimit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(20 * time.Millisecond)

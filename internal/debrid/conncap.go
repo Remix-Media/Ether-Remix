@@ -158,6 +158,15 @@ type dialWaiter struct {
 
 // Equal-priority dials with the same spacing policy keep FIFO order. Background
 // dials resume after the foreground queue drains; open connections stay put.
+func (c *connCap) removeWaiterLocked(addr string, index int) {
+	q := slices.Delete(c.waiters[addr], index, index+1)
+	if len(q) == 0 {
+		delete(c.waiters, addr)
+	} else {
+		c.waiters[addr] = q
+	}
+}
+
 func (c *connCap) acquire(ctx context.Context, addr string) error {
 	if ctx.Value(speedDialKey{}) != nil {
 		return c.trySpeedDial(ctx, addr)
@@ -167,24 +176,7 @@ func (c *connCap) acquire(ctx context.Context, addr string) error {
 	c.waiters[addr] = append(c.waiters[addr], w)
 	c.signalLocked()
 	c.mu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		q := c.waiters[addr]
-		for i, other := range q {
-			if other == w {
-				q = append(q[:i], q[i+1:]...)
-				break
-			}
-		}
-		if len(q) == 0 {
-			delete(c.waiters, addr)
-		} else {
-			c.waiters[addr] = q
-		}
-		c.signalLocked()
-		c.mu.Unlock()
-	}()
-	asked := false
+	var nextSweep time.Time
 	began := time.Now()
 	waited := false
 	defer func() {
@@ -205,6 +197,10 @@ func (c *connCap) acquire(ctx context.Context, addr string) error {
 			return nil
 		}
 		if err := ctx.Err(); err != nil {
+			// Retirer la demande avant de libérer le verrou. Sinon un
+			// autre lecteur peut lui attribuer une place pendant le retour.
+			c.removeWaiterLocked(addr, slices.Index(c.waiters[addr], w))
+			c.signalLocked()
 			c.mu.Unlock()
 			return err
 		}
@@ -239,7 +235,7 @@ func (c *connCap) acquire(ctx context.Context, addr string) error {
 			// even an exempt dial pushes the next background dial back one gap.
 			foreground := chosen.urgent() && !chosen.hedge && until.IsZero()
 			if foreground || !c.now().Before(c.nextDial[addr]) {
-				c.waiters[addr] = append(q[:pick:pick], q[pick+1:]...)
+				c.removeWaiterLocked(addr, pick)
 				chosen.granted = true
 				c.open[addr]++
 				if c.dialGap > 0 {
@@ -258,14 +254,24 @@ func (c *connCap) acquire(ctx context.Context, addr string) error {
 			until = c.nextDial[addr]
 		}
 		waited = true
-		full := c.open[addr] >= lim
+		// Seule la tête de file redemande une connexion libre. L'autre
+		// transport peut encore lire lors du premier passage, puis garder
+		// une connexion inactive sans appeler connCap.release.
+		// Une simple attente d'espacement ne doit rien fermer.
+		sweep := false
+		if c.open[addr] >= lim && c.closeIdle != nil && c.waiters[addr][0] == w {
+			now := c.now()
+			if !now.Before(nextSweep) {
+				sweep = true
+				nextSweep = now.Add(500 * time.Millisecond)
+			}
+			if until.IsZero() || nextSweep.Before(until) {
+				until = nextSweep
+			}
+		}
 		freed := c.freed
 		c.mu.Unlock()
-		if full && !asked && c.closeIdle != nil {
-			// Idle keep-alives are the cheapest connections to give back. A
-			// dial that only waits for its spacing needs no slot: closing
-			// them for it makes the next requests dial again too.
-			asked = true
+		if sweep {
 			go c.closeIdle()
 		}
 		var restored <-chan time.Time
