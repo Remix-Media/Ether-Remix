@@ -58,6 +58,10 @@ export const REMIX_UPDATES = [
         "SubMaker fonctionne de nouveau sur PostgreSQL. Seules les tâches enregistrées entament son quota quotidien. Si vous activez whisper.cpp, il transcrit la VO sur votre serveur en l’absence de piste française. Vous pouvez garder une autre langue dans SubMaker et choisir le français à la lecture. OpenRouter reçoit le texte à traduire. Si le quota est épuisé, attendez son renouvellement et la fin du délai de six heures depuis le début de la dernière tentative sur ce fichier. Relancez ensuite la même vidéo pour reprendre la traduction. Rouvrez-la pour afficher les sous-titres terminés.",
         "SubMaker can queue searches on PostgreSQL again. Only saved jobs count toward its daily limit. If enabled, whisper.cpp transcribes dialogue on your server when no French track is available. You can keep another language in SubMaker and select French during playback. OpenRouter receives the text for translation. If the quota runs out, wait until it resets and six hours have passed since the last attempt started for that file. Then play the same video again to resume translation. Reopen it to load the finished subtitles.",
       ],
+      [
+        "Avec PostgreSQL, si une migration des plugins ou du suivi Plex a bloqué le démarrage, relancez Remix après la mise à jour en conservant votre base. Les tâches gardent leurs horaires. La recherche retrouve les films d’une saga et accepte les grands identifiants StreamFusion. Le nombre de titres des collections tient compte des dossiers partagés avec chaque lecteur.",
+        "If a plugin or Plex tracking migration blocked startup with PostgreSQL, restart Remix after updating and keep your database. Scheduled tasks retain their timing. Search finds movies by franchise and handles large StreamFusion IDs. Collection counts reflect the folders shared with each viewer.",
+      ],
     ],
   },
   {
