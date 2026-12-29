@@ -26,6 +26,7 @@ func TestRemixCollectionOriginsMigration(t *testing.T) {
 			// Ether has already recorded the overlapping collections versions,
 			// including /9, but its members table has no Remix provenance column.
 			if missing {
+				exec(`DROP TRIGGER IF EXISTS viewer_policy_collections_members_update`)
 				exec(`ALTER TABLE collections_members DROP COLUMN origins_json`)
 			}
 			exec(`INSERT INTO schema_migrations(component,version) VALUES('collections',22) ON CONFLICT DO NOTHING`)
@@ -60,7 +61,7 @@ func TestRemixCollectionOriginsMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := db.QueryRowContext(ctx, `SELECT key,shared,origins_json FROM collections_members WHERE spec_id=876 AND pos=0`).Scan(&key, &shared, &origins); err != nil || key != 456 || shared != 1 || origins != `["local:private"]` {
+			if err := db.QueryRowContext(ctx, `SELECT key,shared,origins_json FROM collections_members WHERE spec_id=876 AND key=456`).Scan(&key, &shared, &origins); err != nil || key != 456 || shared != 1 || origins != `["local:private"]` {
 				t.Fatalf("reconstruction: %d %d %s %v", key, shared, origins, err)
 			}
 		})
@@ -74,6 +75,7 @@ func TestRemixCollectionOriginsRepairRollsBackOnFailure(t *testing.T) {
 	}
 	for _, q := range []string{
 		`INSERT INTO collections_specs(id,spec_json,build_hash) VALUES(876,'{}','kept')`,
+		`DROP TRIGGER IF EXISTS viewer_policy_collections_members_update`,
 		`ALTER TABLE collections_members DROP COLUMN origins_json`,
 		`DELETE FROM schema_migrations WHERE component='collections_remix'`,
 		`CREATE TRIGGER reject_collection_repair BEFORE UPDATE OF build_hash ON collections_specs BEGIN SELECT RAISE(ABORT,'repair blocked'); END`,

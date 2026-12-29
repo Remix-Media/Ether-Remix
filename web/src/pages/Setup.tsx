@@ -1,3 +1,5 @@
+import { restoreApi, type RestoreState } from "../lib/ops";
+import { RestoreDrawer, type RestoreSource } from "./settings/RestoreDrawer";
 import { environmentLockNote, SchemaField } from "./settings/SchemaForm";
 import {
   Alert,
@@ -13,7 +15,7 @@ import {
   cn,
 } from "@braedonsaunders/appkit-ui";
 import { Check, ExternalLink, KeyRound, Newspaper, Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAppOptional } from "../app-context";
 import { RestartButton } from "../components/RestartDrawer";
@@ -44,7 +46,13 @@ import {
   type BuiltinMetadataSource,
 } from "../lib/metadataSources";
 import { getLocale, loadLocale, localized, rememberLocale, t, tn, tx } from "../i18n";
-import { api, apiFetch, getToken, newId, setToken } from "../lib/api";
+import { api, apiFetch, ApiError, errorMessage, getToken, newId, setToken } from "../lib/api";
+import { databaseApi, type DatabaseAttempt, type DatabaseInfo } from "../lib/database";
+import {
+  blankPostgresConnection,
+  postgresConnectionUrl,
+  type PostgresConnection,
+} from "../components/PostgresConnectionForm";
 import { usePageTitle } from "../lib/document-title";
 import { formatBytes } from "../lib/format";
 import type { DebridProvider, DiskInfo, EtherConfig, Indexer, UsenetProvider } from "../lib/types";
@@ -52,7 +60,13 @@ import { appInstalled, appLabel, appPurpose, appRank } from "./apps/catalog";
 import { claimFailureMessage } from "./apps/plex-account";
 import { CachePresetCards, cachePresetKey, presetForFreeBytes } from "./cache/presets";
 import { ProwlarrImport } from "../components/ProwlarrImport";
-import { kindInfo, kindLabel, kindOptions, useDebridKinds } from "./sources/debrid-kinds";
+import {
+  debridPlaybackNote,
+  kindInfo,
+  kindLabel,
+  kindOptions,
+  useDebridKinds,
+} from "./sources/debrid-kinds";
 import { ProviderImportDrawer } from "./sources/ProviderImport";
 import { addonUrlHasDebridKey, isStremio, normalizeAddonUrl } from "./sources/Indexers";
 import { LanguageStep } from "./setup/LanguageStep";
@@ -80,6 +94,15 @@ import {
 import { SourceProxyFields } from "../pse/SourceProxyFields";
 import { StarterBundlesCard } from "./setup/StarterBundlesCard";
 import { SetupReady, connectDevicePath } from "./setup/SetupReady";
+import { SetupChoice } from "./setup/SetupChoice";
+import {
+  DatabaseStep,
+  databaseAttemptRunning,
+  databaseStepMode,
+  databaseStepReady,
+  useDatabaseSwitch,
+  type DatabaseChoice,
+} from "./setup/DatabaseStep";
 import {
   draftConnections,
   indexerConnection,
@@ -98,7 +121,15 @@ import { normalizeRules, type StreamRules } from "./viewers/shared";
 import { MIN_LOCAL_PASSWORD } from "./me/SignInMethods";
 
 export type WizardStepId =
-  "language" | "apps" | "account" | "sources" | "indexers" | "cache" | "catalog" | "summary";
+  | "language"
+  | "apps"
+  | "account"
+  | "database"
+  | "sources"
+  | "indexers"
+  | "cache"
+  | "catalog"
+  | "summary";
 
 /** Survives a remount after the owner account is created so the visit does not start over. */
 export const SETUP_STEP_KEY = "ether.setup.step";
@@ -140,6 +171,8 @@ const STEP_COPY = localized(() => ({
   plexHeading: t("Sign in to plex.tv and claim this server"),
   accountTitle: t("Account"),
   accountHeading: t("Create your owner account"),
+  databaseTitle: t("Database"),
+  databaseHeading: t("Where should Ether keep its data?"),
   sourcesTitle: t("Sources"),
   sourcesHeading: t("Where Ether streams from"),
   indexersTitle: t("Indexers"),
@@ -177,6 +210,9 @@ export function wizardSteps(
     plexClaimNow
       ? { id: "account", title: STEP_COPY.plexTitle, heading: STEP_COPY.plexHeading }
       : { id: "account", title: STEP_COPY.accountTitle, heading: STEP_COPY.accountHeading },
+    // After the owner account, so the owner's sign-in survives the restart,
+    // and before Sources, so the switch copies an almost empty database.
+    { id: "database", title: STEP_COPY.databaseTitle, heading: STEP_COPY.databaseHeading },
     { id: "sources", title: STEP_COPY.sourcesTitle, heading: STEP_COPY.sourcesHeading },
     { id: "indexers", title: STEP_COPY.indexersTitle, heading: STEP_COPY.indexersHeading },
     { id: "cache", title: STEP_COPY.cacheTitle, heading: STEP_COPY.cacheHeading },
@@ -260,6 +296,7 @@ function blankProvider(): UsenetProvider {
     connections: 20,
     priority: 0,
     backfill: false,
+    metered: false,
     enabled: true,
   };
 }
@@ -304,51 +341,6 @@ function withIndexerType(ix: Indexer, type: IndexerType): Indexer {
 
 const TORRENTIO_URL = "https://torrentio.strem.fun/manifest.json";
 
-function SourceChoice({
-  pressed,
-  onClick,
-  logo,
-  title,
-  line,
-  detail,
-  note,
-  children,
-}: {
-  pressed: boolean;
-  onClick: () => void;
-  logo: ReactNode;
-  title: string;
-  line: string;
-  detail?: string;
-  note?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <section
-      className={cn(
-        "rounded-xl border",
-        pressed ? "border-primary bg-primary/10" : "border-border bg-surface",
-      )}
-    >
-      <button
-        type="button"
-        aria-pressed={pressed}
-        onClick={onClick}
-        className="flex w-full items-center gap-3 p-4 text-left"
-      >
-        <span className="grid size-7 shrink-0 place-items-center text-fg">{logo}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-fg">{title}</span>
-          <span className="block text-sm text-fg-muted">{line}</span>
-          {detail ? <span className="mt-1 block text-sm text-fg-muted">{detail}</span> : null}
-        </span>
-        {pressed ? <Check size={18} className="shrink-0 text-primary" aria-hidden /> : null}
-      </button>
-      {pressed && note ? <p className="px-4 pb-3 text-sm text-fg">{note}</p> : null}
-      {pressed && children ? <div className="space-y-4 px-4 pb-4">{children}</div> : null}
-    </section>
-  );
-}
 function setupAppLogo(id: string) {
   switch (id) {
     case "plex":
@@ -437,6 +429,8 @@ export function canAdvance(
     providerTests: Record<string, TestState>;
     indexerTests: Record<string, TestState>;
     metadataReady?: boolean;
+    /** The database choice is made (and a PostgreSQL connection tested). */
+    databaseReady?: boolean;
     /** Debrid accounts and their tests (absent on servers without debrid). */
     debrid?: DebridProvider[];
     debridTests?: Record<string, TestState>;
@@ -482,6 +476,8 @@ export function canAdvance(
     case "catalog":
     case "summary":
       return opts.metadataReady !== false;
+    case "database":
+      return opts.databaseReady !== false;
     default:
       return true;
   }
@@ -634,6 +630,7 @@ export default function Setup() {
   };
   const [metadataConfigured, setMetadataConfigured] = useState(false);
   const [tmdbEnabled, setTmdbEnabled] = useState<boolean | null>(null);
+  const [tvdbBuiltIn, setTvdbBuiltIn] = useState<boolean | null>(null);
   const [metadataKeys, setMetadataKeys] = useState<Partial<Record<BuiltinMetadataSource, string>>>(
     {},
   );
@@ -680,6 +677,21 @@ export default function Setup() {
   const mounted = useRef(false);
   const claiming = useRef(false);
 
+  const [databaseInfo, setDatabaseInfo] = useState<DatabaseInfo | null>(null);
+  // Decided on the first load of a first run and kept, so finishing setup or
+  // a status read that fails later never shifts the steps under the owner.
+  const [databaseStepShown, setDatabaseStepShown] = useState(false);
+  const [databaseChoice, setDatabaseChoice] = useState<DatabaseChoice>("builtin");
+  const [databaseConnection, setDatabaseConnection] =
+    useState<PostgresConnection>(blankPostgresConnection);
+  const [databaseTest, setDatabaseTest] = useState<TestState>({ status: "idle" });
+  const [databaseAttempt, setDatabaseAttempt] = useState<DatabaseAttempt>();
+
+  const [freshRestore, setFreshRestore] = useState<RestoreState | null>(null);
+  const [undoFresh, setUndoFresh] = useState<RestoreSource | null>(null);
+  const firstFreshLoad = useRef(false);
+  const [startingFresh, setStartingFresh] = useState(false);
+
   const load = useCallback(() => {
     const current = beginRequest("load");
     Promise.all([
@@ -692,8 +704,10 @@ export default function Setup() {
       apiFetch<{ enabled?: boolean; url?: string; keySet?: boolean }>("/pse/alko/setup", {
         method: "POST",
       }).catch(() => null),
+      restoreApi.state().catch(() => null),
+      databaseApi.status().catch(() => null),
     ])
-      .then(([c, status, list, rules, source]) => {
+      .then(([c, status, list, rules, source, restore, database]) => {
         if (source?.url) {
           const stored = { url: source.url, key: "", keySet: Boolean(source.keySet) };
           setAlkoDraft(stored);
@@ -702,9 +716,38 @@ export default function Setup() {
           if (source.enabled && account) setAlkoSaved(alkoSignature(account, stored));
         }
         if (!current()) return;
+        if (database) setDatabaseInfo(database);
+        // The database is chosen on a first run only; later, Maintenance › Database moves it.
+        setDatabaseStepShown((shown) => shown || (!c.setupComplete && database !== null));
+        // A switch running or stopped before this visit shows its progress or its reason.
+        if (database?.move.kind === "move" && database.engine === "sqlite") {
+          if (database.move.state === "running" || database.move.state === "failed")
+            setDatabaseAttempt(database.move);
+          if (database.move.state === "running") setDatabaseChoice("postgres");
+        }
         const catalog = appCatalog(list).filter(
           (item) => capabilities?.[`frontend:${item.id}`] !== false,
         );
+        const fresh = Boolean(status.identityPreserved);
+        setStartingFresh(fresh);
+        if (fresh && !firstFreshLoad.current) {
+          firstFreshLoad.current = true;
+          const stamp = restore?.report?.restoredAt ?? "pending";
+          let remembered = false;
+          try {
+            remembered = sessionStorage.getItem("ether.setup.fresh") === stamp;
+            sessionStorage.setItem("ether.setup.fresh", stamp);
+          } catch {
+            // Continue with the in-memory wizard.
+          }
+          if (!remembered) {
+            clearCheckpoints();
+            setSkipped({});
+            setStep(0);
+            resumePending.current = false;
+          }
+        }
+        setFreshRestore(restore);
         setApps(catalog);
         setFrontends(
           selectionFrom(
@@ -740,9 +783,9 @@ export default function Setup() {
           if (missing) {
             let id = missing.id === "plex" ? "account" : missing.id;
             if (source?.enabled && (id === "cache" || id === "catalog")) id = "summary";
-            const next = wizardSteps(true, Boolean(source?.enabled)).findIndex(
-              (item) => item.id === id,
-            );
+            const next = wizardSteps(true, Boolean(source?.enabled))
+              .filter((item) => !fresh || item.id !== "account")
+              .findIndex((item) => item.id === id);
             if (next < 0) throw new Error(t("Finish the remaining setup step in Settings."));
             setStep(next);
           } else {
@@ -792,7 +835,10 @@ export default function Setup() {
   const plexSelected = Boolean(frontends.plex);
   const showLocalOwner = !plexSelected || plexLater;
   const steps = wizardSteps(plexSelected && !plexLater, alko).filter(
-    (item) => allowsPersistentCache || item.id !== "cache",
+    (item) =>
+      (allowsPersistentCache || item.id !== "cache") &&
+      (!startingFresh || item.id !== "account") &&
+      (item.id !== "database" || (databaseStepShown && databaseInfo !== null)),
   );
   const stepId = steps[step]?.id ?? "apps";
   const activeStepTitle =
@@ -951,6 +997,41 @@ export default function Setup() {
     }
   };
 
+  const switchingDatabase = databaseAttemptRunning(databaseAttempt);
+  useDatabaseSwitch(switchingDatabase, setDatabaseAttempt, (info) => {
+    setDatabaseInfo(info);
+    setDatabaseTest({ status: "idle" });
+    if (info.engine === "postgres") {
+      // Ether restarted on PostgreSQL; the wizard carries on against it.
+      setDatabaseAttempt(undefined);
+      setDatabaseConnection(blankPostgresConnection());
+      load();
+      setStep(step + 1);
+    } else {
+      setDatabaseAttempt(info.move.kind === "move" ? info.move : undefined);
+    }
+  });
+  const changeDatabaseConnection = (next: PostgresConnection) => {
+    requests.current.delete("database-test");
+    setDatabaseConnection(next);
+    setDatabaseTest({ status: "idle" });
+  };
+  const testDatabase = async () => {
+    const current = beginRequest("database-test");
+    const started = performance.now();
+    setDatabaseTest({ status: "running" });
+    try {
+      await databaseApi.check(postgresConnectionUrl(databaseConnection));
+      if (current())
+        setDatabaseTest({ status: "ok", durationMs: Math.round(performance.now() - started) });
+    } catch (e) {
+      if (current()) setDatabaseTest({ status: "fail", message: errorMessage(e) });
+    }
+  };
+  const databaseMode = databaseInfo ? databaseStepMode(databaseInfo) : "fixed";
+  const switchesDatabase =
+    stepId === "database" && databaseMode === "choose" && databaseChoice === "postgres";
+
   const metadata = useAsync(
     (signal) =>
       stepId === "catalog" || stepId === "summary" ? metadataSources(signal) : Promise.resolve([]),
@@ -958,8 +1039,12 @@ export default function Setup() {
   );
   const tmdb = metadata.data?.find((source) => source.id === "tmdb");
   const tvdb = metadata.data?.find((source) => source.id === "tvdb");
-  const tvdbConfigured = Boolean(tvdb?.configured || cfg?.catalog.tvdbKey?.trim());
+
   const alkoAccount = cfg ? alkoAccountOf(cfg) : undefined;
+  // The key this build carries waits for the owner to turn TheTVDB on.
+  const tvdbBundled = !!tvdb?.bundled && tvdb.keySource === "built-in" && !tvdb.hasDefault;
+  const tvdbConfigured =
+    Boolean(cfg?.catalog.tvdbKey?.trim()) || (tvdbBuiltIn ?? Boolean(tvdb?.configured));
   const effectiveIndexers = (cfg?.indexers ?? []).map((row) =>
     cfg?.prowlarr?.disabled && (row.prowlarrImport || row.id.startsWith("prowlarr-"))
       ? { ...row, enabled: false }
@@ -998,6 +1083,13 @@ export default function Setup() {
           : tmdbEnabled === false
             ? tvdbConfigured
             : tmdbEnabled === true || metadataConfigured,
+        databaseReady: databaseStepReady({
+          mode: databaseMode,
+          choice: databaseChoice,
+          connection: databaseConnection,
+          test: databaseTest,
+          switching: switchingDatabase,
+        }),
         skipped,
         savedIndexers: savedIndexerURLs,
       })
@@ -1171,6 +1263,32 @@ export default function Setup() {
         setStep(step + 1);
         return;
       }
+      if (stepId === "database") {
+        // The database is not part of the settings this wizard saves.
+        if (!switchesDatabase) {
+          setStep(step + 1);
+          return;
+        }
+        // The same move as Maintenance › Database. The server answers once the
+        // switch is queued; the watcher follows it and continues the wizard.
+        try {
+          const queued = await databaseApi.move(postgresConnectionUrl(databaseConnection));
+          if (!current()) return;
+          setDatabaseAttempt(queued as DatabaseAttempt);
+        } catch (e) {
+          if (!current()) return;
+          // The reply can be lost as Ether stops to switch; follow the switch.
+          if (e instanceof ApiError && (e.status === 0 || e.status === 503))
+            setDatabaseAttempt({
+              kind: "move",
+              state: "running",
+              stage: "prepare",
+              firstRun: true,
+            });
+          else throw e;
+        }
+        return;
+      }
       if (stepId === "account" && showLocalOwner && !localDone) {
         const { token } = await api.localSetup(localUsername.trim(), localPassword);
         if (!current()) return;
@@ -1193,6 +1311,10 @@ export default function Setup() {
       if (stepId === "catalog" || stepId === "summary") {
         const catalog = { ...draft.catalog };
         if (tmdbEnabled !== null) catalog.tmdbDisabled = !tmdbEnabled;
+        if (tvdbBuiltIn !== null) {
+          catalog.tvdbBuiltIn = tvdbBuiltIn;
+          if (tvdbBuiltIn) catalog.tvdbDisabled = false;
+        }
         for (const source of opts?.skipMetadata ? [] : SETUP_METADATA_SOURCES) {
           if (metadata.data?.some((item) => item.id === source && item.keySource === "environment"))
             continue;
@@ -1232,7 +1354,11 @@ export default function Setup() {
               await apiFetch<Partial<StreamRules>>("/stream-preferences/0", {
                 method: "PUT",
                 body: JSON.stringify(
-                  projectHouseholdRules(rules, languageChoice, { audio, subtitle }),
+                  projectHouseholdRules(rules, languageChoice, {
+                    audio,
+                    subtitle,
+                    firstSetup: !base.setupComplete,
+                  }),
                 ),
               }),
             );
@@ -1358,7 +1484,7 @@ export default function Setup() {
     return (
       <div className="mx-auto w-full max-w-2xl space-y-4 p-6">
         <EtherMark size={40} />
-        <h1 className="text-xl font-semibold">{t("Everything is set up")}</h1>
+        <h1 className="text-xl font-semibold">{t("Ready to finish setup")}</h1>
         <p>{t("Finish setup to leave setup mode. Your settings are saved.")}</p>
         <MutationError error={error} />
         <div className="flex flex-wrap gap-2">
@@ -1498,8 +1624,27 @@ export default function Setup() {
                 </p>
               </div>
             </div>
+            {startingFresh && freshRestore?.freshUndo && freshRestore.undoRestoredAt ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const restoredAt = freshRestore.undoRestoredAt;
+                  if (restoredAt) setUndoFresh({ kind: "undo", restoredAt });
+                }}
+              >
+                {t("Undo restore")}
+              </Button>
+            ) : null}
+            <RestoreDrawer source={undoFresh} oneClick onClose={() => setUndoFresh(null)} />
             {alreadySetUp ? (
-              <Button variant="outline" size="sm" disabled={saving} onClick={exitSetup}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="max-md:min-h-10"
+                disabled={saving}
+                onClick={exitSetup}
+              >
                 {t("Exit setup")}
               </Button>
             ) : null}
@@ -1520,13 +1665,15 @@ export default function Setup() {
                 <li key={i} className="min-w-0 flex-1">
                   <button
                     type="button"
-                    disabled={i > step || saving || importing || providerImport}
+                    disabled={
+                      i > step || saving || importing || providerImport || switchingDatabase
+                    }
                     onClick={() => setStep(i)}
                     aria-current={i === step ? "step" : undefined}
                     title={label}
                     aria-label={s.id === "language" ? s.heading : label}
                     className={cn(
-                      "w-full min-w-0 text-left disabled:cursor-not-allowed",
+                      "w-full min-w-0 text-left disabled:cursor-not-allowed max-md:min-h-10",
                       i <= step ? "text-fg" : "text-fg-subtle",
                     )}
                   >
@@ -1567,15 +1714,15 @@ export default function Setup() {
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-3">
             <Button
-              className="px-4 py-2"
+              className="px-4 py-2 max-md:min-h-10"
               variant="ghost"
-              disabled={step === 0 || saving || importing || providerImport}
+              disabled={step === 0 || saving || importing || providerImport || switchingDatabase}
               onClick={() => setStep(step - 1)}
             >
               {t("Back")}
             </Button>
             {(stepId === "sources" && !alko) || stepId === "indexers" ? (
-              <label className="flex items-center gap-2 text-xs text-fg-muted">
+              <label className="flex items-center gap-2 text-xs text-fg-muted max-md:min-h-10">
                 <Checkbox
                   disabled={saving || importing || providerImport}
                   checked={Boolean(skipped[stepId])}
@@ -1588,6 +1735,7 @@ export default function Setup() {
             {stepId === "sources" || stepId === "indexers" ? (
               <Button
                 variant="ghost"
+                className="max-md:min-h-10"
                 disabled={saving || importing || providerImport || (!localDone && !plexSigned)}
                 onClick={() => void next({ defer: true })}
               >
@@ -1596,6 +1744,7 @@ export default function Setup() {
             ) : stepId === "catalog" || stepId === "summary" ? (
               <Button
                 variant="ghost"
+                className="max-md:min-h-10"
                 disabled={saving}
                 onClick={() => void next({ skipMetadata: true })}
               >
@@ -1603,15 +1752,17 @@ export default function Setup() {
               </Button>
             ) : null}
             <Button
-              className="px-4 py-2 shrink-0"
+              className="px-4 py-2 shrink-0 max-md:min-h-10"
               disabled={!canContinue || saving || importing || providerImport}
               onClick={() => void next()}
             >
-              {saving
+              {saving || switchingDatabase
                 ? t("Saving…")
                 : step === steps.length - 1
                   ? t("Finish setup")
-                  : t("Save and continue")}
+                  : switchesDatabase
+                    ? t("Move to PostgreSQL")
+                    : t("Save and continue")}
             </Button>
           </div>
         </div>
@@ -1635,6 +1786,18 @@ export default function Setup() {
             }
           />
         ) : null}
+        {stepId === "database" && databaseInfo ? (
+          <DatabaseStep
+            info={databaseInfo}
+            choice={databaseChoice}
+            onChoice={setDatabaseChoice}
+            connection={databaseConnection}
+            onConnection={changeDatabaseConnection}
+            test={databaseTest}
+            onTest={() => void testDatabase()}
+            attempt={databaseAttempt}
+          />
+        ) : null}
         {stepId === "apps" ? (
           <div className="space-y-4">
             <p className="text-sm text-fg-muted">
@@ -1647,6 +1810,13 @@ export default function Setup() {
                 "People at home use the address on each app. People away from home use Plex, or a private network tool (Tailscale).",
               )}
             </p>
+            {apps.length > 0 && apps.every(({ id }) => !frontends[id]) ? (
+              <Alert variant="warning" role="status">
+                <AlertDescription>
+                  {t("No apps are enabled. You can turn them on later from Apps.")}
+                </AlertDescription>
+              </Alert>
+            ) : null}
             <div className="grid gap-4 md:grid-cols-2">
               {apps.map((item) => (
                 <IntegrationAppCard
@@ -1866,7 +2036,7 @@ export default function Setup() {
               onImported={refreshImport}
             />
             {debridSupported ? (
-              <SourceChoice
+              <SetupChoice
                 pressed={!alko && debrid.length > 0}
                 logo={<KeyRound size={18} />}
                 title={t("Debrid service")}
@@ -1918,7 +2088,10 @@ export default function Setup() {
                         />
                       ) : null}
                       {d.kind ? (
-                        <Field label={t("API token")}>
+                        <Field
+                          label={t("API token")}
+                          hint={debridPlaybackNote(kindInfo(debridKindList, d.kind))}
+                        >
                           <SecretInput
                             ariaLabel={t("API token")}
                             value={d.apiKey}
@@ -1985,9 +2158,9 @@ export default function Setup() {
                 >
                   <Plus size={15} /> {t("Add debrid account")}
                 </Button>
-              </SourceChoice>
+              </SetupChoice>
             ) : null}
-            <SourceChoice
+            <SetupChoice
               pressed={!alko && providers.length > 0}
               logo={<Newspaper size={18} />}
               title={t("Usenet provider")}
@@ -2082,6 +2255,20 @@ export default function Setup() {
                       {t("Backfill only")}
                     </label>
                     <label className="flex items-center gap-2">
+                      <Checkbox
+                        checked={p.metered ?? false}
+                        onChange={(e) => patchProvider(i, { metered: e.currentTarget.checked })}
+                      />
+                      <span>
+                        {t("Metered (block) account")}
+                        <span className="block text-fg-subtle">
+                          {t(
+                            "Ether only uses this account for articles that the other accounts don't have.",
+                          )}
+                        </span>
+                      </span>
+                    </label>
+                    <label className="flex items-center gap-2">
                       <Switch
                         checked={p.enabled}
                         onChange={(e) => patchProvider(i, { enabled: e.currentTarget.checked })}
@@ -2112,10 +2299,10 @@ export default function Setup() {
               >
                 <Plus size={15} /> {t("Add provider")}
               </Button>
-            </SourceChoice>
+            </SetupChoice>
             {debridSupported ? (
               // PSE-HOOK: choix Alkodiques — voir docs/pse/FORK.fr.md
-              <SourceChoice
+              <SetupChoice
                 pressed={alko}
                 logo={<KeyRound size={18} />}
                 title="Alkodiques"
@@ -2136,10 +2323,10 @@ export default function Setup() {
                     onTest={setAlkoTest}
                   />
                 ) : null}
-              </SourceChoice>
+              </SetupChoice>
             ) : null}
             {(!presets || presets.includes("torrentio")) && (
-              <SourceChoice
+              <SetupChoice
                 pressed={!alko && Boolean(torrentio)}
                 logo={<StremioMark />}
                 title="Torrentio"
@@ -2346,7 +2533,7 @@ export default function Setup() {
               <Plus size={15} /> {t("Add indexer")}
             </Button>
             <details>
-              <summary className="cursor-pointer text-sm font-medium text-fg">
+              <summary className="cursor-pointer text-sm font-medium text-fg max-md:inline-flex max-md:min-h-10 max-md:items-center">
                 {t("Import from Prowlarr")}
               </summary>
               <div className="mt-4">
@@ -2380,8 +2567,9 @@ export default function Setup() {
                 "Posters and artwork stay in the configuration folder. Using your /cache folder.",
               )}
             >
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Input
+                  className="min-w-44 flex-1"
                   value={cfg.cache.dir}
                   onChange={(e) =>
                     setCfg({ ...cfg, cache: { ...cfg.cache, dir: e.currentTarget.value } })
@@ -2467,6 +2655,17 @@ export default function Setup() {
                         />
                       </div>
                     ) : null}
+                    {source === "tvdb" && tvdbBundled && tvdb ? (
+                      <div className="flex items-center justify-between gap-2 text-sm">
+                        <span>{t("Use built-in TheTVDB")}</span>
+                        <Switch
+                          aria-label={t("Use built-in TheTVDB")}
+                          checked={tvdbBuiltIn ?? tvdb.enabled}
+                          disabled={saving}
+                          onChange={(event) => setTvdbBuiltIn(event.currentTarget.checked)}
+                        />
+                      </div>
+                    ) : null}
                     {fromEnvironment ? (
                       <p className="text-sm text-fg-muted">
                         {t(
@@ -2503,7 +2702,7 @@ export default function Setup() {
                 );
               })}
             </div>
-            <StarterBundlesCard />
+            <StarterBundlesCard initialHome={!alreadySetUp && !startingFresh} />
             <Alert variant="info">
               <AlertDescription>
                 {t(

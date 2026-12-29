@@ -1,10 +1,10 @@
-import { Plug, Plus } from "lucide-react";
+import { Plug } from "lucide-react";
 import { librariesApi } from "../libraries/api";
-import { AddStremioCatalogue, SourceIcon, catalogueGroups } from "../libraries/CatalogueSources";
+import { SourceIcon, catalogueGroups } from "../libraries/CatalogueSources";
 import { useStreamEvent } from "../../lib/stream";
 import { isPluginDescriptor, setPluginEnabled, textOf, useRegistry } from "../../lib/extend";
 import { InstalledPluginDrawer } from "../plugins/InstalledPluginDrawer";
-import { ArrIntegrations, useArrIntegrations } from "./ArrIntegrations";
+import { ArrIntegrations, ArrRemovalNotice, useArrIntegrations } from "./ArrIntegrations";
 import { SubtitleCheck } from "./SubtitleCheck";
 import { IntegrationSetupFooter } from "../../components/IntegrationSetupFooter";
 import { Badge, Button, SettingsSection, Spinner, Switch, toast } from "@braedonsaunders/appkit-ui";
@@ -37,7 +37,7 @@ import { getLocale, localized, t, tn } from "../../i18n";
 import { api, apiFetch, ApiError, errorMessage, type TestFn } from "../../lib/api";
 import { useAsync, useInterval } from "../../lib/hooks";
 import type { EtherConfig, LLMHealth } from "../../lib/types";
-import { MetadataCatalogue } from "./MetadataCatalogue";
+import { MetadataAttribution, MetadataCatalogue } from "./MetadataCatalogue";
 import {
   builtinMetadataSources,
   metadataSourcesOverview,
@@ -47,6 +47,7 @@ import { TmdbCatalogueSettings } from "./TmdbCatalogueSettings";
 import { NewReleasesSettings } from "../libraries/browser/NewReleasesSettings";
 import type { AvailabilityConfig } from "../../lib/types";
 import { OwnerPosters } from "./OwnerPosters";
+import { MediuxIntegration } from "./MediuxIntegration";
 import { PosterAccounts } from "./PosterAccounts";
 import { RatingSources, type RatingSettings } from "../metadata/Ratings";
 import { SimklSettings } from "./SimklIntegration";
@@ -78,6 +79,7 @@ type Obj = Record<string, unknown>;
 export type ServiceTab =
   | "posterflow"
   | "tvdb"
+  | "fanart"
   | "radarr"
   | "sonarr"
   | "postersplus"
@@ -98,11 +100,19 @@ export type ServiceTab =
   | "subdl"
   | "subsource"
   | "addic7ed"
+  | "napisy24"
+  | "napiprojekt"
   | "ratings"
   | "introdb"
   | "remuxdb";
 
-const BUILTIN_SUBTITLES = ["opensubtitles", "subdl", "subsource"] as const;
+const BUILTIN_SUBTITLES = [
+  "opensubtitles",
+  "subdl",
+  "subsource",
+  "napisy24",
+  "napiprojekt",
+] as const;
 
 const TAB_ORDER: ServiceTab[] = [
   "overview",
@@ -115,6 +125,7 @@ const TAB_ORDER: ServiceTab[] = [
   "custom",
   "tmdb",
   "tvdb",
+  "fanart",
   "trakt",
   "simkl",
   "mdblist",
@@ -127,6 +138,8 @@ const TAB_ORDER: ServiceTab[] = [
   "subdl",
   "subsource",
   "addic7ed",
+  "napisy24",
+  "napiprojekt",
   "ratings",
   "introdb",
   "remuxdb",
@@ -140,6 +153,7 @@ export function integrationTabs(
   const labels: Record<ServiceTab, string> = {
     posterflow: "PosterFlow",
     tvdb: "TheTVDB",
+    fanart: "Fanart.tv",
     radarr: "Radarr",
     sonarr: "Sonarr",
     postersplus: "PostersPlus",
@@ -160,6 +174,8 @@ export function integrationTabs(
     subdl: "SubDL",
     subsource: "SubSource",
     addic7ed: "Addic7ed",
+    napisy24: "Napisy24",
+    napiprojekt: "NapiProjekt",
     ratings: t("OMDb and MDBList"),
     introdb: "TheIntroDB",
     remuxdb: "RemuxDB",
@@ -188,6 +204,8 @@ interface Service {
     | "subdl"
     | "subsource"
     | "addic7ed"
+    | "napisy24"
+    | "napiprojekt"
     | "markers"
     | "remuxdb";
   endpoint: string;
@@ -205,6 +223,8 @@ interface Service {
   }) => ReactNode;
   testLabel?: string;
   test?: (value: Obj) => ReturnType<TestFn>;
+  /** The overview switch is the only setup control; diagnostics live on the enabled tab. */
+  switchOnly?: boolean;
   /** Why enabling must wait. The switch stays off and the setup drawer opens. */
   blockEnable?: (value: Obj) => string | null;
   /** Field the server requires before this integration may be enabled. */
@@ -317,6 +337,28 @@ const SERVICES: Service[] = localized(() => [
     groups: S.SUBSOURCE,
     testLabel: t("Test SubSource"),
     test: (v) => api.testSubSource(v as EtherConfig["subsource"]),
+  },
+  {
+    tab: "napisy24",
+    configKey: "napisy24",
+    endpoint: "napisy24",
+    flag: "enabled",
+    label: "Napisy24",
+    groups: S.NAPISY24,
+    switchOnly: true,
+    testLabel: t("Test Napisy24"),
+    test: () => api.testNapisy24(),
+  },
+  {
+    tab: "napiprojekt",
+    configKey: "napiprojekt",
+    endpoint: "napiprojekt",
+    flag: "enabled",
+    label: "NapiProjekt",
+    groups: S.NAPIPROJEKT,
+    switchOnly: true,
+    testLabel: t("Test NapiProjekt"),
+    test: () => api.testNapiProjekt(),
   },
   {
     tab: "introdb",
@@ -476,6 +518,10 @@ function mergeSection(
           baseUrl: textField(section, "baseUrl", base.llm.baseUrl),
           apiKey: textField(section, "apiKey", base.llm.apiKey),
           model: textField(section, "model", base.llm.model),
+          answerTokens:
+            typeof section.answerTokens === "number"
+              ? section.answerTokens
+              : (base.llm.answerTokens ?? 0),
           ...(builtIn ? { builtIn: true } : {}),
           speechBaseUrl: textField(section, "speechBaseUrl", base.llm.speechBaseUrl ?? ""),
           speechApiKey: textField(section, "speechApiKey", base.llm.speechApiKey ?? ""),
@@ -520,6 +566,20 @@ function mergeSection(
         subsource: {
           enabled: boolField(section, "enabled", base.subsource?.enabled ?? false),
           apiKey: textField(section, "apiKey", base.subsource?.apiKey ?? ""),
+        },
+      };
+    case "napisy24":
+      return {
+        ...base,
+        napisy24: {
+          enabled: boolField(section, "enabled", base.napisy24?.enabled ?? false),
+        },
+      };
+    case "napiprojekt":
+      return {
+        ...base,
+        napiprojekt: {
+          enabled: boolField(section, "enabled", base.napiprojekt?.enabled ?? false),
         },
       };
     case "markers": {
@@ -620,6 +680,7 @@ export function ConnectedServices({
   const metadataEndpoints = sources.data?.endpoints;
   const tmdb = metadataList?.find((source) => source.id === "tmdb");
   const tvdb = metadataList?.find((source) => source.id === "tvdb");
+  const fanart = metadataList?.find((source) => source.id === "fanart");
   // i18n: memo holds no copy — only stable config keys and stored values.
   const stored = useMemo(() => {
     if (!cfg) return null;
@@ -752,7 +813,14 @@ export function ConnectedServices({
       tvdb?.keySource === "environment" ||
       (!!stored &&
         stored.catalog?.tvdbDisabled !== true &&
-        (tvdb?.keySource === "built-in" || secretConfigured(stored.catalog?.tvdbKey))),
+        (secretConfigured(stored.catalog?.tvdbKey) ||
+          !!tvdb?.hasDefault ||
+          (!!tvdb?.bundled && stored.catalog?.tvdbBuiltIn === true))),
+    fanart:
+      fanart?.keySource === "environment" ||
+      (!!stored &&
+        stored.catalog?.fanartDisabled !== true &&
+        secretConfigured(stored.catalog?.fanartKey)),
     ratings: ratings.data?.enabled,
     posterflow: posterFlowEnabled,
     ...arr.enabled,
@@ -992,7 +1060,7 @@ export function ConnectedServices({
         if (!next && model.current.tab === service.tab) navigate("/services/overview");
       } catch (e) {
         if (configured) throw e;
-        if (next) {
+        if (next && !service.switchOnly) {
           const fields =
             e instanceof ApiError && e.fields
               ? Object.fromEntries(e.fields.map((f) => [f.field, f.message]))
@@ -1147,8 +1215,8 @@ export function ConnectedServices({
       void refreshDashboard();
     });
 
-  const metadataCatalogue = (source: "tmdb" | "tvdb", manage = false) => {
-    const metadata = source === "tmdb" ? tmdb : tvdb;
+  const metadataCatalogue = (source: "tmdb" | "tvdb" | "fanart", manage = false) => {
+    const metadata = source === "tmdb" ? tmdb : source === "tvdb" ? tvdb : fanart;
     const provider = builtinMetadataSources[source];
     return (
       <MetadataCatalogue
@@ -1158,27 +1226,43 @@ export function ConnectedServices({
         storedKey={String(stored?.catalog?.[provider.key] ?? "")}
         bundled={metadata?.keySource === "built-in"}
         hasDefault={metadata?.hasDefault}
+        builtInAvailable={!!metadata?.bundled}
         fromEnvironment={metadata?.keySource === "environment"}
         customEndpoint={metadataEndpoints?.[source]}
         enabled={!!enabled[source]}
         onSetEnabled={async (on) => {
-          await saveMetadata(source === "tmdb" ? { tmdbDisabled: !on } : { tvdbDisabled: !on });
+          await saveMetadata(
+            source === "tmdb"
+              ? { tmdbDisabled: !on }
+              : source === "fanart"
+                ? { fanartDisabled: !on }
+                : { tvdbDisabled: !on, ...(on && tvdb?.bundled ? { tvdbBuiltIn: true } : {}) },
+          );
           if (!on && manage) navigate("/services/overview");
         }}
         locked={locked || busyId !== null || sources.loading}
         onSave={(key) =>
           saveMetadata({
             [provider.key]: key,
-            ...(source === "tmdb" ? { tmdbDisabled: false } : { tvdbDisabled: false }),
+            ...(source === "tmdb"
+              ? { tmdbDisabled: false }
+              : source === "fanart"
+                ? { fanartDisabled: false }
+                : { tvdbDisabled: false, ...(tvdb?.bundled ? { tvdbBuiltIn: true } : {}) }),
           })
         }
         manage={manage}
       />
     );
   };
-  const metadataCards = (["tmdb", "tvdb"] as const).map((source) => metadataCatalogue(source));
+  const metadataCards = (["tmdb", "tvdb", "fanart"] as const).map((source) =>
+    metadataCatalogue(source),
+  );
   return (
     <>
+      {arr.removal ? (
+        <ArrRemovalNotice removal={arr.removal} onDismiss={() => arr.setRemoval(null)} />
+      ) : null}
       <Drawer
         open={ratingsSetup}
         onClose={() => setRatingsSetup(false)}
@@ -1249,6 +1333,7 @@ export function ConnectedServices({
         ) : null}
       </Drawer>
       {tab === "tvdb" ? metadataCatalogue("tvdb", true) : null}
+      {tab === "fanart" ? metadataCatalogue("fanart", true) : null}
       {tab === "tmdb" || visited.has("tmdb") ? (
         <div hidden={tab !== "tmdb"}>
           <IntegrationTab
@@ -1256,6 +1341,7 @@ export function ConnectedServices({
             name="TMDB"
             enabled={!!enabled.tmdb}
             ready={Boolean(tmdb?.configured)}
+            attribution={<MetadataAttribution source="tmdb" />}
           >
             <TmdbCatalogueSettings
               active={tab === "tmdb"}
@@ -1319,6 +1405,23 @@ export function ConnectedServices({
                   }
                   ownerPosters={ownerPosters}
                   posterCards={posterCards}
+                  mediuxCard={
+                    boot.authenticated && !boot.admins && cfg ? (
+                      <MediuxIntegration
+                        enabled={cfg.mediux?.disabled !== true}
+                        locked={
+                          !!boot.environmentLocks?.["mediux.disabled"] ||
+                          !!boot.locked?.includes("mediux.disabled")
+                        }
+                        onSave={(disabled) =>
+                          config.setData((current) => ({
+                            ...(current ?? cfg),
+                            mediux: { disabled },
+                          }))
+                        }
+                      />
+                    ) : null
+                  }
                   posterSavedNote={posterSavedNote}
                   metadataCards={metadataCards}
                   metadataEndpoints={metadataEndpoints}
@@ -1381,10 +1484,7 @@ export function ConnectedServices({
                   ? "/releases/profiles"
                   : s.tab === "introdb"
                     ? "/playback/extras"
-                    : s.tab === "opensubtitles" ||
-                        s.tab === "subdl" ||
-                        s.tab === "subsource" ||
-                        s.tab === "addic7ed"
+                    : BUILTIN_SUBTITLES.some((id) => id === s.tab)
                       ? "/playback/subtitles"
                       : s.tab === "llm"
                         ? "/recommendations"
@@ -1399,10 +1499,7 @@ export function ConnectedServices({
                   ? t("Choose offered versions in Releases › Profiles.")
                   : s.tab === "introdb"
                     ? t("Choose intro lookups in Playback › Extras.")
-                    : s.tab === "opensubtitles" ||
-                        s.tab === "subdl" ||
-                        s.tab === "subsource" ||
-                        s.tab === "addic7ed"
+                    : BUILTIN_SUBTITLES.some((id) => id === s.tab)
                       ? t("Supplies subtitles during playback.")
                       : s.tab === "llm"
                         ? t("Powers search, collections and Home recommendations.")
@@ -1426,7 +1523,32 @@ export function ConnectedServices({
                   endpoints={metadataEndpoints}
                 />
               ) : (
-                <SchemaGroups service={s} value={value} set={set} errors={errors} footer={null} />
+                <SchemaGroups
+                  service={s}
+                  value={value}
+                  set={set}
+                  errors={errors}
+                  footer={null}
+                  shared={
+                    s.tab !== "opensubtitles" && BUILTIN_SUBTITLES.some((id) => id === s.tab)
+                      ? S.AUTOMATIC_SUBTITLES.map((f) => (
+                          <SchemaField
+                            key={f.key}
+                            def={f}
+                            value={draft.openSubtitles?.[f.key]}
+                            path={`openSubtitles.${f.key}`}
+                            error={errors[`openSubtitles.${f.key}`]}
+                            onChange={(v) =>
+                              setDraft({
+                                ...draft,
+                                openSubtitles: { ...draft.openSubtitles, [f.key]: v },
+                              })
+                            }
+                          />
+                        ))
+                      : null
+                  }
+                />
               )}
             </IntegrationTab>
             {s.tab === "llm" ? (
@@ -1464,9 +1586,15 @@ export function ConnectedServices({
                   id="plexservers"
                   name={t("Plex Media Server Sync")}
                   enabled={!!enabled.plexservers}
-                  onToggle={(next) => void toggleService(plexService, next)}
+                  onToggle={(next) => {
+                    // Turning on needs a server first; use the same setup as the overview card.
+                    if (next) setupPlex(!!plexServers.data?.length);
+                    else void toggleService(plexService, next);
+                  }}
                   disabled={
                     locked ||
+                    // Until the servers are known, setup can't tell the first one from another.
+                    !plexServers.data ||
                     !!boot.environmentLocks?.["plexServers.enabled"] ||
                     boot.locked?.includes("plexServers.enabled")
                   }
@@ -1572,12 +1700,15 @@ function SchemaGroups({
   set,
   errors,
   footer,
+  shared,
 }: {
   service: Service;
   value: Obj;
   set: (next: Obj) => void;
   errors: Record<string, string>;
   footer?: ReactNode;
+  /** Settings this service has in common with others. */
+  shared?: ReactNode;
 }) {
   const known = new Set(
     service.groups.flatMap((g) => [...g.fields, ...(g.more ?? [])].map((f) => f.key)),
@@ -1609,6 +1740,7 @@ function SchemaGroups({
                 onChange={(v) => set({ ...value, [f.key]: v })}
               />
             ))}
+            {last ? shared : null}
             {last && extra.length ? (
               <GenericFields
                 value={value}
@@ -1647,6 +1779,7 @@ function subtitleBrand(name: string) {
 }
 
 function serviceConfigured(service: Service, saved: Obj) {
+  if (service.switchOnly) return true;
   switch (service.tab) {
     case "trakt":
     case "simkl":
@@ -1717,6 +1850,7 @@ function ServiceOverview({
   onToggle,
   onSetup,
   posterCards,
+  mediuxCard,
   posterSavedNote,
   metadataCards,
   metadataEndpoints,
@@ -1740,6 +1874,7 @@ function ServiceOverview({
   onPlexSetup: (configured: boolean) => void;
   plexServers: ReturnType<typeof usePlexServers>;
   posterCards: ReactNode;
+  mediuxCard: ReactNode;
   posterSavedNote?: ReactNode;
   stored: Record<string, Obj> | null;
   aiStatus: ReturnType<typeof languageModelStatus>;
@@ -1749,11 +1884,11 @@ function ServiceOverview({
   onToggle: (service: Service, next: boolean) => void;
   onSetup: (service: Service) => void;
 }) {
-  const [addingSource, setAddingSource] = useState(false);
   const { boot } = useApp();
   const service = (tab: Service["tab"]) => SERVICES.find((s) => s.tab === tab)!;
   const saved = (tab: Service["tab"]) => stored?.[service(tab).configKey] ?? {};
   const on = (tab: Service["tab"]) => flagOf(saved(tab), service(tab).flag);
+  const polishSubtitles = t("Polish subtitles. No account needed.");
   const switchesHeld = locked || busyId !== null;
   const envLocks = boot.environmentLocks;
   const lockNote = (path: string) =>
@@ -1763,7 +1898,7 @@ function ServiceOverview({
         ? t("Fixed by operator policy")
         : undefined;
   const controls = (id: Service["tab"]) => {
-    const { configKey, flag, label } = service(id);
+    const { configKey, flag, label, switchOnly } = service(id);
     const path = `${configKey}.${flag}`;
     const fixed = boot.locked?.includes(path) || !!envLocks?.[path];
     return {
@@ -1772,8 +1907,8 @@ function ServiceOverview({
       busy: busyId === id,
       disabled: switchesHeld || fixed,
       onToggle: (next: boolean) => onToggle(service(id), next),
-      configureHref: on(id) ? `/services/${id}` : undefined,
-      onConfigure: () => onToggle(service(id), true),
+      configureHref: !switchOnly && on(id) ? `/services/${id}` : undefined,
+      onConfigure: switchOnly ? undefined : () => onToggle(service(id), true),
       configureDisabled: switchesHeld || fixed,
       configureLabel: t(on(id) ? "Manage {app}" : "Set up {app}", { app: label }),
     };
@@ -1784,22 +1919,6 @@ function ServiceOverview({
         groupTitle={t("Catalogues")}
         services={contentServices.filter((source) => source.service.role === "catalog")}
         reload={reloadContentServices}
-        footer={
-          <div className="space-y-4">
-            <Button variant="secondary" onClick={() => setAddingSource(true)}>
-              <Plus size={14} />
-              {t("Stremio add-on")}
-            </Button>
-            {metadataEndpoints?.cinemeta ? (
-              <p className="[overflow-wrap:anywhere] text-xs text-fg-muted">
-                {t("Cinemeta uses a custom endpoint ({variable}): {url}", {
-                  variable: metadataEndpoints.cinemeta.variable,
-                  url: metadataEndpoints.cinemeta.url,
-                })}
-              </p>
-            ) : null}
-          </div>
-        }
       >
         {metadataCards}
         {cataloguePlugins.map((source) => (
@@ -1824,12 +1943,6 @@ function ServiceOverview({
       </ContentIntegrationCards>
       {catalogue.error ? (
         <ErrorPanel error={catalogue.error} onRetry={() => void catalogue.reload()} />
-      ) : null}
-      {addingSource ? (
-        <AddStremioCatalogue
-          onClose={() => setAddingSource(false)}
-          onAdded={() => void catalogue.reload()}
-        />
       ) : null}
       <IntegrationGroup title={t("Watch tracking")}>
         <IntegrationAppCard
@@ -1908,6 +2021,7 @@ function ServiceOverview({
           footer={posterSavedNote}
         >
           {posterCards}
+          {mediuxCard}
           {ownerPosters}
           <IntegrationAppCard
             identity={{ id: "ratings", name: t("OMDb and MDBList") }}
@@ -1970,6 +2084,24 @@ function ServiceOverview({
               t("Needs an API key"),
             )}
             {...controls("subsource")}
+          />
+        ) : null}
+        {builtinSubtitles.includes("napisy24") ? (
+          <IntegrationAppCard
+            identity={{ id: "napisy24", name: "Napisy24" }}
+            description={polishSubtitles}
+            details={<p>{polishSubtitles}</p>}
+            status={switchStatus(on("napisy24"), true, "")}
+            {...controls("napisy24")}
+          />
+        ) : null}
+        {builtinSubtitles.includes("napiprojekt") ? (
+          <IntegrationAppCard
+            identity={{ id: "napiprojekt", name: "NapiProjekt" }}
+            description={polishSubtitles}
+            details={<p>{polishSubtitles}</p>}
+            status={switchStatus(on("napiprojekt"), true, "")}
+            {...controls("napiprojekt")}
           />
         ) : null}
         {subtitlePlugins.map((provider) => (

@@ -28,7 +28,7 @@ func publishedFor(lib core.Library, protocol core.Protocol) bool {
 
 func (a *App) libraryContainsTitle(ctx context.Context, v *core.User, lib core.Library, title *core.Title) (bool, error) {
 	key := libraryProfileKey(title)
-	if lib.ArrBacked() || lib.Source == core.LibraryLocalFolders {
+	if lib.ArrBacked() || lib.FolderOnly() {
 		key = title.Key
 	}
 	return a.catalog.TitleInFilter(core.WithCatalogViewer(ctx, v), libraryTitleAccessFilter(lib, key), key)
@@ -53,7 +53,7 @@ func (a *App) customLibraryGrant(protocol core.Protocol) func(context.Context, *
 			if core.IsBuiltinLibrary(lib.ID) || lib.IsPluginBacked() || !frontend.SectionAllowed(v, int(lib.ID)) || !publishedFor(lib, p) {
 				continue
 			}
-			if lib.Source != core.LibraryCatalog && lib.Source != core.LibraryCollection && lib.Source != core.LibraryLocalFolders {
+			if lib.Source != core.LibraryCatalog && lib.Source != core.LibraryCollection && !lib.FolderOnly() {
 				continue
 			}
 			if lib.Source == core.LibraryCollection && lib.CollectionID <= 0 {

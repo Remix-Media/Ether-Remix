@@ -110,7 +110,7 @@ func (s *Service) filterKeys(ctx context.Context, keys []core.RatingKey, p *Visi
 				if k.Kind() == core.KindShow {
 					typ = core.TypeShow
 				}
-				allowed[k] = (p == nil || p.Availability == "") && !f.Hidden(&core.Title{Key: k, Type: typ})
+				allowed[k] = (p == nil || p.Availability == "") && !f.Hidden(ctx, &core.Title{Key: k, Type: typ})
 			}
 		}
 	}

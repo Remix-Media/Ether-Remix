@@ -22,33 +22,20 @@ INSERT INTO plugins_schedule_runs(plugin,call,last_run) SELECT plugin,route,MAX(
 INSERT INTO plugins_kv_usage(plugin,byte_count,key_count) SELECT plugin,COALESCE(SUM(size),0),COUNT(*) FROM plugins_kv GROUP BY plugin ON CONFLICT(plugin) DO NOTHING;`)
 		return err
 	})
-	store.RegisterApply("plugins", 13, pluginColumnMigration("plugins_installed", "replace_libraries", "INTEGER NOT NULL DEFAULT 0"))
-	store.RegisterApply("plugins", 14, pluginColumnMigration("plugins_calls", "failure_json", "TEXT NOT NULL DEFAULT ''"))
+	store.RegisterRemixApply("plugins", 13, pluginColumnMigration("plugins_installed", "replace_libraries", "INTEGER NOT NULL DEFAULT 0"))
+	store.RegisterRemixApply("plugins", 14, pluginColumnMigration("plugins_calls", "failure_json", "TEXT NOT NULL DEFAULT ''"))
 	// Ether already records v7 for schedules, so Remix's refresh setting would
 	// otherwise remain absent even after the duplicate failure_json is fixed.
 	store.Register("plugins", 15, `ALTER TABLE plugins_installed ADD COLUMN manifest_refresh_hours INTEGER NOT NULL DEFAULT 1;`)
-	store.RegisterApply("plugins", 15, pluginColumnMigration("plugins_installed", "manifest_refresh_hours", "INTEGER NOT NULL DEFAULT 1"))
+	store.RegisterRemixApply("plugins", 15, pluginColumnMigration("plugins_installed", "manifest_refresh_hours", "INTEGER NOT NULL DEFAULT 1"))
 }
 
 // All identifiers and definitions are fixed internal constants, never input.
-func pluginColumnMigration(table, column, definition string) func(context.Context, *sql.Tx) error {
-	return func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT * FROM "+table+" WHERE 1=0")
-		if err != nil {
+func pluginColumnMigration(table, column, definition string) func(context.Context, *sql.Tx, store.Dialect) error {
+	return func(ctx context.Context, tx *sql.Tx, dialect store.Dialect) error {
+		has, err := store.MigrationHasColumn(ctx, tx, dialect, table, column)
+		if err != nil || has {
 			return err
-		}
-		columns, err := rows.Columns()
-		closeErr := rows.Close()
-		if err != nil {
-			return err
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-		for _, name := range columns {
-			if name == column {
-				return nil
-			}
 		}
 		_, err = tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, definition))
 		return err

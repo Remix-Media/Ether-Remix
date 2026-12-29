@@ -93,11 +93,11 @@ func TestPlanPlaysPickedLanguage(t *testing.T) {
 }
 
 // An offer keeps the audio list it was shown with after the version is
-// probed, on the numeric Silo offer. The probed version is offered under a new ID.
+// probed, in both wire formats; the probed version is offered under a new ID.
 func TestSourceOfferKeepsEstimatedAudioAcrossProbe(t *testing.T) {
 	db := store.OpenTest(t)
 	now := time.Now().UTC()
-	b := &Broker{deps: BrokerDeps{SurfacePolicy: testSessionPolicy, DB: db, Now: func() time.Time { return now }, ActiveViewer: func(_ context.Context, id int64) (*core.Viewer, error) { return &core.Viewer{ID: id}, nil }, Lookup: func(_ context.Context, _ *core.Viewer, _ core.Device, key core.RatingKey) (*core.Title, error) {
+	b := &Broker{deps: BrokerDeps{SurfacePolicy: testSessionPolicy, VersionIDKey: testVersionKey, DB: db, Now: func() time.Time { return now }, ActiveViewer: func(_ context.Context, id int64) (*core.Viewer, error) { return &core.Viewer{ID: id}, nil }, Lookup: func(_ context.Context, _ *core.Viewer, _ core.Device, key core.RatingKey) (*core.Title, error) {
 		return &core.Title{Key: key}, nil
 	}, CanPlay: func(*core.Viewer, bool, time.Time) bool { return true }, BitrateLimit: func(*core.Viewer) int { return 0 }, Variants: func(context.Context, *core.Viewer, *core.Title, core.ClientCaps) ([]core.ReleaseVariant, error) {
 		return []core.ReleaseVariant{{ID: "one"}}, nil
@@ -111,56 +111,34 @@ func TestSourceOfferKeepsEstimatedAudioAcrossProbe(t *testing.T) {
 	service := api.(*sourceOffers)
 	estimate := core.MediaInfo{Estimated: true, Streams: []core.StreamInfo{{Type: "audio", Language: "fr"}, {Type: "audio", Language: "en"}}}
 	probed := core.MediaInfo{Streams: []core.StreamInfo{{Type: "audio", Language: "eng"}, {Type: "audio", Language: "fre"}}}
-	ctx := t.Context()
-	handles, err := NewVersionHandles(db, b, "silo", testVersionKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	handle, err := handles.Issue(ctx, scope, item, "one")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, listed := range []string{"", "copy"} {
-		issue := func(media core.MediaInfo) frontend.SourceOffer {
-			t.Helper()
-			offer, err := service.Issue(ctx, scope, frontend.SourceOfferTarget{Item: item, VersionHandle: handle, ListedRelease: listed, EstimatedAudio: frontend.EstimatedAudioLanguages(media)})
-			if err != nil {
-				t.Fatal(err)
+	for name, ctx := range map[string]context.Context{
+		"token":   context.Background(),
+		"numeric": frontend.WithLegacySourceOffers(context.Background()),
+	} {
+		for _, listed := range []string{"", "copy"} {
+			issue := func(media core.MediaInfo) frontend.SourceOffer {
+				t.Helper()
+				_, offers, err := service.IssueListedSourceOffers(ctx, scope, item, []frontend.Version{{ID: "one", ReleaseID: listed, Media: media}})
+				if err != nil || len(offers) != 1 {
+					t.Fatalf("%s: %+v %v", name, offers, err)
+				}
+				return offers[0]
 			}
-			return offer
-		}
-		before, after := issue(estimate), issue(probed)
-		if before.ID == after.ID || after.Target.EstimatedAudio != "" {
-			t.Fatalf("probe kept the offer: %+v %+v", before, after)
-		}
-		got, err := service.Resolve(ctx, scope, before.ID)
-		if err != nil || got.Target != before.Target || got.Target.EstimatedAudio != "fr,en" || got.Target.ListedRelease != listed {
-			t.Fatalf("estimated offer after the probe: %+v %v", got, err)
+			before, after := issue(estimate), issue(probed)
+			if before.ID == after.ID || after.Target.EstimatedAudio != "" {
+				t.Fatalf("%s: probe kept the offer: %+v %+v", name, before, after)
+			}
+			got, err := service.Resolve(ctx, scope, before.ID)
+			if err != nil || got.Target != before.Target || got.Target.EstimatedAudio != "fr,en" || got.Target.ListedRelease != listed {
+				t.Fatalf("%s: estimated offer after the probe: %+v %v", name, got, err)
+			}
 		}
 	}
+	handles := service.broker.versionHandles("silo")
+	handle := encodeVersionHandle(handles.key, "silo", versionClaims{item: item, release: "one", week: versionWeek(now)})
 	for _, languages := range []string{"fre", "fr,", "fr|copy", "fr~en"} {
 		if _, err := service.Issue(context.Background(), scope, frontend.SourceOfferTarget{Item: item, VersionHandle: handle, EstimatedAudio: languages}); err == nil {
 			t.Errorf("accepted languages %q", languages)
 		}
-	}
-}
-
-func TestAudioFallbackRespectsSubtitlePreference(t *testing.T) {
-	b := &Broker{}
-	b.deps.SelectTracks = func(_ context.Context, _ *core.Viewer, _ *core.Title, _ core.MediaInfo, opts core.DecideOptions, _, subtitleSet bool) (core.DecideOptions, error) {
-		if !subtitleSet {
-			opts.SubtitleStream = -1
-		}
-		return opts, nil
-	}
-	ps := &core.PlaySession{AudioFallback: &core.AudioFallbackTracks{Audio: -1, Subtitle: 8}}
-	var req frontend.PlanRequest
-	if err := b.selectPlanTracks(t.Context(), &req, &core.Viewer{}, &core.Title{}, ps); err != nil || req.Intent.Options.SubtitleStream != -1 {
-		t.Fatalf("fallback ignored subtitle preference: %v", err)
-	}
-	req.Intent.SubtitleSet = true
-	req.Intent.Options.SubtitleStream = 2
-	if err := b.selectPlanTracks(t.Context(), &req, &core.Viewer{}, &core.Title{}, ps); err != nil || req.Intent.Options.SubtitleStream != 2 {
-		t.Fatalf("explicit subtitle lost: %v", err)
 	}
 }

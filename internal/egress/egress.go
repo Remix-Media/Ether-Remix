@@ -112,7 +112,16 @@ func Current() Policy {
 // HTTP_PROXY and HTTPS_PROXY for clients that use this package. ALL_PROXY
 // is never read.
 func Use(o config.Outbound, log *slog.Logger) {
-	Set(PolicyFrom(o))
+	proxyDNSLogger.Store(log)
+	p := PolicyFrom(o)
+	Set(p)
+	if log != nil && p.Enabled {
+		for _, cap := range outboundCategories {
+			if p.routes(cap) {
+				logProxyCategory(log, cap, p.Proxy != nil)
+			}
+		}
+	}
 	noteEnv(o.Enabled, log)
 }
 
@@ -158,17 +167,21 @@ func ProxyFunc(cap Capability) func(*http.Request) (*url.URL, error) {
 		if proxy, selected, err := selectedSourceProxy(req); selected {
 			return proxy, err
 		}
-		return requestPolicy(req).selectProxy(routingRequest(req), cap)
+		policy := requestPolicy(req)
+		if req == nil {
+			return policy.selectProxy(routingRequest(req), cap)
+		}
+		if _, captured := req.Context().Value(proxyDNSKey{}).(*Capability); captured {
+			return policy.selectProxy(routingRequest(req), cap)
+		}
+		proxy, category, err := SelectGuardedProxy(req, func(r *http.Request) (*url.URL, error) {
+			return policy.selectProxy(routingRequest(r), cap)
+		})
+		if proxy != nil && err == nil {
+			LogProxyDNS(category, requestHost(req))
+		}
+		return proxy, err
 	}
-}
-
-// ProxyURL resolves the outbound proxy for cap and targetURL (which may be
-// empty when a tool has no single destination host, such as a search query).
-// It follows the same fail-closed and bypass rules as Client: returning
-// ErrNotConfigured when cap is routed with no usable proxy, and (nil, nil)
-// when direct or bypassed. Callers must never log the returned URL.
-func ProxyURL(cap Capability, targetURL string) (*url.URL, error) {
-	return Current().ProxyURL(cap, targetURL)
 }
 
 // ProxyURL resolves the outbound proxy for cap and targetURL against p.
@@ -223,6 +236,8 @@ func ScrubProxy(s string, proxy *url.URL) string {
 }
 
 // Transport is a default-like transport whose proxy selector follows cap.
+// Both SOCKS5 spellings pass destination hostnames to the proxy. Keep
+// destination names intact so HTTP CONNECT can also resolve them remotely.
 func Transport(cap Capability) *http.Transport {
 	tr := baseTransport()
 	tr.Proxy = ProxyFunc(cap)
@@ -232,13 +247,25 @@ func Transport(cap Capability) *http.Transport {
 // Client is an HTTP client for cap. A zero timeout means no client timeout.
 // The proxy selector reads the live policy on every request.
 func Client(cap Capability, timeout time.Duration) *http.Client {
-	tr := baseTransport()
-	tr.Proxy = ProxyFunc(cap)
+	tr := Transport(cap)
 	var transport http.RoundTripper = tr
 	if cap == CapDebrid {
 		transport = WrapMediaFlow(tr, false)
 	}
 	return &http.Client{Timeout: timeout, Transport: transport}
+}
+
+// PatientClient is Client for a service that may say nothing for minutes before it
+// answers, as a model that thinks does. It asks the network now and then whether the
+// service is still there: a machine that is switched off or a line that is cut is
+// noticed within about two minutes.
+func PatientClient(cap Capability, timeout time.Duration) *http.Client {
+	tr := Transport(cap)
+	tr.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAliveConfig: net.KeepAliveConfig{
+		Enable: true, Idle: 30 * time.Second, Interval: 15 * time.Second, Count: 5,
+	}}).DialContext
+	tr.HTTP2 = &http.HTTP2Config{SendPingTimeout: 45 * time.Second, PingTimeout: 30 * time.Second}
+	return &http.Client{Timeout: timeout, Transport: tr}
 }
 
 // SnapshotClient is an HTTP client bound to p, for a check that must not
@@ -260,6 +287,13 @@ func baseTransport() *http.Transport {
 }
 
 type operatorRouteKey struct{}
+type pluginSourceRouteKey struct{}
+
+// WithPluginSourceRoute lets a source operation also use its own proxy switch.
+// The plugin/Stremio switch still covers the same calls it covered before.
+func WithPluginSourceRoute(ctx context.Context, cap Capability) context.Context {
+	return context.WithValue(ctx, pluginSourceRouteKey{}, cap)
+}
 
 // WithOperatorCredential routes requests carrying an operator credential
 // independently of settings the instance owner can change.
@@ -293,6 +327,9 @@ func (p Policy) selectProxy(req *http.Request, cap Capability) (*url.URL, error)
 		return operatorProxy(req.URL)
 	}
 	if proxy, rule, err := p.selectRule(requestHost(req)); rule != "" {
+		if proxy != nil || err != nil {
+			reportProxyDNS(req, cap)
+		}
 		return proxy, err
 	}
 	if !p.Enabled {
@@ -301,15 +338,24 @@ func (p Policy) selectProxy(req *http.Request, cap Capability) (*url.URL, error)
 		}
 		return httpproxy.FromEnvironment().ProxyFunc()(req.URL)
 	}
-	if !p.routes(cap) {
+	routed := p.routes(cap)
+	if (cap == CapPlugins || cap == CapStremio) && req != nil {
+		source, _ := req.Context().Value(pluginSourceRouteKey{}).(Capability)
+		if p.routes(source) {
+			cap, routed = source, true
+		}
+	}
+	if !routed {
 		return nil, nil
 	}
 	if req != nil && (bypass(requestHost(req), p.Bypass) || envNoProxyMatches(req.URL)) {
 		return nil, nil
 	}
 	if p.Proxy == nil || p.Proxy.Hostname() == "" {
+		reportProxyDNS(req, cap)
 		return nil, ErrNotConfigured
 	}
+	reportProxyDNS(req, cap)
 	return p.Proxy, nil
 }
 

@@ -164,7 +164,7 @@ func selectSection(sections []projectedSection, id string) []projectedSection {
 
 // liveSectionID reports whether id names a Home row of live channels.
 func liveSectionID(id string) bool {
-	return id == string(frontend.RowLive) || strings.HasPrefix(id, "live-")
+	return id == string(frontend.RowLive) || strings.HasPrefix(id, "live-") || rowtext.LiveHomeTitle(id) != ""
 }
 
 // readProjectedSections preserves the original row and completeness flags after

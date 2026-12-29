@@ -155,6 +155,14 @@ function stepAsideCauseText(a: PMSStepAsideExplanation): string {
         : t("Hidden on Plex apps: {server} has every aired episode of this show.", {
             server: a.servers.join(", ") || t("your server"),
           });
+    case "server_offline":
+      return t(
+        "Ether has been unable to reach {server} since {time}. Ether’s copy is available again.",
+        {
+          server: a.servers.join(", ") || t("your server"),
+          time: when(a.unreachableSince ?? 0),
+        },
+      );
     case "missing_episodes":
       return t(
         "Still showing: {server} is missing {count} aired {episodes} of this show, so Ether keeps the whole show for them.",
@@ -574,7 +582,7 @@ export function PlexServersManager({
             : t("Add server")
       }
       footer={
-        <div className="flex w-full justify-between gap-2">
+        <div className="flex w-full flex-wrap justify-between gap-2">
           {server?.id && !setup ? (
             <Button
               variant="ghost"
@@ -961,7 +969,7 @@ export function PlexServersManager({
             : ""
         }
         footer={
-          <div className="flex w-full justify-between gap-2">
+          <div className="flex w-full flex-wrap justify-between gap-2">
             {mapping && mapping.server.viewers.some((v) => v.accountId === mapping.account.id) ? (
               <Button
                 variant="ghost"
@@ -1106,7 +1114,7 @@ export function PlexServersManager({
             : t("Bring in full history from this server")
         }
         footer={
-          <div className="flex w-full justify-end gap-2">
+          <div className="flex w-full flex-wrap justify-end gap-2">
             <Button variant="ghost" size="sm" disabled={busy} onClick={closeBackfill}>
               {t("Cancel")}
             </Button>

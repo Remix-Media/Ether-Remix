@@ -20,6 +20,7 @@ it("offers the catalogue link and the files-only link for Stremio", async () => 
     return new Response(JSON.stringify(body), { status: 200 });
   });
   render(<ConnectApps base="/me" token="portal" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Stremio" }));
   fireEvent.click(await screen.findByRole("button", { name: "Create connection" }));
   expect(
     await screen.findByDisplayValue("https://ether.example/stremio/secret/manifest.json"),
@@ -76,6 +77,7 @@ it("builds the link and QR code from the display and quota choices", async () =>
     return new Response(JSON.stringify(body), { status: 200 });
   });
   render(<ConnectApps base="/me" token="portal" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Stremio" }));
   fireEvent.click(await screen.findByRole("button", { name: "Create connection" }));
   fireEvent.click(await screen.findByRole("radio", { name: /detailed/i }));
   expect(

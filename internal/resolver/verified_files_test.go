@@ -116,14 +116,14 @@ func TestMarkVerifiedFileGates(t *testing.T) {
 	}
 }
 
-// countingIndexer compte les NZB/descripteurs préparés par release.
-type countingIndexer struct {
+// verifiedCountingIndexer compte les NZB/descripteurs préparés par release.
+type verifiedCountingIndexer struct {
 	*fakeIndexer
 	mu      sync.Mutex
 	fetched map[string]int
 }
 
-func (c *countingIndexer) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) {
+func (c *verifiedCountingIndexer) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) {
 	c.mu.Lock()
 	if c.fetched == nil {
 		c.fetched = map[string]int{}
@@ -133,7 +133,7 @@ func (c *countingIndexer) FetchNZB(ctx context.Context, r core.Release) ([]byte,
 	return c.fakeIndexer.FetchNZB(ctx, r)
 }
 
-func (c *countingIndexer) count(id string) int {
+func (c *verifiedCountingIndexer) count(id string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.fetched[id]
@@ -149,7 +149,7 @@ func hdTorrent(id, name string, mb int64) core.Release {
 // l'Alkodique : il s'arrête sur le lien à la demande, puis la Lecture relance
 // la résolution et ouvre l'Alkodique.
 func TestVerifiedFileSpeculativeWarmThenPlay(t *testing.T) {
-	idx := &countingIndexer{fakeIndexer: &fakeIndexer{releases: []core.Release{
+	idx := &verifiedCountingIndexer{fakeIndexer: &fakeIndexer{releases: []core.Release{
 		hdTorrent("tor-hd", "The.Signal.1999.1080p.WEB-DL.DDP5.1.H.264-GRP", 8000),
 		alkoRelease("a1", "The.Signal.1999.720p.WEB-DL.DDP5.1.H.264-ALKO", 3000),
 	}}}

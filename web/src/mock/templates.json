@@ -6,6 +6,7 @@
       "description": "Every Star Wars film, in release order.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Star Wars Saga",
         "description": "Every Star Wars film, in release order.",
         "mediaType": "movie",
@@ -29,8 +30,7 @@
         },
         "browseInApps": true,
         "templateId": "star-wars",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -39,6 +39,7 @@
       "description": "The Lord of the Rings and The Hobbit trilogies.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Middle-earth",
         "description": "The Lord of the Rings and The Hobbit trilogies.",
         "mediaType": "movie",
@@ -66,8 +67,7 @@
         },
         "browseInApps": true,
         "templateId": "middle-earth",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -76,6 +76,7 @@
       "description": "Harry Potter and Fantastic Beasts.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "The Wizarding World",
         "description": "Harry Potter and Fantastic Beasts.",
         "mediaType": "movie",
@@ -103,8 +104,7 @@
         },
         "browseInApps": true,
         "templateId": "wizarding-world",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -113,6 +113,7 @@
       "description": "Marvel Cinematic Universe films with at least 300 votes, in release order.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Marvel Cinematic Universe",
         "description": "Marvel Cinematic Universe films with at least 300 votes, in release order.",
         "mediaType": "movie",
@@ -142,8 +143,7 @@
         },
         "browseInApps": true,
         "templateId": "marvel-cinematic-universe",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -152,6 +152,7 @@
       "description": "Every official Bond film.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "James Bond 007",
         "description": "Every official Bond film.",
         "mediaType": "movie",
@@ -174,8 +175,7 @@
         },
         "browseInApps": true,
         "templateId": "james-bond",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -184,6 +184,7 @@
       "description": "Life finds a way.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Jurassic Park \u0026 World",
         "description": "Life finds a way.",
         "mediaType": "movie",
@@ -206,8 +207,7 @@
         },
         "browseInApps": true,
         "templateId": "jurassic",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -216,6 +216,7 @@
       "description": "Every film in the Fast \u0026 Furious saga, in release order.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Fast \u0026 Furious",
         "description": "Every film in the Fast \u0026 Furious saga, in release order.",
         "mediaType": "movie",
@@ -239,8 +240,7 @@
         },
         "browseInApps": true,
         "templateId": "fast-and-furious",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -249,6 +249,7 @@
       "description": "Ethan Hunt and the IMF across every Mission: Impossible film.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Mission: Impossible",
         "description": "Ethan Hunt and the IMF across every Mission: Impossible film.",
         "mediaType": "movie",
@@ -272,8 +273,7 @@
         },
         "browseInApps": true,
         "templateId": "mission-impossible",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -282,6 +282,7 @@
       "description": "Captain Jack Sparrow's swashbuckling pirate saga.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Pirates of the Caribbean",
         "description": "Captain Jack Sparrow's swashbuckling pirate saga.",
         "mediaType": "movie",
@@ -305,8 +306,7 @@
         },
         "browseInApps": true,
         "templateId": "pirates-of-the-caribbean",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -315,6 +315,7 @@
       "description": "Godzilla and the Titans across Legendary's MonsterVerse.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "MonsterVerse",
         "description": "Godzilla and the Titans across Legendary's MonsterVerse.",
         "mediaType": "movie",
@@ -338,8 +339,7 @@
         },
         "browseInApps": true,
         "templateId": "monsterverse",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -348,6 +348,7 @@
       "description": "Every chapter in the John Wick action saga.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "John Wick",
         "description": "Every chapter in the John Wick action saga.",
         "mediaType": "movie",
@@ -371,8 +372,7 @@
         },
         "browseInApps": true,
         "templateId": "john-wick",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -381,6 +381,7 @@
       "description": "Every film in The Matrix saga.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "The Matrix",
         "description": "Every film in The Matrix saga.",
         "mediaType": "movie",
@@ -404,8 +405,7 @@
         },
         "browseInApps": true,
         "templateId": "the-matrix",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -414,6 +414,7 @@
       "description": "In space no one can hear you scream.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Alien Saga",
         "description": "In space no one can hear you scream.",
         "mediaType": "movie",
@@ -437,8 +438,7 @@
         },
         "browseInApps": true,
         "templateId": "alien-saga",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -447,6 +447,7 @@
       "description": "The complete time-travelling DeLorean trilogy.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Back to the Future",
         "description": "The complete time-travelling DeLorean trilogy.",
         "mediaType": "movie",
@@ -470,8 +471,7 @@
         },
         "browseInApps": true,
         "templateId": "back-to-the-future",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -480,6 +480,7 @@
       "description": "Every adventure of Dr. Henry Walton Jones Jr.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Indiana Jones",
         "description": "Every adventure of Dr. Henry Walton Jones Jr.",
         "mediaType": "movie",
@@ -503,8 +504,7 @@
         },
         "browseInApps": true,
         "templateId": "indiana-jones",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -513,6 +513,7 @@
       "description": "Miles Morales across the animated Spider-Verse.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Spider-Verse",
         "description": "Miles Morales across the animated Spider-Verse.",
         "mediaType": "movie",
@@ -536,8 +537,7 @@
         },
         "browseInApps": true,
         "templateId": "spider-verse",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -546,6 +546,7 @@
       "description": "Denis Villeneuve's adaptation of Frank Herbert's Dune.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Dune",
         "description": "Denis Villeneuve's adaptation of Frank Herbert's Dune.",
         "mediaType": "movie",
@@ -569,8 +570,7 @@
         },
         "browseInApps": true,
         "templateId": "dune-saga",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -579,6 +579,7 @@
       "description": "Pixar animated films of at least 60 minutes with at least 200 votes.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Pixar",
         "description": "Pixar animated films of at least 60 minutes with at least 200 votes.",
         "mediaType": "movie",
@@ -617,8 +618,7 @@
         },
         "browseInApps": true,
         "templateId": "pixar",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -627,6 +627,7 @@
       "description": "Hand-drawn wonder from Studio Ghibli.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "Studio Ghibli",
         "description": "Hand-drawn wonder from Studio Ghibli.",
         "mediaType": "movie",
@@ -665,8 +666,7 @@
         },
         "browseInApps": true,
         "templateId": "studio-ghibli",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -675,6 +675,7 @@
       "description": "Distinctive films from A24.",
       "category": "Franchises \u0026 universes",
       "spec": {
+        "enabled": true,
         "name": "A24",
         "description": "Distinctive films from A24.",
         "mediaType": "movie",
@@ -708,8 +709,7 @@
         },
         "browseInApps": true,
         "templateId": "a24",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -718,6 +718,7 @@
       "description": "Every film directed by Christopher Nolan.",
       "category": "Directors",
       "spec": {
+        "enabled": true,
         "name": "Directed by Christopher Nolan",
         "description": "Every film directed by Christopher Nolan.",
         "mediaType": "movie",
@@ -741,8 +742,7 @@
         },
         "browseInApps": true,
         "templateId": "director-christopher-nolan",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -751,6 +751,7 @@
       "description": "Every film directed by Denis Villeneuve.",
       "category": "Directors",
       "spec": {
+        "enabled": true,
         "name": "Directed by Denis Villeneuve",
         "description": "Every film directed by Denis Villeneuve.",
         "mediaType": "movie",
@@ -774,8 +775,7 @@
         },
         "browseInApps": true,
         "templateId": "director-denis-villeneuve",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -784,6 +784,7 @@
       "description": "Every film directed by Quentin Tarantino.",
       "category": "Directors",
       "spec": {
+        "enabled": true,
         "name": "Directed by Quentin Tarantino",
         "description": "Every film directed by Quentin Tarantino.",
         "mediaType": "movie",
@@ -807,8 +808,7 @@
         },
         "browseInApps": true,
         "templateId": "director-quentin-tarantino",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -817,6 +817,7 @@
       "description": "Blockbusters and classics from Steven Spielberg.",
       "category": "Directors",
       "spec": {
+        "enabled": true,
         "name": "Directed by Steven Spielberg",
         "description": "Blockbusters and classics from Steven Spielberg.",
         "mediaType": "movie",
@@ -846,8 +847,7 @@
         },
         "browseInApps": true,
         "templateId": "director-steven-spielberg",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -856,6 +856,7 @@
       "description": "Every film directed by Martin Scorsese.",
       "category": "Directors",
       "spec": {
+        "enabled": true,
         "name": "Directed by Martin Scorsese",
         "description": "Every film directed by Martin Scorsese.",
         "mediaType": "movie",
@@ -879,8 +880,7 @@
         },
         "browseInApps": true,
         "templateId": "director-martin-scorsese",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -889,6 +889,7 @@
       "description": "The complete Kubrick.",
       "category": "Directors",
       "spec": {
+        "enabled": true,
         "name": "Directed by Stanley Kubrick",
         "description": "The complete Kubrick.",
         "mediaType": "movie",
@@ -912,8 +913,7 @@
         },
         "browseInApps": true,
         "templateId": "director-stanley-kubrick",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -922,6 +922,7 @@
       "description": "Animated films directed by Hayao Miyazaki with at least 150 votes.",
       "category": "Directors",
       "spec": {
+        "enabled": true,
         "name": "Directed by Hayao Miyazaki",
         "description": "Animated films directed by Hayao Miyazaki with at least 150 votes.",
         "mediaType": "movie",
@@ -956,8 +957,7 @@
         },
         "browseInApps": true,
         "templateId": "director-hayao-miyazaki",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -966,6 +966,7 @@
       "description": "From Memories of Murder to Parasite.",
       "category": "Directors",
       "spec": {
+        "enabled": true,
         "name": "Directed by Bong Joon-ho",
         "description": "From Memories of Murder to Parasite.",
         "mediaType": "movie",
@@ -995,8 +996,7 @@
         },
         "browseInApps": true,
         "templateId": "director-bong-joon-ho",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1005,6 +1005,7 @@
       "description": "Symmetry, pastel and deadpan.",
       "category": "Directors",
       "spec": {
+        "enabled": true,
         "name": "Directed by Wes Anderson",
         "description": "Symmetry, pastel and deadpan.",
         "mediaType": "movie",
@@ -1034,8 +1035,7 @@
         },
         "browseInApps": true,
         "templateId": "director-wes-anderson",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1044,6 +1044,7 @@
       "description": "Films directed by Greta Gerwig.",
       "category": "Directors",
       "spec": {
+        "enabled": true,
         "name": "Directed by Greta Gerwig",
         "description": "Films directed by Greta Gerwig.",
         "mediaType": "movie",
@@ -1073,8 +1074,7 @@
         },
         "browseInApps": true,
         "templateId": "director-greta-gerwig",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1083,6 +1083,7 @@
       "description": "The best-loved films starring Tom Hanks.",
       "category": "Actors",
       "spec": {
+        "enabled": true,
         "name": "Starring Tom Hanks",
         "description": "The best-loved films starring Tom Hanks.",
         "mediaType": "movie",
@@ -1112,8 +1113,7 @@
         },
         "browseInApps": true,
         "templateId": "actor-tom-hanks",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1122,6 +1122,7 @@
       "description": "Films starring Meryl Streep.",
       "category": "Actors",
       "spec": {
+        "enabled": true,
         "name": "Starring Meryl Streep",
         "description": "Films starring Meryl Streep.",
         "mediaType": "movie",
@@ -1151,8 +1152,7 @@
         },
         "browseInApps": true,
         "templateId": "actor-meryl-streep",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1161,6 +1161,7 @@
       "description": "Films starring Denzel Washington.",
       "category": "Actors",
       "spec": {
+        "enabled": true,
         "name": "Starring Denzel Washington",
         "description": "Films starring Denzel Washington.",
         "mediaType": "movie",
@@ -1190,8 +1191,7 @@
         },
         "browseInApps": true,
         "templateId": "actor-denzel-washington",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1200,6 +1200,7 @@
       "description": "From Speed to John Wick.",
       "category": "Actors",
       "spec": {
+        "enabled": true,
         "name": "Starring Keanu Reeves",
         "description": "From Speed to John Wick.",
         "mediaType": "movie",
@@ -1229,8 +1230,7 @@
         },
         "browseInApps": true,
         "templateId": "actor-keanu-reeves",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1239,6 +1239,7 @@
       "description": "Films starring Leonardo DiCaprio.",
       "category": "Actors",
       "spec": {
+        "enabled": true,
         "name": "Starring Leonardo DiCaprio",
         "description": "Films starring Leonardo DiCaprio.",
         "mediaType": "movie",
@@ -1268,8 +1269,7 @@
         },
         "browseInApps": true,
         "templateId": "actor-leonardo-dicaprio",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1278,6 +1278,7 @@
       "description": "Well-loved films from the 1970s.",
       "category": "Decades",
       "spec": {
+        "enabled": true,
         "name": "Best of the 70s",
         "description": "Well-loved films from the 1970s.",
         "mediaType": "movie",
@@ -1314,8 +1315,7 @@
         },
         "browseInApps": true,
         "templateId": "decade-1970s",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1324,6 +1324,7 @@
       "description": "Well-loved films from the 1980s.",
       "category": "Decades",
       "spec": {
+        "enabled": true,
         "name": "Best of the 80s",
         "description": "Well-loved films from the 1980s.",
         "mediaType": "movie",
@@ -1360,8 +1361,7 @@
         },
         "browseInApps": true,
         "templateId": "decade-1980s",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1370,6 +1370,7 @@
       "description": "Well-loved films from the 1990s.",
       "category": "Decades",
       "spec": {
+        "enabled": true,
         "name": "Best of the 90s",
         "description": "Well-loved films from the 1990s.",
         "mediaType": "movie",
@@ -1406,8 +1407,7 @@
         },
         "browseInApps": true,
         "templateId": "decade-1990s",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1416,6 +1416,7 @@
       "description": "Well-loved films from the 2000s.",
       "category": "Decades",
       "spec": {
+        "enabled": true,
         "name": "Best of the 2000s",
         "description": "Well-loved films from the 2000s.",
         "mediaType": "movie",
@@ -1452,8 +1453,7 @@
         },
         "browseInApps": true,
         "templateId": "decade-2000s",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1462,6 +1462,7 @@
       "description": "Well-loved films from the 2010s.",
       "category": "Decades",
       "spec": {
+        "enabled": true,
         "name": "Best of the 2010s",
         "description": "Well-loved films from the 2010s.",
         "mediaType": "movie",
@@ -1498,184 +1499,7 @@
         },
         "browseInApps": true,
         "templateId": "decade-2010s",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "acclaimed-movies",
-      "name": "Critically Acclaimed",
-      "description": "Films with outstanding ratings from thousands of viewers.",
-      "category": "Critically acclaimed",
-      "spec": {
-        "name": "Critically Acclaimed",
-        "description": "Films with outstanding ratings from thousands of viewers.",
-        "mediaType": "movie",
-        "sources": [
-          {
-            "kind": "catalog"
-          }
-        ],
-        "match": "all",
-        "rules": [
-          {
-            "field": "rating",
-            "op": "gte",
-            "value": 7.8
-          },
-          {
-            "field": "votes",
-            "op": "gte",
-            "value": 3000
-          }
-        ],
-        "exclude": [],
-        "sort": "rating",
-        "sortDesc": true,
-        "limit": 100,
-        "refresh": "daily",
-        "artwork": {
-          "mode": "auto"
-        },
-        "browseInApps": true,
-        "templateId": "acclaimed-movies",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "acclaimed-series",
-      "name": "Acclaimed Series",
-      "description": "The best-rated series.",
-      "category": "Critically acclaimed",
-      "spec": {
-        "name": "Acclaimed Series",
-        "description": "The best-rated series.",
-        "mediaType": "show",
-        "sources": [
-          {
-            "kind": "catalog"
-          }
-        ],
-        "match": "all",
-        "rules": [
-          {
-            "field": "rating",
-            "op": "gte",
-            "value": 8
-          },
-          {
-            "field": "votes",
-            "op": "gte",
-            "value": 1500
-          }
-        ],
-        "exclude": [
-          {
-            "field": "genre",
-            "op": "in",
-            "value": ["Talk", "News", "Reality", "Soap"]
-          }
-        ],
-        "sort": "rating",
-        "sortDesc": true,
-        "limit": 100,
-        "refresh": "daily",
-        "artwork": {
-          "mode": "auto"
-        },
-        "browseInApps": true,
-        "templateId": "acclaimed-series",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "top-100-series",
-      "name": "Top 100 Series",
-      "description": "Up to 100 highly rated series with a broad audience.",
-      "category": "Critically acclaimed",
-      "spec": {
-        "name": "Top 100 Series",
-        "description": "Up to 100 highly rated series with a broad audience.",
-        "mediaType": "show",
-        "sources": [
-          {
-            "kind": "catalog"
-          }
-        ],
-        "match": "all",
-        "rules": [
-          {
-            "field": "votes",
-            "op": "gte",
-            "value": 2000
-          },
-          {
-            "field": "rating",
-            "op": "gte",
-            "value": 7.5
-          }
-        ],
-        "exclude": [
-          {
-            "field": "genre",
-            "op": "in",
-            "value": ["Talk", "News", "Reality", "Soap"]
-          }
-        ],
-        "sort": "rating",
-        "sortDesc": true,
-        "limit": 100,
-        "refresh": "weekly",
-        "artwork": {
-          "mode": "auto"
-        },
-        "browseInApps": true,
-        "templateId": "top-100-series",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "top-250-movies",
-      "name": "Top 250 Movies",
-      "description": "The 250 highest-rated films with a broad audience.",
-      "category": "Critically acclaimed",
-      "spec": {
-        "name": "Top 250 Movies",
-        "description": "The 250 highest-rated films with a broad audience.",
-        "mediaType": "movie",
-        "sources": [
-          {
-            "kind": "catalog"
-          }
-        ],
-        "match": "all",
-        "rules": [
-          {
-            "field": "votes",
-            "op": "gte",
-            "value": 5000
-          },
-          {
-            "field": "rating",
-            "op": "gte",
-            "value": 7
-          }
-        ],
-        "exclude": [],
-        "sort": "rating",
-        "sortDesc": true,
-        "limit": 250,
-        "refresh": "weekly",
-        "artwork": {
-          "mode": "auto"
-        },
-        "browseInApps": true,
-        "templateId": "top-250-movies",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1684,6 +1508,7 @@
       "description": "Excellent films far fewer people have seen.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Hidden Gems",
         "description": "Excellent films far fewer people have seen.",
         "mediaType": "movie",
@@ -1702,7 +1527,10 @@
           {
             "field": "votes",
             "op": "between",
-            "value": [150, 1500]
+            "value": [
+              150,
+              1500
+            ]
           },
           {
             "field": "released",
@@ -1714,7 +1542,11 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Documentary", "Music", "TV Movie"]
+            "value": [
+              "Documentary",
+              "Music",
+              "TV Movie"
+            ]
           }
         ],
         "sort": "rating",
@@ -1730,8 +1562,7 @@
         },
         "browseInApps": true,
         "templateId": "hidden-gems",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1740,6 +1571,7 @@
       "description": "Acclaimed films from 2000 to 2015.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Modern Classics",
         "description": "Acclaimed films from 2000 to 2015.",
         "mediaType": "movie",
@@ -1753,7 +1585,10 @@
           {
             "field": "year",
             "op": "between",
-            "value": [2000, 2015]
+            "value": [
+              2000,
+              2015
+            ]
           },
           {
             "field": "rating",
@@ -1776,8 +1611,7 @@
         },
         "browseInApps": true,
         "templateId": "modern-classics",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1785,8 +1619,12 @@
       "name": "Academy Award Best Picture winners",
       "description": "Films that won Best Picture at the Oscars, updated from MDBList.",
       "category": "Critically acclaimed",
-      "tags": ["Oscars", "Awards"],
+      "tags": [
+        "Oscars",
+        "Awards"
+      ],
       "spec": {
+        "enabled": true,
         "name": "Academy Award Best Picture winners",
         "description": "Films that won Best Picture at the Oscars, updated from MDBList.",
         "mediaType": "movie",
@@ -1809,8 +1647,7 @@
         },
         "browseInApps": true,
         "templateId": "awards-best-picture-winners",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1819,6 +1656,7 @@
       "description": "Academy Award winning films across categories, synced from MDBList.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Oscar Winners",
         "description": "Academy Award winning films across categories, synced from MDBList.",
         "mediaType": "movie",
@@ -1841,8 +1679,7 @@
         },
         "browseInApps": true,
         "templateId": "awards-oscar-winners",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1851,6 +1688,7 @@
       "description": "Golden Globe winning films across categories, synced from MDBList.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Golden Globes Winners",
         "description": "Golden Globe winning films across categories, synced from MDBList.",
         "mediaType": "movie",
@@ -1873,8 +1711,7 @@
         },
         "browseInApps": true,
         "templateId": "awards-golden-globes-winners",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1883,6 +1720,7 @@
       "description": "Top-rated 2023 releases from Rotten Tomatoes end-of-year picks.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Best of 2023",
         "description": "Top-rated 2023 releases from Rotten Tomatoes end-of-year picks.",
         "mediaType": "movie",
@@ -1905,8 +1743,7 @@
         },
         "browseInApps": true,
         "templateId": "best-of-2023",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1915,6 +1752,7 @@
       "description": "Top-rated 2024 releases from Rotten Tomatoes end-of-year picks.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Best of 2024",
         "description": "Top-rated 2024 releases from Rotten Tomatoes end-of-year picks.",
         "mediaType": "movie",
@@ -1937,8 +1775,7 @@
         },
         "browseInApps": true,
         "templateId": "best-of-2024",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1947,6 +1784,7 @@
       "description": "Top-rated 2025 releases from Rotten Tomatoes end-of-year picks.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Best of 2025",
         "description": "Top-rated 2025 releases from Rotten Tomatoes end-of-year picks.",
         "mediaType": "movie",
@@ -1969,8 +1807,7 @@
         },
         "browseInApps": true,
         "templateId": "best-of-2025",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -1979,6 +1816,7 @@
       "description": "Landmark cinema in The Criterion Collection, synced in full from MDBList.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "The Criterion Collection",
         "description": "Landmark cinema in The Criterion Collection, synced in full from MDBList.",
         "mediaType": "movie",
@@ -2001,8 +1839,7 @@
         },
         "browseInApps": true,
         "templateId": "criterion-collection",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2011,6 +1848,7 @@
       "description": "Independent cinema distributed by IFC Films, synced from MDBList.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "IFC Films",
         "description": "Independent cinema distributed by IFC Films, synced from MDBList.",
         "mediaType": "movie",
@@ -2033,8 +1871,7 @@
         },
         "browseInApps": true,
         "templateId": "ifc-films",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2043,6 +1880,7 @@
       "description": "The highest-rated action films with a broad audience.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Top Rated Action",
         "description": "The highest-rated action films with a broad audience.",
         "mediaType": "movie",
@@ -2079,8 +1917,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-top-rated-action",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2089,6 +1926,7 @@
       "description": "The highest-rated animated features.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Top Rated Animation",
         "description": "The highest-rated animated features.",
         "mediaType": "movie",
@@ -2125,8 +1963,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-top-rated-animation",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2135,6 +1972,7 @@
       "description": "The best-rated comedies with lasting appeal.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Top Rated Comedy",
         "description": "The best-rated comedies with lasting appeal.",
         "mediaType": "movie",
@@ -2171,8 +2009,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-top-rated-comedy",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2181,6 +2018,7 @@
       "description": "The most acclaimed crime and heist films.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Top Rated Crime",
         "description": "The most acclaimed crime and heist films.",
         "mediaType": "movie",
@@ -2217,8 +2055,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-top-rated-crime",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2227,6 +2064,7 @@
       "description": "Character-led, story-first dramas with top viewer scores.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Top Rated Drama",
         "description": "Character-led, story-first dramas with top viewer scores.",
         "mediaType": "movie",
@@ -2263,8 +2101,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-top-rated-drama",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2273,6 +2110,7 @@
       "description": "The highest-rated horror films with a strong vote floor.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Top Rated Horror",
         "description": "The highest-rated horror films with a strong vote floor.",
         "mediaType": "movie",
@@ -2309,8 +2147,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-top-rated-horror",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2319,6 +2156,7 @@
       "description": "Science fiction films at the top of viewer ratings.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Top Rated Science Fiction",
         "description": "Science fiction films at the top of viewer ratings.",
         "mediaType": "movie",
@@ -2355,8 +2193,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-top-rated-scifi",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2365,6 +2202,7 @@
       "description": "Suspense and thriller films with top audience ratings.",
       "category": "Critically acclaimed",
       "spec": {
+        "enabled": true,
         "name": "Top Rated Thriller",
         "description": "Suspense and thriller films with top audience ratings.",
         "mediaType": "movie",
@@ -2401,8 +2239,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-top-rated-thriller",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2411,6 +2248,7 @@
       "description": "Warm, gentle comedies, romances and family films under two hours.",
       "category": "Moods",
       "spec": {
+        "enabled": true,
         "name": "Cosy Nights In",
         "description": "Warm, gentle comedies, romances and family films under two hours.",
         "mediaType": "movie",
@@ -2424,7 +2262,12 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Comedy", "Romance", "Family", "Animation"]
+            "value": [
+              "Comedy",
+              "Romance",
+              "Family",
+              "Animation"
+            ]
           },
           {
             "field": "runtime",
@@ -2446,7 +2289,12 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Horror", "War", "Crime", "Thriller"]
+            "value": [
+              "Horror",
+              "War",
+              "Crime",
+              "Thriller"
+            ]
           }
         ],
         "sort": "popularity",
@@ -2463,8 +2311,7 @@
         },
         "browseInApps": true,
         "templateId": "mood-cosy",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2473,6 +2320,7 @@
       "description": "Twists, loops and puzzles that reward a second watch.",
       "category": "Moods",
       "spec": {
+        "enabled": true,
         "name": "Mind-Bending",
         "description": "Twists, loops and puzzles that reward a second watch.",
         "mediaType": "movie",
@@ -2522,8 +2370,7 @@
         },
         "browseInApps": true,
         "templateId": "mood-mind-bending",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2532,6 +2379,7 @@
       "description": "Guaranteed to leave you smiling.",
       "category": "Moods",
       "spec": {
+        "enabled": true,
         "name": "Feel-Good Favourites",
         "description": "Guaranteed to leave you smiling.",
         "mediaType": "movie",
@@ -2545,7 +2393,12 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Comedy", "Family", "Music", "Animation"]
+            "value": [
+              "Comedy",
+              "Family",
+              "Music",
+              "Animation"
+            ]
           },
           {
             "field": "rating",
@@ -2562,7 +2415,12 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Horror", "War", "Crime", "Thriller"]
+            "value": [
+              "Horror",
+              "War",
+              "Crime",
+              "Thriller"
+            ]
           }
         ],
         "sort": "popularity",
@@ -2579,8 +2437,7 @@
         },
         "browseInApps": true,
         "templateId": "mood-feel-good",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2589,6 +2446,7 @@
       "description": "Taut thrillers that never let go.",
       "category": "Moods",
       "spec": {
+        "enabled": true,
         "name": "Edge of Your Seat",
         "description": "Taut thrillers that never let go.",
         "mediaType": "movie",
@@ -2619,7 +2477,10 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Animation", "Family"]
+            "value": [
+              "Animation",
+              "Family"
+            ]
           }
         ],
         "sort": "popularity",
@@ -2632,8 +2493,7 @@
         },
         "browseInApps": true,
         "templateId": "mood-edge-of-your-seat",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2642,6 +2502,7 @@
       "description": "Keep the tissues close.",
       "category": "Moods",
       "spec": {
+        "enabled": true,
         "name": "Tearjerkers",
         "description": "Keep the tissues close.",
         "mediaType": "movie",
@@ -2684,8 +2545,7 @@
         },
         "browseInApps": true,
         "templateId": "mood-tearjerkers",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2694,6 +2554,7 @@
       "description": "Romantic comedies and love stories.",
       "category": "Moods",
       "spec": {
+        "enabled": true,
         "name": "Date Night",
         "description": "Romantic comedies and love stories.",
         "mediaType": "movie",
@@ -2735,8 +2596,7 @@
         },
         "browseInApps": true,
         "templateId": "mood-date-night",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2745,6 +2605,7 @@
       "description": "Acclaimed films at least two and a half hours long.",
       "category": "Moods",
       "spec": {
+        "enabled": true,
         "name": "Epic Weekend Watches",
         "description": "Acclaimed films at least two and a half hours long.",
         "mediaType": "movie",
@@ -2781,8 +2642,7 @@
         },
         "browseInApps": true,
         "templateId": "mood-epic-weekend",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2791,6 +2651,7 @@
       "description": "Remarkable true stories.",
       "category": "Moods",
       "spec": {
+        "enabled": true,
         "name": "Based on a True Story",
         "description": "Remarkable true stories.",
         "mediaType": "movie",
@@ -2823,8 +2684,7 @@
         },
         "browseInApps": true,
         "templateId": "mood-true-stories",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2833,6 +2693,7 @@
       "description": "Well-reviewed films up to 90 minutes long.",
       "category": "Moods",
       "spec": {
+        "enabled": true,
         "name": "Short on Time",
         "description": "Well-reviewed films up to 90 minutes long.",
         "mediaType": "movie",
@@ -2873,53 +2734,7 @@
         },
         "browseInApps": true,
         "templateId": "short-under-90",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "streaming-netflix",
-      "name": "What's on Netflix",
-      "description": "Popular titles streaming on Netflix in your region.",
-      "category": "Streaming services",
-      "spec": {
-        "name": "What's on Netflix",
-        "description": "Popular titles streaming on Netflix in your region.",
-        "mediaType": "mixed",
-        "sources": [
-          {
-            "kind": "watchProvider",
-            "id": 8,
-            "label": "Netflix"
-          }
-        ],
-        "match": "all",
-        "rules": [
-          {
-            "field": "votes",
-            "op": "gte",
-            "value": 100
-          }
-        ],
-        "exclude": [
-          {
-            "field": "genre",
-            "op": "in",
-            "value": ["Talk", "News", "Reality", "Soap"]
-          }
-        ],
-        "sort": "popularity",
-        "sortDesc": true,
-        "limit": 100,
-        "refresh": "daily",
-        "artwork": {
-          "mode": "auto",
-          "accent": "#e50914"
-        },
-        "browseInApps": true,
-        "templateId": "streaming-netflix",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2928,6 +2743,7 @@
       "description": "Popular titles streaming on Disney+ in your region.",
       "category": "Streaming services",
       "spec": {
+        "enabled": true,
         "name": "What's on Disney+",
         "description": "Popular titles streaming on Disney+ in your region.",
         "mediaType": "mixed",
@@ -2950,7 +2766,12 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Talk", "News", "Reality", "Soap"]
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
           }
         ],
         "sort": "popularity",
@@ -2963,8 +2784,7 @@
         },
         "browseInApps": true,
         "templateId": "streaming-disney-plus",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -2973,6 +2793,7 @@
       "description": "Popular titles streaming on Prime Video in your region.",
       "category": "Streaming services",
       "spec": {
+        "enabled": true,
         "name": "What's on Prime Video",
         "description": "Popular titles streaming on Prime Video in your region.",
         "mediaType": "mixed",
@@ -2995,7 +2816,12 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Talk", "News", "Reality", "Soap"]
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
           }
         ],
         "sort": "popularity",
@@ -3008,53 +2834,7 @@
         },
         "browseInApps": true,
         "templateId": "streaming-prime-video",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "streaming-max",
-      "name": "What's on HBO Max",
-      "description": "Popular titles streaming on HBO Max in your region.",
-      "category": "Streaming services",
-      "spec": {
-        "name": "What's on HBO Max",
-        "description": "Popular titles streaming on HBO Max in your region.",
-        "mediaType": "mixed",
-        "sources": [
-          {
-            "kind": "watchProvider",
-            "id": 1899,
-            "label": "HBO Max"
-          }
-        ],
-        "match": "all",
-        "rules": [
-          {
-            "field": "votes",
-            "op": "gte",
-            "value": 100
-          }
-        ],
-        "exclude": [
-          {
-            "field": "genre",
-            "op": "in",
-            "value": ["Talk", "News", "Reality", "Soap"]
-          }
-        ],
-        "sort": "popularity",
-        "sortDesc": true,
-        "limit": 100,
-        "refresh": "daily",
-        "artwork": {
-          "mode": "auto",
-          "accent": "#002be7"
-        },
-        "browseInApps": true,
-        "templateId": "streaming-max",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3063,6 +2843,7 @@
       "description": "Popular titles streaming on Apple TV (formerly Apple TV+) in your region.",
       "category": "Streaming services",
       "spec": {
+        "enabled": true,
         "name": "What's on Apple TV",
         "description": "Popular titles streaming on Apple TV (formerly Apple TV+) in your region.",
         "mediaType": "mixed",
@@ -3085,7 +2866,12 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Talk", "News", "Reality", "Soap"]
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
           }
         ],
         "sort": "popularity",
@@ -3098,8 +2884,7 @@
         },
         "browseInApps": true,
         "templateId": "streaming-apple-tv",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3108,6 +2893,7 @@
       "description": "Popular titles streaming on Hulu.",
       "category": "Streaming services",
       "spec": {
+        "enabled": true,
         "name": "What's on Hulu",
         "description": "Popular titles streaming on Hulu.",
         "mediaType": "mixed",
@@ -3130,7 +2916,12 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Talk", "News", "Reality", "Soap"]
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
           }
         ],
         "sort": "popularity",
@@ -3143,8 +2934,7 @@
         },
         "browseInApps": true,
         "templateId": "streaming-hulu",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3153,6 +2943,7 @@
       "description": "Popular titles streaming on Paramount+.",
       "category": "Streaming services",
       "spec": {
+        "enabled": true,
         "name": "What's on Paramount+",
         "description": "Popular titles streaming on Paramount+.",
         "mediaType": "mixed",
@@ -3180,7 +2971,12 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Talk", "News", "Reality", "Soap"]
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
           }
         ],
         "sort": "popularity",
@@ -3193,8 +2989,7 @@
         },
         "browseInApps": true,
         "templateId": "streaming-paramount-plus",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3203,6 +2998,7 @@
       "description": "Apple TV+ original films and series, curated by the Kometa team on MDBList.",
       "category": "Streaming services",
       "spec": {
+        "enabled": true,
         "name": "Apple TV+ Originals",
         "description": "Apple TV+ original films and series, curated by the Kometa team on MDBList.",
         "mediaType": "mixed",
@@ -3225,8 +3021,7 @@
         },
         "browseInApps": true,
         "templateId": "streaming-apple-tv-originals",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3235,6 +3030,7 @@
       "description": "Disney+ original films and series, curated by the Kometa team on MDBList.",
       "category": "Streaming services",
       "spec": {
+        "enabled": true,
         "name": "Disney+ Originals",
         "description": "Disney+ original films and series, curated by the Kometa team on MDBList.",
         "mediaType": "mixed",
@@ -3257,8 +3053,7 @@
         },
         "browseInApps": true,
         "templateId": "streaming-disney-plus-originals",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3267,6 +3062,7 @@
       "description": "HBO and Max original films and series, curated by the Kometa team on MDBList.",
       "category": "Streaming services",
       "spec": {
+        "enabled": true,
         "name": "HBO Max Originals",
         "description": "HBO and Max original films and series, curated by the Kometa team on MDBList.",
         "mediaType": "mixed",
@@ -3289,8 +3085,7 @@
         },
         "browseInApps": true,
         "templateId": "streaming-max-originals",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3299,6 +3094,7 @@
       "description": "Hulu original films and series, curated by the Kometa team on MDBList.",
       "category": "Streaming services",
       "spec": {
+        "enabled": true,
         "name": "Hulu Originals",
         "description": "Hulu original films and series, curated by the Kometa team on MDBList.",
         "mediaType": "mixed",
@@ -3321,8 +3117,7 @@
         },
         "browseInApps": true,
         "templateId": "streaming-hulu-originals",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3331,6 +3126,7 @@
       "description": "Netflix-produced films and series, curated by the Kometa team on MDBList.",
       "category": "Streaming services",
       "spec": {
+        "enabled": true,
         "name": "Netflix Originals",
         "description": "Netflix-produced films and series, curated by the Kometa team on MDBList.",
         "mediaType": "mixed",
@@ -3353,8 +3149,7 @@
         },
         "browseInApps": true,
         "templateId": "streaming-netflix-originals",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3363,6 +3158,7 @@
       "description": "Peacock original films and series, curated by the Kometa team on MDBList.",
       "category": "Streaming services",
       "spec": {
+        "enabled": true,
         "name": "Peacock Originals",
         "description": "Peacock original films and series, curated by the Kometa team on MDBList.",
         "mediaType": "mixed",
@@ -3385,8 +3181,7 @@
         },
         "browseInApps": true,
         "templateId": "streaming-peacock-originals",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3395,6 +3190,7 @@
       "description": "Amazon Prime Video original films and series, curated by the Kometa team on MDBList.",
       "category": "Streaming services",
       "spec": {
+        "enabled": true,
         "name": "Prime Video Originals",
         "description": "Amazon Prime Video original films and series, curated by the Kometa team on MDBList.",
         "mediaType": "mixed",
@@ -3417,8 +3213,7 @@
         },
         "browseInApps": true,
         "templateId": "streaming-prime-video-originals",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3427,6 +3222,7 @@
       "description": "Recent horror and thriller titles streaming on Shudder, synced from MDBList.",
       "category": "Streaming services",
       "spec": {
+        "enabled": true,
         "name": "Shudder Horror \u0026 Thrillers",
         "description": "Recent horror and thriller titles streaming on Shudder, synced from MDBList.",
         "mediaType": "movie",
@@ -3449,8 +3245,7 @@
         },
         "browseInApps": true,
         "templateId": "streaming-shudder",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3459,6 +3254,7 @@
       "description": "Spooky-season favourites.",
       "category": "Seasonal",
       "spec": {
+        "enabled": true,
         "name": "Halloween",
         "description": "Spooky-season favourites.",
         "mediaType": "movie",
@@ -3487,8 +3283,7 @@
         },
         "browseInApps": true,
         "templateId": "seasonal-halloween",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3497,6 +3292,7 @@
       "description": "Halloween fun for the whole family.",
       "category": "Seasonal",
       "spec": {
+        "enabled": true,
         "name": "Not-Too-Scary Halloween",
         "description": "Halloween fun for the whole family.",
         "mediaType": "movie",
@@ -3511,7 +3307,11 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Family", "Animation", "Comedy"]
+            "value": [
+              "Family",
+              "Animation",
+              "Comedy"
+            ]
           },
           {
             "field": "votes",
@@ -3536,8 +3336,7 @@
         },
         "browseInApps": true,
         "templateId": "seasonal-halloween-family",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3546,6 +3345,7 @@
       "description": "Festive films for the holidays.",
       "category": "Seasonal",
       "spec": {
+        "enabled": true,
         "name": "Christmas Movies",
         "description": "Festive films for the holidays.",
         "mediaType": "movie",
@@ -3574,8 +3374,7 @@
         },
         "browseInApps": true,
         "templateId": "seasonal-christmas",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3584,6 +3383,7 @@
       "description": "Love stories for February 14th.",
       "category": "Seasonal",
       "spec": {
+        "enabled": true,
         "name": "Valentine's Day",
         "description": "Love stories for February 14th.",
         "mediaType": "movie",
@@ -3612,8 +3412,7 @@
         },
         "browseInApps": true,
         "templateId": "seasonal-valentines",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3622,6 +3421,7 @@
       "description": "Easter-season family and reflective films, synced from MDBList.",
       "category": "Seasonal",
       "spec": {
+        "enabled": true,
         "name": "Easter",
         "description": "Easter-season family and reflective films, synced from MDBList.",
         "mediaType": "movie",
@@ -3644,8 +3444,7 @@
         },
         "browseInApps": true,
         "templateId": "seasonal-easter",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3654,6 +3453,7 @@
       "description": "Thanksgiving-themed films for the holiday weekend, synced from MDBList.",
       "category": "Seasonal",
       "spec": {
+        "enabled": true,
         "name": "Thanksgiving",
         "description": "Thanksgiving-themed films for the holiday weekend, synced from MDBList.",
         "mediaType": "movie",
@@ -3676,8 +3476,7 @@
         },
         "browseInApps": true,
         "templateId": "seasonal-thanksgiving",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3686,6 +3485,7 @@
       "description": "Films set around New Year's Eve and the turn of the year.",
       "category": "Seasonal",
       "spec": {
+        "enabled": true,
         "name": "New Year's Eve",
         "description": "Films set around New Year's Eve and the turn of the year.",
         "mediaType": "movie",
@@ -3708,8 +3508,7 @@
         },
         "browseInApps": true,
         "templateId": "seasonal-new-year",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3718,6 +3517,7 @@
       "description": "Films and series highlighting Asian American and Pacific Islander voices (Kometa MDBList).",
       "category": "Seasonal",
       "spec": {
+        "enabled": true,
         "name": "AAPI Heritage Month",
         "description": "Films and series highlighting Asian American and Pacific Islander voices (Kometa MDBList).",
         "mediaType": "mixed",
@@ -3740,8 +3540,7 @@
         },
         "browseInApps": true,
         "templateId": "seasonal-aapi-heritage",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3750,6 +3549,7 @@
       "description": "Films and series celebrating Latinx storytellers and themes (Kometa MDBList).",
       "category": "Seasonal",
       "spec": {
+        "enabled": true,
         "name": "Latinx Heritage Month",
         "description": "Films and series celebrating Latinx storytellers and themes (Kometa MDBList).",
         "mediaType": "mixed",
@@ -3772,8 +3572,7 @@
         },
         "browseInApps": true,
         "templateId": "seasonal-latinx-heritage",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -3782,6 +3581,7 @@
       "description": "LGBTQ-led films and series curated for Pride Month.",
       "category": "Seasonal",
       "spec": {
+        "enabled": true,
         "name": "Pride Month",
         "description": "LGBTQ-led films and series curated for Pride Month.",
         "mediaType": "mixed",
@@ -3804,198 +3604,7 @@
         },
         "browseInApps": true,
         "templateId": "seasonal-pride-month",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "top-trending",
-      "name": "Trending This Week",
-      "description": "What everyone is watching this week.",
-      "category": "Top lists",
-      "spec": {
-        "name": "Trending This Week",
-        "description": "What everyone is watching this week.",
-        "mediaType": "mixed",
-        "sources": [
-          {
-            "kind": "tmdbList",
-            "list": "trending_week"
-          }
-        ],
-        "match": "all",
-        "rules": [],
-        "exclude": [],
-        "sort": "source",
-        "sortDesc": false,
-        "limit": 40,
-        "refresh": "hourly",
-        "artwork": {
-          "mode": "auto"
-        },
-        "browseInApps": true,
-        "templateId": "top-trending",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "top-trending-today",
-      "name": "Trending Today",
-      "description": "Movies and series trending across TMDB in the last 24 hours.",
-      "category": "Top lists",
-      "spec": {
-        "name": "Trending Today",
-        "description": "Movies and series trending across TMDB in the last 24 hours.",
-        "mediaType": "mixed",
-        "sources": [
-          {
-            "kind": "tmdbList",
-            "list": "trending_day"
-          }
-        ],
-        "match": "all",
-        "rules": [],
-        "exclude": [],
-        "sort": "source",
-        "sortDesc": false,
-        "limit": 40,
-        "refresh": "hourly",
-        "artwork": {
-          "mode": "auto"
-        },
-        "browseInApps": true,
-        "templateId": "top-trending-today",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "top-trending-movies",
-      "name": "Trending Movies This Week",
-      "description": "Top trending movies on TMDB over the past seven days.",
-      "category": "Top lists",
-      "spec": {
-        "name": "Trending Movies This Week",
-        "description": "Top trending movies on TMDB over the past seven days.",
-        "mediaType": "movie",
-        "sources": [
-          {
-            "kind": "tmdbList",
-            "list": "trending_week",
-            "mediaType": "movie"
-          }
-        ],
-        "match": "all",
-        "rules": [],
-        "exclude": [],
-        "sort": "source",
-        "sortDesc": false,
-        "limit": 60,
-        "refresh": "daily",
-        "artwork": {
-          "mode": "auto"
-        },
-        "browseInApps": true,
-        "templateId": "top-trending-movies",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "top-trending-shows",
-      "name": "Trending TV This Week",
-      "description": "Top trending TV shows on TMDB over the past seven days.",
-      "category": "Top lists",
-      "spec": {
-        "name": "Trending TV This Week",
-        "description": "Top trending TV shows on TMDB over the past seven days.",
-        "mediaType": "show",
-        "sources": [
-          {
-            "kind": "tmdbList",
-            "list": "trending_week",
-            "mediaType": "show"
-          }
-        ],
-        "match": "all",
-        "rules": [],
-        "exclude": [],
-        "sort": "source",
-        "sortDesc": false,
-        "limit": 60,
-        "refresh": "daily",
-        "artwork": {
-          "mode": "auto"
-        },
-        "browseInApps": true,
-        "templateId": "top-trending-shows",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "top-popular-movies",
-      "name": "Popular Right Now",
-      "description": "TMDB's most popular films today.",
-      "category": "Top lists",
-      "spec": {
-        "name": "Popular Right Now",
-        "description": "TMDB's most popular films today.",
-        "mediaType": "movie",
-        "sources": [
-          {
-            "kind": "tmdbList",
-            "list": "popular",
-            "mediaType": "movie"
-          }
-        ],
-        "match": "all",
-        "rules": [],
-        "exclude": [],
-        "sort": "source",
-        "sortDesc": false,
-        "limit": 40,
-        "refresh": "hourly",
-        "artwork": {
-          "mode": "auto"
-        },
-        "browseInApps": true,
-        "templateId": "top-popular-movies",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "top-popular-shows",
-      "name": "Popular TV Right Now",
-      "description": "TMDB's most popular TV series today.",
-      "category": "Top lists",
-      "spec": {
-        "name": "Popular TV Right Now",
-        "description": "TMDB's most popular TV series today.",
-        "mediaType": "show",
-        "sources": [
-          {
-            "kind": "tmdbList",
-            "list": "popular",
-            "mediaType": "show"
-          }
-        ],
-        "match": "all",
-        "rules": [],
-        "exclude": [],
-        "sort": "source",
-        "sortDesc": false,
-        "limit": 60,
-        "refresh": "daily",
-        "artwork": {
-          "mode": "auto"
-        },
-        "browseInApps": true,
-        "templateId": "top-popular-shows",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4004,6 +3613,7 @@
       "description": "Movies currently in theatrical release.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Now Playing in Theaters",
         "description": "Movies currently in theatrical release.",
         "mediaType": "movie",
@@ -4026,8 +3636,7 @@
         },
         "browseInApps": true,
         "templateId": "top-now-playing",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4036,6 +3645,7 @@
       "description": "TV series broadcasting new episodes today.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Airing Today",
         "description": "TV series broadcasting new episodes today.",
         "mediaType": "show",
@@ -4058,8 +3668,7 @@
         },
         "browseInApps": true,
         "templateId": "top-airing-today",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4068,6 +3677,7 @@
       "description": "TV series airing new episodes within the week.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "On the Air This Week",
         "description": "TV series airing new episodes within the week.",
         "mediaType": "show",
@@ -4090,8 +3700,7 @@
         },
         "browseInApps": true,
         "templateId": "top-on-the-air",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4100,6 +3709,7 @@
       "description": "The canonical IMDb Top 250 movies list, kept in sync from MDBList.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "IMDb Top 250 Movies",
         "description": "The canonical IMDb Top 250 movies list, kept in sync from MDBList.",
         "mediaType": "movie",
@@ -4122,8 +3732,7 @@
         },
         "browseInApps": true,
         "templateId": "imdb-top-250-movies",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4132,6 +3741,7 @@
       "description": "The canonical IMDb Top 250 TV shows list, kept in sync from MDBList.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "IMDb Top 250 Shows",
         "description": "The canonical IMDb Top 250 TV shows list, kept in sync from MDBList.",
         "mediaType": "show",
@@ -4154,8 +3764,7 @@
         },
         "browseInApps": true,
         "templateId": "imdb-top-250-shows",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4164,6 +3773,7 @@
       "description": "IMDb MovieMeter's 100 most popular movies right now, synced from MDBList.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "IMDb MovieMeter Top 100",
         "description": "IMDb MovieMeter's 100 most popular movies right now, synced from MDBList.",
         "mediaType": "movie",
@@ -4186,8 +3796,7 @@
         },
         "browseInApps": true,
         "templateId": "imdb-moviemeter-top-100",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4196,6 +3805,7 @@
       "description": "Crowd-pleasing action films sorted by current popularity.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Popular Action",
         "description": "Crowd-pleasing action films sorted by current popularity.",
         "mediaType": "movie",
@@ -4227,8 +3837,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-popular-action",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4237,6 +3846,7 @@
       "description": "Trending adventure films driving the most attention right now.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Popular Adventure",
         "description": "Trending adventure films driving the most attention right now.",
         "mediaType": "movie",
@@ -4268,8 +3878,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-popular-adventure",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4278,6 +3887,7 @@
       "description": "Popular animated features across family and adult animation.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Popular Animation",
         "description": "Popular animated features across family and adult animation.",
         "mediaType": "movie",
@@ -4309,8 +3919,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-popular-animation",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4319,6 +3928,7 @@
       "description": "Comedies pulling the biggest audience right now.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Popular Comedy",
         "description": "Comedies pulling the biggest audience right now.",
         "mediaType": "movie",
@@ -4350,8 +3960,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-popular-comedy",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4360,6 +3969,7 @@
       "description": "Heists, mobsters, and crime thrillers sorted by popularity.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Popular Crime",
         "description": "Heists, mobsters, and crime thrillers sorted by popularity.",
         "mediaType": "movie",
@@ -4391,8 +4001,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-popular-crime",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4401,6 +4010,7 @@
       "description": "Drama films riding the top of popularity charts.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Popular Drama",
         "description": "Drama films riding the top of popularity charts.",
         "mediaType": "movie",
@@ -4432,8 +4042,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-popular-drama",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4442,6 +4051,7 @@
       "description": "Magic, myths, and quests trending across fantasy cinema.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Popular Fantasy",
         "description": "Magic, myths, and quests trending across fantasy cinema.",
         "mediaType": "movie",
@@ -4473,8 +4083,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-popular-fantasy",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4483,6 +4092,7 @@
       "description": "Horror films drawing the biggest crowds right now.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Popular Horror",
         "description": "Horror films drawing the biggest crowds right now.",
         "mediaType": "movie",
@@ -4514,8 +4124,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-popular-horror",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4524,6 +4133,7 @@
       "description": "Whodunits and mysteries with the most active audience.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Popular Mystery",
         "description": "Whodunits and mysteries with the most active audience.",
         "mediaType": "movie",
@@ -4555,8 +4165,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-popular-mystery",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4565,6 +4174,7 @@
       "description": "Love stories pulling the most viewers right now.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Popular Romance",
         "description": "Love stories pulling the most viewers right now.",
         "mediaType": "movie",
@@ -4596,8 +4206,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-popular-romance",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4606,6 +4215,7 @@
       "description": "Sci-fi blockbusters and cult favourites sorted by popularity.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Popular Science Fiction",
         "description": "Sci-fi blockbusters and cult favourites sorted by popularity.",
         "mediaType": "movie",
@@ -4637,8 +4247,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-popular-scifi",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4647,6 +4256,7 @@
       "description": "Tense, fast-moving thrillers ranked by current popularity.",
       "category": "Top lists",
       "spec": {
+        "enabled": true,
         "name": "Popular Thriller",
         "description": "Tense, fast-moving thrillers ranked by current popularity.",
         "mediaType": "movie",
@@ -4678,8 +4288,7 @@
         },
         "browseInApps": true,
         "templateId": "genre-popular-thriller",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4688,6 +4297,7 @@
       "description": "Acclaimed films from South Korea.",
       "category": "World cinema",
       "spec": {
+        "enabled": true,
         "name": "Korean Cinema",
         "description": "Acclaimed films from South Korea.",
         "mediaType": "movie",
@@ -4724,8 +4334,7 @@
         },
         "browseInApps": true,
         "templateId": "world-korean",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4734,6 +4343,7 @@
       "description": "Live-action classics and modern hits from Japan.",
       "category": "World cinema",
       "spec": {
+        "enabled": true,
         "name": "Japanese Cinema",
         "description": "Live-action classics and modern hits from Japan.",
         "mediaType": "movie",
@@ -4776,8 +4386,7 @@
         },
         "browseInApps": true,
         "templateId": "world-japanese",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4786,6 +4395,7 @@
       "description": "Feature-length anime.",
       "category": "World cinema",
       "spec": {
+        "enabled": true,
         "name": "Anime Films",
         "description": "Feature-length anime.",
         "mediaType": "movie",
@@ -4822,8 +4432,7 @@
         },
         "browseInApps": true,
         "templateId": "world-anime-films",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4832,6 +4441,7 @@
       "description": "Films from France and the French-speaking world.",
       "category": "World cinema",
       "spec": {
+        "enabled": true,
         "name": "French Cinema",
         "description": "Films from France and the French-speaking world.",
         "mediaType": "movie",
@@ -4868,8 +4478,7 @@
         },
         "browseInApps": true,
         "templateId": "world-french",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4878,6 +4487,7 @@
       "description": "Films from Spain and Latin America.",
       "category": "World cinema",
       "spec": {
+        "enabled": true,
         "name": "Spanish-Language Cinema",
         "description": "Films from Spain and Latin America.",
         "mediaType": "movie",
@@ -4914,8 +4524,7 @@
         },
         "browseInApps": true,
         "templateId": "world-spanish",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4924,6 +4533,7 @@
       "description": "Hindi-language hits.",
       "category": "World cinema",
       "spec": {
+        "enabled": true,
         "name": "Bollywood",
         "description": "Hindi-language hits.",
         "mediaType": "movie",
@@ -4960,8 +4570,7 @@
         },
         "browseInApps": true,
         "templateId": "world-bollywood",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -4970,6 +4579,7 @@
       "description": "Dark crime from Scandinavia.",
       "category": "World cinema",
       "spec": {
+        "enabled": true,
         "name": "Nordic Noir",
         "description": "Dark crime from Scandinavia.",
         "mediaType": "mixed",
@@ -4983,12 +4593,22 @@
           {
             "field": "language",
             "op": "in",
-            "value": ["sv", "da", "no", "is", "fi"]
+            "value": [
+              "sv",
+              "da",
+              "no",
+              "is",
+              "fi"
+            ]
           },
           {
             "field": "genre",
             "op": "in",
-            "value": ["Crime", "Thriller", "Mystery"]
+            "value": [
+              "Crime",
+              "Thriller",
+              "Mystery"
+            ]
           },
           {
             "field": "votes",
@@ -5006,8 +4626,7 @@
         },
         "browseInApps": true,
         "templateId": "world-nordic-noir",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5016,6 +4635,7 @@
       "description": "Binge-worthy Korean series.",
       "category": "World cinema",
       "spec": {
+        "enabled": true,
         "name": "K-Dramas",
         "description": "Binge-worthy Korean series.",
         "mediaType": "show",
@@ -5052,8 +4672,7 @@
         },
         "browseInApps": true,
         "templateId": "world-k-drama",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5062,6 +4681,7 @@
       "description": "Films everyone can watch together.",
       "category": "Family",
       "spec": {
+        "enabled": true,
         "name": "Family Movie Night",
         "description": "Films everyone can watch together.",
         "mediaType": "movie",
@@ -5108,8 +4728,7 @@
         },
         "browseInApps": true,
         "templateId": "family-night",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5118,6 +4737,7 @@
       "description": "The best-loved animated films.",
       "category": "Family",
       "spec": {
+        "enabled": true,
         "name": "Animated Favourites",
         "description": "The best-loved animated films.",
         "mediaType": "movie",
@@ -5131,7 +4751,10 @@
           {
             "field": "genre",
             "op": "is",
-            "value": ["Animation", "Family"]
+            "value": [
+              "Animation",
+              "Family"
+            ]
           },
           {
             "field": "rating",
@@ -5154,8 +4777,7 @@
         },
         "browseInApps": true,
         "templateId": "family-animated",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5164,6 +4786,7 @@
       "description": "Complete stories you can finish in a weekend.",
       "category": "TV",
       "spec": {
+        "enabled": true,
         "name": "Binge-Worthy Limited Series",
         "description": "Complete stories you can finish in a weekend.",
         "mediaType": "show",
@@ -5188,7 +4811,14 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Animation", "Documentary", "Talk", "News", "Reality", "Soap"]
+            "value": [
+              "Animation",
+              "Documentary",
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
           }
         ],
         "sort": "rating",
@@ -5200,8 +4830,7 @@
         },
         "browseInApps": true,
         "templateId": "tv-limited-series",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5210,6 +4839,7 @@
       "description": "Feel-good comedy series to put on again and again.",
       "category": "TV",
       "spec": {
+        "enabled": true,
         "name": "Comfort Sitcoms",
         "description": "Feel-good comedy series to put on again and again.",
         "mediaType": "show",
@@ -5240,7 +4870,15 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Animation", "Crime", "Documentary", "Talk", "News", "Reality", "Soap"]
+            "value": [
+              "Animation",
+              "Crime",
+              "Documentary",
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
           }
         ],
         "sort": "popularity",
@@ -5252,8 +4890,7 @@
         },
         "browseInApps": true,
         "templateId": "tv-sitcoms",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5262,6 +4899,7 @@
       "description": "Landmark drama series.",
       "category": "TV",
       "spec": {
+        "enabled": true,
         "name": "Prestige Drama",
         "description": "Landmark drama series.",
         "mediaType": "show",
@@ -5292,7 +4930,14 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Animation", "Documentary", "Talk", "News", "Reality", "Soap"]
+            "value": [
+              "Animation",
+              "Documentary",
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
           }
         ],
         "sort": "rating",
@@ -5304,8 +4949,7 @@
         },
         "browseInApps": true,
         "templateId": "tv-prestige-drama",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5314,6 +4958,7 @@
       "description": "Gripping documentary series.",
       "category": "TV",
       "spec": {
+        "enabled": true,
         "name": "Docuseries",
         "description": "Gripping documentary series.",
         "mediaType": "show",
@@ -5350,80 +4995,7 @@
         },
         "browseInApps": true,
         "templateId": "tv-docuseries",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "new-releases",
-      "name": "New Releases",
-      "description": "Films released in the last three months.",
-      "category": "New releases",
-      "spec": {
-        "name": "New Releases",
-        "description": "Films released in the last three months.",
-        "mediaType": "movie",
-        "sources": [
-          {
-            "kind": "catalog"
-          }
-        ],
-        "match": "all",
-        "rules": [
-          {
-            "field": "released",
-            "op": "within",
-            "value": "90d"
-          }
-        ],
-        "exclude": [],
-        "sort": "released",
-        "sortDesc": true,
-        "limit": 100,
-        "refresh": "hourly",
-        "artwork": {
-          "mode": "auto"
-        },
-        "browseInApps": true,
-        "templateId": "new-releases",
-        "itemCount": 0,
-        "enabled": true
-      }
-    },
-    {
-      "id": "new-series",
-      "name": "New Series",
-      "description": "Shows that premiered in the last two months.",
-      "category": "New releases",
-      "spec": {
-        "name": "New Series",
-        "description": "Shows that premiered in the last two months.",
-        "mediaType": "show",
-        "sources": [
-          {
-            "kind": "catalog"
-          }
-        ],
-        "match": "all",
-        "rules": [
-          {
-            "field": "released",
-            "op": "within",
-            "value": "60d"
-          }
-        ],
-        "exclude": [],
-        "sort": "released",
-        "sortDesc": true,
-        "limit": 100,
-        "refresh": "hourly",
-        "artwork": {
-          "mode": "auto"
-        },
-        "browseInApps": true,
-        "templateId": "new-series",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5432,6 +5004,7 @@
       "description": "Movies and episodes from the last two weeks, and series or seasons with an episode that aired in that window.",
       "category": "New releases",
       "spec": {
+        "enabled": true,
         "name": "Recently Added",
         "description": "Movies and episodes from the last two weeks, and series or seasons with an episode that aired in that window.",
         "mediaType": "mixed",
@@ -5458,8 +5031,7 @@
         },
         "browseInApps": true,
         "templateId": "recently-added",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5468,6 +5040,7 @@
       "description": "Highly rated films each viewer hasn't seen, ordered by their taste.",
       "category": "For each viewer",
       "spec": {
+        "enabled": true,
         "name": "Acclaimed Films You Haven't Seen",
         "description": "Highly rated films each viewer hasn't seen, ordered by their taste.",
         "mediaType": "movie",
@@ -5504,8 +5077,7 @@
         },
         "browseInApps": true,
         "templateId": "for-you-unseen-acclaimed",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5514,6 +5086,7 @@
       "description": "Favourites each viewer has already loved, ready to watch again.",
       "category": "For each viewer",
       "spec": {
+        "enabled": true,
         "name": "Comfort Rewatches",
         "description": "Favourites each viewer has already loved, ready to watch again.",
         "mediaType": "mixed",
@@ -5544,7 +5117,12 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Talk", "News", "Reality", "Soap"]
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
           }
         ],
         "sort": "personal",
@@ -5556,8 +5134,7 @@
         },
         "browseInApps": true,
         "templateId": "for-you-comfort-rewatches",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5566,6 +5143,7 @@
       "description": "Big, broadly loved hits across action, comedy and adventure.",
       "category": "For each viewer",
       "spec": {
+        "enabled": true,
         "name": "Crowd-Pleasers",
         "description": "Big, broadly loved hits across action, comedy and adventure.",
         "mediaType": "movie",
@@ -5579,7 +5157,11 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Action", "Comedy", "Adventure"]
+            "value": [
+              "Action",
+              "Comedy",
+              "Adventure"
+            ]
           },
           {
             "field": "votes",
@@ -5606,8 +5188,7 @@
         },
         "browseInApps": true,
         "templateId": "for-you-any-acclaimed-genre",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5616,6 +5197,7 @@
       "description": "Science fiction or fantasy, critically loved.",
       "category": "For each viewer",
       "spec": {
+        "enabled": true,
         "name": "Other Worlds",
         "description": "Science fiction or fantasy, critically loved.",
         "mediaType": "mixed",
@@ -5629,7 +5211,11 @@
           {
             "field": "genre",
             "op": "in",
-            "value": ["Science Fiction", "Fantasy", "Sci-Fi \u0026 Fantasy"]
+            "value": [
+              "Science Fiction",
+              "Fantasy",
+              "Sci-Fi \u0026 Fantasy"
+            ]
           },
           {
             "field": "rating",
@@ -5652,8 +5238,861 @@
         },
         "browseInApps": true,
         "templateId": "any-sci-fi-or-fantasy",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-trending-films",
+      "name": "Trending Movies",
+      "description": "This week's trending movies on TMDB, without little-known titles.",
+      "category": "Top lists",
+      "spec": {
+        "enabled": true,
+        "name": "Trending Movies",
+        "description": "This week's trending movies on TMDB, without little-known titles.",
+        "mediaType": "movie",
+        "sources": [
+          {
+            "kind": "tmdbList",
+            "list": "trending_week",
+            "mediaType": "movie"
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 6
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 200
+          }
+        ],
+        "exclude": [],
+        "sort": "source",
+        "sortDesc": false,
+        "limit": 60,
+        "refresh": "daily",
+        "artwork": {
+          "mode": "auto"
+        },
+        "browseInApps": true,
+        "templateId": "home-trending-films",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-trending-series",
+      "name": "Trending Shows",
+      "description": "This week's trending shows on TMDB, without little-known titles.",
+      "category": "Top lists",
+      "spec": {
+        "enabled": true,
+        "name": "Trending Shows",
+        "description": "This week's trending shows on TMDB, without little-known titles.",
+        "mediaType": "show",
+        "sources": [
+          {
+            "kind": "tmdbList",
+            "list": "trending_week",
+            "mediaType": "show"
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 6.5
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 100
+          }
+        ],
+        "exclude": [
+          {
+            "field": "genre",
+            "op": "in",
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
+          }
+        ],
+        "sort": "source",
+        "sortDesc": false,
+        "limit": 60,
+        "refresh": "daily",
+        "artwork": {
+          "mode": "auto"
+        },
+        "browseInApps": true,
+        "templateId": "home-trending-series",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-popular-films",
+      "name": "Popular Movies",
+      "description": "The most popular well-rated movies on TMDB right now.",
+      "category": "Top lists",
+      "spec": {
+        "enabled": true,
+        "name": "Popular Movies",
+        "description": "The most popular well-rated movies on TMDB right now.",
+        "mediaType": "movie",
+        "sources": [
+          {
+            "kind": "tmdbDiscover",
+            "params": {
+              "sort_by": "popularity.desc"
+            }
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 6.5
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 500
+          }
+        ],
+        "exclude": [],
+        "sort": "popularity",
+        "sortDesc": true,
+        "limit": 200,
+        "refresh": "daily",
+        "artwork": {
+          "mode": "auto"
+        },
+        "browseInApps": true,
+        "templateId": "home-popular-films",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-popular-series",
+      "name": "Popular Shows",
+      "description": "The most popular well-rated shows on TMDB right now.",
+      "category": "Top lists",
+      "spec": {
+        "enabled": true,
+        "name": "Popular Shows",
+        "description": "The most popular well-rated shows on TMDB right now.",
+        "mediaType": "show",
+        "sources": [
+          {
+            "kind": "tmdbDiscover",
+            "params": {
+              "sort_by": "popularity.desc",
+              "without_genres": "10767,10763,10764,10766"
+            }
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 6.5
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 300
+          }
+        ],
+        "exclude": [
+          {
+            "field": "genre",
+            "op": "in",
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
+          }
+        ],
+        "sort": "popularity",
+        "sortDesc": true,
+        "limit": 200,
+        "refresh": "daily",
+        "artwork": {
+          "mode": "auto"
+        },
+        "browseInApps": true,
+        "templateId": "home-popular-series",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-new-films",
+      "name": "New Movies",
+      "description": "Well-rated movies released in the last three months, most popular first.",
+      "category": "New releases",
+      "spec": {
+        "enabled": true,
+        "name": "New Movies",
+        "description": "Well-rated movies released in the last three months, most popular first.",
+        "mediaType": "movie",
+        "sources": [
+          {
+            "kind": "tmdbDiscover",
+            "params": {
+              "sort_by": "popularity.desc"
+            }
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 6.3
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 150
+          },
+          {
+            "field": "released",
+            "op": "within",
+            "value": "90d"
+          }
+        ],
+        "exclude": [],
+        "sort": "popularity",
+        "sortDesc": true,
+        "limit": 100,
+        "refresh": "daily",
+        "artwork": {
+          "mode": "auto"
+        },
+        "browseInApps": true,
+        "templateId": "home-new-films",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-new-series",
+      "name": "New Shows",
+      "description": "Well-rated shows that premiered in the last six months, most popular first.",
+      "category": "New releases",
+      "spec": {
+        "enabled": true,
+        "name": "New Shows",
+        "description": "Well-rated shows that premiered in the last six months, most popular first.",
+        "mediaType": "show",
+        "sources": [
+          {
+            "kind": "tmdbDiscover",
+            "params": {
+              "sort_by": "popularity.desc",
+              "without_genres": "10767,10763,10764,10766"
+            }
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 6.8
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 80
+          },
+          {
+            "field": "released",
+            "op": "within",
+            "value": "180d"
+          }
+        ],
+        "exclude": [
+          {
+            "field": "genre",
+            "op": "in",
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
+          }
+        ],
+        "sort": "popularity",
+        "sortDesc": true,
+        "limit": 100,
+        "refresh": "daily",
+        "artwork": {
+          "mode": "auto"
+        },
+        "browseInApps": true,
+        "templateId": "home-new-series",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-best-films-12m",
+      "name": "Best Movies of the Last 12 Months",
+      "description": "The best-rated movies released in the past year; the window moves with the calendar.",
+      "category": "Critically acclaimed",
+      "spec": {
+        "enabled": true,
+        "name": "Best Movies of the Last 12 Months",
+        "description": "The best-rated movies released in the past year; the window moves with the calendar.",
+        "mediaType": "movie",
+        "sources": [
+          {
+            "kind": "tmdbDiscover",
+            "params": {
+              "sort_by": "vote_average.desc"
+            }
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 7.2
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 400
+          },
+          {
+            "field": "released",
+            "op": "within",
+            "value": "365d"
+          }
+        ],
+        "exclude": [],
+        "sort": "rating",
+        "sortDesc": true,
+        "limit": 100,
+        "refresh": "weekly",
+        "artwork": {
+          "mode": "auto"
+        },
+        "browseInApps": true,
+        "templateId": "home-best-films-12m",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-best-series-12m",
+      "name": "Best Shows of the Last 12 Months",
+      "description": "The best-rated shows that premiered in the past year; the window moves with the calendar.",
+      "category": "Critically acclaimed",
+      "spec": {
+        "enabled": true,
+        "name": "Best Shows of the Last 12 Months",
+        "description": "The best-rated shows that premiered in the past year; the window moves with the calendar.",
+        "mediaType": "show",
+        "sources": [
+          {
+            "kind": "tmdbDiscover",
+            "params": {
+              "sort_by": "vote_average.desc",
+              "without_genres": "10767,10763,10764,10766"
+            }
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 7.6
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 200
+          },
+          {
+            "field": "released",
+            "op": "within",
+            "value": "365d"
+          }
+        ],
+        "exclude": [
+          {
+            "field": "genre",
+            "op": "in",
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
+          }
+        ],
+        "sort": "rating",
+        "sortDesc": true,
+        "limit": 100,
+        "refresh": "weekly",
+        "artwork": {
+          "mode": "auto"
+        },
+        "browseInApps": true,
+        "templateId": "home-best-series-12m",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-acclaimed-films",
+      "name": "Acclaimed Movies",
+      "description": "Movies rated highly by thousands of viewers, most popular first.",
+      "category": "Critically acclaimed",
+      "spec": {
+        "enabled": true,
+        "name": "Acclaimed Movies",
+        "description": "Movies rated highly by thousands of viewers, most popular first.",
+        "mediaType": "movie",
+        "sources": [
+          {
+            "kind": "tmdbDiscover",
+            "params": {
+              "sort_by": "popularity.desc"
+            }
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 7.8
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 3000
+          }
+        ],
+        "exclude": [],
+        "sort": "popularity",
+        "sortDesc": true,
+        "limit": 300,
+        "refresh": "weekly",
+        "artwork": {
+          "mode": "auto"
+        },
+        "browseInApps": true,
+        "templateId": "home-acclaimed-films",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-acclaimed-series",
+      "name": "Highly Rated Shows",
+      "description": "Shows rated highly by a large audience, most popular first.",
+      "category": "Critically acclaimed",
+      "spec": {
+        "enabled": true,
+        "name": "Highly Rated Shows",
+        "description": "Shows rated highly by a large audience, most popular first.",
+        "mediaType": "show",
+        "sources": [
+          {
+            "kind": "tmdbDiscover",
+            "params": {
+              "sort_by": "popularity.desc",
+              "without_genres": "10767,10763,10764,10766"
+            }
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 7.8
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 1000
+          }
+        ],
+        "exclude": [
+          {
+            "field": "genre",
+            "op": "in",
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
+          }
+        ],
+        "sort": "popularity",
+        "sortDesc": true,
+        "limit": 300,
+        "refresh": "weekly",
+        "artwork": {
+          "mode": "auto"
+        },
+        "browseInApps": true,
+        "templateId": "home-acclaimed-series",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-netflix-films",
+      "name": "Netflix Movies",
+      "description": "Popular, well-rated movies streaming on Netflix in your region.",
+      "category": "Streaming services",
+      "spec": {
+        "enabled": true,
+        "name": "Netflix Movies",
+        "description": "Popular, well-rated movies streaming on Netflix in your region.",
+        "mediaType": "movie",
+        "sources": [
+          {
+            "kind": "watchProvider",
+            "id": 8,
+            "label": "Netflix"
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 6.5
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 300
+          }
+        ],
+        "exclude": [],
+        "sort": "popularity",
+        "sortDesc": true,
+        "limit": 200,
+        "refresh": "daily",
+        "artwork": {
+          "mode": "auto",
+          "accent": "#e50914"
+        },
+        "browseInApps": true,
+        "templateId": "home-netflix-films",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-netflix-series",
+      "name": "Netflix Shows",
+      "description": "Popular, well-rated shows streaming on Netflix in your region.",
+      "category": "Streaming services",
+      "spec": {
+        "enabled": true,
+        "name": "Netflix Shows",
+        "description": "Popular, well-rated shows streaming on Netflix in your region.",
+        "mediaType": "show",
+        "sources": [
+          {
+            "kind": "watchProvider",
+            "id": 8,
+            "label": "Netflix"
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 6.5
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 300
+          }
+        ],
+        "exclude": [
+          {
+            "field": "genre",
+            "op": "in",
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
+          }
+        ],
+        "sort": "popularity",
+        "sortDesc": true,
+        "limit": 200,
+        "refresh": "daily",
+        "artwork": {
+          "mode": "auto",
+          "accent": "#e50914"
+        },
+        "browseInApps": true,
+        "templateId": "home-netflix-series",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-hbo-max-films",
+      "name": "HBO Max Movies",
+      "description": "Popular, well-rated movies streaming on HBO Max in your region.",
+      "category": "Streaming services",
+      "spec": {
+        "enabled": true,
+        "name": "HBO Max Movies",
+        "description": "Popular, well-rated movies streaming on HBO Max in your region.",
+        "mediaType": "movie",
+        "sources": [
+          {
+            "kind": "watchProvider",
+            "id": 1899,
+            "label": "HBO Max"
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 6.5
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 300
+          }
+        ],
+        "exclude": [],
+        "sort": "popularity",
+        "sortDesc": true,
+        "limit": 200,
+        "refresh": "daily",
+        "artwork": {
+          "mode": "auto",
+          "accent": "#002be7"
+        },
+        "browseInApps": true,
+        "templateId": "home-hbo-max-films",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-hbo-max-series",
+      "name": "HBO Max Shows",
+      "description": "Popular, well-rated shows streaming on HBO Max in your region.",
+      "category": "Streaming services",
+      "spec": {
+        "enabled": true,
+        "name": "HBO Max Shows",
+        "description": "Popular, well-rated shows streaming on HBO Max in your region.",
+        "mediaType": "show",
+        "sources": [
+          {
+            "kind": "watchProvider",
+            "id": 1899,
+            "label": "HBO Max"
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 6.5
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 300
+          }
+        ],
+        "exclude": [
+          {
+            "field": "genre",
+            "op": "in",
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
+          }
+        ],
+        "sort": "popularity",
+        "sortDesc": true,
+        "limit": 200,
+        "refresh": "daily",
+        "artwork": {
+          "mode": "auto",
+          "accent": "#002be7"
+        },
+        "browseInApps": true,
+        "templateId": "home-hbo-max-series",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-most-popular-films",
+      "name": "Most Popular Movies",
+      "description": "A deep pool of popular, well-rated movies from any year.",
+      "category": "Top lists",
+      "spec": {
+        "enabled": true,
+        "name": "Most Popular Movies",
+        "description": "A deep pool of popular, well-rated movies from any year.",
+        "mediaType": "movie",
+        "sources": [
+          {
+            "kind": "tmdbDiscover",
+            "params": {
+              "sort_by": "popularity.desc"
+            }
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 6.5
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 1000
+          }
+        ],
+        "exclude": [],
+        "sort": "popularity",
+        "sortDesc": true,
+        "limit": 300,
+        "refresh": "daily",
+        "artwork": {
+          "mode": "auto"
+        },
+        "browseInApps": true,
+        "templateId": "home-most-popular-films",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-trakt-trending-films",
+      "name": "Trakt Trending Movies",
+      "description": "Trakt's trending movies, from a public MDBList mirror, without little-known titles.",
+      "category": "Top lists",
+      "spec": {
+        "enabled": true,
+        "name": "Trakt Trending Movies",
+        "description": "Trakt's trending movies, from a public MDBList mirror, without little-known titles.",
+        "mediaType": "movie",
+        "sources": [
+          {
+            "kind": "mdblist",
+            "url": "https://mdblist.com/lists/snoak/trending-movies/json"
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 6
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 200
+          }
+        ],
+        "exclude": [],
+        "sort": "source",
+        "sortDesc": false,
+        "limit": 150,
+        "refresh": "daily",
+        "artwork": {
+          "mode": "auto"
+        },
+        "browseInApps": true,
+        "templateId": "home-trakt-trending-films",
+        "itemCount": 0
+      }
+    },
+    {
+      "id": "home-trakt-trending-series",
+      "name": "Trakt Trending Shows",
+      "description": "Trakt's trending shows, from a public MDBList mirror, without little-known titles.",
+      "category": "Top lists",
+      "spec": {
+        "enabled": true,
+        "name": "Trakt Trending Shows",
+        "description": "Trakt's trending shows, from a public MDBList mirror, without little-known titles.",
+        "mediaType": "show",
+        "sources": [
+          {
+            "kind": "mdblist",
+            "url": "https://mdblist.com/lists/snoak/trakt-s-trending-shows/json"
+          }
+        ],
+        "match": "all",
+        "rules": [
+          {
+            "field": "rating",
+            "op": "gte",
+            "value": 6.5
+          },
+          {
+            "field": "votes",
+            "op": "gte",
+            "value": 100
+          }
+        ],
+        "exclude": [
+          {
+            "field": "genre",
+            "op": "in",
+            "value": [
+              "Talk",
+              "News",
+              "Reality",
+              "Soap"
+            ]
+          }
+        ],
+        "sort": "source",
+        "sortDesc": false,
+        "limit": 150,
+        "refresh": "daily",
+        "artwork": {
+          "mode": "auto"
+        },
+        "browseInApps": true,
+        "templateId": "home-trakt-trending-series",
+        "itemCount": 0
       }
     },
     {
@@ -5662,6 +6101,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Action Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -5689,8 +6129,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-action",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5699,6 +6138,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Adventure Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -5726,8 +6166,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-adventure",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5736,6 +6175,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Animated Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -5763,8 +6203,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-animation",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5773,6 +6212,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Comedy Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -5800,8 +6240,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-comedy",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5810,6 +6249,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Crime Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -5837,8 +6277,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-crime",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5847,6 +6286,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Documentaries",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -5874,8 +6314,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-documentary",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5884,6 +6323,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Drama Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -5911,8 +6351,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-drama",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5921,6 +6360,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Family Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -5948,8 +6388,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-family",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5958,6 +6397,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Fantasy Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -5985,8 +6425,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-fantasy",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -5995,6 +6434,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Historical Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -6022,8 +6462,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-history",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6032,6 +6471,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Horror Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -6059,8 +6499,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-horror",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6069,6 +6508,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Music Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -6096,8 +6536,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-music",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6106,6 +6545,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Mystery Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -6133,8 +6573,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-mystery",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6143,6 +6582,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Romance Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -6170,8 +6610,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-romance",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6180,6 +6619,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Science Fiction Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -6207,8 +6647,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-science-fiction",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6217,6 +6656,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "TV Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -6244,8 +6684,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-tv-movie",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6254,6 +6693,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Thrillers",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -6281,8 +6721,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-thriller",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6291,6 +6730,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "War Movies",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -6318,8 +6758,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-war",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6328,6 +6767,7 @@
       "description": "Every film in this genre from your catalogue, most popular first.",
       "category": "Movie genres",
       "spec": {
+        "enabled": true,
         "name": "Westerns",
         "description": "Every film in this genre from your catalogue, most popular first.",
         "mediaType": "movie",
@@ -6355,8 +6795,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-movie-western",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6365,6 +6804,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Action \u0026 Adventure Series",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6392,8 +6832,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-action-adventure",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6402,6 +6841,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Animated Series",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6429,8 +6869,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-animation",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6439,6 +6878,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Comedy Series",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6466,8 +6906,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-comedy",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6476,6 +6915,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Crime Series",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6503,8 +6943,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-crime",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6513,6 +6952,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Documentary Series",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6540,8 +6980,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-documentary",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6550,6 +6989,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Drama Series",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6577,8 +7017,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-drama",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6587,6 +7026,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Family Series",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6614,8 +7054,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-family",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6624,6 +7063,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Kids Series",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6651,8 +7091,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-kids",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6661,6 +7100,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Mystery Series",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6688,8 +7128,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-mystery",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6698,6 +7137,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "News \u0026 Current Affairs",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6725,8 +7165,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-news",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6735,6 +7174,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Reality TV",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6762,8 +7202,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-reality",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6772,6 +7211,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Sci-Fi \u0026 Fantasy Series",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6799,8 +7239,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-sci-fi-fantasy",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6809,6 +7248,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Soap Operas",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6836,8 +7276,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-soap",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6846,6 +7285,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Talk Shows",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6873,8 +7313,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-talk",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6883,6 +7322,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "War \u0026 Politics Series",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6910,8 +7350,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-war-politics",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6920,6 +7359,7 @@
       "description": "Every series in this genre from your catalogue, most popular first.",
       "category": "TV genres",
       "spec": {
+        "enabled": true,
         "name": "Western Series",
         "description": "Every series in this genre from your catalogue, most popular first.",
         "mediaType": "show",
@@ -6947,8 +7387,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "genre-tv-western",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6957,6 +7396,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "HBO",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -6984,8 +7424,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-hbo",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -6994,6 +7433,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Netflix",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7021,8 +7461,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-netflix",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7031,6 +7470,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Prime Video",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7058,8 +7498,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-prime-video",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7068,6 +7507,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Disney+",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7095,8 +7535,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-disney-plus",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7105,6 +7544,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Apple TV",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7118,7 +7558,10 @@
           {
             "field": "studio",
             "op": "in",
-            "value": ["Apple TV+", "Apple TV"]
+            "value": [
+              "Apple TV+",
+              "Apple TV"
+            ]
           }
         ],
         "exclude": [],
@@ -7132,8 +7575,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-apple-tv",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7142,6 +7584,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Hulu",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7169,8 +7612,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-hulu",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7179,6 +7621,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "HBO Max",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7192,7 +7635,10 @@
           {
             "field": "studio",
             "op": "in",
-            "value": ["HBO Max", "Max"]
+            "value": [
+              "HBO Max",
+              "Max"
+            ]
           }
         ],
         "exclude": [],
@@ -7206,8 +7652,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-hbo-max",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7216,6 +7661,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Paramount+",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7243,8 +7689,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-paramount-plus",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7253,6 +7698,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Peacock",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7280,8 +7726,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-peacock",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7290,6 +7735,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "AMC",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7317,8 +7763,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-amc",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7327,6 +7772,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "FX",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7354,8 +7800,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-fx",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7364,6 +7809,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Showtime",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7391,8 +7837,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-showtime",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7401,6 +7846,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Starz",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7428,8 +7874,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-starz",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7438,6 +7883,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "NBC",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7465,8 +7911,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-nbc",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7475,6 +7920,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "CBS",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7502,8 +7948,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-cbs",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7512,6 +7957,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "ABC",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7539,8 +7985,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-abc",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7549,6 +7994,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "FOX",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7576,8 +8022,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-fox",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7586,6 +8031,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "The CW",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7613,8 +8059,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-the-cw",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7623,6 +8068,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "PBS",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7650,8 +8096,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-pbs",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7660,6 +8105,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "BBC One",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7687,8 +8133,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-bbc-one",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7697,6 +8142,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "BBC Two",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7724,8 +8170,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-bbc-two",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7734,6 +8179,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Channel 4",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7761,8 +8207,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-channel-4",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7771,6 +8216,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "ITV",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7784,7 +8230,10 @@
           {
             "field": "studio",
             "op": "in",
-            "value": ["ITV1", "ITV"]
+            "value": [
+              "ITV1",
+              "ITV"
+            ]
           }
         ],
         "exclude": [],
@@ -7798,8 +8247,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-itv",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7808,6 +8256,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Adult Swim",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7835,8 +8284,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-adult-swim",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7845,6 +8293,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Comedy Central",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7872,8 +8321,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-comedy-central",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7882,6 +8330,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Cartoon Network",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7909,8 +8358,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-cartoon-network",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7919,6 +8367,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Nickelodeon",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7946,8 +8395,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-nickelodeon",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7956,6 +8404,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Disney Channel",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -7983,8 +8432,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-disney-channel",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -7993,6 +8441,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Syfy",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -8020,8 +8469,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-syfy",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8030,6 +8478,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "USA Network",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -8057,8 +8506,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-usa-network",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8067,6 +8515,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "TNT",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -8094,8 +8543,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-tnt",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8104,6 +8552,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Crunchyroll",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -8131,8 +8580,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-crunchyroll",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8141,6 +8589,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "Discovery",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -8168,8 +8617,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-discovery",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8178,6 +8626,7 @@
       "description": "Every series from this network in your catalogue, most popular first.",
       "category": "TV networks",
       "spec": {
+        "enabled": true,
         "name": "National Geographic",
         "description": "Every series from this network in your catalogue, most popular first.",
         "mediaType": "show",
@@ -8205,8 +8654,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "network-national-geographic",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8215,6 +8663,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Warner Bros.",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8242,8 +8691,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-warner-bros",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8252,6 +8700,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Universal",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8279,8 +8728,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-universal",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8289,6 +8737,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Paramount",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8316,8 +8765,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-paramount",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8326,6 +8774,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Columbia Pictures",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8353,8 +8802,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-columbia",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8363,6 +8811,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Walt Disney Pictures",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8390,8 +8839,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-disney",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8400,6 +8848,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "20th Century Studios",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8413,7 +8862,10 @@
           {
             "field": "studio",
             "op": "in",
-            "value": ["20th Century Fox", "20th Century Studios"]
+            "value": [
+              "20th Century Fox",
+              "20th Century Studios"
+            ]
           }
         ],
         "exclude": [],
@@ -8427,8 +8879,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-20th-century",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8437,6 +8888,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Marvel Studios",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8464,8 +8916,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-marvel",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8474,6 +8925,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Lucasfilm",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8487,7 +8939,10 @@
           {
             "field": "studio",
             "op": "in",
-            "value": ["Lucasfilm Ltd.", "Lucasfilm"]
+            "value": [
+              "Lucasfilm Ltd.",
+              "Lucasfilm"
+            ]
           }
         ],
         "exclude": [],
@@ -8501,8 +8956,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-lucasfilm",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8511,6 +8965,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "DreamWorks Animation",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8538,8 +8993,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-dreamworks-animation",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8548,6 +9002,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Illumination",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8561,7 +9016,10 @@
           {
             "field": "studio",
             "op": "in",
-            "value": ["Illumination", "Illumination Entertainment"]
+            "value": [
+              "Illumination",
+              "Illumination Entertainment"
+            ]
           }
         ],
         "exclude": [],
@@ -8575,8 +9033,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-illumination",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8585,6 +9042,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Legendary Pictures",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8612,8 +9070,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-legendary",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8622,6 +9079,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "New Line Cinema",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8649,8 +9107,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-new-line",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8659,6 +9116,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "MGM",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8686,8 +9144,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-mgm",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8696,6 +9153,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Lionsgate",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8709,7 +9167,10 @@
           {
             "field": "studio",
             "op": "in",
-            "value": ["Lionsgate", "Lions Gate Films"]
+            "value": [
+              "Lionsgate",
+              "Lions Gate Films"
+            ]
           }
         ],
         "exclude": [],
@@ -8723,8 +9184,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-lionsgate",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8733,6 +9193,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Blumhouse",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8760,8 +9221,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-blumhouse",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8770,6 +9230,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Focus Features",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8797,8 +9258,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-focus-features",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8807,6 +9267,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Searchlight Pictures",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8820,7 +9281,10 @@
           {
             "field": "studio",
             "op": "in",
-            "value": ["Searchlight Pictures", "Fox Searchlight Pictures"]
+            "value": [
+              "Searchlight Pictures",
+              "Fox Searchlight Pictures"
+            ]
           }
         ],
         "exclude": [],
@@ -8834,8 +9298,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-searchlight",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     },
     {
@@ -8844,6 +9307,7 @@
       "description": "Every film from this studio in your catalogue, most popular first.",
       "category": "Movie studios",
       "spec": {
+        "enabled": true,
         "name": "Amblin Entertainment",
         "description": "Every film from this studio in your catalogue, most popular first.",
         "mediaType": "movie",
@@ -8871,8 +9335,7 @@
         "browseInApps": true,
         "localOnly": true,
         "templateId": "movie-studio-amblin",
-        "itemCount": 0,
-        "enabled": true
+        "itemCount": 0
       }
     }
   ],
@@ -8880,20 +9343,28 @@
     {
       "id": "core-defaults",
       "name": "Core Defaults",
-      "description": "Essential trending, popular, top-rated, IMDb Top 250, and new-release shelves across movies and series.",
+      "description": "Quality Home lists for movies and shows, plus IMDb Top 250 and Recently Added.",
       "category": "Starter",
       "templateIds": [
-        "top-trending",
-        "top-popular-movies",
-        "top-popular-shows",
-        "acclaimed-movies",
-        "acclaimed-series",
-        "top-250-movies",
-        "top-100-series",
+        "home-trending-films",
+        "home-trending-series",
+        "home-popular-films",
+        "home-popular-series",
+        "home-new-films",
+        "home-new-series",
+        "home-best-films-12m",
+        "home-best-series-12m",
+        "home-acclaimed-films",
+        "home-acclaimed-series",
+        "home-netflix-films",
+        "home-netflix-series",
+        "home-hbo-max-films",
+        "home-hbo-max-series",
+        "home-most-popular-films",
+        "home-trakt-trending-films",
+        "home-trakt-trending-series",
         "imdb-top-250-movies",
         "imdb-top-250-shows",
-        "new-releases",
-        "new-series",
         "recently-added"
       ]
     },

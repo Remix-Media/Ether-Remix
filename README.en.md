@@ -77,6 +77,12 @@ Use HTTPS for internet access. The [installation guide](docs/pse/GUIDE.en.md) co
 
 ### Update Remix or migrate from Ether
 
+<a id="ether-042"></a>
+
+**[Ether 0.4.2](https://github.com/braedonsaunders/ether/releases/tag/v0.4.2)** lets you mix folders and catalogue sources in a library. Plex on Apple TV can play 4K and Dolby Vision again on compatible devices. Remix retains the PIN-protected Silo profiles, recent channels and language settings contributed by [foXaCe](https://github.com/foXaCe).
+
+Before the first start, allow about twice the database size in free space for the SQLite upgrade. **On PostgreSQL, also back up the database separately.** The catalogue upgrade continues in the background. To roll back, use the backup taken before the upgrade.
+
 Stop the server and back up **the entire `/config` volume**, including the database and credential encryption key. Pull the Remix image, recreate the container with the same volumes, paths, ports and environment variables, then let the migrations finish.
 
 To roll back, restore your backup with the matching image. If you still use `ghcr.io/aerya/ether-remix:latest`, the mirror remains available.

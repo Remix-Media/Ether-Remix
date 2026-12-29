@@ -1,4 +1,3 @@
-import type { ScreenSize } from "./screen";
 /** Mirrors of the Go config/API types (internal/config, internal/admin). */
 
 import type { ViewerLifecycle } from "./contract";
@@ -16,6 +15,7 @@ export interface UsenetProvider {
   connections: number;
   priority: number;
   backfill: boolean;
+  metered?: boolean;
   enabled: boolean;
   /** Article store shared with other accounts; "" or absent = its own. */
   backbone?: string;
@@ -120,7 +120,7 @@ export interface PluginIndexerRow {
 
 /** GET/PUT /indexer-order: the one search order over both kinds of row. */
 export interface IndexerOrder {
-  /** Owner indexer ids and plugin source ids, searched first to last. */
+  /** Owner indexer ids and plugin source ids, by priority. */
   order: string[];
   plugins: PluginIndexerRow[];
   animeOnly?: string[];
@@ -288,7 +288,12 @@ export interface DebridKindInfo {
   label: string;
   tokenUrl?: string;
   blurb?: string;
-  capabilities?: { bulkCacheCheck?: boolean; torrentList?: boolean; cacheVerdicts?: boolean };
+  capabilities?: {
+    bulkCacheCheck?: boolean;
+    torrentList?: boolean;
+    cacheVerdicts?: boolean;
+    cachedPlaybackOnly?: boolean;
+  };
   /** The service runs against an owner-chosen endpoint (see baseUrl). */
   needsBaseUrl?: boolean;
   /** False when operator policy disallows new accounts of this kind. */
@@ -415,6 +420,7 @@ export interface DebridProviderStatus {
   lastError?: string;
   backoffUntil?: string;
   rateLimitedUntil?: string;
+  mediaRefusedUntil?: string;
   api?: {
     attempts: number;
     endpoints: Record<string, number> | null;
@@ -452,6 +458,7 @@ export interface DebridProviderStatus {
 }
 
 export interface PosterProviderConfig {
+  order?: string[];
   assetFolder?: string;
   ownerEnabled?: boolean;
   version?: number;
@@ -494,6 +501,7 @@ export interface ConfigResponse {
 }
 
 export interface EtherConfig {
+  mediux?: { disabled: boolean };
   prowlarr?: { disabled?: boolean };
   frontends?: Record<
     string,
@@ -513,6 +521,7 @@ export interface EtherConfig {
     port: number;
     consolePort?: number;
     disableConsoleOnMainPort?: boolean;
+    privatePort?: number;
     bindAddress: string;
     friendlyName: string;
     contact?: ContactFields;
@@ -612,6 +621,9 @@ export interface EtherConfig {
   sharedCache?: EtherConfig["cache"];
   cache: {
     storage?: "local" | "shared";
+    nasShare?: string;
+    username?: string;
+    password?: string;
     preloadEnabled?: boolean;
     preloadBudgetBytes?: number;
     preloadMaxTitles?: number;
@@ -622,6 +634,7 @@ export interface EtherConfig {
     preloadContent?: string;
     preloadHouseholdWeight?: number;
     preloadHouseholdScope?: string;
+    preloadHouseholdViewers?: number[];
     preloadEpisodesAhead?: number;
     preloadHistoryDays?: number;
     mode?: string;
@@ -649,6 +662,9 @@ export interface EtherConfig {
     tmdbDisabled?: boolean;
     tvdbKey: string;
     tvdbDisabled?: boolean;
+    tvdbBuiltIn?: boolean;
+    fanartKey?: string;
+    fanartDisabled?: boolean;
     language: string;
     region: string;
     minPopularity: number;
@@ -658,6 +674,7 @@ export interface EtherConfig {
     refreshInterval: string;
   };
   resolver: {
+    searchAllOnTitleOpen?: boolean;
     healthSamples: number;
     searchCacheTtl: string;
     unavailableCooloff: string;
@@ -723,6 +740,7 @@ export interface EtherConfig {
     hwAccel: string;
     vaapiDevice: string;
     tempDir: string;
+    plexMediaDir?: string;
     maxTranscodes: number;
     throttleSeconds?: number;
     remoteMaxBitrateKbps: number;
@@ -782,7 +800,6 @@ export interface EtherConfig {
     latencyProfile?: "auto" | "low" | "stable";
     logoIndexUrl?: string;
     logoHosts?: string[];
-    healthSweepMinutes?: number;
     stability?: "fastest" | "balanced" | "rocksolid" | "";
   };
   subtitles?: {
@@ -805,6 +822,12 @@ export interface EtherConfig {
     enabled: boolean;
     apiKey: string;
   };
+  napisy24: {
+    enabled: boolean;
+  };
+  napiprojekt: {
+    enabled: boolean;
+  };
   llm: {
     enabled: boolean;
     provider: string;
@@ -812,9 +835,16 @@ export interface EtherConfig {
     apiKey: string;
     model: string;
     builtIn?: boolean;
+    /** The most tokens one answer may take; 0 or missing is no limit. */
+    answerTokens?: number;
     speechBaseUrl?: string;
     speechApiKey?: string;
     speechModel?: string;
+  };
+  database?: {
+    driver?: string;
+    url?: string;
+    deferMigrations?: boolean;
   };
   updates: {
     enabled?: boolean;
@@ -1023,6 +1053,7 @@ interface SetupStep {
   detail?: string;
 }
 export interface SetupStatus {
+  identityPreserved?: boolean;
   setupComplete: boolean;
   requiredComplete: boolean;
   steps: SetupStep[];
@@ -1167,6 +1198,8 @@ export interface UpdateNotes {
 
 /** GET /api/updates/ — the server's self-update manager. */
 export interface UpdateStatus {
+  automaticUpdateHold?: { reason: "restore" | "downgrade"; at: string };
+  automaticUpdateStateUnavailable?: boolean;
   checking?: boolean;
   enabled: boolean;
   disabledReason?: string;
@@ -1284,6 +1317,7 @@ export interface IndexerStatus {
   retryAt?: number;
   pausedUntil?: number;
   missingDefinition?: boolean;
+  lastError?: string;
   enabled: boolean;
   torrent: boolean;
 }
@@ -1304,13 +1338,21 @@ export interface DashboardData {
 }
 
 /** One resolver decision (internal/resolver.Trace). Durations are nanoseconds. */
+export interface ReleaseOrigin {
+  id: string;
+  label: string;
+}
+
 export interface CandidateTrace {
+  origin?: ReleaseOrigin;
   releaseId: string;
   name: string;
   indexer: string;
   score: number;
   rejected: boolean;
   reason?: string;
+  cacheBlock?: string;
+  cachePromoted?: boolean;
   healthChecked: boolean;
   healthy: boolean;
   fetchDuration: number;
@@ -1324,15 +1366,19 @@ export interface CandidateTrace {
   route?: string;
 }
 export interface ResolverTrace {
-  screen?: ScreenSize;
   playbackReason?: string;
   pluginKind?: boolean;
+  scheduledChannel?: boolean;
   downgrade?: string;
   discovery?: { path: string; count: number; rescue?: boolean }[];
   limits?: {
     profileMinHeight: number;
     profileMaxHeight: number;
     profileConfiguredMaxHeight?: number;
+    profileConfiguredMinHeight?: number;
+    sourceLimitReason?: string;
+    broadcastBitrateKbps?: number;
+    broadcastSourceMaxHeight?: number;
     clientMaxHeight: number;
     clientMaxBitrateKbps: number;
   };
@@ -1377,6 +1423,15 @@ export interface SourceStartup {
 
 // ---- Cluster (GET /cluster/, /cluster/settings) ------------------------------------------
 
+export interface ClusterHardwareDevice {
+  name: string;
+  device?: string;
+  vendor?: string;
+  encoder?: string;
+  encoders?: string[];
+  available?: boolean;
+}
+
 /** One Ether node (internal/cluster.Node). */
 export interface ClusterNode {
   /** Exact process boot; absent on older servers. */
@@ -1392,8 +1447,15 @@ export interface ClusterNode {
     transcode: boolean;
     videoTranscoding?: string;
     hwAccel?: string;
+    hardwareDevices?: ClusterHardwareDevice[];
+    acceptRemoteTranscodes?: boolean;
+    hardwareEncoderWorking?: boolean;
     weight?: number;
     egressIp?: string;
+    /** The node is serving Live TV now. */
+    liveTVWorker?: boolean;
+    /** The node should serve Live TV but another node still holds it. */
+    liveTVWaiting?: boolean;
   };
   /** Active playback sessions on the node. */
   load: number;
@@ -1410,6 +1472,7 @@ interface ClusterHealth {
   lastHeartbeat?: string;
   /** This node's clock minus the database server's, in nanoseconds. */
   clockSkewNs: number;
+  clock?: ClusterDiagnostics["clock"];
 }
 
 /** Local process observation only. Quota/resources are deliberately not consumed here. */
@@ -1424,7 +1487,34 @@ export interface ClusterSelfRuntime {
   draining: boolean;
 }
 
+/** Where Live TV runs now. nodeId is the chosen Live TV node ("" = server nodes). */
+export interface ClusterLiveTV {
+  nodeId: string;
+  /** The chosen Live TV node is serving. */
+  available: boolean;
+  /** Streams and recordings across every node serving Live TV. */
+  sessions: number;
+  recordings: number;
+  /** Age of the chosen node's last check-in; absent when it has no record. */
+  heartbeatAgeMs?: number;
+  /** Nodes serving Live TV now. */
+  servedBy: string[];
+  /** Nodes that should serve Live TV but are waiting for another node to let go. */
+  waiting?: string[];
+  state:
+    | "dedicated"
+    | "serverNodes"
+    | "failover"
+    | "handingOver"
+    | "returning"
+    | "waiting"
+    | "unavailable"
+    | "unknown";
+  reason?: "offline" | "draining" | "notReady" | "missing" | "noServer";
+}
+
 export interface ClusterStatus {
+  liveTV?: ClusterLiveTV;
   /** Gallery fixture only; never consumed outside the mock build. Not a live API contract. */
   mockConsole?: {
     health: Record<
@@ -1443,9 +1533,34 @@ export interface ClusterStatus {
   epoch: number;
   nodes: ClusterNode[] | null;
   health?: ClusterHealth;
+  /** True only when node topology is managed by ETHER_DEPLOYMENT_FILE. */
+  deploymentManaged?: boolean;
+  selfUpdateSupported?: boolean;
+  upgrade?: ClusterUpgradeSummary;
   /** Membership could not be read (usually the database). */
   error?: string;
   warnings?: string[] | null;
+}
+
+export interface ClusterUpgradeLease {
+  nodeId: string;
+  nodeName?: string;
+  version: string;
+  acquiredAt?: string;
+  expiresAt?: string;
+}
+
+export interface ClusterUpgradeSummary {
+  latestVersion?: string;
+  skewed?: boolean;
+  versions?: Record<string, string[]>;
+  behindNodes?: string[];
+  schemaAhead?: boolean;
+  lease?: ClusterUpgradeLease;
+  leaseHolder?: string;
+  leaseHolderName?: string;
+  leaseVersion?: string;
+  leaseExpiresAt?: string;
 }
 
 export interface JoinTokenInfo {
@@ -1501,6 +1616,7 @@ export interface LoadGPU {
 
 /** GET /system/load: this server's load now and over the last few minutes. */
 export interface SystemLoad {
+  memoryTargetBytes?: number;
   cores: number;
   memTotal: number;
   swapUsed: number;
@@ -1523,8 +1639,10 @@ export interface ClusterSetupRequest {
 export interface ClusterSetupStatus {
   available: boolean;
   canPromote?: boolean;
-  state: "idle" | "restarting" | "applying" | "starting" | "complete" | "failed";
+  state: "idle" | "backing_up" | "restarting" | "applying" | "starting" | "complete" | "failed";
   message?: string;
+  /** Fills the message's {placeholders}, such as the table a move could not copy. */
+  params?: Record<string, string>;
 }
 
 export interface AvailabilityConfig {
@@ -1742,34 +1860,54 @@ export interface ClusterControl {
   requestId?: string;
   errorCode?: string;
   updatedAt: string;
-  observed: { weight: number; draining: boolean };
+  observed: {
+    weight: number;
+    draining: boolean;
+    acceptRemoteTranscodes?: boolean;
+    hardwareEncoderWorking?: boolean;
+    name?: string;
+    roles?: string[];
+    drainingReason?: string;
+    roleRestartPending?: boolean;
+    selfUpdateSupported?: boolean;
+    updateState?: string;
+  };
   capabilities: { key: string; scope: "node" | "fleet"; supported: boolean; reason: string }[];
 }
 export interface ClusterControlRequest {
   requestId: string;
   boot: string;
   expectedVersion: number;
-  patch: { weight?: number; draining?: boolean };
+  patch: {
+    weight?: number;
+    draining?: boolean;
+    acceptRemoteTranscodes?: boolean;
+    name?: string;
+    stepDown?: boolean;
+    roles?: string[];
+    triggerUpdate?: boolean;
+  };
 }
 
-/** Read-only refusal evidence; there is no role mutation executor. */
+/** Role change preflight check from GET /cluster/nodes/{id}/role-preflight. */
 export interface ClusterRolePreflight {
   nodeId: string;
   boot: string;
   observedAt: string;
-  membershipSampledAt: string;
-  eligible: false;
-  executor: "none";
+  membershipSampledAt?: string;
+  eligible: boolean;
+  executor: "none" | "nodecontrol";
   reasons: string[];
-  safety: {
-    membership: "observed";
-    ownershipRetirement: "unknown";
-    activeSessions: "unknown";
-    restart: "unsupported";
+  restartSupported?: boolean;
+  safety?: {
+    membership: string;
+    ownershipRetirement: string;
+    activeSessions: string;
+    restart: string;
   };
-  guidance: {
-    scope: "deployment_pool";
-    deploymentOwnership: "unknown";
+  guidance?: {
+    scope: string;
+    deploymentOwnership: string;
     verifiedAgainst: string[];
     exampleValues: string;
     impact: string;
@@ -1787,18 +1925,28 @@ export interface ClusterDiagnostics {
     ready: boolean;
     reason?: string;
     lastStepNs: number;
+    boundKnown?: boolean;
+    sampleUnavailable?: boolean;
   };
+  os?: string;
   sampledAt: string;
   readyExisting: boolean;
   acceptingNew: boolean;
   draining: boolean;
   readinessReason?: string;
+  /** Ready but idle on purpose, such as a Live TV node while Live TV runs elsewhere. */
+  inactive?: boolean;
+  inactiveReason?: "liveTVServerNodes" | "liveTVOtherNode";
   transcodeCapacity?: number;
   transcodes?: number;
+  remoteTranscodes?: number;
   sourceConnections?: number;
   sourceConnectionCapacity?: number;
   deliveryBytesPerSecond?: number;
   codecs?: string[];
+  cpuPercent?: number;
+  memoryUsedBytes?: number;
+  memoryTotalBytes?: number;
 }
 export interface ClusterConsole {
   sampledAt: string;

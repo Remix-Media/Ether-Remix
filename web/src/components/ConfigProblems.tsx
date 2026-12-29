@@ -9,11 +9,11 @@ import { sourcesHref } from "../pse/navigation";
 import { settingsIndex } from "../lib/settings-index";
 import type { FieldError } from "../lib/types";
 
-const inlineErrors = new WeakSet<ApiError>();
+const inlineErrors = new WeakMap<ApiError, FieldError[]>();
 
 export function useInlineConfigError(error: unknown, fields: FieldError[] | undefined) {
   useEffect(() => {
-    if (fields?.length && error instanceof ApiError) inlineErrors.add(error);
+    if (fields?.length && error instanceof ApiError) inlineErrors.set(error, fields);
   }, [error, fields]);
 }
 
@@ -59,14 +59,16 @@ export function ConfigSaveFeedback() {
       const error = (event as CustomEvent<ApiError>).detail;
       const fields = error.fields;
       if (!fields?.length) return;
-      // Let an inline save banner handle the error if the surface displays one.
+      // Give the save surface time to show any fields it handles inline.
       const timer = window.setTimeout(() => {
         pending.delete(timer);
-        if (inlineErrors.has(error)) return;
+        const inline = inlineErrors.get(error);
+        const remaining = fields.filter((field) => !inline?.includes(field));
+        if (!remaining.length) return;
         const id = toast.error(t("Please fix the highlighted fields"), {
           description: (
             <ConfigFieldList
-              fields={fields}
+              fields={remaining}
               onFollow={() => {
                 toast.dismiss(id);
               }}

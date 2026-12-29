@@ -131,7 +131,7 @@ func TestRemixCollectionRowsForRuleLibraries(t *testing.T) {
 			t.Errorf("%s : rangée hors bibliothèque servie : %v", protocol, seen["Hors bibliothèque"])
 		}
 	}
-	vis := experienceVisibility(a.safety, a.catalog.CachedGet, nil, nil, serverLibraries(a.cfg.Read()))
+	vis := experienceVisibility(a.safety, a.catalog.CachedGet, nil, nil, serverLibraries(a.spikeLibrary != nil))
 	vis.CustomLibrary = a.customLibraryGrant("")
 	for _, spec := range []core.CollectionSpec{mixed, outside} {
 		id := spec.ID

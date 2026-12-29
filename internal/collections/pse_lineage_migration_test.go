@@ -70,7 +70,7 @@ func TestNewDatabaseHasRebuildQueue(t *testing.T) {
 // An Ether database that stopped at collections/12 already holds the title
 // reference table and triggers; Remix numbers 13 and 14 create them again.
 func TestTitleRefsMigrationsTolerateExistingObjects(t *testing.T) {
-	ctx, db := openCeiling(t, map[string]int{"collections": 14})
+	ctx, db := openCeiling(t, map[string]int{"collections": 14, cappedBrowseModeComponent: 0, "collections_release_counts": 0, "published_collection_seek": 0, "viewer_policy": 0})
 	if !schemaHas(t, db, "table", "collections_title_refs") {
 		t.Fatal("setup: title refs table missing")
 	}

@@ -1,4 +1,5 @@
 import { pseRefreshLabel } from "../../pse/refresh"; // PSE-HOOK: voir docs/pse/FORK.fr.md
+import { SaveBar } from "../../components/SaveBar";
 import { CollectionItemDrawer } from "./CollectionItemDrawer";
 import type { TitleCard } from "../../lib/contract";
 import { ContentScopePicker, scopeForType } from "./ContentScope";
@@ -309,15 +310,6 @@ export default function CollectionEditor() {
     }
   }, [debouncedDraft, baseline, dKey, hydration.rev, isNew, ready, userEdited]);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
   const update = useCallback(
     (patch: Partial<CollectionSpec>, key?: string) => {
       setUserEdited(true);
@@ -422,7 +414,7 @@ export default function CollectionEditor() {
     const section = search.get("section");
     return section === "artwork" || section === "used" ? section : "build";
   });
-  const wide = useMediaQuery("(min-width: 1024px)");
+  const wide = useMediaQuery("(min-width: 1024px) and (min-height: 513px)");
   const savedId = location.state?.savedCollection as string | undefined;
   const origin = studioBackLink(search) ?? search.get("returnTo");
   const originParams = new URLSearchParams(origin?.split("?")[1]);
@@ -675,13 +667,19 @@ export default function CollectionEditor() {
     }));
   };
 
-  // Keyboard: undo/redo outside text fields, save anywhere.
+  // Keyboard: undo/redo outside text fields and save a new untouched draft.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
       const k = e.key.toLowerCase();
-      if (k === "s") {
+      if (
+        k === "s" &&
+        !dirty &&
+        isNew &&
+        !saving &&
+        !document.querySelector('[aria-modal="true"]')
+      ) {
         e.preventDefault();
         void save();
         return;
@@ -699,7 +697,7 @@ export default function CollectionEditor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [history, save]);
+  }, [dirty, history, isNew, save, saving]);
 
   if (source.error) {
     return (
@@ -731,18 +729,25 @@ export default function CollectionEditor() {
       description: spec.description || draft.description,
     });
   };
+  const returnSaveLabel = fromTemplates
+    ? homeSlot
+      ? t("Save & back to Home Screens")
+      : t("Save & back to Templates")
+    : undefined;
   const showEdit = !summary && (wide || pane === "edit");
   const showPreview = wide || pane === "preview";
 
   return (
-    <section aria-label={t("Collection Studio")} className="flex min-h-0 flex-1 flex-col">
+    <section
+      aria-label={t("Collection Studio")}
+      className="app-scroll flex min-h-0 flex-1 flex-col max-lg:overflow-y-auto [@media(max-height:32rem)]:overflow-y-auto"
+    >
       <header className="shrink-0 border-b border-border bg-surface px-3 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="flex flex-wrap gap-1.5">
             {spec.updates ? (
               <span className="text-xs text-fg-muted">{collectionStatus(spec)}</span>
             ) : null}
-            {dirty ? <Badge variant="warning">{t("Unsaved changes")}</Badge> : null}
           </span>
           <span className="ml-auto text-xs text-fg-subtle" aria-live="polite">
             {savedLocallyAt && dirty ? (
@@ -868,21 +873,11 @@ export default function CollectionEditor() {
                 />
               </>
             )}
-            <Button
-              size="sm"
-              className="h-9"
-              onClick={() => void save()}
-              disabled={saving || (!dirty && !isNew)}
-            >
-              <Save size={15} />{" "}
-              {saving
-                ? t("Saving…")
-                : fromTemplates
-                  ? homeSlot
-                    ? t("Save & back to Home Screens")
-                    : t("Save & back to Templates")
-                  : t("Save")}
-            </Button>
+            {isNew && !dirty ? (
+              <Button size="sm" className="h-9" onClick={() => void save()} disabled={saving}>
+                <Save size={15} /> {saving ? t("Saving…") : (returnSaveLabel ?? t("Save"))}
+              </Button>
+            ) : null}
             {summary && (!savedId || dirty) && (
               <Button
                 variant="outline"
@@ -911,7 +906,7 @@ export default function CollectionEditor() {
             >
               <Plus size={15} /> {t("Put on {page}", { page: placementName })}
             </Button>
-            <div className="min-w-44">
+            <div className="min-w-0 flex-1 sm:min-w-44 sm:flex-none">
               <SearchSelect
                 value={viewerId || "everyone"}
                 onChange={(value) => setViewerOverride(value === "everyone" ? "" : value)}
@@ -944,7 +939,7 @@ export default function CollectionEditor() {
               variant="default"
               aria-labelledby="start-describe-label"
               aria-describedby="start-describe-description"
-              className="h-auto min-h-16 flex-col gap-1 py-3 whitespace-normal"
+              className="h-auto min-h-16 flex-col gap-1 whitespace-normal py-3"
               onClick={() => setDescribeOpen(true)}
             >
               <span id="start-describe-label" className="flex items-center gap-2">
@@ -958,7 +953,7 @@ export default function CollectionEditor() {
               variant="outline"
               aria-labelledby="start-template-label"
               aria-describedby="start-template-description"
-              className="h-auto min-h-16 flex-col gap-1 py-3 whitespace-normal"
+              className="h-auto min-h-16 flex-col gap-1 whitespace-normal py-3"
               onClick={() => {
                 if (dirty) saveDraft(dKey, spec, baseline?.updatedAt);
                 navigate("/collections/templates", {
@@ -985,7 +980,7 @@ export default function CollectionEditor() {
               variant="outline"
               aria-labelledby="start-titles-label"
               aria-describedby="start-titles-description"
-              className="h-auto min-h-16 flex-col gap-1 py-3 whitespace-normal"
+              className="h-auto min-h-16 flex-col gap-1 whitespace-normal py-3"
               onClick={() => {
                 focusWork.current = "titles";
                 setBuildChosen(true);
@@ -1003,7 +998,7 @@ export default function CollectionEditor() {
               variant="outline"
               aria-labelledby="start-rules-label"
               aria-describedby="start-rules-description"
-              className="h-auto min-h-16 flex-col gap-1 py-3 whitespace-normal"
+              className="h-auto min-h-16 flex-col gap-1 whitespace-normal py-3"
               onClick={() => {
                 focusWork.current = "rules";
                 setBuildChosen(true);
@@ -1088,16 +1083,16 @@ export default function CollectionEditor() {
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 max-lg:flex-none [@media(max-height:32rem)]:flex-none">
         {(spec.watchOrder || showEdit) && (!choosingStart || tab !== "build") ? (
           <aside
             className={cn(
-              "app-scroll min-h-0 overflow-y-auto bg-surface",
+              "app-scroll bg-surface lg:min-h-0 lg:overflow-y-auto [@media(max-height:32rem)]:overflow-visible",
               wide && !spec.watchOrder ? "w-1/3 shrink-0 border-r border-border" : "w-full",
             )}
             aria-label={t("Collection editor")}
           >
-            <div className="sticky top-0 z-10 border-b border-border bg-surface px-3 sm:px-5">
+            <div className="z-10 border-b border-border bg-surface px-3 sm:px-5 lg:sticky lg:top-0 [@media(max-height:32rem)]:static">
               <SubtabNav
                 ariaLabel={t("Editor sections")}
                 active={tab}
@@ -1123,7 +1118,7 @@ export default function CollectionEditor() {
                     <button
                       key={target}
                       type="button"
-                      className="text-primary hover:underline"
+                      className="text-primary hover:underline max-md:inline-flex max-md:min-h-10 max-md:items-center"
                       onClick={() =>
                         document.getElementById(target)?.scrollIntoView({ block: "start" })
                       }
@@ -1190,7 +1185,7 @@ export default function CollectionEditor() {
 
         {summary ? (
           <section
-            className="app-scroll min-h-0 min-w-0 flex-1 overflow-y-auto bg-bg-subtle"
+            className="app-scroll min-w-0 flex-1 bg-bg-subtle lg:min-h-0 lg:overflow-y-auto [@media(max-height:32rem)]:overflow-visible"
             aria-label={t("Preview")}
           >
             <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
@@ -1227,7 +1222,7 @@ export default function CollectionEditor() {
           </section>
         ) : !spec.watchOrder && showPreview && (!choosingStart || tab !== "build") ? (
           <section
-            className="app-scroll min-h-0 min-w-0 flex-1 overflow-y-auto bg-bg-subtle"
+            className="app-scroll min-w-0 flex-1 bg-bg-subtle lg:min-h-0 lg:overflow-y-auto [@media(max-height:32rem)]:overflow-visible"
             aria-label={t("Live preview")}
           >
             <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
@@ -1364,6 +1359,14 @@ export default function CollectionEditor() {
         ) : null}
       </div>
 
+      <SaveBar
+        dirty={dirty}
+        saving={saving}
+        onSave={save}
+        onDiscard={discardLocal}
+        saveLabel={returnSaveLabel}
+        reserveSpace
+      />
       {selectedItem ? (
         <CollectionItemDrawer
           key={selectedItem.key}

@@ -60,7 +60,7 @@ it.each([
   await waitFor(() =>
     expect(requests).toContainEqual({
       path: "/ether/api/plugins/addons",
-      body: { url: manifest, roles: ["subtitles"] },
+      body: { url: manifest, lan: false, roles: ["subtitles"] },
     }),
   );
   expect(await screen.findByRole("link", { name: "Gérer" })).toHaveAttribute(

@@ -12,7 +12,7 @@ it("reactivates a disabled Remix collection without losing its audience", async 
   const enabled = await screen.findByRole("switch", { name: "Enabled" });
   expect(enabled).not.toBeChecked();
   fireEvent.click(enabled);
-  fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Save changes$/ }));
   await waitFor(() => {
     expect(calls(fake, "PUT", "/collections/c1").at(-1)?.body).toMatchObject({
       enabled: true,

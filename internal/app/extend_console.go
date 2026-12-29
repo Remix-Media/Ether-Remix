@@ -190,12 +190,14 @@ func consolePages() []consolePage {
 				// is one group of cards on the overview; the href is the
 				// console's "point at this setting" link (settingHref).
 				{Key: "subtitle-providers", Label: T("Subtitle providers"),
-					Keywords: T("subtitles providers opensubtitles subdl subsource stremio add-on plugin"),
+					Keywords: T("subtitles providers opensubtitles subdl subsource napisy24 napiprojekt stremio add-on plugin"),
 					Href:     "/services/overview#setting=s=subtitle-providers"},
 				section("opensubtitles", T("OpenSubtitles"), T("subtitles")),
 				section("subdl", T("SubDL"), T("subtitles")),
 				section("subsource", T("SubSource"), T("subtitles")),
 				section("addic7ed", T("Addic7ed"), T("subtitles account session")),
+				section("napisy24", T("Napisy24"), T("subtitles polish napisy")),
+				section("napiprojekt", T("NapiProjekt"), T("subtitles polish napisy")),
 				section("remuxdb", T("RemuxDB"), T("remuxdb tracks audio subtitles versions")),
 			},
 		}},
@@ -235,7 +237,7 @@ func consolePages() []consolePage {
 			Route: "/maintenance", NavGroup: extend.NavGroupSystem, InNav: true,
 			Keywords: T("server maintenance"),
 		}},
-		{id: "backups", label: T("Backups & import"), order: 71, meta: extend.PageMeta{
+		{id: "backups", label: T("Backups"), order: 71, meta: extend.PageMeta{
 			Route: "/maintenance/backups",
 			Sections: []extend.PageSection{
 				section("backups", T("Backups"), T("snapshot restore schedule")),
@@ -374,9 +376,25 @@ func consoleIntegrations() []extend.Descriptor {
 				Flag: "enabled", ReadyField: "apiKey",
 				Adds: []extend.Text{T("Subtitles")},
 			}},
-		{id: "addic7ed", label: T("Addic7ed"), order: 13,
+		{id: "addic7ed", label: T("Addic7ed"), order: 15,
 			hint: T("Find TV episode subtitles with your Addic7ed browser session."),
 			meta: extend.IntegrationMeta{Category: "playback-extras", Connect: "fields", Tab: "addic7ed", ConfigKey: "addic7ed", Endpoint: "addic7ed", Test: "addic7ed", Flag: "enabled", ReadyField: "cookie", Adds: []extend.Text{T("Subtitles")}}},
+		{id: "napisy24", label: T("Napisy24"), order: 13,
+			hint: T("Find Polish subtitles on Napisy24 by title."),
+			meta: extend.IntegrationMeta{
+				Category: "playback-extras", Logo: "napisy24", Connect: "fields",
+				Tab: "napisy24", ConfigKey: "napisy24", Endpoint: "napisy24", Test: "napisy24",
+				Flag: "enabled",
+				Adds: []extend.Text{T("Subtitles")},
+			}},
+		{id: "napiprojekt", label: T("NapiProjekt"), order: 14,
+			hint: T("Find Polish subtitles on NapiProjekt that match the playing file exactly."),
+			meta: extend.IntegrationMeta{
+				Category: "playback-extras", Logo: "napiprojekt", Connect: "fields",
+				Tab: "napiprojekt", ConfigKey: "napiprojekt", Endpoint: "napiprojekt", Test: "napiprojekt",
+				Flag: "enabled",
+				Adds: []extend.Text{T("Subtitles")},
+			}},
 		{id: "introdb", label: T("TheIntroDB"), order: 20,
 			hint: T("Intro and credits markers so viewers can skip them."),
 			meta: extend.IntegrationMeta{

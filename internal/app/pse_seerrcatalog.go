@@ -106,7 +106,7 @@ func (a *App) startSeerrCatalog() {
 		return err
 	})
 	a.closers = append(a.closers, rt.requests.Close)
-	a.background.Start(a.seerrAudioLoop)
+	a.workers.Start(a.seerrAudioLoop)
 }
 
 func (a *App) ensureSeerrCatalogMetadata(ctx context.Context, key core.RatingKey) error {

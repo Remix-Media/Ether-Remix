@@ -16,7 +16,7 @@ func (c *Catalog) PSEFilterKeys(ctx context.Context, f core.Filter, alko bool, m
 	if err := c.ensureCatalogueSources(ctx, f); err != nil {
 		return nil, err
 	}
-	where, args, err := c.browseWhere(f)
+	where, args, err := c.browseWhere(ctx, f)
 	if err != nil {
 		return nil, err
 	}

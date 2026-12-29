@@ -38,7 +38,7 @@ func (s *Server) discoveryCardHome(r *http.Request, include bool) homeBuild {
 	mc.Size = len(mc.Hub)
 	outcome := homeComplete
 	if include && len(mc.Hub) == 0 {
-		outcome = homeProvisional
+		outcome = homeEmpty
 	}
-	return homeBuild{mc: mc, outcome: outcome, served: map[string]frontend.Hub{}}
+	return homeBuild{mc: mc, partial: outcome == homeEmpty, outcome: outcome, served: map[string]frontend.Hub{}}
 }

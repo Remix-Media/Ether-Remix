@@ -36,8 +36,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          FILE_COUNT: ${{ github.event.pull_request.changed_files }}
         run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
+          # L’API des fichiers de PR s’arrête à 3 000 fichiers. Une grande
+          # synchronisation doit toujours vérifier le serveur et l’interface.
+          if [ "${{ github.event_name }}" != "pull_request" ] || [ "${FILE_COUNT:-0}" -ge 3000 ]; then
             echo "web=true" >> "$GITHUB_OUTPUT"
             echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
           fi

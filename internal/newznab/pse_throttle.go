@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/logredact"
 	"github.com/braedonsaunders/ether/internal/retryafter"
 )
 
@@ -60,7 +61,7 @@ func (c *Client) pseLogPause(cause error, until time.Time) {
 	if errors.As(cause, &ae) {
 		code = ae.Code
 	}
-	c.log.Info("indexer paused by service; will retry automatically", "indexer", c.Name(),
+	c.log.Info("indexer paused by service; will retry automatically", "indexer", logredact.IndexerRef(c.indexerID()),
 		"status", code, "retryAfterHeader", c.rate.pse.hadRA, "consecutiveRefusals", c.rate.pse.streak,
 		"pause", until.Sub(c.now()).Round(time.Second).String(), "retryAt", until.UTC())
 }

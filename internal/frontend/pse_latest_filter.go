@@ -1,6 +1,7 @@
 package frontend
 
 import (
+	"context"
 	"slices"
 	"sync/atomic"
 
@@ -50,5 +51,5 @@ func PSELatestFilter(movie bool, rows []LatestItem) (out []LatestItem, active bo
 	if flt == nil {
 		return rows, false
 	}
-	return slices.DeleteFunc(rows, func(row LatestItem) bool { return flt.Hidden(&row.Title) }), true
+	return slices.DeleteFunc(rows, func(row LatestItem) bool { return flt.Hidden(context.Background(), &row.Title) }), true
 }

@@ -92,7 +92,7 @@ const defaultConfig = () => ({
   },
   plex: {
     claimed: true,
-    ownerUsername: "Braedon",
+    ownerUsername: "Morgan",
     remoteAccess: true,
   },
 });
@@ -308,19 +308,19 @@ describe("Apps connection hub", () => {
   it("always prioritizes dedicated listener ports over shared-port paths", () => {
     const status = {
       connectUrls: [
-        "http://192.168.68.65:32400/jellyfin",
-        "http://192.168.68.65:8096",
+        "http://192.168.1.65:32400/jellyfin",
+        "http://192.168.1.65:8096",
         "http://100.65.221.123:8096",
         "http://[fd79:f184::1]:8096",
         "https://jelly.example.com",
       ],
-      addresses: ["http://192.168.68.65:8096"],
+      addresses: ["http://192.168.1.65:8096"],
     };
-    expect(usableAddresses(status)[0]).toBe("http://192.168.68.65:8096");
+    expect(usableAddresses(status)[0]).toBe("http://192.168.1.65:8096");
     const classified = classifyAppAddresses(status, { preferredPort: "8096" });
-    expect(classified.primary).toBe("http://192.168.68.65:8096");
+    expect(classified.primary).toBe("http://192.168.1.65:8096");
     expect(classified.others).toEqual([
-      { address: "http://192.168.68.65:32400/jellyfin", label: "Also reachable at" },
+      { address: "http://192.168.1.65:32400/jellyfin", label: "Also reachable at" },
       { address: "http://100.65.221.123:8096", label: "Tailscale" },
       { address: "https://jelly.example.com", label: "Remote" },
       { address: "http://[fd79:f184::1]:8096", label: "LAN IPv6" },
@@ -505,8 +505,8 @@ describe("Apps connection hub", () => {
             status: {
               addresses: [`127.0.0.1:${savedPort}`],
               connectUrls: [
-                `http://192.168.68.65:32400/jellyfin`,
-                `http://192.168.68.65:${savedPort}`,
+                `http://192.168.1.65:32400/jellyfin`,
+                `http://192.168.1.65:${savedPort}`,
                 `http://100.65.221.123:${savedPort}`,
                 `http://[fd79:f184::1]:${savedPort}`,
               ],
@@ -535,10 +535,10 @@ describe("Apps connection hub", () => {
 
     renderApps("/apps/jellyfin");
     expect(
-      await screen.findByRole("link", { name: "http://192.168.68.65:8096" }),
+      await screen.findByRole("link", { name: "http://192.168.1.65:8096" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Also reachable at")).toBeInTheDocument();
-    expect(screen.getByText("http://192.168.68.65:32400/jellyfin")).toBeInTheDocument();
+    expect(screen.getByText("http://192.168.1.65:32400/jellyfin")).toBeInTheDocument();
     expect(screen.getByText("Tailscale")).toBeInTheDocument();
     expect(screen.getByText("LAN IPv6")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Connect a device" })).toBeInTheDocument();
@@ -556,7 +556,7 @@ describe("Apps connection hub", () => {
       }),
     );
     expect(
-      await screen.findByRole("link", { name: "http://192.168.68.65:8099" }),
+      await screen.findByRole("link", { name: "http://192.168.1.65:8099" }),
     ).toBeInTheDocument();
   });
 
@@ -571,8 +571,8 @@ describe("Apps connection hub", () => {
           row("vela", "Vela", true, {
             status: {
               webPlayerReady: true,
-              addresses: ["http://192.168.68.65:32550/vela"],
-              connectUrls: ["http://192.168.68.65:32550/vela", "http://100.65.221.123:32550/vela"],
+              addresses: ["http://192.168.1.65:32550/vela"],
+              connectUrls: ["http://192.168.1.65:32550/vela", "http://100.65.221.123:32550/vela"],
               lan: "reachable",
               wan: "unknown",
               clients24h: 0,
@@ -602,7 +602,7 @@ describe("Apps connection hub", () => {
       if (path === "/web-player") {
         return {
           available: true,
-          players: [{ id: "vela", url: "http://192.168.68.65:32550/vela/" }],
+          players: [{ id: "vela", url: "http://192.168.1.65:32550/vela/" }],
         };
       }
       throw new Error(`Unexpected request: ${path}`);
@@ -658,8 +658,8 @@ describe("Apps connection hub", () => {
           row("vela", "Vela", true, {
             status: {
               webPlayerReady: true,
-              addresses: ["http://192.168.68.65:32550/vela"],
-              connectUrls: ["http://192.168.68.65:32550/vela"],
+              addresses: ["http://192.168.1.65:32550/vela"],
+              connectUrls: ["http://192.168.1.65:32550/vela"],
               lan: "reachable",
               wan: "unknown",
               clients24h: 0,
@@ -699,7 +699,7 @@ describe("Apps connection hub", () => {
       if (path === "/web-player") {
         return {
           available: true,
-          players: [{ id: "vela", url: "http://192.168.68.65:32550/vela/" }],
+          players: [{ id: "vela", url: "http://192.168.1.65:32550/vela/" }],
         };
       }
       throw new Error(`Unexpected request: ${path}`);
@@ -810,8 +810,8 @@ describe("Apps connection hub", () => {
           row("vela", "Vela", true, {
             status: {
               webPlayerReady: true,
-              addresses: ["http://192.168.68.65:32550/vela"],
-              connectUrls: ["http://192.168.68.65:32550/vela"],
+              addresses: ["http://192.168.1.65:32550/vela"],
+              connectUrls: ["http://192.168.1.65:32550/vela"],
               lan: "reachable",
               wan: "unknown",
               clients24h: 0,
@@ -847,7 +847,7 @@ describe("Apps connection hub", () => {
       if (path === "/web-player") {
         return {
           available: true,
-          players: [{ id: "vela", url: "http://192.168.68.65:32550/vela/" }],
+          players: [{ id: "vela", url: "http://192.168.1.65:32550/vela/" }],
         };
       }
       throw new Error(`Unexpected request: ${path}`);
@@ -911,8 +911,8 @@ describe("Apps connection hub", () => {
           row("vela", "Vela", true, {
             status: {
               webPlayerReady: true,
-              addresses: ["http://192.168.68.65:32550/vela"],
-              connectUrls: ["http://192.168.68.65:32550/vela"],
+              addresses: ["http://192.168.1.65:32550/vela"],
+              connectUrls: ["http://192.168.1.65:32550/vela"],
               lan: "reachable",
               wan: "unknown",
               clients24h: 0,
@@ -949,7 +949,7 @@ describe("Apps connection hub", () => {
       if (path === "/web-player") {
         return {
           available: true,
-          players: [{ id: "vela", url: "http://192.168.68.65:32550/vela/" }],
+          players: [{ id: "vela", url: "http://192.168.1.65:32550/vela/" }],
         };
       }
       throw new Error(`Unexpected request: ${path}`);

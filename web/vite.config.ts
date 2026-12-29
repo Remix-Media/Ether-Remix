@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { getThemeScript } from "@braedonsaunders/appkit-ui/theme-script";
 import type { Plugin } from "vite";
+import { pluginReference } from "./scripts/plugin-reference.ts";
 import { mockWatch } from "./src/mock/watch-server.ts";
 import { theme } from "./src/theme.ts";
 import { paletteScript } from "./src/pse/appearance.ts";
@@ -30,7 +31,13 @@ const themeScript: Plugin = {
 // mock is only reachable behind `import.meta.env.MODE === "mock"`, which is a
 // compile-time constant, so it never ships in the production bundle.
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss(), themeScript, ...(mode === "mock" ? [mockWatch()] : [])],
+  plugins: [
+    react(),
+    tailwindcss(),
+    themeScript,
+    pluginReference(),
+    ...(mode === "mock" ? [mockWatch()] : []),
+  ],
   base: "/ether/",
   build: {
     // Preserve the browser baseline used before the Vite 8 migration.

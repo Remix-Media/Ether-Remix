@@ -22,6 +22,9 @@ func EstimatedAudioLanguages(info MediaInfo) string {
 			continue
 		}
 		tag := langtag.CanonicalBCP47(stream.Language)
+		if tag == "" {
+			tag = langtag.CanonicalBCP47(stream.ImplicitLanguage)
+		}
 		if tag == "" || slices.Contains(out, tag) {
 			continue
 		}

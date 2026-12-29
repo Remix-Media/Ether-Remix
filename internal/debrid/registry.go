@@ -19,6 +19,8 @@ type Capabilities struct {
 	// missing from its result map) and may attach a per-hash TTL via
 	// checkCachedVerdicts.
 	CacheVerdicts bool `json:"cacheVerdicts,omitempty"`
+	// CachedPlaybackOnly: Ether can stream cached files but cannot start downloads.
+	CachedPlaybackOnly bool `json:"cachedPlaybackOnly,omitempty"`
 }
 
 // KindInfo is one registered debrid provider kind: everything the
@@ -183,4 +185,20 @@ func init() {
 	RegisterKind(KindInfo{Kind: config.DebridLibnup, Label: "Libnup", DefaultBaseURL: libnupBase, TokenURL: "https://libnup.com/api", Blurb: "Download and play files on your own Libnup account.", Capabilities: Capabilities{TorrentList: true}, factory: func(cfg config.DebridProvider, opts ProviderOptions) (Provider, error) {
 		return newLibnup(cfg, opts), nil
 	}})
+	RegisterKind(KindInfo{
+		DefaultBaseURL: easyDebridBase,
+		Kind:           config.DebridEasyDebrid, Label: "EasyDebrid",
+		TokenURL:     "https://easydebrid.com/dashboard",
+		Blurb:        "Stream torrents EasyDebrid already has.",
+		Capabilities: Capabilities{BulkCacheCheck: true, CacheVerdicts: true, CachedPlaybackOnly: true},
+		factory:      simpleFactory(func(key string, opts ProviderOptions) Provider { return newEasyDebrid(key, opts) }),
+	})
+	RegisterKind(KindInfo{
+		DefaultBaseURL: debriderBase,
+		Kind:           config.DebridDebrider, Label: "Debrider",
+		TokenURL:     "https://debrider.app/auth/login",
+		Blurb:        "Stream torrents Debrider already has.",
+		Capabilities: Capabilities{BulkCacheCheck: true, CacheVerdicts: true, CachedPlaybackOnly: true},
+		factory:      simpleFactory(func(key string, opts ProviderOptions) Provider { return newDebrider(key, opts) }),
+	})
 }

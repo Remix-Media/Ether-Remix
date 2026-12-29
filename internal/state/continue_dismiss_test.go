@@ -1,7 +1,6 @@
 package state
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -31,6 +30,12 @@ func TestDismissContinueKeepsNewerProgress(t *testing.T) {
 			}
 		}
 	}
+	rate := func(t *testing.T, s *State, uid int64) {
+		t.Helper()
+		if err := s.Rate(ctx, uid, movie, 8); err != nil {
+			t.Fatal(err)
+		}
+	}
 	type scenario struct {
 		name    string
 		before  []step
@@ -42,6 +47,7 @@ func TestDismissContinueKeepsNewerProgress(t *testing.T) {
 	}
 	scenarios := []scenario{
 		{name: "movie unchanged", before: []step{watch(movie, 10)}, card: movie, resume: true, removed: true},
+		{name: "movie only rated elsewhere", before: []step{watch(movie, 10)}, card: movie, resume: true, since: []step{rate}, removed: true},
 		{name: "movie advanced elsewhere", before: []step{watch(movie, 10)}, card: movie, resume: true, since: []step{watch(movie, 30)}},
 		{name: "movie advanced by another viewer", before: []step{watch(movie, 10)}, card: movie, resume: true, since: []step{watch(movie, 30)}, by: other, removed: true},
 	}
@@ -101,51 +107,17 @@ func TestDismissContinueKeepsNewerProgress(t *testing.T) {
 // Progress another device has sent but the server has not written yet counts.
 func TestDismissContinueSeesAcceptedProgress(t *testing.T) {
 	const viewer = 7
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	s := New(store.OpenTest(t), Options{PendingSQLite: true})
-	defer s.Close(ctx)
+	ctx, s, run := pendingWatchManagementFixture(t)
 	if store.DialectOf(s.db) != store.SQLite {
 		t.Skip("standalone SQLite pending watch writes")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
 	key := core.MovieKey(11)
 	card := core.ContinueCard{ProgressAt: time.Now().Add(-time.Minute)}
 	if err := s.Progress(ctx, viewer, key, 10*time.Minute, time.Hour, "paused"); err != nil {
 		t.Fatal(err)
 	}
 	removed := true
-	done := make(chan error, 1)
-	go func() {
-		var err error
-		removed, err = s.DismissContinue(ctx, viewer, key, card)
-		done <- err
-	}()
-	for {
-		s.pending.mu.Lock()
-		fenced := s.pending.fences[viewer] != nil
-		s.pending.mu.Unlock()
-		if fenced {
-			break
-		}
-		select {
-		case err := <-done:
-			t.Fatalf("dismissal finished before pending progress was written: %v", err)
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		case <-time.After(time.Millisecond):
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	run(viewer, func() (err error) { removed, err = s.DismissContinue(ctx, viewer, key, card); return err })
 	if _, hidden, err := s.ContinueHiddenAt(ctx, viewer, key); err != nil || removed || hidden {
 		t.Fatalf("a stale card removed accepted progress: removed=%v hidden=%v err=%v", removed, hidden, err)
 	}
