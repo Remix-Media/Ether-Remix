@@ -114,9 +114,10 @@ func (s *nativeSource) mp4ProbeBoxes(kind string, off, end int64, depth int, aud
 		}
 		switch child {
 		case "trak", "mdia", "minf", "stbl", "edts", "tref", "udta":
-			// mdia children can be out of order. Remember the validated
-			// range until we know the track type, without rereading headers.
-			if s.allowAudio && kind == "mdia" && child == "minf" && !handlerSeen {
+			// Always defer the single minf, even if hdlr came first. This
+			// checks for duplicates before we spend the budget on a table
+			// and keeps the selected table independent of the box order.
+			if s.allowAudio && kind == "mdia" && child == "minf" {
 				if minfEnd != 0 {
 					return nil, incomplete("multiple media information boxes")
 				}

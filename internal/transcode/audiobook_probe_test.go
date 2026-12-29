@@ -2,9 +2,11 @@ package transcode
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -22,11 +24,14 @@ func TestAudiobookProbeMediaHandlerAfterSampleTable(t *testing.T) {
 	dhlr := mkFullBox("hdlr", 0, 0, []byte("dhlrurl "), make([]byte, 12))
 	minf := mkBox("minf", dhlr, mkBox("stbl", stsd, stsz, stts))
 	chpl := mkBox("chpl", []byte{0, 0, 0, 0, 1}, u64(0), []byte("\x05Intro"))
+	makeBook := func(boxes ...[]byte) []byte {
+		mdia := mkBox("mdia", append([][]byte{mdhd}, boxes...)...)
+		moov := mkBox("moov", mvhd, mkBox("trak", mdia), mkBox("udta", chpl))
+		return append(mkBox("mdat", make([]byte, samples*96)), moov...)
+	}
 	probe := func(first, second []byte) int32 {
 		t.Helper()
-		mdia := mkBox("mdia", mdhd, first, second)
-		moov := mkBox("moov", mvhd, mkBox("trak", mdia), mkBox("udta", chpl))
-		book := append(mkBox("mdat", make([]byte, samples*96)), moov...)
+		book := makeBook(first, second)
 		src := &metaCountingReader{r: bytes.NewReader(book)}
 		info, err := ProbeAudioHeader(t.Context(), src, int64(len(book)), budget)
 		if err != nil || len(info.Chapters) != 1 || info.Chapters[0].Title != "Intro" || info.Chapters[0].End != 64*time.Second {
@@ -39,6 +44,22 @@ func TestAudiobookProbeMediaHandlerAfterSampleTable(t *testing.T) {
 	want := probe(hdlr, minf)
 	if got := probe(minf, hdlr); got != want {
 		t.Fatalf("remote reads with late handler = %d, want %d", got, want)
+	}
+
+	// Reject ambiguous sample tables even if the second minf would be
+	// parsed before a deferred first minf during bounded reconstruction.
+	for name, boxes := range map[string][][]byte{
+		"handler first":  {hdlr, minf, minf},
+		"handler middle": {minf, hdlr, minf},
+		"handler last":   {minf, minf, hdlr},
+	} {
+		t.Run(name, func(t *testing.T) {
+			book := makeBook(boxes...)
+			_, err := ProbeAudioHeader(t.Context(), bytes.NewReader(book), int64(len(book)), budget)
+			if !errors.Is(err, ErrProbeIncomplete) || !strings.Contains(err.Error(), "multiple media information boxes") {
+				t.Fatalf("duplicate minf accepted or wrong error: %v", err)
+			}
+		})
 	}
 }
 
