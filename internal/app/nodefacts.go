@@ -21,9 +21,10 @@ import (
 // loopback only.
 type nodeFacts struct {
 	// Readable is false when config.json exists but is not valid JSON.
-	Readable      bool
-	SetupComplete bool
-	Server        config.Server
+	Readable           bool
+	SetupComplete      bool
+	SetupOwnerRetained bool
+	Server             config.Server
 	// Postgres is set for both PostgreSQL modes, or when the engine is unknown.
 	Postgres         bool
 	OwnerPlexID      int64
@@ -50,8 +51,9 @@ func readNodeFacts(dataDir string, getenv func(string) string) nodeFacts {
 			AllowRemoteConsole       bool     `json:"allowRemoteConsole"`
 		} `json:"server"`
 		Plex struct {
-			OwnerPlexID      int64  `json:"ownerPlexId"`
-			ClientIdentifier string `json:"clientIdentifier"`
+			SetupOwnerRetained bool   `json:"setupOwnerRetained"`
+			OwnerPlexID        int64  `json:"ownerPlexId"`
+			ClientIdentifier   string `json:"clientIdentifier"`
 		} `json:"plex"`
 		Database struct {
 			Driver string `json:"driver"`
@@ -66,6 +68,7 @@ func readNodeFacts(dataDir string, getenv func(string) string) nodeFacts {
 		f.Server.BindAddress = "127.0.0.1"
 	default:
 		f.SetupComplete = doc.SetupComplete
+		f.SetupOwnerRetained = doc.Plex.SetupOwnerRetained
 		if doc.Server.Port > 0 {
 			f.Server.Port = doc.Server.Port
 		}

@@ -66,7 +66,7 @@ func TestRemixCustomLibrariesOnly(t *testing.T) {
 	if err != nil || len(kid.AllowedLibraries) != 2 || kid.IsOwner {
 		t.Fatalf("restricted profile could not be loaded: %v", err)
 	}
-	vis := experienceVisibility(a.safety, a.catalog.CachedGet, nil, nil, serverLibraries(a.cfg.Read()))
+	vis := experienceVisibility(a.safety, a.catalog.CachedGet, nil, nil, serverLibraries(a.spikeLibrary != nil))
 	vis.CustomLibrary = a.customLibraryGrant("vela")
 	for _, tc := range []struct {
 		ti   core.Title

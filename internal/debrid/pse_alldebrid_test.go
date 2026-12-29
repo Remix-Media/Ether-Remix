@@ -146,7 +146,7 @@ func TestADSharedUnlockAndExpiry(t *testing.T) {
 func TestADPacingAndRefusal(t *testing.T) {
 	p := newAllDebrid(testKey, ProviderOptions{})
 	now := time.Now()
-	if !p.pace.window(now, true, false).IsZero() || p.pace.window(now, false, false).Sub(now) != 125*time.Millisecond {
+	if p.pace.reserveADRequest(now) != 0 || p.pace.reserveADRequest(now) != 125*time.Millisecond {
 		t.Fatal("add and read must share spacing")
 	}
 	for _, status := range []int{429, 503} {
@@ -159,6 +159,19 @@ func TestADPacingAndRefusal(t *testing.T) {
 		srv.Close()
 		if !errors.Is(err, ErrRateLimited) || time.Until(p.pace.retryAt()) < 25*time.Second || p.pace.apiStats().Limited != 1 {
 			t.Fatalf("%d: %v %+v", status, err, p.pace.apiStats())
+		}
+	}
+}
+
+func TestADKeepMarkAloneCannotUnlock(t *testing.T) {
+	p := newAllDebrid(testKey, fastOpts("http://127.0.0.1:0"))
+	ctx := core.WithKeepAdd(t.Context())
+	other := newAllDebrid("different", fastOpts("http://127.0.0.1:0"))
+	foreign := context.WithValue(ctx, keepTicketKey{}, &keepTicket{pacer: other.pace})
+	for _, c := range []context.Context{ctx, foreign, core.WithKeptBackground(t.Context())} {
+		_, err := p.Link(c, Handle{TorrentID: "123", Link: "https://alldebrid.com/f/film"})
+		if !errors.Is(err, core.ErrForegroundOnly) {
+			t.Fatalf("unexpected authorization: %v", err)
 		}
 	}
 }

@@ -36,10 +36,12 @@ const (
 	DebridOffcloud   = "offcloud"
 	DebridDebridge   = "debridge"
 	DebridLibnup     = "libnup"
+	DebridEasyDebrid = "easydebrid"
+	DebridDebrider   = "debrider"
 )
 
 // DebridKinds lists the supported debrid services.
-var DebridKinds = []string{DebridRealDebrid, DebridTorBox, DebridTorrin, DebridAllDebrid, DebridPremiumize, DebridDebridLink, DebridOffcloud, DebridDebridge, DebridLibnup}
+var DebridKinds = []string{DebridRealDebrid, DebridLibnup, DebridTorBox, DebridTorrin, DebridAllDebrid, DebridPremiumize, DebridDebridLink, DebridOffcloud, DebridDebridge, DebridEasyDebrid, DebridDebrider}
 
 // debridKindAllowedFn is the operator-policy hook for debrid provider
 // kinds. Nil (the default) allows every registered kind. A policy layer
@@ -100,10 +102,9 @@ type Debrid struct {
 	// sparing the account's link quota. A dead link (401/403/404/410) is
 	// renewed either way.
 	PlaybackRelink string `json:"playbackRelink,omitempty"`
-	// ChunkBytes caps one HTTP range request (0 = 8 MiB). Requests start
-	// small for a fast first byte and grow towards this size. Left at 0,
-	// read-ahead and a seek's first request to a host with a measured slow
-	// start may use that host's adaptive span, up to 64 MiB.
+	// ChunkBytes explicitly caps an HTTP range request. At zero, ordinary
+	// demand uses up to 8 MiB, sequential read-ahead and slow-host seeks can
+	// reach 64 MiB, and bulk ranges can reach 128 MiB.
 	ChunkBytes int64 `json:"chunkBytes,omitempty"`
 	// ReadAheadChunks fixes the sequential read-ahead window in chunks
 	// (0 = adaptive to measured throughput; negative disables read-ahead).

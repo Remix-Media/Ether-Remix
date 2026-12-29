@@ -161,7 +161,7 @@ export default function Activity() {
       tabs={tabs.map((tab) => (tab.key === "now" && live ? { ...tab, count: live } : tab))}
       active={tab}
       tabHref={(key) => `/activity/${key}${year ? `?year=${year}` : ""}`}
-      status={
+      notices={
         tab === "now" ? (
           <div className="space-y-2 empty:hidden">
             {transcoder.data?.playbackError || transcoder.data?.notice ? (
@@ -189,7 +189,7 @@ export default function Activity() {
           </div>
         ) : null
       }
-      tabActions={
+      actions={
         tab === "now" ? (
           <>
             <ProtocolFilter streams={sessions.data ?? []} value={protocol} onChange={setProtocol} />
@@ -221,7 +221,7 @@ export default function Activity() {
             <>
               <MusicHistory
                 toolbar={
-                  <div className="-mx-1 flex flex-nowrap items-center gap-2 overflow-x-auto px-1 py-1">
+                  <div className="-mx-1 flex flex-wrap items-center gap-2 px-1 py-1 md:flex-nowrap md:overflow-x-auto">
                     <ActivitySearch
                       className="min-w-40 max-w-72 flex-[1_1_12rem]"
                       label={t("Search play history")}
@@ -238,6 +238,10 @@ export default function Activity() {
                   </div>
                 }
                 key={query}
+                filter={filter}
+                onFilterChange={changeFilter}
+                years={years}
+                searchDraft={searchDraft}
                 filterQuery={query}
                 viewers={viewers.data ?? []}
                 history={history.data?.rows}

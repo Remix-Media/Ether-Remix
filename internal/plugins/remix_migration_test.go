@@ -10,9 +10,23 @@ import (
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
+// Build the actual pre-0.4.2 schema before rolling back older Remix or
+// Ether versions. Resetting the ledger alone leaves PostgreSQL triggers
+// that did not exist in those releases.
+func openBefore042(t *testing.T) *sql.DB {
+	t.Helper()
+	ctx := store.WithMigrationCeiling(t.Context(), map[string]int{"plugins": 17})
+	db, err := store.OpenMemory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
 func TestRemixPluginUpgradePreservesSettings(t *testing.T) {
 	ctx := context.Background()
-	db := store.OpenTest(t)
+	db := openBefore042(t)
 	// Recreate the previously shipped Remix v12 schema with existing data.
 	for _, q := range []string{
 		`ALTER TABLE plugins_installed DROP COLUMN package_revision`,
@@ -75,7 +89,7 @@ func TestEtherPluginUpgradePreservesSettings(t *testing.T) {
 	for _, version := range []int{10, 11, 12, 13, 14, 15} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			ctx := context.Background()
-			db := store.OpenTest(t)
+			db := openBefore042(t)
 			exec := func(q string, args ...any) {
 				t.Helper()
 				if _, err := db.ExecContext(ctx, q, args...); err != nil {

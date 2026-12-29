@@ -26,11 +26,11 @@ func TestWhisperReleaseScope(t *testing.T) {
 	if whisperID(k, r) == "" || whisperID(k, r) == whisperID(core.EpisodeKey(42, 1, 1), r) || whisperID(core.ShowKey(42), r) != "" || whisperID(k, core.Release{}) != "" {
 		t.Fatal("scope")
 	}
-	for _, lang := range []string{"fr", "fra", "fre", "fr-CA", "fr_CA", "french", "en"} {
+	for _, lang := range []string{"fr", "fra", "fre", "fr-CA", "fr_CA", "french", "VFF", "VFQ", "en"} {
 		for _, kind := range []string{"audio", "subtitle"} {
 			info := core.MediaInfo{Streams: []core.StreamInfo{{Type: kind, Language: lang}}}
 			if whisperFrench(&info) != (lang != "en") {
-				t.Fatal("language")
+				t.Fatalf("langue %s, piste %s", lang, kind)
 			}
 		}
 	}

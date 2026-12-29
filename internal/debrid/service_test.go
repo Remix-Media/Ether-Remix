@@ -377,7 +377,9 @@ func TestServicePrefersHoldingAccountAfterPayloadExpires(t *testing.T) {
 
 	acquire := func(want string) {
 		t.Helper()
-		raw, err := h.svc.Acquire(core.WithExplicitPlay(t.Context()), rel)
+		// Delivery may use AllDebrid and checks the account inventories.
+		// A new Play can race a cold inventory using an immediate hint.
+		raw, err := h.svc.Acquire(core.WithPlaybackDelivery(t.Context()), rel)
 		if err != nil {
 			t.Fatal(err)
 		}

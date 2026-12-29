@@ -34,6 +34,26 @@ export const REMIX_UPDATES = [
       [
         "Une piste nommée « AD (French) », « audiodescription » ou « commentaires » ne passe plus devant la VF principale. Vous pouvez toujours la choisir dans le lecteur.",
         "A track named “AD (French)”, “audiodescription” or “commentaires” no longer comes before the main French dub. You can still pick it in the player.",
+        ],
+      ],
+    },
+    {
+    id: "2026-12-29-ether-042",
+    version: "current",
+    date: "2026-12-29",
+    title: ["Remix passe à Ether 0.4.2", "Remix moves to Ether 0.4.2"],
+    items: [
+      [
+        "Une partie de la mise à jour du catalogue continue en arrière-plan. Vous pouvez reprendre la lecture pendant que le serveur termine le travail.",
+        "Part of the catalogue upgrade runs in the background. You can resume playback while the server finishes the update.",
+      ],
+      [
+        "Combinez des dossiers et des sources du catalogue dans une bibliothèque. Plex sur Apple TV retrouve la 4K et le Dolby Vision sur les appareils compatibles.",
+        "Mix folders and catalogue sources in one library. Plex on Apple TV supports 4K and Dolby Vision again on compatible devices.",
+      ],
+      [
+        "Les profils Silo avec PIN, les chaînes récentes et les préférences audio et de sous-titres de Remix restent disponibles.",
+        "Remix keeps PIN-protected Silo profiles, recent channels and your audio and subtitle preferences.",
       ],
     ],
   },

@@ -36,7 +36,7 @@ func (h *Handler) viewerReports(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"plays": plays})
 		return
 	}
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "Open your account page again and retry.")
 		return
 	}

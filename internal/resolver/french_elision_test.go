@@ -24,7 +24,7 @@ func TestFrenchMovieElisionsAndCorroboratedPart(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := rel("r", name, 1500)
 			r.Info = releaseparse.Parse(name)
-			if got := svc.rejectReason(r, title, searchRequestFor(title), profile, cfg.Resolver, webCaps(), nil, false); got != "" {
+			if got := svc.rejectReason(t.Context(), r, title, searchRequestFor(title), profile, cfg.Resolver, webCaps(), nil, false); got != "" {
 				t.Fatalf("parsed=%+v rejected=%s", r.Info, got)
 			}
 			if _, err := svc.scoreRelease(r, profile, webCaps(), title, releasepolicy.Result{}, formatFacts{}); err != nil {
@@ -35,14 +35,14 @@ func TestFrenchMovieElisionsAndCorroboratedPart(t *testing.T) {
 	for _, name := range []string{strings.Replace(names[2], "Partie.1", "Partie.2", 1), strings.Replace(names[0], "2026", "2010", 1), strings.Replace(names[0], "Fer", "Feu", 1)} {
 		r := rel("r", name, 1500)
 		r.Info = releaseparse.Parse(name)
-		if svc.rejectReason(r, title, searchRequestFor(title), profile, cfg.Resolver, webCaps(), nil, false) == "" {
+		if svc.rejectReason(t.Context(), r, title, searchRequestFor(title), profile, cfg.Resolver, webCaps(), nil, false) == "" {
 			t.Fatalf("wrong movie accepted: %s", name)
 		}
 	}
 	r := rel("r", names[0], 1500)
 	r.Info = releaseparse.Parse(r.Name)
 	r.TitleIDs = core.IDs{TMDB: 456}
-	if got := svc.rejectReason(r, title, searchRequestFor(title), profile, cfg.Resolver, webCaps(), nil, false); got != "indexer title identifier mismatch" {
+	if got := svc.rejectReason(t.Context(), r, title, searchRequestFor(title), profile, cfg.Resolver, webCaps(), nil, false); got != "indexer title identifier mismatch" {
 		t.Fatalf("wrong ID accepted: %s", got)
 	}
 	if releaseparse.MovieTitleMatches(releaseparse.Parse(names[2]), []string{title.Title}) {

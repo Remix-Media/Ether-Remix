@@ -17,7 +17,7 @@ func TestDefaultsCompileAndHide(t *testing.T) {
 	indian := &core.Title{Type: core.TypeMovie, Countries: []string{"India"}}
 	hindi := &core.Title{Type: core.TypeShow, Language: "hi"}
 	ok := &core.Title{Type: core.TypeShow, Genres: []string{"Drama"}, Countries: []string{"United States of America"}, Language: "en"}
-	if !c.Movie.Hidden(anime) || !c.Movie.Hidden(indian) || !c.Show.Hidden(hindi) || c.Show.Hidden(ok) {
+	if !c.Movie.Hidden(t.Context(), anime) || !c.Movie.Hidden(t.Context(), indian) || !c.Show.Hidden(t.Context(), hindi) || c.Show.Hidden(t.Context(), ok) {
 		t.Fatal("exclusions inattendues")
 	}
 }

@@ -36,7 +36,7 @@ func whisperFrench(info *core.MediaInfo) bool {
 		if s.Type != "subtitle" && s.Type != "audio" {
 			continue
 		}
-		if releaseparse.LanguageName(s.Language) == "french" {
+		if releaseparse.LanguageMatch(s.Language, "fr") == releaseparse.LanguageExactMatch {
 			return true
 		}
 	}

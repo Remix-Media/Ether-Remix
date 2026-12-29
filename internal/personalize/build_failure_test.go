@@ -17,6 +17,7 @@ func TestBuildTimeoutIdentifiesEvidenceAndPreservesModel(t *testing.T) {
 		}
 	})
 	const viewer = 41
+	h.users.users = []core.User{{ID: viewer}}
 	previous := &userModel{version: 123}
 	h.e.mu.Lock()
 	h.e.models[viewer] = previous

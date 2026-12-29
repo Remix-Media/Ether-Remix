@@ -1,3 +1,4 @@
+import { REMIX_UPDATES } from "../pse/RemixUpdates";
 import { render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
@@ -45,15 +46,12 @@ export function renderAppWith(path: string, extra: ExtraRoute, opts: FakeOptions
       });
     }),
   );
+  // Certaines suites effacent le stockage après la préparation globale.
+  localStorage.setItem("ether-remix.updates.seen", REMIX_UPDATES[0].id);
   const utils = render(
     <MemoryRouter initialEntries={[path]}>
       <App />
     </MemoryRouter>,
   );
   return { ...utils, fake };
-}
-
-/** Render one component inside a router, against plain stubbed fetch handlers. */
-export function renderRouted(ui: React.ReactNode, path = "/") {
-  return render(<MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>);
 }

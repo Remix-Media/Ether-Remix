@@ -1,3 +1,4 @@
+import { debridHealth } from "../lib/health";
 import { CATEGORIES } from "./navigation";
 import { Segmented } from "../components/fields";
 import { SourceNav } from "./sources/SourceNav";
@@ -131,6 +132,9 @@ export function RemixSources({
     if (config.debrid?.providers?.some((p) => p.enabled)) known.debrid = "on";
     if (config.usenet?.providers?.some((p) => p.enabled)) known.usenet = "on";
   }
+  const debrid = debridHealth(app?.dashboard?.sections?.debrid);
+  const attention = debrid?.level === "warn" || debrid?.level === "error";
+  if (attention) known.debrid = "error";
   function select(id: string) {
     setParams((p) => {
       const next = new URLSearchParams(p);
@@ -370,7 +374,10 @@ export function RemixSources({
               </>
             ) : null}
             {category === "debrid" ? (
-              <DebridSources addKind={debridAdd} importVersion={providerVersion} />
+              <>
+                {attention && <p role="status">{debrid.summary}</p>}
+                <DebridSources addKind={debridAdd} importVersion={providerVersion} />
+              </>
             ) : null}
             {category === "usenet" ? (
               <>

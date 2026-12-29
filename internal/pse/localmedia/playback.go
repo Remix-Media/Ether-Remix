@@ -40,7 +40,7 @@ func KnownSQL(col string, viewer ...int64) string {
 	return "(" + exists("lf.title_key="+col) + " OR " + exists(episodes) + ")"
 }
 func Known(ctx context.Context, db *sql.DB, key core.RatingKey) bool {
-	if db == nil {
+	if db == nil || core.CatalogViewerID(ctx) <= 0 {
 		return false
 	}
 	var n int

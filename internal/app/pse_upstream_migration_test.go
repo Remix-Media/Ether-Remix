@@ -95,3 +95,49 @@ func TestEtherPluginMigrationPreservesManualIPTV(t *testing.T) {
 		}
 	}
 }
+
+// Reuse the component numbers published before Ether 0.4.2, including
+// the last Libnup migration. Reopening must keep those rows intact.
+func TestRemix042UpgradeKeepsLibnup(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	old := store.WithMigrationCeiling(ctx, map[string]int{"debrid": 10, "plugins": 17, "plexwatch_pms": 11, "collections_remix": 2})
+	db, err := store.Open(old, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO libnup_jobs(account,release_key,metadata,snapshot,created_at,file_id,source_key,owned) VALUES ('sample','film','{}','{}',1,'42','folder',1)`)
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = store.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM libnup_jobs WHERE account='sample' AND file_id='42' AND source_key='folder' AND owned=1`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("migrated Libnup rows = %d, err=%v", n, err)
+	}
+	for _, query := range []string{
+		`SELECT remove_lookup_at FROM debrid_claims LIMIT 0`,
+		`SELECT book_token FROM libnup_submissions LIMIT 0`,
+		`SELECT title_key FROM libnup_jobs LIMIT 0`,
+		`SELECT title_key FROM debrid_storage_fallbacks LIMIT 0`,
+		`SELECT package_revision,marketplace_id,update_marketplace_id,source_scope FROM plugins_installed LIMIT 0`,
+		`SELECT origins_json,sort_key FROM collections_members LIMIT 0`,
+	} {
+		rows, err := db.QueryContext(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows.Close()
+	}
+}

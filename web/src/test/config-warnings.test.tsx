@@ -8,12 +8,13 @@ import { renderApp } from "./harness";
 describe("config field feedback", () => {
   it("shows a saved warning on its page and opens the provider editor", async () => {
     renderApp("/sources/debrid", {}, installStaleConfig);
-    const sources = await screen.findByRole("region", { name: "Source management" });
+    await screen.findByRole("region", { name: "Source management" });
     const heading = await screen.findByText("Saved settings need attention");
     const warning = heading.closest('[data-slot="alert"]') ?? heading.parentElement!;
     const pageTitle = await screen.findByRole("heading", { level: 1, name: "Sources" });
+    const content = await screen.findByRole("region", { name: "Debrid providers" });
     expect(pageTitle.compareDocumentPosition(warning)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(warning.compareDocumentPosition(sources)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(warning.compareDocumentPosition(content)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     const link = within(warning as HTMLElement).getByRole("link", {
       name: "Old Debridge · Service address",
     });

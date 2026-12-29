@@ -22,7 +22,7 @@ func TestMergedInputsRankByTheOwnersCorrectedName(t *testing.T) {
 		}
 		return out
 	}
-	reconcileChannelInputMerges(cs, nil)
+	reconcileChannelInputMerges(cs, nil, func(string, StreamSource) int { return 0 })
 	if got := order(); len(got) != 4 || got[0] != "a" {
 		t.Fatalf("order by provider names = %v", got)
 	}
@@ -34,7 +34,7 @@ func TestMergedInputsRankByTheOwnersCorrectedName(t *testing.T) {
 			src.MergedName = src.Name
 		}
 	}
-	reconcileChannelInputMerges(cs, nil)
+	reconcileChannelInputMerges(cs, nil, func(string, StreamSource) int { return 0 })
 	if got := order(); len(got) != 4 || got[0] != "c" || got[1] != "own" || got[2] != "a" || got[3] != "b" {
 		t.Fatalf("order by corrected names = %v", got)
 	}

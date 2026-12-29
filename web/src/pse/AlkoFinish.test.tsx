@@ -13,6 +13,7 @@ it("replaces indexers, cache and catalogue with one summary", () => {
     "language",
     "apps",
     "account",
+    "database",
     "sources",
     "summary",
   ]);
