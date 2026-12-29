@@ -46,6 +46,22 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-29-listes-collections-rapides",
+    version: "0.2.37-remix.275.1",
+    date: "2026-12-29",
+    title: ["Listes de collections plus rapides", "Faster collection lists"],
+    items: [
+      [
+        'Avec le filtre "lisible uniquement", les listes de collections s’ouvrent plus vite, surtout avec un grand catalogue. Les titres affichés restent les mêmes. Merci à foXaCe pour cette optimisation.',
+        'With the "playable only" filter, collection lists open faster, especially in large catalogues. You still see the same titles. Thanks to foXaCe for this improvement.',
+      ],
+      [
+        "Sur PostgreSQL, le filtre français reconnaît de nouveau les versions MULTi et respecte votre choix pour les doublages québécois.",
+        "On PostgreSQL, the French catalogue filter recognises MULTi releases again and respects your preference for Quebec French dubs.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-28-seerrng-playback",
     version: "0.2.37-remix.274.1",
     date: "2026-12-29",

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/store"
 	_ "modernc.org/sqlite"
 )
 
@@ -33,7 +34,7 @@ func TestQuebecMultiReleaseNeedsVFQ(t *testing.T) {
 	}
 	kept := func(releases ...string) map[string]bool {
 		s := Settings{Enabled: true, Releases: releases, Types: map[core.MediaType]bool{core.TypeMovie: true}}
-		cond, args := s.SQL("t.key", "", core.TypeMovie, 0, false)
+		cond, args := s.SQL(store.SQLite, "t.key", "", core.TypeMovie, 0, false)
 		rows, err := db.Query("SELECT t.key FROM catalog_titles t WHERE "+cond, args...)
 		if err != nil {
 			t.Fatal(err)

@@ -23,6 +23,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/store"
 	// Tables pse_releases utilisées par la condition SQL.
 	"github.com/braedonsaunders/ether/internal/pse/releasedb"
 )
@@ -134,7 +135,7 @@ func (s Settings) NeedsHomeReleases() bool {
 // directement le titre ("t.type"), vide sinon. nowTS borne les dates de
 // sortie. langFree (bibliothèque ou collection « toutes langues ») ajoute
 // les exceptions de langue. Vide si rien n'est à filtrer.
-func (s Settings) SQL(keyCol, typeCol string, kind core.MediaType, nowTS int64, langFree bool) (string, []any) {
+func (s Settings) SQL(d store.Dialect, keyCol, typeCol string, kind core.MediaType, nowTS int64, langFree bool) (string, []any) {
 	if !s.Enabled || len(s.Types) == 0 {
 		return "", nil
 	}
@@ -165,16 +166,22 @@ func (s Settings) SQL(keyCol, typeCol string, kind core.MediaType, nowTS int64, 
 			if l == "multi" && !quebec {
 				// Une release MULTi québécoise (MULTi.VFQ, MULTi.CA) ne
 				// compte pas quand la VFQ n'est pas choisie.
-				likes = append(likes, "((','||fr.languages||',') LIKE ? AND (','||fr.languages||',') NOT LIKE '%,vfq,%' AND ' '||UPPER(fr.name)||' ' NOT GLOB '*[^A-Z0-9]MULTI[^A-Z0-9]CA[^A-Z0-9]*')")
+				notCA := `(' '||UPPER(fr.name)||' ') NOT GLOB '*[^A-Z0-9]MULTI[^A-Z0-9]CA[^A-Z0-9]*'`
+				if d == store.Postgres {
+					notCA = `(' '||UPPER(fr.name COLLATE "C")||' ') !~ '[^A-Z0-9]MULTI[^A-Z0-9]CA[^A-Z0-9]'`
+				}
+				likes = append(likes, "((','||fr.languages||',') LIKE ? AND (','||fr.languages||',') NOT LIKE '%,vfq,%' AND "+notCA+")")
 			} else {
 				likes = append(likes, "(','||fr.languages||',') LIKE ?")
 			}
 			args = append(args, "%,"+l+",%")
 		}
-		ors = append(ors, "EXISTS (SELECT 1 FROM pse_releases fr WHERE fr.title_key="+keyCol+" AND ("+strings.Join(likes, " OR ")+"))")
+		// Le résumé d'abord : une ligne par titre, contre des dizaines de
+		// versions à relire dans pse_releases. Le premier oui suffit.
 		if sum := releasedb.SourceTitlesLangSQL(keyCol, s.Releases); sum != "" {
 			ors = append(ors, sum)
 		}
+		ors = append(ors, "EXISTS (SELECT 1 FROM pse_releases fr WHERE fr.title_key="+keyCol+" AND ("+strings.Join(likes, " OR ")+"))")
 	}
 	// Exceptions de langue (concerts, sélection en VOSTFR…), seulement dans
 	// leur bibliothèque ou leur collection.

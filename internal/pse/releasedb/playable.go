@@ -209,15 +209,15 @@ func (p PlayableSettings) PlayableSQL(keyCol string, langFree bool) (string, []a
 	if !p.Enabled {
 		return "", nil
 	}
-	// The eligible set is independent of the outer catalogue row. SQLite can
-	// drive a title-key lookup from this set instead of probing it once for
-	// every title in a large catalogue.
-	clause := keyCol + " IN (SELECT pp.title_key FROM pse_playable pp WHERE pp.releases>=?)"
+	// Chercher par clé primaire évite à SQLite de relire toute la table
+	// pour chaque collection ou petit lot de titres.
+	cond := "pp.releases>=?"
 	args := []any{p.ShowMin()}
 	if langFree {
-		clause = keyCol + " IN (SELECT pp.title_key FROM pse_playable pp WHERE pp.releases>=? OR (pp.any_lang>=? AND " + LangExemptSQL("pp.title_key") + "))"
+		cond = "(pp.releases>=? OR (pp.any_lang>=? AND " + LangExemptSQL("pp.title_key") + "))"
 		args = append(args, p.ShowMin())
 	}
+	clause := "EXISTS (SELECT 1 FROM pse_playable pp WHERE pp.title_key=" + keyCol + " AND " + cond + ")"
 	if p.Pending {
 		clause += " OR NOT EXISTS (SELECT 1 FROM pse_index_titles pi WHERE pi.title_key=" + keyCol + ")"
 	}

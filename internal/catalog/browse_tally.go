@@ -707,7 +707,7 @@ func (c *Catalog) tallyTotal(ctx context.Context, f core.Filter, where string, a
 		}
 	}
 	s, ok := c.tallyShape(f)
-	if !ok || c.localMedia.Load() || pseFiltersCatalog(f) { // PSE-HOOK: filtres Accent hors décompte — voir docs/pse/FORK.fr.md
+	if !ok || c.localMedia.Load() || c.pseFiltersCatalog(f) { // PSE-HOOK: filtres Accent hors décompte - voir docs/pse/FORK.fr.md
 		return 0, false, nil
 	}
 	table, dims, dimArgs, member, memberArgs := "catalog_browse_tally", "", []any(nil), "", []any(nil)
