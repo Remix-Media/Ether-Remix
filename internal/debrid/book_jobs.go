@@ -34,6 +34,8 @@ type BookJob struct {
 
 // SubmitBook stores the account and source on the request before any POST.
 // A concurrent confirmation reuses the remote ID or waits for reconciliation.
+// On explicit refusal, prepare is called again with a nil transaction to
+// persist Refused on the existing request before its claim is released.
 func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, data []byte, prepare func(*sql.Tx, BookJob) error) (BookJob, error) {
 	var empty BookJob
 	if s.db == nil || prepare == nil || s.Config().CachedOnly || pseenv.ProtectedWork(ctx) || (protocol != "torrent" && protocol != "nzb") || size <= 0 || len(data) == 0 {
@@ -142,6 +144,11 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 				b.Refused = true
 				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 				defer cancel()
+				// A crash during handoff to Hydranos must still leave evidence
+				// that Libnup refused this specific attempt.
+				if saveErr := prepare(nil, b); saveErr != nil {
+					return b, errors.Join(core.ErrSubmissionUncertain, err, saveErr)
+				}
 				if releaseErr := s.ReleaseRefusedBook(cleanup, b); releaseErr != nil {
 					return b, errors.Join(core.ErrSubmissionUncertain, err, releaseErr)
 				}

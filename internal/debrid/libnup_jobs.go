@@ -237,6 +237,9 @@ func (s *Service) acquireLibnup(ctx context.Context, r core.Release, fetch func(
 			if hash == "" || r.InfoHash != "" && normalizeBareHash(r.InfoHash) != hash {
 				return nil, errors.Join(core.ErrNotSubmitted, core.ErrWrongContent)
 			}
+			// A magnet may be the only source of the hash or encode it as
+			// base32. Reserve the same hex key as the book's descriptor.
+			r.InfoHash = hash
 		} else {
 			// A resolved plugin reference drops its URL and keeps the original
 			// metainfo in memory. Validate it just like a fresh descriptor.

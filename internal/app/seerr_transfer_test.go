@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/base32"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,6 +57,7 @@ func TestSeerrBookLostHydranosReply(t *testing.T) {
 func TestSeerrBookRefusedCleanup(t *testing.T) {
 	t.Run("database receipt", func(t *testing.T) { checkBookFallback(t, true, "database") })
 	t.Run("sealed receipt", func(t *testing.T) { checkBookFallback(t, true, "sealed") })
+	t.Run("interrupted handoff", func(t *testing.T) { checkBookFallback(t, true, "handoff") })
 }
 
 func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
@@ -188,7 +191,12 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 		worker.receiveOneSeerrFile(ctx, c, s, row)
 	}
 	var allowCleanup func()
-	if cleanup != "" {
+	if cleanup == "handoff" {
+		// After the Libnup refusal and release, both the switch to Hydranos
+		// and an immediate return to review fail. Restart with only the DB.
+		allowCleanup = rejectSeerrWrite(t, a.db, "reject_handoff", "UPDATE", "pse_request_audio",
+			`NEW.state='review' OR NEW.receipt LIKE '%"Hydranos"%'`)
+	} else if cleanup != "" {
 		allowCleanup = rejectSeerrWrite(t, a.db, "reject_cleanup", "DELETE", "libnup_submissions", "TRUE")
 		if cleanup == "sealed" {
 			defer rejectSeerrWrite(t, a.db, "reject_refusal", "UPDATE", "pse_request_audio", "OLD.state='uncertain' AND NEW.state='uncertain'")()
@@ -199,8 +207,14 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 	var receipt bookReceipt
 	if cleanup != "" {
 		if err != nil || pending.State != "uncertain" || json.Unmarshal([]byte(pending.Receipt), &receipt) != nil ||
-			!receipt.Pending || receipt.Job.Token == "" || receipt.Job.Refused != (cleanup == "database") {
+			!receipt.Pending || receipt.Job.Token == "" || receipt.Job.Refused != (cleanup != "sealed") {
 			t.Fatal("lost refused reservation", pending.State, err)
+		}
+		if cleanup == "handoff" {
+			var n int
+			if err := a.db.QueryRow("SELECT COUNT(*) FROM libnup_submissions").Scan(&n); err != nil || n != 0 {
+				t.Fatal("expected Libnup reservation to be released before interruption", n, err)
+			}
 		}
 		restarted := &App{db: a.db, cfg: settings, opts: worker.opts, debrid: debrid.NewService(cfg, debrid.Options{DB: a.db, ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL}})}
 		restarted.receiveOneSeerrFile(ctx, c, s, pending)
@@ -240,16 +254,30 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 	capacity.Store(100)
 	// A second node switches off stream-first while Hydranos owns this book.
 	// Even a different release ID with fresh Libnup storage must not POST.
+	digest, err := hex.DecodeString(meta.InfoHash)
+	if err != nil {
+		t.Fatal(err)
+	}
 	off := pseenv.Snapshot()
 	off["PSE_STREAM_FIRST"] = "off"
 	restoreMode := pseenv.Replace(off)
 	video := debrid.NewService(cfg, debrid.Options{DB: a.db, HydranosBookInUse: hydranosBookInUse, ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL}})
-	rel := core.Release{ID: "video", IndexerID: "prowlarr-books", Protocol: core.ProtocolTorrent, InfoHash: meta.InfoHash, NZBURL: server.URL + "/descriptor", Size: 4, Name: "Other release"}
-	_, playbackErr := debrid.NewIndexer(manager, video).FetchNZB(ctx, rel)
-	restoreMode()
-	if !errors.Is(playbackErr, core.ErrDownloadQueued) || adds.Load() != wantAdds {
-		t.Fatalf("playback competed with book: %v, adds=%d", playbackErr, adds.Load())
+	indexer := debrid.NewIndexer(manager, video)
+	checkBlocked := func(r core.Release) {
+		t.Helper()
+		if _, err := indexer.FetchNZB(ctx, r); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != wantAdds {
+			t.Errorf("%s playback competed with book: %v, adds=%d", r.ID, err, adds.Load())
+		}
 	}
+	rel := core.Release{ID: "video", IndexerID: "prowlarr-books", Protocol: core.ProtocolTorrent, InfoHash: meta.InfoHash, NZBURL: server.URL + "/descriptor", Size: 4, Name: "Other release"}
+	checkBlocked(rel)
+	rel.ID, rel.NZBURL, rel.InfoHash = "magnet-only", "", ""
+	rel.MagnetURL = "magnet:?xt=urn:btih:" + meta.InfoHash
+	checkBlocked(rel)
+	rel.ID, rel.InfoHash = "magnet-base32", base32.StdEncoding.EncodeToString(digest)
+	rel.MagnetURL = "magnet:?xt=urn:btih:" + rel.InfoHash
+	checkBlocked(rel)
+	restoreMode()
 	_, other := request("alias")
 	rr := httptest.NewRecorder()
 	worker.seerrAudioAdmin(rr, httptest.NewRequest("POST", "/requests/audio", strings.NewReader(other)), s)

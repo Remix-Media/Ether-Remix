@@ -22,7 +22,7 @@ Torrent uploads are bounded to 2 MiB and NZBs to 32 MiB. Authentication, quotas,
 
 On the same account, SeerrNG books and playback share a Libnup reservation by torrent hash or exact NZB content. Remix keeps the accepted ID even if the player disconnects, then tracks the final transfer ID. In stream-first mode, switching the account to `AvailableOnly` blocks new submissions. Remix can still play a previously accepted NZB tracked on the same account, even after a restart and without an NNTP server.
 
-When a book falls back to Hydranos, its torrent reservation prevents a second submission to Libnup even if you disable stream-first mode or storage frees up. The reservation ends when the import completes, conversion starts or the request is cancelled. If a book reuses a video transfer managed by Remix, automatic cleanup protects that transfer during import. Before downgrading, finish pending imports and leave the displayed protections in place. Manual protection stays in effect after import.
+When a book falls back to Hydranos, its torrent reservation prevents a second submission to Libnup even if you disable stream-first mode or storage frees up. The reservation ends when the import completes, conversion starts or a confirmed refusal sends the request back for review. If a book reuses a video transfer managed by Remix, automatic cleanup protects that transfer during import. Before downgrading, finish pending imports and leave the displayed protections in place. Manual protection stays in effect after import.
 
 In stream-first mode a queued or unconfirmed video transfer reserves the title and episode in memory for up to six hours. This prevents a second submission when switching between Usenet and BitTorrent. If Remix received the transfer ID, retry playback of the same edition to check its status. If the reply was lost and the ID is missing, check the Libnup account directly. Retrying playback cannot confirm the transfer. After a restart, check Libnup transfers directly before choosing a different edition.
 
@@ -50,7 +50,7 @@ Confirmation requires measured duration, at least 98% actual viewing time and pr
 
 Deletion is restricted to **single-file** items identified as added by Remix. If Libnup replaces the original transfer ID, Remix keeps the file because it may have been on the account before submission. Preexisting content, protected/pinned items, active streams/downloads, packs and other accounts are preserved. Cluster deletion remains disabled until atomic distributed exclusion is available. Content added outside Remix is never deleted.
 
-A book request can reuse a video transfer. Remix protects it from FIFO and watched-item cleanup until the import completes or the request is cancelled. Book submissions also respect account pauses after authentication or quota errors.
+A book request can reuse a video transfer. Remix protects it from FIFO and watched-item cleanup until the import completes or conversion starts. Book submissions also respect account pauses after authentication or quota errors.
 
 FIFO sorts tracked jobs by addition date, rereads real storage and stops once required space plus the margin is available. Unknown source size never justifies deletion. The account deletion log records date, reason, protocol, media and released size without secrets or signed URLs.
 

@@ -226,16 +226,17 @@ func (a *App) sendBook(ctx context.Context, b requests.Audio, r core.Release, vo
 			}
 			hash = job.InfoHash
 		}
-		return prepare(tx, bookReceipt{Job: job, Voice: voice})
-	})
-	if err != nil && receipt.Job.Refused {
-		// The provider refused this attempt but its reservation still needs
-		// local cleanup. Do not retry or fall back until that is confirmed.
-		if saveErr := prepare(nil, receipt); saveErr != nil {
-			if diskErr := a.saveBookAck(receipt.Job); diskErr != nil {
+		saveErr := prepare(tx, bookReceipt{Job: job, Voice: voice})
+		if saveErr != nil && job.Refused {
+			// Keep evidence of the refusal even if the database is unavailable.
+			if diskErr := a.saveBookAck(job); diskErr != nil {
 				a.log.Error("SeerrNG : refus Libnup non enregistré, vérifier la réservation", "request", b.ID)
 			}
 		}
+		return saveErr
+	})
+	if err != nil && receipt.Job.Refused {
+		// Do not retry or fall back until local cleanup is confirmed.
 		return receipt, core.ErrSubmissionUncertain
 	}
 	if err != nil && receipt.Job.ID != "" {

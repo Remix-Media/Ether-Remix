@@ -119,7 +119,7 @@ func (a *App) recoverBookTransfer(ctx context.Context, c requests.Config, s *req
 
 // Hydranos transfers have no Libnup submission. The direct claim is
 // independent of the current scope and survives restarts and lost replies.
-// MoveAudio frees it once the import is complete or the owner cancels.
+// It ends on import, conversion or return to review after a confirmed refusal.
 func hydranosBookInUse(ctx context.Context, tx *sql.Tx, source string) (bool, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT receipt FROM pse_request_audio
 		WHERE epub=? AND state IN ('uncertain','acquiring','importing')`, "direct/"+source)
@@ -141,7 +141,7 @@ func hydranosBookInUse(ctx context.Context, tx *sql.Tx, source string) (bool, er
 }
 
 // Check every scope, even when dispatch was disabled or ownership changed.
-// MoveAudio releases the direct source claim only after import or cancellation.
+// Keep the claim through import, until the file no longer needs its source.
 func (a *App) libnupBookInUse(ctx context.Context, account, id string) (bool, error) {
 	rows, err := a.db.QueryContext(ctx, `SELECT a.receipt FROM pse_request_audio a
 		JOIN libnup_submissions s ON a.epub=('direct/' || s.source_key)
