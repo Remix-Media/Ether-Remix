@@ -10,6 +10,8 @@ import (
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
+// Un petit lot de titres, et chaque collection d'une liste, doit chercher ses
+// clés directement, sans relire toute la table des titres lisibles.
 func TestPlayableSetMatchesCorrelatedPredicate(t *testing.T) {
 	db := store.OpenTest(t)
 	ctx := context.Background()
@@ -27,7 +29,7 @@ func TestPlayableSetMatchesCorrelatedPredicate(t *testing.T) {
 	for _, pending := range []bool{false, true} {
 		p := NewPlayable(2, "", pending)
 		fast, args := p.PlayableSQL("t.key", true)
-		old := "(EXISTS (SELECT 1 FROM pse_playable pp WHERE pp.title_key=t.key AND (pp.releases>=? OR (pp.any_lang>=? AND " + LangExemptSQL("t.key") + ")))"
+		old := "(t.key IN (SELECT pp.title_key FROM pse_playable pp WHERE pp.releases>=? OR (pp.any_lang>=? AND " + LangExemptSQL("pp.title_key") + "))"
 		if pending {
 			old += " OR NOT EXISTS (SELECT 1 FROM pse_index_titles pi WHERE pi.title_key=t.key)"
 		}
@@ -45,7 +47,7 @@ func TestPlayableSetMatchesCorrelatedPredicate(t *testing.T) {
 			t.Fatalf("different membership: %d %v", difference, err)
 		}
 		if !pending {
-			rows, err := db.QueryContext(ctx, "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM candidate_titles t WHERE "+fast, args...)
+			rows, err := db.QueryContext(ctx, "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM candidate_titles t WHERE t.key IN (1,2,3) AND "+fast, args...)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -59,8 +61,8 @@ func TestPlayableSetMatchesCorrelatedPredicate(t *testing.T) {
 				plan += detail + "\n"
 			}
 			rows.Close()
-			if !strings.Contains(plan, "SEARCH t USING INTEGER PRIMARY KEY") {
-				t.Fatal(fmt.Sprintf("catalogue scan returned:\n%s", plan))
+			if strings.Contains(plan, "SCAN ") || !strings.Contains(plan, "SEARCH pp USING INTEGER PRIMARY KEY") {
+				t.Fatal(fmt.Sprintf("la table des titres lisibles est relue en entier :\n%s", plan))
 			}
 			t.Log(plan)
 		}

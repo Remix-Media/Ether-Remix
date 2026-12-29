@@ -147,7 +147,7 @@ func sourceTitlesPlayableSQL(keyCol string, f Filter, min int) (string, []any) {
 		return "", nil
 	}
 	if len(f.Languages) == 0 {
-		return keyCol + " IN (SELECT st.title_key FROM pse_source_titles st WHERE st.releases>=?)", []any{min}
+		return "EXISTS (SELECT 1 FROM pse_source_titles st WHERE st.title_key=" + keyCol + " AND st.releases>=?)", []any{min}
 	}
 	cols, ok := sourceTitleColumns(f.Languages)
 	if !ok {
@@ -161,5 +161,5 @@ func sourceTitlesPlayableSQL(keyCol string, f Filter, min int) (string, []any) {
 		or = append(or, "st."+c+">=?")
 		args = append(args, min)
 	}
-	return keyCol + " IN (SELECT st.title_key FROM pse_source_titles st WHERE " + strings.Join(or, " OR ") + ")", args
+	return "EXISTS (SELECT 1 FROM pse_source_titles st WHERE st.title_key=" + keyCol + " AND (" + strings.Join(or, " OR ") + "))", args
 }
