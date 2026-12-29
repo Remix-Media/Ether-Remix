@@ -248,6 +248,10 @@ func configureStreamingTransport(tr *http.Transport, limit *connCap, wrap ...fun
 		dial = apply(dial)
 	}
 	if limit != nil {
+		// Laisser net/http réutiliser une connexion de ce transport avant
+		// de solliciter une nouvelle ouverture, qui ferait fermer les
+		// connexions inactives des deux transports à la limite commune.
+		tr.MaxConnsPerHost = limit.limit
 		dial = limit.wrap(dial)
 	}
 	tr.DialContext = dial

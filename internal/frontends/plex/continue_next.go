@@ -217,7 +217,16 @@ func (s *Server) continueExperienceForSection(pr *Request, scope Section) fronte
 		opts.WithOnDeckContext = members.WithProgressSeriesMembership
 	}
 	if s.discovery() != nil && s.discovery().Personal != nil {
-		opts.Filter = s.discovery().Personal.FilterContinue
+		personal := s.discovery().Personal
+		opts.Filter = personal.FilterContinue
+		// Continue vérifie déjà chaque titre avec la visibilité Plex, y
+		// compris les bibliothèques personnalisées. Un second contrôle
+		// limité aux sections par défaut en écarterait des titres autorisés.
+		if scoped, ok := personal.(interface {
+			FilterContinueScoped(context.Context, *frontend.User, []frontend.Title) []frontend.Title
+		}); ok && frontend.LibraryRestricted(pr.User) {
+			opts.Filter = scoped.FilterContinueScoped
+		}
 	}
 	if s.episodeOrder() != nil {
 		opts.EpisodeOrder = s.episodeOrder()

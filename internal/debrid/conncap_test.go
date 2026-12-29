@@ -18,6 +18,42 @@ import (
 	"github.com/braedonsaunders/ether/internal/safefetch"
 )
 
+// Une requête supplémentaire du même transport doit attendre une
+// connexion réutilisable sans vider les deux pools de connexions.
+func TestConnCapNoIdleSweepForSamePool(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		limit := newConnCap(1)
+		var swept atomic.Int32
+		limit.closeIdle = func() { swept.Add(1) }
+		release := make(chan struct{})
+		tr := &http.Transport{}
+		configureStreamingTransport(tr, limit, func(dialFunc) dialFunc {
+			return func(context.Context, string, string) (net.Conn, error) {
+				<-release
+				return nil, errors.New("fin du test")
+			}
+		})
+		defer tr.CloseIdleConnections()
+		var done sync.WaitGroup
+		for range 2 {
+			done.Go(func() {
+				req, _ := http.NewRequest(http.MethodGet, "http://media.invalid/stream", nil)
+				if resp, err := tr.RoundTrip(req); err == nil {
+					resp.Body.Close()
+					t.Error("connexion inattendue")
+				}
+			})
+			synctest.Wait()
+		}
+		before := swept.Load()
+		close(release)
+		done.Wait()
+		if before != 0 {
+			t.Fatalf("purges demandées pour le même transport : %d", before)
+		}
+	})
+}
+
 func TestConnCapNeverExceedsHostLimit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(20 * time.Millisecond)
