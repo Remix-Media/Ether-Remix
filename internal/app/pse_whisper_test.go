@@ -99,11 +99,14 @@ func TestWhisperSourceRetirementAllowsImmediateRetry(t *testing.T) {
 	if err == nil || !done["release"].IsZero() || ctx.Err() != nil {
 		t.Fatal("source cancellation imposed a cooldown", err)
 	}
+	before := time.Now()
+	var workerStarted time.Time
 	err = done.attempt(ctx, ctx, nil, "release", allowed, func(context.Context) error {
+		workerStarted = time.Now()
 		return errors.New("translation failed")
 	})
-	if err == nil || done["release"].IsZero() {
-		t.Fatal("ordinary errors must still back off")
+	if at := done["release"]; err == nil || at.Before(before) || at.After(workerStarted) {
+		t.Fatal("ordinary errors must back off from the start of the attempt")
 	}
 }
 

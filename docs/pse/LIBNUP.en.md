@@ -26,7 +26,7 @@ When a book falls back to Hydranos, its torrent reservation prevents a second su
 
 In stream-first mode, Remix reserves the title or episode in the database before submitting it to Libnup. The reservation survives a restart and prevents a second submission when switching editions or moving between Usenet and BitTorrent. Remix releases it when the transfer fails or Libnup returns the completed file list. If the reply was lost and Remix received no transfer ID, check the Libnup account directly.
 
-Older jobs retain their source reservations. Check active transfers before choosing another edition after upgrading. Retry playback of the same edition to associate an older job with its title when the source and file match.
+Older jobs retain their source reservations. Check active transfers before choosing another edition after upgrading. Retry playback of the same edition to associate an older pending job with its title. Remix compares the protocol and the stored indexer and release IDs. For torrents it also checks the info hash. For NZBs this step does not compare the descriptor contents.
 
 For video fallback to Hydranos over VPN1, Remix also saves a reservation in the database before submission. A confirmed reservation lasts six hours. An unconfirmed reservation survives restarts and prevents a new submission to Libnup. Retry playback with the same server, key and category to check the original transfer. An interruption just before submission and a lost reply can both leave the same unconfirmed reservation. It does not expire automatically. If the client cannot find the torrent, check the Hydranos queue and history before taking manual action.
 

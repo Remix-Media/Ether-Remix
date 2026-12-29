@@ -179,8 +179,9 @@ func whisperEligibility(svc *submaker.Service, req core.SearchRequest, rel core.
 	}
 }
 
-// The loop is serial. Only charge the six-hour cooldown once the worker
-// exits, so another session can resume a retired source immediately.
+// The six-hour limit is between attempt starts, including processing time.
+// This serial loop records the start only after the outcome is known so a
+// retired source can be retried immediately from another session.
 func (done whisperAttempts) attempt(ctx, source context.Context, ticks <-chan time.Time, id string, allowed func(context.Context) bool, worker func(context.Context) error) error {
 	started := time.Now()
 	run, cancel := context.WithTimeout(ctx, 4*time.Hour)

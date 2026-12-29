@@ -409,7 +409,8 @@ func TestQuickPreflightFallback(t *testing.T) {
 
 type uncertainTorrentIndexer struct {
 	fakeIndexer
-	calls int
+	calls  int
+	result error
 }
 
 func (x *uncertainTorrentIndexer) FetchNZB(context.Context, core.Release) ([]byte, error) {
@@ -417,15 +418,24 @@ func (x *uncertainTorrentIndexer) FetchNZB(context.Context, core.Release) ([]byt
 }
 func (x *uncertainTorrentIndexer) QueueDownload(context.Context, core.Release) ([]byte, error) {
 	x.calls++
-	return nil, core.ErrSubmissionUncertain
+	return nil, x.result
 }
 
 func TestQuickUncertainTorrentStopsFallback(t *testing.T) {
+	for _, result := range []error{core.ErrSubmissionUncertain, &core.PreparingError{RetryAfter: time.Second, Err: core.ErrDownloadWaiting}} {
+		t.Run(result.Error(), func(t *testing.T) {
+			testQuickTorrentStopsFallback(t, result)
+		})
+	}
+}
+
+func testQuickTorrentStopsFallback(t *testing.T, result error) {
+	t.Helper()
 	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
 	cfg := testCfg()
 	cfg.Debrid.CachedOnly = false
 	cfg.Resolver.SourceOrder.Quick = config.QuickSources{Enabled: true, Explicit: true, AllowQueue: true, Order: []string{"torrent", "usenet"}}
-	ix := &uncertainTorrentIndexer{}
+	ix := &uncertainTorrentIndexer{result: result}
 	svc := New(ix, fakeHealth{}, nil, cfg, Options{QuickSearch: func(_ context.Context, _ core.SearchRequest, source, _ string) ([]core.Release, error) {
 		if source != "torrent" {
 			t.Error("unexpected fallback", source)
@@ -439,7 +449,7 @@ func TestQuickUncertainTorrentStopsFallback(t *testing.T) {
 	defer svc.Close()
 	ctx := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
 	_, err := svc.Resolve(ctx, core.ResolveRequest{Title: matrixTitle(), Client: webCaps()})
-	if !errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrDownloadRefused) || ix.calls != 1 {
+	if !errors.Is(err, result) || errors.Is(err, core.ErrDownloadRefused) || ix.calls != 1 {
 		t.Fatal(err, ix.calls)
 	}
 }
