@@ -34,10 +34,10 @@ export const REMIX_UPDATES = [
       [
         "Dans Silo, un épisode quitté pendant son générique de fin est marqué comme vu quand le début du générique est connu. Sinon, la règle des 90 % s’applique toujours.",
         "In Silo, an episode left during its closing credits is marked as watched when the start of the credits is known. Otherwise the 90% rule still applies.",
-        ],
       ],
-    },
-    {
+    ],
+  },
+  {
     id: "2026-12-29-ether-042",
     version: "current",
     date: "2026-12-29",
