@@ -26,11 +26,15 @@ func TestRemixCollectionOriginsMigration(t *testing.T) {
 			// Ether has already recorded the overlapping collections versions,
 			// including /9, but its members table has no Remix provenance column.
 			if missing {
-				exec(`DROP TRIGGER IF EXISTS viewer_policy_collections_members_update`)
+				if store.DialectOf(db) == store.SQLite {
+					exec(`DROP TRIGGER IF EXISTS viewer_policy_collections_members_update`)
+				} else {
+					exec(`DROP TRIGGER IF EXISTS viewer_policy_collections_members_update ON collections_members`)
+				}
 				exec(`ALTER TABLE collections_members DROP COLUMN origins_json`)
 			}
 			exec(`INSERT INTO schema_migrations(component,version) VALUES('collections',22) ON CONFLICT DO NOTHING`)
-			exec(`DELETE FROM schema_migrations WHERE component='collections_remix'`)
+			exec(`DELETE FROM schema_migrations WHERE component IN ('collections_remix','collections_remix_origins_backfill')`)
 			for range 2 {
 				if err := store.Migrate(ctx, db); err != nil {
 					t.Fatal(err)
@@ -77,8 +81,8 @@ func TestRemixCollectionOriginsRepairRollsBackOnFailure(t *testing.T) {
 		`INSERT INTO collections_specs(id,spec_json,build_hash) VALUES(876,'{}','kept')`,
 		`DROP TRIGGER IF EXISTS viewer_policy_collections_members_update`,
 		`ALTER TABLE collections_members DROP COLUMN origins_json`,
-		`DELETE FROM schema_migrations WHERE component='collections_remix'`,
-		`CREATE TRIGGER reject_collection_repair BEFORE UPDATE OF build_hash ON collections_specs BEGIN SELECT RAISE(ABORT,'repair blocked'); END`,
+		`DELETE FROM schema_migrations WHERE component IN ('collections_remix','collections_remix_origins_backfill')`,
+		`CREATE TRIGGER reject_collection_repair BEFORE INSERT ON schema_migration_progress WHEN NEW.component='collections_remix_origins_backfill' BEGIN SELECT RAISE(ABORT,'repair blocked'); END`,
 	} {
 		if _, err := db.ExecContext(t.Context(), q); err != nil {
 			t.Fatal(err)

@@ -132,7 +132,7 @@ var upgradeRowWorkAllowed = map[store.Dialect]map[string]string{
 // listed with what it was read to do.
 var upgradeCodedReviewed = map[store.Dialect]map[string]string{
 	store.SQLite: {
-		"collections_remix/1":               "lit les colonnes de collections_members et ajoute origins_json si nécessaire, puis invalide les empreintes des seules définitions de collections",
+		"collections_remix/1":               "lit les colonnes de collections_members et ajoute origins_json si nécessaire, puis programme la reconstruction par lots après la mise en écoute",
 		"collections_remix/2":               "lit les colonnes de collections_specs, ajoute rebuild_queued si nécessaire et indexe la file des définitions à reconstruire",
 		"plugins/20":                        "lit les colonnes de plugins_installed et ajoute source_scope si nécessaire, sans parcourir le catalogue",
 		"arr_library_sources/1":             "reads the Arr connections and the libraries they fill",
@@ -147,7 +147,7 @@ var upgradeCodedReviewed = map[store.Dialect]map[string]string{
 		"viewer_policy/16":                  "drops triggers",
 	},
 	store.Postgres: {
-		"collections_remix/1":     "lit les colonnes de collections_members et ajoute origins_json si nécessaire, puis invalide les empreintes des seules définitions de collections",
+		"collections_remix/1":     "lit les colonnes de collections_members et ajoute origins_json si nécessaire, puis programme la reconstruction par lots après la mise en écoute",
 		"collections_remix/2":     "lit les colonnes de collections_specs, ajoute rebuild_queued si nécessaire et indexe la file des définitions à reconstruire",
 		"plugins/20":              "lit les colonnes de plugins_installed et ajoute source_scope si nécessaire, sans parcourir le catalogue",
 		"arr_library_sources/1":   "reads the Arr connections and the libraries they fill",

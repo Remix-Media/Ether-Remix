@@ -7,6 +7,8 @@ import (
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
+const originBackfill = "collections_remix_origins_backfill"
+
 func init() {
 	// Ether and Remix assigned different meanings to collections/9. Use a
 	// Remix-owned component so an upstream ledger cannot skip this repair.
@@ -18,6 +20,8 @@ func init() {
 	store.Register("collections_remix", 2, "SELECT 1;")
 	store.RegisterRemixApply("collections_remix", 1, repairMemberOrigins)
 	store.RegisterRemixApply("collections_remix", 2, ensureRebuildQueue)
+	invalidate := []string{`UPDATE collections_specs SET build_hash='' WHERE $range AND build_hash<>''`}
+	store.RegisterRangeBackfill(originBackfill, "collections_remix", 1, "collections_specs", "id", 200, invalidate, invalidate)
 }
 
 func ensureRebuildQueue(ctx context.Context, tx *sql.Tx, dialect store.Dialect) error {
@@ -46,6 +50,8 @@ func repairMemberOrigins(ctx context.Context, tx *sql.Tx, dialect store.Dialect)
 	}
 	// Keep membership and access flags. Unknown provenance stays fail-closed
 	// for private local sources until a normal rebuild repopulates it.
-	_, err = tx.ExecContext(ctx, `UPDATE collections_specs SET build_hash=''`)
+	// Seuls les serveurs qui ont dû ajouter la colonne doivent forcer
+	// une reconstruction. Le marqueur est atomique avec cet ajout.
+	_, err = tx.ExecContext(ctx, store.BackfillPending(originBackfill))
 	return err
 }

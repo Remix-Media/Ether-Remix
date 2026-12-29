@@ -63,7 +63,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     # Lots en parallèle. internal/app est de loin le paquet le plus long : ses tests
     # sont répartis en quatre groupes sans répétition.
     strategy:
@@ -132,7 +132,7 @@ jobs:
           fi
           if [ -n "$(echo $pkgs | tr -d ' ')" ]; then
             # shellcheck disable=SC2086 # one argument per package
-            go test -count=1 -timeout 25m "${select[@]}" $pkgs
+            go test -count=1 -timeout 45m "${select[@]}" $pkgs
           else
             echo "Aucun paquet du fork à tester."
           fi

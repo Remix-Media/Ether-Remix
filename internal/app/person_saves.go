@@ -22,7 +22,13 @@ func appSaves(next http.Handler) http.Handler {
 }
 
 func entersSomething(path string) bool {
-	return slices.ContainsFunc(strings.Split(strings.ToLower(path), "/"), func(part string) bool {
+	path = strings.ToLower(path)
+	// Silo sauvegarde séparément les sections du profil et les pistes
+	// choisies pour une série. Ne pas ralentir la demande de lecture.
+	if strings.HasSuffix(path, "/api/v2/profile/sections") || strings.Contains(path, "/api/v2/audio-prefs/") || strings.Contains(path, "/api/v2/subtitle-prefs/") {
+		return true
+	}
+	return slices.ContainsFunc(strings.Split(path, "/"), func(part string) bool {
 		switch part {
 		case "auth", "authenticatebyname", "authenticatewithquickconnect", "authenticate", "quickconnect", "password",
 			"profiles", "playlists", "displaypreferences", "configuration", "policy", "settings", "setting", "overrides",
