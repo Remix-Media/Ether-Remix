@@ -209,6 +209,23 @@ func TestQuickDisabledKeepsNormalResolver(t *testing.T) {
 	}
 }
 
+func TestStreamFirstKeepsVerifiedFilesInTheirOwnStage(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	r := alkoRelease("a", "title", 1)
+	if !quickReleaseAllowed("alko", r) || quickReleaseAllowed("addons", r) {
+		t.Fatal("an addon must not bypass the configured Alkodiques stage")
+	}
+	r.StreamDebrid = ""
+	r.StreamURL = "https://example.test/stream"
+	if !quickReleaseAllowed("addons", r) {
+		t.Fatal("direct HTTP stream refused")
+	}
+	r.StreamUncached = true
+	if quickReleaseAllowed("addons", r) {
+		t.Fatal("uncached stream admitted")
+	}
+}
+
 func TestQuickAlkoNeverAdmitsMagnets(t *testing.T) {
 	r := alkoRelease("a", "title", 1)
 	if !quickReleaseAllowed("alko", r) {

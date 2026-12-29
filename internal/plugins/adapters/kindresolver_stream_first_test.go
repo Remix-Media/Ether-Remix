@@ -33,12 +33,15 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 		{"magnet", 0, 1, 0, true},
 		{"ambiguous", 0, 1, 0, false},
 		{"ambiguous native", 99, 0, 1, false},
+		{"existing native", 99, 0, 0, true},
+		{"existing other category", 99, 0, 0, false},
 		{"private descriptor", 0, 0, 0, false},
 		{"private hint", 0, 0, 0, false},
 		{"addons", 0, 0, 0, false},
 		{"private", 0, 0, 0, false},
 		{"mismatch", 0, 0, 0, false},
 		{"next after mismatch", 0, 1, 0, true},
+		{"next after missing descriptor", 0, 1, 0, true},
 		{"descriptor", 0, 1, 0, true},
 		{"full", 99, 0, 1, true},
 		{"full base32", 99, 0, 1, true},
@@ -64,7 +67,7 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/user":
-					if storageChecks.Add(1) > 1 && tc.name == "ambiguous native" {
+					if storageChecks.Add(1) > 1 && (tc.name == "ambiguous native" || tc.name == "existing native") {
 						fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
 						return
 					}
@@ -144,6 +147,12 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 				return NewKindResolver(KindResolverDeps{Debrid: svc, Indexer: debrid.NewIndexer(inner, svc), Engine: stubEngine{}})
 			}
 			kr := open("video")
+			if strings.HasPrefix(tc.name, "existing") {
+				confirmed.Store(true)
+				if tc.name == "existing other category" {
+					kr = open("different")
+				}
+			}
 			ctx := withReleaseQueueMode(core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback))
 			rel := core.Release{ID: "kind:test", InfoHash: meta.InfoHash, Name: "test", Protocol: core.ProtocolTorrent, Size: 12, Category: 2000}
 			switch tc.name {
@@ -172,7 +181,7 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 				rel.Private = tc.name == "private hint"
 				rel.SetTorrentSource("magnet:?xt=urn:btih:"+rel.InfoHash, data)
 			}
-			if tc.name == "magnet" || tc.name == "next after mismatch" || strings.HasPrefix(tc.name, "ambiguous") {
+			if tc.name == "magnet" || strings.HasPrefix(tc.name, "next after ") || strings.HasPrefix(tc.name, "ambiguous") {
 				var failures []kindstream.SourceFailure
 				for _, hash := range []string{meta.InfoHash, strings.Repeat("b", 40)} {
 					hint := &core.ReleaseHint{Candidate: &core.SourceCandidate{Title: "test", InfoHash: hash, Size: 12, Category: 2000}}
@@ -182,8 +191,16 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 					failures[0].Source.Release.Magnet = "magnet:?xt=urn:btih:" + strings.Repeat("a", 40)
 					failures[1].Source.Release.Candidate.InfoHash = meta.InfoHash
 				}
+				if tc.name == "next after missing descriptor" {
+					failures[0].Source.Release.TorrentRef = core.PluginTorrentRefPrefix + "missing"
+					failures[0].Source.Release.Candidate.InfoHash = strings.Repeat("b", 40)
+					failures[1].Source.Release.Candidate.InfoHash = meta.InfoHash
+				}
 				deps := kr.kindstreamDeps(ctx, pluginitems.KindRecord{}, core.Library{}, core.KindItem{Key: 123}, nil, nil)
 				_, _, err, _ = kr.settleUncachedReleases(withoutReleaseQueueMode(ctx), failures, deps)
+				if tc.name == "next after missing descriptor" && inner.resolveCalls != 1 {
+					t.Fatalf("descriptor resolution attempts = %d, want 1", inner.resolveCalls)
+				}
 				if tc.name == "magnet" || tc.name == "ambiguous" {
 					want := core.ErrDownloadQueued
 					if tc.name == "ambiguous" {
@@ -195,6 +212,11 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 				}
 			} else {
 				_, err = kr.openPreparedRelease(ctx, rel)
+			}
+			if tc.name == "existing native" {
+				if _, e := open("video").openPreparedRelease(ctx, rel); !errors.Is(e, core.ErrDownloadQueued) || storageChecks.Load() != 1 {
+					t.Fatalf("existing native transfer lost on restart: %v, checks=%d", e, storageChecks.Load())
+				}
 			}
 			if tc.name == "ambiguous native" && (!errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrDownloadRefused)) {
 				t.Fatalf("uncertain submission reclassified: %v", err)

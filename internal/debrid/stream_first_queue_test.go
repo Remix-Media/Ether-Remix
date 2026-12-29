@@ -2,6 +2,7 @@ package debrid
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -87,14 +88,25 @@ func TestStreamFirstTitleFencesLibnup(t *testing.T) {
 						t.Fatalf("retry %s: %v, adds %d", rel.ID, err, adds.Load())
 					}
 				}
+				// Neither a new edition nor a protocol switch may submit again
+				// before the first job has even been read after a restart.
+				restarted := NewService(svc.Config(), Options{
+					DB: svc.db, ProviderOptions: ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()},
+				})
+				defer restarted.Close()
+				ix = NewIndexer(&fakeInner{}, restarted)
+				matches := ix.QueuedSelection(9)
+				if matches == nil || !matches(first) || matches(second) || matches(other) {
+					t.Fatal("restart did not restore the original selection")
+				}
+				for _, rel := range []core.Release{second, other} {
+					_, err := enqueue(rel)
+					if adds.Load() != 1 || (!errors.Is(err, want) && !(rel.Protocol == core.ProtocolUsenet && source == "torrent" && errors.Is(err, core.ErrNotSubmitted))) {
+						t.Fatalf("reordered retry %s: %v, adds %d", rel.ID, err, adds.Load())
+					}
+				}
 				if !ambiguous {
-					// After a restart only the persistent job is available.
 					// A 507 during its status read cannot trigger another add.
-					restarted := NewService(svc.Config(), Options{
-						DB: svc.db, ProviderOptions: ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()},
-					})
-					defer restarted.Close()
-					ix = NewIndexer(&fakeInner{}, restarted)
 					storageError.Store(true)
 					if _, err := enqueue(first); !errors.Is(err, core.ErrSubmissionUncertain) || !errors.Is(err, ErrStorageFull) || adds.Load() != 1 {
 						t.Fatalf("status failure after restart: %v, adds %d", err, adds.Load())
@@ -115,12 +127,124 @@ func TestStreamFirstTitleFencesLibnup(t *testing.T) {
 					if err != nil || len(payload) == 0 || adds.Load() != 1 || reads.Load() != 4 {
 						t.Fatalf("read-only resume: %v, adds %d, reads %d", err, adds.Load(), reads.Load())
 					}
-					if _, _, ok := restarted.queuedFor(first); ok {
+					if _, _, ok := restarted.queuedFor(first); ok || ix.QueuedSelection(9) != nil {
 						t.Fatal("completed title still reserved")
 					}
 				}
 			})
 		}
+	}
+}
+
+func TestLibnupLegacyTitleRestoredAndReleasedByPoll(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	for _, status := range []string{"failed", "completed"} {
+		t.Run(status, func(t *testing.T) {
+			var adds, original, duplicate atomic.Int32
+			var terminal atomic.Bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/user":
+					fmt.Fprint(w, `{"storage":{"total":100,"used":0}}`)
+				case "/jobs":
+					fmt.Fprint(w, `{"jobs":[],"has_more":false}`)
+				case "/add":
+					adds.Add(1)
+					fmt.Fprint(w, `{"job":{"id":"second","status":"queued"}}`)
+				case "/jobs/original":
+					original.Add(1)
+					if r.Header.Get("Authorization") != "Bearer owner" {
+						t.Error("followed the reserved job under a different account")
+					}
+					if terminal.Load() {
+						fmt.Fprintf(w, `{"job":{"id":"original","status":"%s","files":[{"id":"f","path":"Movie.mkv","size":1000000000}]}}`, status)
+						return
+					}
+					fmt.Fprint(w, `{"job":{"id":"original","status":"downloading"}}`)
+				case "/jobs/duplicate":
+					duplicate.Add(1)
+					fmt.Fprint(w, `{"job":{"id":"duplicate","status":"failed"}}`)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+					w.WriteHeader(404)
+				}
+			}))
+			defer server.Close()
+			db := store.OpenTest(t)
+			open := func(providers ...config.DebridProvider) *Indexer {
+				s := NewService(config.Debrid{Providers: providers}, Options{DB: db, ProviderOptions: ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()}})
+				t.Cleanup(s.Close)
+				return NewIndexer(&fakeInner{}, s)
+			}
+			owner, other := libnupConfig(), libnupConfig()
+			owner.ID, owner.APIKey, owner.Priority = "owner", "owner", 2
+			other.ID, other.APIKey, other.Priority = "other", "other", 1
+			first := core.Release{ID: "edition", Name: "Movie", Protocol: core.ProtocolTorrent, InfoHash: strings.Repeat("a", 40), Size: 12}
+			meta, err := json.Marshal(first)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Pre-migration metadata has no queue title. Only the matching
+			// playback supplies it, and there is no need to re-submit.
+			insert := func(cfg config.DebridProvider, id string) {
+				account := libnupAccount(&libnup{cfg: cfg})
+				if _, err := db.Exec(`INSERT INTO libnup_jobs(account,release_key,source_key,remote_id,metadata,snapshot,created_at)
+					VALUES(?,?,?,?,?,'{"status":"queued"}',1)`, account, payloadKey(first), libnupSourceKey("torrent", first.InfoHash, nil, ""), id, string(meta)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			insert(owner, "original")
+			ctx := core.WithQuickSource(core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback), "torrent", nil)
+			first.QueueTitleKey = 77
+			second := first
+			second.ID, second.InfoHash = "alternate", strings.Repeat("b", 40)
+			before := open(owner)
+			if before.QueuedSelection(77) != nil {
+				t.Fatal("an old row has no known title before playback")
+			}
+			if _, err := before.QueueDownload(ctx, first); !errors.Is(err, core.ErrDownloadQueued) || original.Load() != 1 {
+				t.Fatal("exact legacy job not followed", err)
+			}
+			insert(other, "duplicate")
+			after := open(other, owner)
+			if match := after.QueuedSelection(77); match == nil || !match(first) || match(second) {
+				t.Fatal("title missing on next restart")
+			}
+			if _, err := after.QueueDownload(ctx, second); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 0 {
+				t.Fatal("alternate edition submitted after restart", err)
+			}
+			if _, err := open(other).QueueDownload(ctx, first); !errors.Is(err, core.ErrSubmissionUncertain) {
+				t.Fatal("missing account must not authorize another account", err)
+			}
+			for range 2 {
+				if _, err := after.QueueDownload(ctx, first); !errors.Is(err, core.ErrDownloadQueued) {
+					t.Fatal("wrong job after account reorder", err)
+				}
+			}
+			if original.Load() != 3 || duplicate.Load() != 0 || adds.Load() != 0 {
+				t.Fatal("incorrect account or resubmission", original.Load(), duplicate.Load(), adds.Load())
+			}
+			after.svc.pollLibnup(ctx)
+			if _, _, found := after.svc.queuedFor(first); !found || duplicate.Load() != 1 {
+				t.Fatal("finishing a duplicate evicted the owner's reservation")
+			}
+			terminal.Store(true)
+			after.svc.pollLibnup(ctx)
+			if _, _, found := after.svc.queuedFor(first); found || after.QueuedSelection(77) != nil {
+				t.Fatal("terminal poll retained a reservation")
+			}
+			if _, err := after.QueueDownload(ctx, second); !errors.Is(err, core.ErrDownloadQueued) || adds.Load() != 1 {
+				t.Fatal("new edition still blocked after terminal poll", err)
+			}
+		})
+	}
+}
+
+func TestCanPlayNZBRequiresDatabase(t *testing.T) {
+	svc := NewService(config.Debrid{Providers: []config.DebridProvider{libnupConfig()}}, Options{})
+	defer svc.Close()
+	if !svc.CanDownloadNZB() || svc.CanPlayNZB() {
+		t.Fatal("NZB playback must require durable storage even on a writable account")
 	}
 }
 

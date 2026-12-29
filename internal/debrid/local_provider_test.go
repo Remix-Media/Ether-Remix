@@ -3,8 +3,11 @@ package debrid
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 )
 
@@ -15,6 +18,35 @@ type localFake struct {
 }
 
 func (l *localFake) LocalDownloads() bool { return l.downloads }
+
+func TestNativeUncertainSurvivesQueueExpiration(t *testing.T) {
+	clock := newClock()
+	s := NewService(config.Debrid{}, Options{Now: clock.now})
+	defer s.Close()
+	local := &localFake{fakeProvider: newFakeProvider("remix-torrent", nil, nil), downloads: true}
+	local.failErr = core.ErrSubmissionUncertain
+	s.RegisterPluginProvider("remix-torrent", "local", local)
+	first := torrentRelease("first")
+	first.QueueTitleKey = 17
+	if _, err := s.QueueDownload(t.Context(), first); !errors.Is(err, core.ErrSubmissionUncertain) {
+		t.Fatal(err)
+	}
+	clock.add(queuedTTL + time.Hour)
+	next := first
+	next.InfoHash = strings.Repeat("b", 40)
+	for _, rel := range []core.Release{next, first} {
+		if _, err := s.QueueDownload(t.Context(), rel); !errors.Is(err, core.ErrSubmissionUncertain) || local.callCount("acquire") != 1 {
+			t.Fatal("repeated ambiguous add", err, local.callCount("acquire"))
+		}
+	}
+	local.torrents[first.InfoHash] = first.InfoHash
+	if _, err := s.QueueDownload(t.Context(), next); !errors.Is(err, core.ErrDownloadQueued) {
+		t.Fatal("confirmed original transfer not followed", err)
+	}
+	if _, q, ok := s.queuedFor(first); !ok || q.uncertain || !q.at.Equal(clock.now()) {
+		t.Fatal("queue TTL must start on confirmation")
+	}
+}
 
 // With cached-only on, an uncached release goes to the local BitTorrent
 // client only: the debrid account is never asked to download it.

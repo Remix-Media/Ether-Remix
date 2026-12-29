@@ -4926,6 +4926,11 @@ func (r *KindResolver) openPreparedRelease(ctx context.Context, rel core.Release
 				if r.log != nil {
 					r.log.Warn("kindresolver: release open failed", "release", logredact.Source(rel.ID), "name", logredact.Source(rel.Name), "protocol", rel.Protocol, "stage", "resolve_torrent", "took", time.Since(start).Round(time.Millisecond), "err", logredact.SourceError(err))
 				}
+				if queueMode && pseenv.StreamFirst() {
+					// QueueDownload has not been called yet. Another descriptor
+					// may be usable even if this indexer failed to resolve one.
+					return nil, errors.Join(core.ErrNotSubmitted, err)
+				}
 				return nil, err
 			}
 			rel = resolved

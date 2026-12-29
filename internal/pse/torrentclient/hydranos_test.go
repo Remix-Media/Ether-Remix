@@ -1,7 +1,9 @@
 package torrentclient
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,8 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
 func TestHydranosKeyAndOperations(t *testing.T) {
@@ -193,5 +198,72 @@ func TestGuardedAddBindsEngineAndRefundsRefusal(t *testing.T) {
 	}
 	if err = q.AddBook(t.Context(), []byte("file"), "books", "VPN1", hashA); err != nil || adds.Load() != 2 {
 		t.Fatal(err, adds.Load())
+	}
+}
+
+func TestGuardedAddRefundsOnlyBeforeClientCall(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	db := store.OpenTest(t)
+	var checks, adds atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/user":
+			fmt.Fprint(w, `{"storage":{"total":100,"used":100}}`)
+		case "/api/v2/torrents/info":
+			fmt.Fprint(w, "[]")
+		case "/api/status":
+			fmt.Fprint(w, `{"version":"4.10.0"}`)
+		case "/api/categories":
+			fmt.Fprint(w, `[{"name":"books","targets":["VPN1"]}]`)
+		case "/api/engines":
+			// A second node takes the title after the storage refusal but
+			// before the local client can submit. Only the first job has an ID.
+			if title := checks.Add(1); title <= 2 {
+				key := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("title|%d", title))))
+				remote := ""
+				if title == 1 {
+					remote = "queued"
+				}
+				if _, err := db.Exec(`INSERT INTO libnup_jobs(account,release_key,title_key,remote_id,metadata,snapshot,created_at)
+					VALUES('other',?,?,?,'{}','{}',1)`, key, key, remote); err != nil {
+					t.Error(err)
+				}
+			}
+			fmt.Fprint(w, `[{"id":"VPN1","bind_interface":"hgvpn1","listening":true}]`)
+		case "/api/v2/torrents/add":
+			adds.Add(1)
+			w.WriteHeader(http.StatusBadGateway)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	q, err := NewHydranos(server.URL, "fixture", server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Provider{Settings: Settings{Download: true, MaxPerDay: 1, Category: "books"}, Slots: []*Slot{{Client: q, freeAt: time.Now()}}}
+	cfg := config.DebridProvider{ID: "ln", Kind: "libnup", APIKey: "fixture", Enabled: true, Libnup: config.LibnupOptions{Torrent: true}}
+	svc := debrid.NewService(config.Debrid{Providers: []config.DebridProvider{cfg}}, debrid.Options{
+		DB: db, ProviderOptions: debrid.ProviderOptions{BaseURL: server.URL, HTTPClient: server.Client()},
+	})
+	defer svc.Close()
+	svc.RegisterPluginProvider(ProviderID, "Hydranos", p)
+	indexer := debrid.NewIndexer(&debrid.Indexer{}, svc)
+	play := core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback)
+	ctx := core.WithQuickSource(play, "torrent", nil)
+	for i, tc := range []struct {
+		want error
+		cost int
+	}{
+		{core.ErrDownloadQueued, 0},
+		{core.ErrSubmissionUncertain, 0},
+		{core.ErrSubmissionUncertain, 1},
+	} {
+		rel := core.Release{ID: fmt.Sprint(i), QueueTitleKey: core.RatingKey(i + 1), Protocol: core.ProtocolTorrent, InfoHash: fmt.Sprintf("%040x", i+1), Size: 12}
+		_, err := indexer.QueueDownload(ctx, rel)
+		if !errors.Is(err, tc.want) || p.added != tc.cost || len(p.addedSet) != tc.cost || int(adds.Load()) != tc.cost {
+			t.Fatalf("title %d: error=%v quota=%d hashes=%d posts=%d", i+1, err, p.added, len(p.addedSet), adds.Load())
+		}
 	}
 }

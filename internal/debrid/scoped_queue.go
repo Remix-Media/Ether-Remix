@@ -18,7 +18,7 @@ func (s *Service) refreshScopedQueue(ctx context.Context, rel core.Release, entr
 	var current queuedDownload
 	for k, q := range s.queued {
 		if strings.HasPrefix(k, scopedQueuePrefix) && q.provider != "" &&
-			q.hash != strings.ToLower(strings.TrimSpace(rel.InfoHash)) && s.now().Sub(q.at) < queuedTTL {
+			q.hash != strings.ToLower(strings.TrimSpace(rel.InfoHash)) && q.live(s.now()) {
 			key, current = k, q
 			break
 		}

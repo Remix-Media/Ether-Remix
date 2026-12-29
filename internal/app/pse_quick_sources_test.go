@@ -40,7 +40,7 @@ func TestQuickSourceInventory(t *testing.T) {
 
 func TestQuickLibnupWithoutLocalClients(t *testing.T) {
 	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
-	a := &App{debrid: debrid.NewService(config.Debrid{Providers: []config.DebridProvider{{ID: "test", Kind: "libnup", Enabled: true, APIKey: "test", Libnup: config.LibnupOptions{Usenet: true, Torrent: true}}}}, debrid.Options{})}
+	a := &App{debrid: debrid.NewService(config.Debrid{Providers: []config.DebridProvider{{ID: "test", Kind: "libnup", Enabled: true, APIKey: "test", Libnup: config.LibnupOptions{Usenet: true, Torrent: true}}}}, debrid.Options{DB: store.OpenTest(t)})}
 	defer a.debrid.Close()
 	defer pseRuntimes.Delete(a)
 	if !a.quickSourceReady("usenet") || !a.quickSourceReady("torrent") {
@@ -49,8 +49,8 @@ func TestQuickLibnupWithoutLocalClients(t *testing.T) {
 	cfg := a.debrid.Config()
 	cfg.CachedOnly = true
 	a.debrid.UpdateConfig(cfg)
-	if a.quickSourceReady("usenet") || a.quickSourceReady("torrent") {
-		t.Fatal("no local client and no Libnup downloads allowed")
+	if !a.quickSourceReady("usenet") || a.debrid.CanDownloadNZB() || a.quickSourceReady("torrent") {
+		t.Fatal("only previously submitted NZBs can be followed in cached-only mode")
 	}
 }
 

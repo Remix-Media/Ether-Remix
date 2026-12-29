@@ -1221,8 +1221,17 @@ func (x *Indexer) checkOriginalNZB(ctx context.Context, r core.Release, data []b
 // the live reservation again before following a job or submitting a release.
 func (x *Indexer) QueuedSelection(title core.RatingKey) func(core.Release) bool {
 	if title != 0 && x.svc != nil {
-		if _, q, ok := x.svc.queuedFor(core.Release{QueueTitleKey: title}); ok && q.libnupKey != "" {
-			return q.matchesLibnup
+		rel := core.Release{QueueTitleKey: title}
+		if _, q, ok := x.svc.queuedFor(rel); ok {
+			if q.libnupKey != "" {
+				return q.matchesLibnup
+			}
+		} else if x.svc.db != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			if q, found, err := x.svc.loadLibnupClaim(ctx, fallbackTitle(queueKey(rel))); err == nil && found {
+				return q.matchesLibnup
+			}
 		}
 	}
 	return nil

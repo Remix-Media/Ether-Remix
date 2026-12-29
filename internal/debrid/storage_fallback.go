@@ -77,12 +77,16 @@ func (a fallbackAttempt) reserve(ctx context.Context, destination, id string) er
 	if err := a.s.lockTransferSource(ctx, tx, source); err != nil {
 		return errors.Join(core.ErrNotSubmitted, err)
 	}
+	title := fallbackTitle(a.key)
+	if err := a.s.lockTransferTitle(ctx, tx, title); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM debrid_storage_fallbacks WHERE confirmed_until>0 AND confirmed_until<=?", a.s.now().Unix()); err != nil {
 		return errors.Join(core.ErrNotSubmitted, err)
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO debrid_storage_fallbacks(title_key,info_hash,source_key,destination,attempt,confirmed_until)
 		SELECT ?,?,?,?,?,0 WHERE NOT EXISTS (SELECT 1 FROM libnup_submissions WHERE source_key=?)
-		ON CONFLICT DO NOTHING`, fallbackTitle(a.key), a.hash, source, destination, id, source)
+		ON CONFLICT DO NOTHING`, title, a.hash, source, destination, id, source)
 	if err != nil {
 		return errors.Join(core.ErrNotSubmitted, err)
 	}
@@ -134,8 +138,11 @@ func (s *Service) recoverFallback(ctx context.Context, key, hash string, rel cor
 		lookup, cancel := context.WithTimeout(ctx, providerOpTimeout)
 		found, err := p.FindStorageFallback(lookup, saved, destination)
 		cancel()
-		if err != nil || !found {
+		if err != nil {
 			break
+		}
+		if !found {
+			continue
 		}
 		if until == 0 {
 			s.confirmFallback(ctx, id)

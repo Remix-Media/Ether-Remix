@@ -67,7 +67,7 @@ func (s *Service) SubmitBook(ctx context.Context, protocol string, size int64, d
 				return nil, "", core.ErrDownloadRefused
 			}
 			defer s.libnupMaintenance.Unlock()
-			return s.reserveLibnup(ctx, entries, candidate, "", source, "", func(tx *sql.Tx, account string, existing bool) (string, error) {
+			return s.reserveLibnup(ctx, entries, candidate, "", source, "", "", func(tx *sql.Tx, account string, existing bool) (string, error) {
 				b.Account = account
 				if !existing && storageErr != nil {
 					return "", storageErr

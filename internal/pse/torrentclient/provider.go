@@ -251,6 +251,17 @@ func (p *Provider) acquire(ctx context.Context, req debrid.AcquireRequest, music
 		return nil, p.add(ctx, hash, req.Magnet, music)
 	}
 	if !t.Done {
+		if debrid.StorageFallback(ctx) {
+			// A job already present on this target needs the same durable
+			// receipt as an add, but must not consume a slot or issue a POST.
+			q, ok := slot.Client.(*QBittorrent)
+			if !ok || !strings.EqualFold(t.Hash, hash) || t.Category != p.Settings.Category || q.VerifyTarget(ctx, p.Settings.Category, "VPN1") != nil {
+				return nil, core.ErrDownloadRefused
+			}
+			if err := debrid.SubmitStorageFallback(ctx, hash, q.fallbackTarget(p.Settings.Category), func() error { return nil }); err != nil {
+				return nil, err
+			}
+		}
 		return nil, debrid.Pending(hash, p.downloading(slot, t))
 	}
 	files, err := p.files(ctx, slot, *t)
@@ -297,7 +308,9 @@ func (p *Provider) add(ctx context.Context, hash, magnet string, music bool) err
 			target = q.fallbackTarget(p.Settings.Category)
 		}
 		ratio, seed := p.Settings.Limits(s.Conf, magnet)
+		called := false
 		add := func() error {
+			called = true
 			return s.Client.Add(ctx, AddOptions{Engine: engine, Magnet: magnet, Category: p.Settings.Category, SavePath: s.Conf.SavePath,
 				Ratio: ratio, SeedTime: seed})
 		}
@@ -309,7 +322,12 @@ func (p *Provider) add(ctx context.Context, hash, magnet string, music bool) err
 		} else {
 			err = add()
 		}
-		if errors.Is(err, core.ErrSubmissionUncertain) {
+		if errors.Is(err, core.ErrSubmissionUncertain) || errors.Is(err, core.ErrDownloadQueued) {
+			// A competing reservation can stop us before the client call.
+			// Only an attempted add needs the quota and duplicate guard.
+			if !called {
+				p.unreserve(hash)
+			}
 			// A second submission could create a duplicate on another client.
 			return err
 		}

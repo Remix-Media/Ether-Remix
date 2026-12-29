@@ -2065,8 +2065,8 @@ func (s *Service) CachedPackMatcher(ctx context.Context, rel core.Release) (func
 	return nil, definitive
 }
 
-// queuedTTL is how long a title's queued download stands for the title: other
-// releases of it are not sent as well.
+// queuedTTL bounds confirmed downloads. An ambiguous POST must first
+// be reconciled with the provider, even after this interval has elapsed.
 const queuedTTL = 6 * time.Hour
 
 // maxQueued bounds the queued-download memory (one entry per title).
@@ -2077,6 +2077,7 @@ const scopedQueuePrefix = "client-launch|"
 type queuedDownload struct {
 	hash, provider     string
 	libnupKey          string // identifies the persisted Libnup selection on retry
+	libnupAccount      string // account digest, independent of provider priority
 	uncertain          bool   // a POST without a conclusive response
 	providerName       string // display name, for messages
 	torrent            string // the provider's torrent id once added
@@ -2181,6 +2182,12 @@ func queuedDownloadError(relName, provider string, activeDownloads *int) error {
 	return fmt.Errorf("%q: %w", relName, core.ErrDownloadQueued)
 }
 
+func (q queuedDownload) live(now time.Time) bool {
+	// Libnup also has a persistent reservation. A native submission
+	// outside the guarded fallback has only this in-memory claim.
+	return q.uncertain && q.libnupKey == "" || now.Sub(q.at) < queuedTTL
+}
+
 func (s *Service) setQueuedLocked(key string, q queuedDownload) bool {
 	if s.queued == nil {
 		s.queued = map[string]queuedDownload{}
@@ -2193,7 +2200,7 @@ func (s *Service) setQueuedLocked(key string, q queuedDownload) bool {
 		var oldestKey string
 		var oldest time.Time
 		for k, cur := range s.queued {
-			if now.Sub(cur.at) >= queuedTTL {
+			if !cur.live(now) {
 				s.deleteQueuedLocked(k, cur.hash)
 			} else if cur.provider != "" && !cur.uncertain && !strings.HasPrefix(k, scopedQueuePrefix) &&
 				(oldestKey == "" || cur.at.Before(oldest) || cur.at.Equal(oldest) && k < oldestKey) {
@@ -2224,9 +2231,12 @@ func (s *Service) deleteQueuedLocked(key, hash string) {
 	}
 }
 
-func (s *Service) updateQueued(key string, q queuedDownload) {
+func (s *Service) updateQueued(key string, q queuedDownload) queuedDownload {
 	s.queuedMu.Lock()
 	if cur, ok := s.queued[key]; ok && cur.hash == q.hash && cur.at == q.at {
+		if cur.uncertain && !q.uncertain {
+			q.at = s.now()
+		}
 		if q.activeDownloads != nil && q.activeDownloads != cur.activeDownloads {
 			s.queueCountVersion++
 			q.activeCountVersion = s.queueCountVersion
@@ -2234,6 +2244,7 @@ func (s *Service) updateQueued(key string, q queuedDownload) {
 		s.queued[key] = q
 	}
 	s.queuedMu.Unlock()
+	return q
 }
 
 // queuedFor returns the matching info hash's live download, or the title's
@@ -2247,12 +2258,12 @@ func (s *Service) queuedFor(rel core.Release) (string, queuedDownload, bool) {
 func (s *Service) queuedForLocked(key, hash string, now time.Time) (string, queuedDownload, bool) {
 	if hash != "" {
 		if hkey, ok := s.queuedByHash[hash]; ok {
-			if q, ok := s.queued[hkey]; ok && q.hash == hash && now.Sub(q.at) < queuedTTL {
+			if q, ok := s.queued[hkey]; ok && q.hash == hash && q.live(now) {
 				return hkey, q, true
 			}
 		}
 	}
-	if q, ok := s.queued[key]; ok && now.Sub(q.at) < queuedTTL {
+	if q, ok := s.queued[key]; ok && q.live(now) {
 		return key, q, true
 	}
 	return "", queuedDownload{}, false
@@ -2445,8 +2456,37 @@ func (s *Service) submitLibnupClaim(ctx context.Context, key string, q queuedDow
 			return data, err
 		}
 	}
-	data, err := s.acquireLibnup(ctx, rel, fetch)
+	title := fallbackTitle(key)
+	if s.db != nil {
+		previous, found, err := s.loadLibnupClaim(ctx, title)
+		if err != nil {
+			s.forgetQueuedKey(key, q)
+			return nil, errors.Join(core.ErrSubmissionUncertain, err)
+		}
+		if found {
+			if !previous.matchesLibnup(rel) {
+				s.forgetQueuedKey(key, q)
+				if fetch == nil {
+					return nil, core.ErrNotAvailable // read-only probe for another release
+				}
+				if previous.hash != "" && rel.Protocol == core.ProtocolUsenet {
+					return nil, core.ErrNotSubmitted // let the torrent stage follow its job
+				}
+				if previous.uncertain {
+					return nil, core.ErrSubmissionUncertain
+				}
+				return nil, core.ErrDownloadQueued
+			}
+			// A configuration change or concurrent deletion does not authorize
+			// another POST after reading a persisted claim.
+			q.libnupKey, q.libnupAccount = previous.libnupKey, previous.libnupAccount
+		}
+	}
+	data, err := s.acquireLibnupForTitle(ctx, rel, fetch, title, &q)
 	switch {
+	case errors.Is(err, errTransferClaimed):
+		// A concurrent reservation won. Do not rank our own release on retry.
+		s.forgetQueuedKey(key, q)
 	case errors.Is(err, core.ErrSubmissionUncertain), errors.Is(err, core.ErrDownloadQueued):
 		q.libnupKey = libnupProtocol(rel) + "|" + payloadKey(rel)
 		q.uncertain = errors.Is(err, core.ErrSubmissionUncertain)
@@ -2472,7 +2512,7 @@ func (s *Service) followLibnupClaim(ctx context.Context, key string, q queuedDow
 		return nil, core.ErrDownloadQueued
 	}
 	// A missing row, changed account or timeout cannot authorize a fresh POST.
-	data, err := s.acquireLibnup(context.WithValue(ctx, libnupFollowOnly{}, true), rel, nil)
+	data, err := s.acquireLibnupForTitle(ctx, rel, nil, fallbackTitle(key), &q)
 	if err == nil || errors.Is(err, core.ErrReleaseRejected) && !errors.Is(err, core.ErrSubmissionUncertain) {
 		s.forgetQueuedKey(key, q)
 	} else if q.uncertain && errors.Is(err, core.ErrDownloadQueued) && !errors.Is(err, core.ErrSubmissionUncertain) {
@@ -2496,7 +2536,7 @@ func (s *Service) confirmQueued(ctx context.Context, key string, q *queuedDownlo
 			return false
 		}
 		q.uncertain, q.torrent = false, id
-		s.updateQueued(key, *q)
+		*q = s.updateQueued(key, *q)
 		return true
 	}
 	return false
@@ -2570,7 +2610,7 @@ func (s *Service) queueDownload(ctx context.Context, rel core.Release, fetch fun
 		// The scoped launch budget is shared across providers and viewers.
 		// Check under the same lock that claims the acquisition.
 		for key, q := range s.queued {
-			if strings.HasPrefix(key, scopedQueuePrefix) && now.Sub(q.at) < queuedTTL {
+			if strings.HasPrefix(key, scopedQueuePrefix) && q.live(now) {
 				s.queuedMu.Unlock()
 				return nil, core.ErrScopedQueueBusy
 			}
@@ -2635,6 +2675,11 @@ func (s *Service) queueDownload(ctx context.Context, rel core.Release, fetch fun
 			s.log.Info("debrid release ready", "release", rel.Name, "provider", displayName(e.config()), "file", p.Name())
 			s.emitDebridCached(e, rel, hash, p.Size, s.now().Sub(started))
 			return p.Encode(), nil
+		}
+		if errors.Is(err, errTransferClaimed) {
+			// Libnup won the title between storage refusal and native add.
+			s.forgetQueuedKey(key, claim)
+			return nil, err
 		}
 		if errors.Is(err, core.ErrSubmissionUncertain) {
 			if StorageFallback(ctx) {
