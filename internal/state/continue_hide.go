@@ -87,6 +87,15 @@ func (s *State) hideContinue(ctx context.Context, uid int64, key core.RatingKey,
 	if err := saveTx(ctx, tx, uid, cur); err != nil {
 		return false, err
 	}
+	// On PostgreSQL, saveTx has now acquired the viewer's listing row
+	// through the state_watch revision trigger. Recheck after any competing
+	// node committed, before hiding the show. A stale card rolls back saveTx.
+	if card != nil && store.DialectOf(s.db) == store.Postgres {
+		stale, err := continueCardStale(ctx, tx, uid, key, identity, *card)
+		if err != nil || stale {
+			return false, err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO state_continue_hidden(user_id,item_key,hidden_at) VALUES(?,?,?)
 		ON CONFLICT(user_id,item_key) DO UPDATE SET hidden_at=excluded.hidden_at`, uid, identity, now.UnixNano()); err != nil {
 		return false, err

@@ -44,13 +44,16 @@ func TestLandscapeCollectionRowPreviewsAnEligibleTitle(t *testing.T) {
 		return out, nil
 	}}}}
 	cards := []any{
-		map[string]any{"backdrop_url": "service-logo", "backdrop_thumbhash": "logo"},
+		map[string]any{"backdrop_url": "service-logo", "backdrop_thumbhash": "logo", "poster_thumbhash": "logo", "poster_url": "old"},
 		map[string]any{"backdrop_url": "other-logo"},
 	}
 	i.paintCollectionHeroes(httptest.NewRequest("GET", "/api/v2/home/sections", nil), &frontend.Viewer{ID: 7}, "grant", cards, []frontend.RatingKey{service, restricted})
 	first, second := cards[0].(map[string]any), cards[1].(map[string]any)
 	if u, _ := first["backdrop_url"].(string); !strings.Contains(u, "film-grant") {
 		t.Errorf("preview = %q, want the first title with a backdrop", u)
+	}
+	if first["poster_url"] != first["backdrop_url"] || first["poster_thumbhash"] != nil {
+		t.Fatalf("stale poster: %v", first)
 	}
 	if _, stale := first["backdrop_thumbhash"]; stale {
 		t.Error("the logo's thumbhash stayed on the title's backdrop")

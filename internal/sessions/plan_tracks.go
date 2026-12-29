@@ -16,7 +16,9 @@ func (b *Broker) selectPlanTracks(ctx context.Context, req *frontend.PlanRequest
 			opts.AudioStream, audioSet = defaults.Audio, true
 		}
 		if !subtitleSet && defaults.Subtitle >= 0 {
-			opts.SubtitleStream, subtitleSet = defaults.Subtitle, true
+			// This is an automatic suggestion. Scoped preferences, including
+			// an explicit "off", still take precedence over it.
+			opts.SubtitleStream = defaults.Subtitle
 		}
 	}
 	return selectInPickedLanguage(&req.Intent, ps.Info, audioSet, func(opts core.DecideOptions, audioSet bool) (core.DecideOptions, error) {

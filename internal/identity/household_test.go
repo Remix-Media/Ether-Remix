@@ -38,7 +38,7 @@ func householdDialects(t *testing.T, run func(t *testing.T, db *sql.DB)) {
 		}
 		run(t, db)
 	}
-	t.Run("sqlite", func(t *testing.T) { open(t, store.OpenTest(t)) })
+	t.Run("sqlite", func(t *testing.T) { t.Setenv(store.TestPostgresEnv, ""); open(t, store.OpenTest(t)) })
 	t.Run("postgres", func(t *testing.T) {
 		raw := os.Getenv(store.TestPostgresEnv)
 		if raw == "" {

@@ -111,6 +111,12 @@ func TestCollectionCardsAreProvedOncePerRequest(t *testing.T) {
 	if again := read(request); again == nil || again.Title != title {
 		t.Fatalf("the same request read its card again or shared it: %+v", again)
 	}
+	other := *owner
+	other.MaxContentRating = "PG"
+	cards, err := e.svc.CollectionCardHeaders(request, &other, []core.RatingKey{key})
+	if err != nil || cards[key] != nil {
+		t.Fatalf("reused a card after a policy change: %v", err)
+	}
 	if later := read(reqmemo.With(e.ctx)); later != nil {
 		t.Fatalf("a later request kept the hidden card: %+v", later)
 	}

@@ -302,7 +302,7 @@ func (s *ImageGrantService) Issue(ctx context.Context, req frontend.ImageGrantRe
 	if err := s.authorized(ctx, viewer, req.Device, req.Item, req.Channel, req.Image); err != nil {
 		return "", err
 	}
-	return s.sealClaims(claims)
+	return s.sealClaims(ctx, claims)
 }
 
 func (s *ImageGrantService) PrepareGuideArtwork(ctx context.Context, credential string, viewerID int64) (func(frontend.ImageGrantRequest) (string, error), error) {
@@ -318,7 +318,7 @@ func (s *ImageGrantService) PrepareGuideArtwork(ctx context.Context, credential 
 		if !validateImageClaims(claims) {
 			return "", core.ErrUnauthorized
 		}
-		return s.sealClaims(claims)
+		return s.sealClaims(ctx, claims)
 	}, nil
 }
 
@@ -362,7 +362,7 @@ func (s *ImageGrantService) IssueChannelLogo(ctx context.Context, credential str
 		if !validateImageClaims(claims) {
 			return "", core.ErrUnauthorized
 		}
-		return s.sealClaims(claims)
+		return s.sealClaims(ctx, claims)
 	}
 	return "", core.ErrNotFound
 }
@@ -444,9 +444,14 @@ func (s *ImageGrantService) Serve(w http.ResponseWriter, r *http.Request, secret
 		return
 	}
 	claims, err := s.openClaims(secret)
-	if err != nil || !claimMatchesURL(claims, r) {
+	if err != nil || !claimMatchesURL(claims, r) || !s.currentHousehold(r.Context(), claims.Viewer, claims.Household) {
 		http.NotFound(w, r)
 		return
+	}
+	if claims.Household.Anchor != 0 {
+		ctx := kitimages.TrackCachePolicy(r.Context())
+		kitimages.MarkNoStore(ctx)
+		r = r.WithContext(ctx)
 	}
 	if cred := s.requestCredential(r); cred != "" {
 		reqViewer, _, err := s.resolveCredential(r.Context(), cred)

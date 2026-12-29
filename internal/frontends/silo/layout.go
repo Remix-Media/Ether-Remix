@@ -100,6 +100,14 @@ type projectedSection struct {
 
 func projectSections(rows []frontend.Row, library bool, locale string) []projectedSection {
 	out := make([]projectedSection, 0, len(rows))
+	// Reserve live IDs before projecting other purposes. Looking up just
+	// the live snapshot must return the same row as the full layout.
+	reserved := make(map[string]bool)
+	for _, row := range rows {
+		if row.Purpose == frontend.RowLive && row.Layout.Present.Surface == nil && liveSectionID(row.ID) {
+			reserved[row.ID] = true
+		}
+	}
 	used := make(map[string]bool, len(rows))
 	for _, row := range rows {
 		if row.Layout.Present.Surface != nil {
@@ -115,7 +123,7 @@ func projectSections(rows []frontend.Row, library bool, locale string) []project
 			base = "row"
 		}
 		id := base
-		for n := 1; used[id]; n++ {
+		for n := 1; used[id] || (reserved[id] && row.Purpose != frontend.RowLive); n++ {
 			id = base + ":" + strconv.Itoa(n)
 		}
 		used[id] = true
@@ -179,6 +187,13 @@ func (i *instance) readProjectedSections(r *http.Request, v *frontend.Viewer, pl
 	}
 	projected := projectSections(rows, native != "", rowtext.Locale(device(r).Language))
 	if id != "" {
+		if match := selectSection(projected, id); placement == frontend.PlacementHome && len(match) > 0 && match[0].row.Purpose == frontend.RowNextUp {
+			projected, err = i.fillNextUp(r, v, projected, limit)
+			if err != nil {
+				i.logSectionError("next-up", placement, native, id, err)
+				partial = true
+			}
+		}
 		projected = selectSection(projected, id)
 	}
 	return projected, partial, nil

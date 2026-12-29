@@ -26,7 +26,23 @@ func encodedLogo(t *testing.T, w, h int, c color.RGBA) []byte {
 // A wide logo on a poster or backdrop plate keeps all of its pixels inside the
 // plate, centred, with the plate's colour around it.
 func TestChannelTileKeepsWideLogoWhole(t *testing.T) {
-	logo := encodedLogo(t, 400, 100, color.RGBA{200, 0, 0, 255})
+	img := image.NewRGBA(image.Rect(0, 0, 400, 100))
+	for y := range 100 {
+		for x := range 400 {
+			c := color.RGBA{200, 0, 0, 255}
+			if x < 12 {
+				c = color.RGBA{0, 255, 0, 255}
+			} else if x >= 380 {
+				c = color.RGBA{0, 0, 255, 255}
+			}
+			img.SetRGBA(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	logo := buf.Bytes()
 	for shape, ratio := range map[string]float64{channelTilePoster: 2.0 / 3, channelTileBackdrop: 16.0 / 9} {
 		data, ct, err := channelTile(logo, shape)
 		if err != nil || ct != "image/png" {
@@ -50,10 +66,17 @@ func TestChannelTileKeepsWideLogoWhole(t *testing.T) {
 		// plate starts just beyond them.
 		row := b.Dy() / 2
 		inside := 0
+		left, right := false, false
 		for x := range b.Dx() {
-			if r, g, _, _ := out.At(x, row).RGBA(); r>>8 > 150 && g>>8 < 60 {
+			r, g, blue, _ := out.At(x, row).RGBA()
+			left = left || (x < b.Dx()/2 && g>>8 > 200 && r>>8 < 40 && blue>>8 < 40)
+			right = right || (x > b.Dx()/2 && blue>>8 > 200 && r>>8 < 40 && g>>8 < 40)
+			if r>>8 > 150 && g>>8 < 60 {
 				inside++
 			}
+		}
+		if !left || !right {
+			t.Errorf("%s: clipped edge markers %t/%t", shape, left, right)
 		}
 		if inside == 0 || inside > b.Dx()*85/100 {
 			t.Errorf("%s: logo spans %d of %d pixels", shape, inside, b.Dx())

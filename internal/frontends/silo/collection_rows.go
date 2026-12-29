@@ -133,7 +133,8 @@ func (i *instance) paintCollectionHeroes(r *http.Request, v *frontend.Viewer, cr
 			hero := map[string]any{}
 			i.paintCatalogArtwork(r, art[t.Key], hero)
 			if u, ok := hero["backdrop_url"].(string); ok && u != "" {
-				m["backdrop_url"] = u
+				m["backdrop_url"], m["poster_url"] = u, u
+				delete(m, "poster_thumbhash")
 				if th, ok := hero["backdrop_thumbhash"]; ok {
 					m["backdrop_thumbhash"] = th
 				} else {

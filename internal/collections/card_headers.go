@@ -63,6 +63,13 @@ func (s *Service) CollectionReadHeaders(ctx context.Context, user *core.User, ke
 	return s.collectionCardHeaders(ctx, user, keys, true, count)
 }
 
+func cardViewerKey(user *core.User) string {
+	if user == nil {
+		return "anonymous"
+	}
+	return fmt.Sprintf("%d:%t:%t:%t:%q:%v", user.ID, user.IsOwner, user.Delegated, user.PlexRestricted, user.MaxContentRating, user.AllowedLibraries)
+}
+
 // collectionCardHeaders proves each card once per read request. A Home
 // authorizes its rows before the layout, after it and again for artwork, and
 // every proof reads the catalogue, so a page of collections asked for the same
@@ -71,7 +78,7 @@ func (s *Service) collectionCardHeaders(ctx context.Context, user *core.User, ke
 	if user == nil || !reqmemo.Active(ctx) {
 		return s.readCollectionCardHeaders(ctx, user, keys, extended, exactCount)
 	}
-	prefix := fmt.Sprintf("collections:card:%p:%d:%t:%t:%t:", s, user.ID, user.IsOwner, extended, exactCount)
+	prefix := fmt.Sprintf("collections:card:%p:%s:%t:%t:", s, cardViewerKey(user), extended, exactCount)
 	out := make(map[core.RatingKey]*core.Collection, len(keys))
 	// Callers may adjust a card they were given, so each gets its own copy.
 	add := func(key core.RatingKey, card *core.Collection) {
@@ -500,7 +507,9 @@ func pageCardWindow(window []core.CollectionCardMember, after int64, offset, lim
 // etherRowCard uses the viewer's generated row members. These built-ins
 // have no materialized membership for the indexed card queries to read.
 func (s *Service) etherRowCard(ctx context.Context, row *specRow, user *core.User, key core.RatingKey) (core.Collection, []core.RatingKey, error) {
-	titles, err := s.etherRowTitles(ctx, row.view(), user)
+	// The header and its preview share the same generated membership.
+	memo := fmt.Sprintf("collections:members:%p:%s:%d:%d", s, cardViewerKey(user), key, row.updatedAt.UnixNano())
+	titles, err := reqmemo.Do(ctx, memo, func() ([]core.Title, error) { return s.etherRowTitles(ctx, row.view(), user) })
 	if err != nil {
 		return core.Collection{}, nil, err
 	}

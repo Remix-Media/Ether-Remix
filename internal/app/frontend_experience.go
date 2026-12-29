@@ -2110,12 +2110,17 @@ func (a *App) awaitingDigitalRelease(ctx context.Context, title core.Title) bool
 // watch state: discovery forgets the title and the viewer's apps are told.
 func (a *App) continueRemoved(ctx context.Context, u *core.User, k core.RatingKey, protocol core.Protocol) error {
 	if a.discoveryPersonal != nil && !k.IsPluginKey() && !a.isPersonalLocalKey(k) {
-		if err := a.discoveryPersonal.RemoveContinue(ctx, u.ID, k); err != nil && !errors.Is(err, core.ErrNotFound) {
-			return err
+		if err := a.discoveryPersonal.RemoveContinue(ctx, u.ID, k); err != nil && !errors.Is(err, core.ErrNotFound) && a.log != nil {
+			// The watch-state transaction is committed. Still tell all clients.
+			a.log.Warn("remove continue discovery cleanup failed", "err", err)
 		}
 	}
 	if a.sessionEvents != nil {
-		if e := a.sessionEvents.Publish(ctx, frontend.Event{Type: "UserDataChanged", ViewerID: u.ID, Item: k, OriginProtocol: protocol}); e != nil && a.log != nil {
+		event := frontend.Event{Type: "UserDataChanged", ViewerID: u.ID, Item: k, OriginProtocol: protocol}
+		if origin := frontend.WatchOriginFrom(ctx); origin.Surface == protocol {
+			event.OriginClientID = origin.ClientID
+		}
+		if e := a.sessionEvents.Publish(ctx, event); e != nil && a.log != nil {
 			a.log.Warn("remove continue event publication failed", "err", e)
 		}
 	}

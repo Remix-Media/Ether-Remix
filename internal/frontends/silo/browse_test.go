@@ -371,6 +371,7 @@ func TestEmptyHomeStaysOnExperienceRows(t *testing.T) {
 func TestBrowseAndMutationsUseViewer(t *testing.T) {
 	viewer := &frontend.Viewer{ID: 5}
 	key := frontend.RatingKey(1000000000000001)
+	episode := core.EpisodeKey(72, 1, 2)
 	var played, dismissed frontend.RatingKey
 	var seen frontend.ContinueCard
 	var overtaken bool
@@ -409,7 +410,7 @@ func TestBrowseAndMutationsUseViewer(t *testing.T) {
 		if v.ID != 5 {
 			t.Fatal("wrong dismissal owner")
 		}
-		if k != key {
+		if k != key && k != episode {
 			return false, frontend.ErrNotFound
 		}
 		dismissed, seen = k, card
@@ -482,7 +483,10 @@ func TestBrowseAndMutationsUseViewer(t *testing.T) {
 		inst.Handler().ServeHTTP(w, r)
 		return w.Code
 	}
-	if code := dismiss("next_up", key, `{"series_id":"show"}`); code != 204 || dismissed != key || !seen.ProgressAt.IsZero() {
+	if code := dismiss("next_up", episode, `{"series_id":"other"}`); code != 422 || dismissed != 0 {
+		t.Fatal("mismatched show dismissed")
+	}
+	if code := dismiss("next_up", episode, "{\"series_id\":\""+ids.RatingKeyGUID(core.ShowKey(72))+"\"}"); code != 204 || dismissed != episode || !seen.ProgressAt.IsZero() {
 		t.Fatalf("next up dismissal %d %d %v", code, dismissed, seen)
 	}
 	at := time.Date(2026, 12, 21, 9, 10, 52, 543000000, time.UTC)
@@ -503,7 +507,11 @@ func TestBrowseAndMutationsUseViewer(t *testing.T) {
 	}
 	dismissed = 0
 	for surface, body := range map[string]string{"continue_watching": `{"series_id":"show"}`, "next_up": `{}`} {
-		if code := dismiss(surface, key, body); code != 422 || dismissed != 0 {
+		target := key
+		if surface == "next_up" {
+			target = episode
+		}
+		if code := dismiss(surface, target, body); code != 422 || dismissed != 0 {
 			t.Fatalf("%s without its anchor: %d %d", surface, code, dismissed)
 		}
 	}

@@ -158,10 +158,21 @@ func (i *instance) profiles(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]any, 0, len(members))
 	for _, m := range members {
-		p, err := i.profileData(r, m.Viewer)
-		if err != nil {
-			http.Error(w, "Unavailable", 503)
-			return
+		// The picker may run with a stale approval. Only load protected
+		// preferences for the signed-in account or an approved selection.
+		id := i.viewerWireID(r.Context(), m.Viewer.ID)
+		unlocked := !m.PINRequired || m.Viewer.ID == anchor.ID
+		if !unlocked && r.Header.Get("X-Profile-Id") == id {
+			selected, e := i.profileViewer(r.Clone(r.Context()), anchor)
+			unlocked = e == nil && selected != nil && selected.ID == m.Viewer.ID
+		}
+		p := map[string]any{"id": id, "name": frontend.ViewerDisplayName(m.Viewer)}
+		if unlocked {
+			p, err = i.profileData(r, m.Viewer)
+			if err != nil {
+				http.Error(w, "Unavailable", 503)
+				return
+			}
 		}
 		p["has_pin"] = m.PINRequired
 		p["is_primary"] = m.Viewer.ID == anchor.ID
@@ -294,6 +305,9 @@ func (i *instance) patchProfile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		v, err = i.host.Identity.Resolve(r.Context(), credential)
+		if err == nil && v != nil {
+			v, err = i.profileViewer(r, v)
+		}
 		if err != nil || v == nil {
 			http.Error(w, "Unauthorized", 401)
 			return

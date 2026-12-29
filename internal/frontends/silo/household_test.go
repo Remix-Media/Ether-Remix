@@ -201,11 +201,34 @@ func TestHouseholdApprovalEndsWithThePIN(t *testing.T) {
 	}
 	use := func(token string) int { return call("GET", "/api/v2/account/me", "", token).Code }
 
+	checkPicker := func(token string, full bool) {
+		t.Helper()
+		w := call("GET", "/api/v2/profiles", "", token)
+		var data struct{ Items []map[string]any }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &data) != nil {
+			t.Fatalf("picker: %d", w.Code)
+		}
+		for _, p := range data.Items {
+			if p["id"] != "1" {
+				continue
+			}
+			for _, k := range []string{"max_content_rating", "allowed_library_ids", "auto_skip_intro"} {
+				if _, ok := p[k]; ok != full {
+					t.Fatalf("profile field %q visible=%v", k, ok)
+				}
+			}
+			return
+		}
+		t.Fatal("profile absent")
+	}
+	checkPicker("", false)
 	first := approve("4321")
+	checkPicker(first, true)
 	if code := use(first); code != 200 {
 		t.Fatalf("approved device %d", code)
 	}
 	ident.pins[1] = "8765"
+	checkPicker(first, false)
 	if code := use(first); code != 401 {
 		t.Fatalf("approval outlived a changed PIN: %d", code)
 	}

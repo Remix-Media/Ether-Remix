@@ -128,7 +128,7 @@ func TestHomeOnNowStartsWithRecentChannels(t *testing.T) {
 	if want := []string{last, "channel-3", "channel-1", "channel-2", "channel-4"}; len(got) < 5 || !slices.Equal(got[:5], want) {
 		t.Fatalf("row = %v, want it to start with %v", got, want)
 	}
-	if len(got) > homeChannelLimit || len(slices.Compact(slices.Sorted(slices.Values(got)))) != len(got) {
+	if len(got) != homeChannelLimit || len(slices.Compact(slices.Sorted(slices.Values(got)))) != len(got) {
 		t.Fatalf("row repeats a channel or is too long: %v", got)
 	}
 	if after := s.HomeOnNowRevision(ctx, viewer); before == "" || after == before {

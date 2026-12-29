@@ -46,6 +46,10 @@ func (i *instance) homeDismissal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var card frontend.ContinueCard
+	if surface == "next_up" && key.Kind() != frontend.KindEpisode {
+		notFound(w)
+		return
+	}
 	if surface == "continue_watching" {
 		at, err := time.Parse(time.RFC3339Nano, body.ProgressUpdatedAt)
 		if err != nil {
@@ -53,9 +57,20 @@ func (i *instance) homeDismissal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		card.ProgressAt = at
-	} else if strings.TrimSpace(body.SeriesID) == "" {
-		invalidDismissal(w, "series_id must be the card's series")
-		return
+	} else {
+		show := key.Parent().Parent()
+		if key.Allocated() {
+			detail, err := i.host.Experience.Item(r.Context(), frontend.ItemRequest{Viewer: v, Device: device(r), Key: key})
+			if err != nil {
+				personalItemError(w, err)
+				return
+			}
+			show = detail.Title.EpisodeShowKey()
+		}
+		if show == 0 || strings.TrimSpace(body.SeriesID) != ids.RatingKeyGUID(show) {
+			invalidDismissal(w, "series_id must be the card's series")
+			return
+		}
 	}
 	ctx := frontend.WithWatchOrigin(r.Context(), frontend.WatchOrigin{Surface: "silo", ClientID: device(r).ID})
 	if _, err := exp.DismissContinue(ctx, v, key, card); err != nil {

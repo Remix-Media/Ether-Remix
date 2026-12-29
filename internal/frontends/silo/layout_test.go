@@ -164,3 +164,12 @@ func TestLiveRowOpensWithoutBuildingHome(t *testing.T) {
 		t.Fatalf("live row found on the whole page: status %d, reads %q", code, asked)
 	}
 }
+
+func TestLiveSectionIDStableOnCollision(t *testing.T) {
+	rows := []frontend.Row{{ID: "live-news", Purpose: frontend.RowNextUp}, {ID: "live-news", Purpose: frontend.RowLive}}
+	full := projectSections(rows, false, "en")
+	direct := projectSections(rows[1:], false, "en")
+	if len(full) != 2 || len(direct) != 1 || full[1].metadata["id"] != direct[0].metadata["id"] || full[0].metadata["id"] == full[1].metadata["id"] {
+		t.Fatal("live row ID depends on the other Home rows")
+	}
+}

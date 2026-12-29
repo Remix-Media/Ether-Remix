@@ -5,6 +5,9 @@ import "testing"
 // A provider labels its 1080p feeds "4K" and its 720p ones "HD". Renaming an
 // input with its real resolution puts it where it belongs.
 func TestMergedInputsRankByTheOwnersCorrectedName(t *testing.T) {
+	if statedFrameRate("Sport 1080i50") != 50 {
+		t.Fatal("interlaced frame rate ignored")
+	}
 	channel := func(id, name string) Channel {
 		return Channel{ID: id, Kind: "iptv", Name: name, StreamURL: "https://tv.invalid/" + id}
 	}

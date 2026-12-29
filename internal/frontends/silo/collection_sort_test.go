@@ -42,6 +42,18 @@ func TestSortCollectionTitles(t *testing.T) {
 	if err != nil || !slices.Equal(names(got), names(titles)) {
 		t.Fatalf("no sort keeps the collection order: %v, %v", names(got), err)
 	}
+	for _, o := range []string{"asc", "desc"} {
+		sorted, err := sortCollectionTitles([]frontend.Title{{}, {Year: 2000}, {Year: 2010}}, "year", o)
+		if err != nil || sorted[2].Year != 0 {
+			t.Fatalf("missing year before known years: %s", o)
+		}
+	}
+	if _, err := sortCollectionTitles(nil, "title", "sideways"); err == nil {
+		t.Fatal("invalid order accepted")
+	}
+	if _, err := sortCollectionTitles(nil, "", "desc"); err == nil {
+		t.Fatal("order without sort accepted")
+	}
 	if _, err := sortCollectionTitles(slices.Clone(titles), "popularity", ""); err == nil {
 		t.Fatal("an unknown sort must be refused")
 	}

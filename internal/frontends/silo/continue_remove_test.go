@@ -26,7 +26,7 @@ func TestContinueWatchingMovieCarriesProgressTime(t *testing.T) {
 			}}, nil
 		},
 		UserDataFunc: func(context.Context, *frontend.Viewer, []frontend.RatingKey) (map[frontend.RatingKey]frontend.WatchStatus, error) {
-			return map[frontend.RatingKey]frontend.WatchStatus{key: {Key: key, ViewOffset: 6 * time.Minute, UpdatedAt: at}}, nil
+			return map[frontend.RatingKey]frontend.WatchStatus{key: {Key: key, ViewOffset: 6 * time.Minute, LastViewedAt: at, UpdatedAt: at.Add(time.Hour)}}, nil
 		},
 	}
 	inst, err := (Frontend{MachineID: "test"}).Mount(context.Background(), frontend.Host{Identity: frontendtest.Identity{ResolveFunc: func(context.Context, string) (*frontend.Viewer, error) { return viewer, nil }}, Experience: exp})

@@ -52,7 +52,7 @@ func (i *instance) history(w http.ResponseWriter, r *http.Request) {
 	seen := map[frontend.RatingKey]bool{}
 	for pos := 0; pos < offset; {
 		want := min(historyBatch, offset-pos)
-		batch, err := store.QueryHistory(r.Context(), frontend.HistoryQuery{UserID: v.ID, Offset: pos, Limit: want})
+		batch, err := store.QueryHistory(r.Context(), frontend.HistoryQuery{UserID: v.ID, ViewType: -1, Offset: pos, Limit: want})
 		if err != nil {
 			http.Error(w, "Unavailable", http.StatusServiceUnavailable)
 			return
@@ -70,7 +70,7 @@ func (i *instance) history(w http.ResponseWriter, r *http.Request) {
 	pos, more := offset, false
 scan:
 	for {
-		batch, err := store.QueryHistory(r.Context(), frontend.HistoryQuery{UserID: v.ID, Offset: pos, Limit: historyBatch})
+		batch, err := store.QueryHistory(r.Context(), frontend.HistoryQuery{UserID: v.ID, ViewType: -1, Offset: pos, Limit: historyBatch})
 		if err != nil {
 			http.Error(w, "Unavailable", http.StatusServiceUnavailable)
 			return

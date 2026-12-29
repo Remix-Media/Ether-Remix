@@ -94,6 +94,14 @@ func TestNextUpDropsShowsAlreadyInContinueWatching(t *testing.T) {
 	filled := map[string][]frontend.Title{"continue_watching": resuming, "next_up": {waiting[1], waiting[2]}}
 	check("/api/v2/home/sections", filled)
 	check("/api/v2/home/layout?include_items=2", filled)
+	r := httptest.NewRequest("GET", "/api/v2/home/sections/next/items", nil)
+	r.Header.Set("Authorization", "Bearer grant")
+	w := httptest.NewRecorder()
+	inst.Handler().ServeHTTP(w, r)
+	var direct section
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &direct) != nil || len(direct.Items) != 2 || direct.Items[0].ID != ids.RatingKeyGUID(waiting[1].Key) || direct.Items[1].ID != ids.RatingKeyGUID(waiting[2].Key) {
+		t.Fatalf("direct Next Up: %d %s", w.Code, w.Body.String())
+	}
 
 	// The other shows still appear when the free places cannot be filled.
 	fillErr = errors.New("unavailable")

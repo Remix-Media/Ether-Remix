@@ -521,6 +521,10 @@ func (i *instance) collectionItems(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if catalog && q.Get("order") != "" && (q.Get("sort") == "" || (q.Get("order") != "asc" && q.Get("order") != "desc")) {
+		invalidQuery(w, "order", "expected asc or desc with a sort key")
+		return
+	}
 	scope := fmt.Sprintf("%d:%t:%s:%s:%t:%s:%s:%s", v.ID, personal, viewID, key, catalog, q.Get("sort"), q.Get("order"), q.Get("type"))
 	cursor := collectionCursor{Scope: scope, After: -1}
 	if raw := q.Get("cursor"); raw != "" {
@@ -666,7 +670,12 @@ func (i *instance) allCollectionTitles(r *http.Request, v *frontend.Viewer, read
 		col, revision = page.Collection, page.Revision
 		window := page.Titles
 		if want != "" {
-			window = slices.DeleteFunc(slices.Clone(window), func(t frontend.Title) bool { return t.Type != want })
+			window = slices.DeleteFunc(slices.Clone(window), func(t frontend.Title) bool {
+				if want == "video" {
+					return t.Type != frontend.TypeMovie && t.Type != frontend.TypeShow
+				}
+				return t.Type != want
+			})
 		}
 		if viewID != "" && len(window) > 0 {
 			visibility, ok := i.host.Experience.(interface {
@@ -704,6 +713,8 @@ func collectionTypeFilter(kind string) (frontend.MediaType, error) {
 	switch kind {
 	case "":
 		return "", nil
+	case "video":
+		return "video", nil
 	case "movie":
 		return frontend.TypeMovie, nil
 	case "series", "show":
@@ -715,45 +726,30 @@ func collectionTypeFilter(kind string) (frontend.MediaType, error) {
 // sortCollectionTitles applies a catalog sort to a collection's members. An
 // empty sort keeps the collection's own order.
 func sortCollectionTitles(titles []frontend.Title, sortKey, order string) ([]frontend.Title, error) {
-	desc := strings.HasPrefix(sortKey, "-")
-	sortKey = strings.TrimPrefix(sortKey, "-")
-	switch order {
-	case "asc":
-		desc = false
-	case "desc":
-		desc = true
-	}
-	var less func(a, b frontend.Title) int
-	switch sortKey {
-	case "":
-		return titles, nil
-	case "title":
-		less = func(a, b frontend.Title) int {
-			return strings.Compare(strings.ToLower(cmpOr(a.SortTitle, a.Title)), strings.ToLower(cmpOr(b.SortTitle, b.Title)))
+	q := frontend.ItemQuery{Desc: strings.HasPrefix(sortKey, "-")}
+	if order != "" {
+		if sortKey == "" || (order != "asc" && order != "desc") {
+			return nil, errors.New("invalid catalog order")
 		}
+		q.Desc = order == "desc"
+	}
+	if sortKey == "" {
+		return titles, nil
+	}
+	switch strings.TrimPrefix(sortKey, "-") {
+	case "title":
+		q.Sort = frontend.SortTitle
 	case "year":
-		less = func(a, b frontend.Title) int { return a.Year - b.Year }
+		q.Sort = frontend.SortYear
 	case "release_date":
-		less = func(a, b frontend.Title) int { return a.Released.Compare(b.Released) }
+		q.Sort = frontend.SortReleased
 	case "added_at":
-		less = func(a, b frontend.Title) int { return int(a.CatalogAddedAt - b.CatalogAddedAt) }
+		q.Sort = frontend.SortAdded
 	case "runtime":
-		less = func(a, b frontend.Title) int { return int(a.Runtime - b.Runtime) }
+		q.Sort = frontend.SortDuration
 	default:
 		return nil, errors.New("unsupported catalog sort")
 	}
-	slices.SortStableFunc(titles, func(a, b frontend.Title) int {
-		if desc {
-			return less(b, a)
-		}
-		return less(a, b)
-	})
+	frontend.SortBrowseTitles(titles, q)
 	return titles, nil
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }

@@ -193,6 +193,7 @@ export function LiveTVSettings({
             <Field label={t("Local addresses for channel logos")}>
               <ListInput
                 value={logoHosts}
+                disabled={saving}
                 placeholder="192.168.1.70:3000"
                 onChange={(hosts) => setDraftLogoHosts(hosts.map(String))}
               />

@@ -488,17 +488,17 @@ func (i *instance) sections(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	var later []projectedSection
-	if layout {
-		n := min(include, len(projected))
-		projected, later = projected[:n], projected[n:]
-	}
 	if view == "" && rowID == "" {
 		projected, err = i.fillNextUp(r, v, projected, limit)
 		if err != nil {
 			i.logSectionError("next-up", placement, native, "", err)
 			partial = true
 		}
+	}
+	var later []projectedSection
+	if layout {
+		n := min(include, len(projected))
+		projected, later = projected[:n], projected[n:]
 	}
 	var entries []any
 	if layout {

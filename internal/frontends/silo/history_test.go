@@ -22,6 +22,9 @@ type historyState struct {
 }
 
 func (s *historyState) QueryHistory(_ context.Context, q frontend.HistoryQuery) ([]frontend.HistoryEntry, error) {
+	if q.ViewType != -1 {
+		return nil, frontend.ErrNotAvailable
+	}
 	s.user = q.UserID
 	rows := s.rows[min(q.Offset, len(s.rows)):]
 	// The history store caps one read at 500 rows.

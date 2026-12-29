@@ -29,6 +29,10 @@ func (s *ImageGrantService) IssuePersonImages(ctx context.Context, credential st
 	if err != nil {
 		return nil, err
 	}
+	scope, err := s.imageHousehold(ctx, viewer.ID)
+	if err != nil {
+		return nil, err
+	}
 	macKey, encBlock, err := s.grantKeys()
 	if err != nil {
 		return nil, core.ErrNotAvailable
@@ -51,13 +55,14 @@ func (s *ImageGrantService) IssuePersonImages(ctx context.Context, credential st
 			continue
 		}
 		secret, err := sealImageGrant(macKey, encBlock, string(s.surface), imageClaims{
-			Viewer:   viewer.ID,
-			Item:     int64(target.Item),
-			Kind:     target.Image.Kind,
-			Path:     target.Image.Path,
-			Tag:      target.Image.Tag,
-			Subject:  target.Image.Subject,
-			Language: device.Language,
+			Household: scope,
+			Viewer:    viewer.ID,
+			Item:      int64(target.Item),
+			Kind:      target.Image.Kind,
+			Path:      target.Image.Path,
+			Tag:       target.Image.Tag,
+			Subject:   target.Image.Subject,
+			Language:  device.Language,
 		})
 		if err != nil {
 			return nil, err

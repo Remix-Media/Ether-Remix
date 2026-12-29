@@ -3449,7 +3449,11 @@ func (s *Service) RemoveFromContinue(ctx context.Context, v *core.Viewer, k core
 var _ frontend.ContinueDismisser = (*Service)(nil)
 
 func (s *Service) DismissContinue(ctx context.Context, v *core.Viewer, k core.RatingKey, card core.ContinueCard) (bool, error) {
-	ctx = state.WithOrigin(ctx, state.Origin{Surface: s.d.Protocol})
+	origin := state.Origin{Surface: s.d.Protocol}
+	if from := frontend.WatchOriginFrom(ctx); from.Surface == origin.Surface {
+		origin.ClientID = from.ClientID
+	}
+	ctx = state.WithOrigin(ctx, origin)
 	removed := false
 	err := s.mutate(ctx, v, k, func(u *core.User) error {
 		if s.d.DismissContinue == nil {

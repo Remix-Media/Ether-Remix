@@ -144,7 +144,7 @@
   "m_006f34a5d403cd": "Tom Hanks",
   "m_006f5816d2741c": "Serwer nie odpowiedział jako dostawca NNTP.",
   "m_006f59e6b7eecc": "{host} odrzucił połączenie od Ether. Sprawdź nazwę użytkownika, hasło i nazwę bazy danych w ETHER_DATABASE_URL.",
-  "m_006f6d9647a662": "Jeśli logo Twoich kanałów znajdują się na innym urządzeniu w Twojej sieci, wpisz jego adres i port. Kilka adresów oddziel przecinkami.",
+  "m_006f6d9647a662": "Jeśli logotypy Twoich kanałów znajdują się na innym urządzeniu w Twojej sieci, wpisz jego adres i port. Kilka adresów oddziel przecinkami.",
   "m_00711572cc0197": "Synchronizacja stanu oglądania jest wyłączona na koncie Plex tego widza, więc Ether niczego nie wysyła ani nie odczytuje. Aby ją włączyć, zaloguj się do Plex jako ten widz, otwórz ustawienia konta i włącz „Sync My Watch State and Ratings”. Synchronizacja ruszy wtedy samoczynnie, a oczekujące zmiany zostaną zachowane.",
   "m_0071c71cdb46c1": "Nastroje",
   "m_0071f75284cd9b": "Foldery lokalne",

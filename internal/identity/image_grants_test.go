@@ -603,4 +603,40 @@ func TestHouseholdSiloImageUsesSelectedProfile(t *testing.T) {
 			t.Fatal("issued artwork outside the authorized switch")
 		}
 	}
+
+	bare := func() int {
+		w := httptest.NewRecorder()
+		s.Serve(w, httptest.NewRequest("GET", "/", nil), secret)
+		return w.Code
+	}
+	if bare() != 200 {
+		t.Fatal("valid ticket without bearer refused")
+	}
+	pin := "4321"
+	if err := g.SetProfilePIN(ctx, 3, &pin); err != nil {
+		t.Fatal(err)
+	}
+	if bare() != 404 {
+		t.Fatal("ticket survived adding a PIN")
+	}
+	approval, expires, err := g.OpenHouseholdProfile(ctx, 2, 3, pin, "tv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err = s.Issue(frontend.WithHouseholdArtwork(ctx, 2, 3, approval), req)
+	if err != nil || bare() != 200 {
+		t.Fatalf("approved ticket unavailable: %v", err)
+	}
+	start := now
+	now = expires
+	if bare() != 404 {
+		t.Fatal("ticket outlived approval")
+	}
+	now = start
+	if err := g.SetProfilePIN(ctx, 3, &pin); err != nil {
+		t.Fatal(err)
+	}
+	if bare() != 404 {
+		t.Fatal("ticket survived PIN replacement")
+	}
 }

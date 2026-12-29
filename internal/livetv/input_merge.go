@@ -152,7 +152,7 @@ func statedFrameRate(names ...string) int {
 				continue
 			}
 			rate, ok := strings.CutSuffix(tok, "fps")
-			if i := strings.LastIndexByte(rate, 'p'); i >= 0 {
+			if i := strings.LastIndexAny(rate, "pi"); i >= 0 {
 				rate, ok = rate[i+1:], true
 			}
 			if n, err := strconv.Atoi(rate); ok && err == nil && n <= 120 {

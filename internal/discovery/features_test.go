@@ -229,10 +229,20 @@ func TestLocalizedArtworkOutlivesAFailedRefresh(t *testing.T) {
 	}
 	d.mu.Unlock()
 	d.CachedLocalized(&title, "fr")
-	for deadline := time.Now().Add(5 * time.Second); calls.Load() < 2 && time.Now().Before(deadline); {
+	key := localizedKey(&title, "fr")
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		d.mu.Lock()
+		entry, ok := d.cache.Peek(key)
+		done := ok && entry.at.After(aged[key].at) && !d.pending[key]
+		d.mu.Unlock()
+		if done && calls.Load() >= 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("failed refresh was not recorded")
+		}
 		time.Sleep(time.Millisecond)
 	}
-	time.Sleep(20 * time.Millisecond)
 	if out := d.CachedLocalized(&title, "fr"); out == nil || out.LogoPath != "/fr.png" {
 		t.Fatalf("a failed refresh dropped the localized logo: %+v", out)
 	}

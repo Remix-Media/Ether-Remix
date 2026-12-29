@@ -361,6 +361,7 @@ export function ListInput({
   numeric,
   id,
   invalid,
+  disabled,
 }: {
   value: (string | number)[] | null;
   onChange: (v: (string | number)[]) => void;
@@ -369,6 +370,7 @@ export function ListInput({
   numeric?: boolean;
   id?: string;
   invalid?: boolean;
+  disabled?: boolean;
 }) {
   const list = value ?? [];
   const [text, setText] = useState(list.join(", "));
@@ -381,6 +383,7 @@ export function ListInput({
   return (
     <Input
       id={id}
+      disabled={disabled}
       value={text}
       aria-label={ariaLabel}
       aria-invalid={invalid || undefined}

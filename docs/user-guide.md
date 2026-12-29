@@ -1372,8 +1372,9 @@ including channels a provider adds on a later refresh.
 Ether loads a channel logo from the internet or from the channel's own source.
 If your logos are on another device in your network, such as a NAS or a Forgejo
 server, enter its address and port in the Live TV settings, in
-**Local addresses for channel logos**, for example `192.168.1.70:3000`. Only channel
-logos may load from there, and only from the addresses you enter.
+**Local addresses for channel logos**, for example `192.168.1.70:3000`. This list grants access
+only for channel logos. Logos from the source's own configured origin are
+already allowed. Programme artwork does not use this list.
 
 ### Channel logos on Apple TV
 

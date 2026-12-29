@@ -73,8 +73,13 @@ func (s *Service) HomeOnNow(ctx context.Context, u *core.User, now, until time.T
 	if len(snapshot.homeIDs) == 0 {
 		return nil, nil, nil
 	}
+	if limit <= 0 {
+		return nil, nil, nil
+	}
+	// History may mention removed or restricted channels. Apply the
+	// limit only after admission to allow the snapshot to fill gaps.
 	ids := s.recentFirst(ctx, u, snapshot.homeIDs)
-	return s.OnNowForIDs(ctx, u, now, until, ids[:min(max(limit, 0), len(ids))])
+	return s.onNow(ctx, u, now, until, limit, ids)
 }
 
 // HomeOnNowRevision invalidates persisted Home rows when the worker publishes

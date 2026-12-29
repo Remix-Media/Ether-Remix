@@ -81,7 +81,7 @@ func (g *Grants) HouseholdViewer(ctx context.Context, anchor, target int64, appr
 	if err != nil {
 		return nil, err
 	}
-	if pin != "" && !g.householdApproved(approval, anchor, target, pin) {
+	if pin != "" && g.householdExpiry(approval, anchor, target, pin) <= g.now().UnixMilli() {
 		return nil, frontend.ErrProfilePINRequired
 	}
 	if err := g.recheckHousehold(ctx, anchor, target); err != nil {
@@ -153,14 +153,67 @@ func householdApprovalContext(anchor, target int64, pin string) []string {
 	return []string{"household_profile", "approval", config.FieldContext(anchor), config.FieldContext(target), pin}
 }
 
-func (g *Grants) householdApproved(approval string, anchor, target int64, pin string) bool {
+func (g *Grants) householdExpiry(approval string, anchor, target int64, pin string) int64 {
 	if g.sealer == nil || !config.IsSealed(approval) {
-		return false
+		return 0
 	}
 	plain, legacy, err := g.sealer.OpenField(approval, householdApprovalContext(anchor, target, pin)...)
 	if err != nil || legacy {
-		return false
+		return 0
 	}
 	expires, err := strconv.ParseInt(plain, 10, 64)
-	return err == nil && g.now().UnixMilli() < expires
+	if err != nil {
+		return 0
+	}
+	return expires
+}
+
+// A client can fetch images by ticket alone. Keep only the identity of
+// the checked PIN and the approval deadline, never the reusable approval.
+type imageHousehold struct {
+	Anchor     int64
+	PINVersion string
+	Until      int64
+}
+
+func (s *ImageGrantService) imageHousehold(ctx context.Context, viewer int64) (imageHousehold, error) {
+	anchor, target, approval, ok := frontend.HouseholdArtwork(ctx)
+	if !ok || s.surface != "silo" {
+		return imageHousehold{}, nil
+	}
+	if target != viewer {
+		return imageHousehold{}, core.ErrUnauthorized
+	}
+	pin, err := s.grants.householdPIN(ctx, anchor, target)
+	if err != nil {
+		return imageHousehold{}, err
+	}
+	scope := imageHousehold{Anchor: anchor, PINVersion: pin}
+	if pin != "" {
+		scope.Until = s.grants.householdExpiry(approval, anchor, target, pin)
+		if scope.Until <= s.grants.now().UnixMilli() {
+			return imageHousehold{}, core.ErrUnauthorized
+		}
+	}
+	return scope, nil
+}
+
+func (s *ImageGrantService) currentHousehold(ctx context.Context, viewer int64, scope imageHousehold) bool {
+	if scope.Anchor == 0 {
+		return true
+	}
+	if s.surface != "silo" || (scope.Until != 0 && s.grants.now().UnixMilli() >= scope.Until) {
+		return false
+	}
+	if anchor, target, _, ok := frontend.HouseholdArtwork(ctx); ok && (anchor != scope.Anchor || target != viewer) {
+		return false
+	}
+	pin, err := s.grants.householdPIN(ctx, scope.Anchor, viewer)
+	if err != nil || pin != scope.PINVersion {
+		return false
+	}
+	if _, err := s.grants.viewers.ActiveUser(ctx, scope.Anchor); err != nil {
+		return false
+	}
+	return s.grants.recheckHousehold(ctx, scope.Anchor, viewer) == nil
 }

@@ -85,8 +85,17 @@ func (d *Features) RecoverArtwork(ctx context.Context, t *core.Title, lang strin
 	if !d.localizesArtwork(cfg, t) {
 		return ctx, false
 	}
-	localized := d.CachedLocalized(t, lang)
-	if localized == nil {
+	// A foreground recovery already performs the lookup. Do not enqueue
+	// a second request for the same title on a cache miss.
+	d.init()
+	key := localizedKey(t, lang)
+	d.mu.Lock()
+	entry, _ := d.cache.Get(key)
+	d.mu.Unlock()
+	var localized *core.Title
+	if entry.text != nil {
+		localized = entry.text.apply(t)
+	} else {
 		bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 		var err error
@@ -95,7 +104,12 @@ func (d *Features) RecoverArtwork(ctx context.Context, t *core.Title, lang strin
 			return ctx, false
 		}
 	}
-	result := recoveredLocalization{key: localizedKey(t, lang), fields: localizationFields(localized)}
+	result := recoveredLocalization{key: key, fields: localizationFields(localized)}
+	if entry.text == nil {
+		d.mu.Lock()
+		d.store(key, discoveryEntry{at: time.Now(), text: &result.fields})
+		d.mu.Unlock()
+	}
 	// Keep this answer for the match and render even if the LRU budget is zero.
 	return context.WithValue(ctx, recoveredArtworkKey{}, result), true
 }
