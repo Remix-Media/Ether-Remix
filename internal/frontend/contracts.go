@@ -327,6 +327,7 @@ type RowLiveChannel struct {
 type RowProgramme struct {
 	ID, Title, EpisodeTitle string
 	Rating                  string
+	Summary                 string // guide synopsis
 	Start, End              time.Time
 	Season, Episode         int
 	Item                    core.RatingKey
@@ -1332,6 +1333,17 @@ type Experience interface {
 	RemoveFromContinue(context.Context, *core.Viewer, core.RatingKey) error
 }
 
+// ContinueCard is what a client saw on the card it asks to remove.
+type ContinueCard = core.ContinueCard
+
+// ContinueDismisser is an optional interface implemented by Experience hosts
+// that check a Continue Watching or Next Up card before removing it. It
+// reports false, and removes nothing, when the viewer has watched the title or
+// another episode of its show since the card was drawn.
+type ContinueDismisser interface {
+	DismissContinue(context.Context, *core.Viewer, core.RatingKey, ContinueCard) (bool, error)
+}
+
 // ReadingProgressWriter is an optional interface implemented by Experience
 // hosts that persist book reading progress alongside video/audio watch state.
 type ReadingProgressWriter interface {
@@ -1381,6 +1393,11 @@ type PlayIntent struct {
 	// position the source cannot honour is no choice: viewer rules pick.
 	AudioOrdinal    *int
 	SubtitleOrdinal *int
+	// AudioLanguage is the language a client picked from an unprobed
+	// version's list, where no track position exists yet. The opened source
+	// plays its best track in that language; without one, the normal
+	// preferences apply. An explicit track (AudioSet, AudioOrdinal) wins.
+	AudioLanguage   string `json:",omitempty"`
 	Position        time.Duration
 	ClientSessionID string
 	PlaybackID      string

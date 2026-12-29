@@ -26,8 +26,28 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-28-films-vfq-seulement",
+    id: "2026-12-29-silo-profils-tv-audio",
     version: "current",
+    date: "2026-12-29",
+    title: ["Profils, reprise et télévision dans Silo", "Profiles, playback and live TV in Silo"],
+    items: [
+      [
+        "Retrouvez les profils de votre groupe de spectateurs, leur historique et leurs collections. Retirer une carte conserve la reprise et protège les lectures plus récentes sur un autre appareil.",
+        "Switch between profiles in your viewer group and browse their history and collections. Removing a card keeps your resume point and protects newer playback on another device.",
+      ],
+      [
+        "Choisissez une langue audio avant la première lecture. Remix tient compte des variantes régionales, reconnaît davantage de codecs et garde les affiches localisées en mémoire selon la place disponible.",
+        "Pick an audio language before the first play. Remix considers regional variants, recognizes more codecs and caches localized artwork within the available memory budget.",
+      ],
+      [
+        "Les chaînes récentes passent en tête. Silo affiche les logos entiers et le programme en cours. Autorisez les serveurs de logos locaux dans les réglages TV. En cas de pauses à domicile, vérifiez la source et le Wi-Fi.",
+        "Recent channels come first. Silo shows full logos and the current programme. Allow local logo servers in Live TV settings. For buffering at home, check the source and Wi-Fi.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-28-films-vfq-seulement",
+    version: "0.2.37-remix.271.1",
     date: "2026-12-28",
     title: ["Films doublés seulement en VFQ", "Movies dubbed only in Québec French"],
     items: [

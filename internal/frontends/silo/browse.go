@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -179,13 +180,24 @@ func (i *instance) paintLiveCardArtwork(r *http.Request, credential string, row 
 				continue
 			}
 			path := prefix + "/api/v2/images/" + grant
-			card["backdrop_url"], card["poster_url"] = path, path
+			card["backdrop_url"], card["poster_url"] = path+"?tile=backdrop", path+"?tile=poster"
 			break
 		}
 	}
 }
 
-func (i *instance) buildLiveChannelCards(row frontend.Row) []any {
+// viewerZone is the time zone a request names with ?timezone=, or nil. The
+// server's own zone says nothing about where the viewer watches.
+func viewerZone(r *http.Request) *time.Location {
+	if zone := r.URL.Query().Get("timezone"); zone != "" {
+		if loc, err := time.LoadLocation(zone); err == nil {
+			return loc
+		}
+	}
+	return nil
+}
+
+func (i *instance) buildLiveChannelCards(row frontend.Row, zone *time.Location) []any {
 	items := make([]any, 0, len(row.Entries))
 	for _, entry := range row.Entries {
 		if entry.Kind != frontend.RowEntryLiveChannel || entry.LiveChannel == nil {
@@ -211,11 +223,25 @@ func (i *instance) buildLiveChannelCards(row frontend.Row) []any {
 			}
 		}
 		i.rememberLiveCard(id, liveChannelCardMeta{title: title, overview: channel, runtime: runtime})
+		// The card names the channel once. The programme on air, its times and
+		// the guide synopsis go in the overview, which the hero shows.
+		onAir := ""
+		if ch.Current != nil && ch.Current.Title != "" {
+			onAir = ch.Current.Title
+			// Airtimes only in a zone the viewer named: the server's zone
+			// would show a viewer elsewhere the wrong hour.
+			if zone != nil && ch.Current.End.After(ch.Current.Start) {
+				onAir += " · " + ch.Current.Start.In(zone).Format("15:04") + "–" + ch.Current.End.In(zone).Format("15:04")
+			}
+			if summary := strings.TrimSpace(ch.Current.Summary); summary != "" {
+				onAir += "\n" + summary
+			}
+		}
 		items = append(items, map[string]any{
-			"content_id": id, "play_content_id": id, "title": title, "type": "episode",
-			"overview": channel, "year": 0, "runtime": runtime,
+			"content_id": id, "play_content_id": id, "title": ch.Name, "type": "movie",
+			"overview": onAir, "year": 0, "runtime": runtime,
 			"genres": []string{}, "keywords": []string{}, "studios": []string{},
-			"rating_tmdb": float64(0), "status": "matched", "series_title": channel,
+			"rating_tmdb": float64(0), "status": "matched", "series_title": "",
 			"item_source": "live",
 			"user_state":  map[string]any{"played": false, "is_favorite": false, "in_watchlist": false, "not_interested": false},
 		})
@@ -242,6 +268,19 @@ func siloAudioLanguage(language string) string {
 		return "und"
 	}
 	return language
+}
+
+// estimatedAudioStreams stands in for an unprobed version's tracks. Each entry
+// carries only a language, at the position the offer resolves on playback.
+func estimatedAudioStreams(target frontend.SourceOfferTarget) []frontend.StreamInfo {
+	if target.EstimatedAudio == "" {
+		return nil
+	}
+	var out []frontend.StreamInfo
+	for _, language := range strings.Split(target.EstimatedAudio, ",") {
+		out = append(out, frontend.StreamInfo{Type: "audio", Language: language})
+	}
+	return out
 }
 
 // audioPreference is the shared no-choice chain: the viewer's saved
@@ -449,13 +488,26 @@ func (i *instance) sections(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if view == "" && rowID == "" {
+		projected, err = i.fillNextUp(r, v, projected, limit)
+		if err != nil {
+			i.logSectionError("next-up", placement, native, "", err)
+			partial = true
+		}
+	}
+	var later []projectedSection
+	if layout {
+		n := min(include, len(projected))
+		projected, later = projected[:n], projected[n:]
+	}
 	var entries []any
 	if layout {
-		entries = make([]any, 0, len(projected))
-		for _, section := range projected {
-			entries = append(entries, section.metadata)
+		entries = make([]any, 0, len(projected)+len(later))
+		for _, list := range [][]projectedSection{projected, later} {
+			for _, section := range list {
+				entries = append(entries, section.metadata)
+			}
 		}
-		projected = projected[:min(include, len(projected))]
 	}
 	for n := range projected {
 		section := &projected[n]
@@ -503,7 +555,7 @@ func (i *instance) sections(w http.ResponseWriter, r *http.Request) {
 		var items []any
 		var e error
 		if row.Purpose == frontend.RowLive {
-			items = i.buildLiveChannelCards(row)
+			items = i.buildLiveChannelCards(row, viewerZone(r))
 			i.paintLiveCardArtwork(r, credential, row, items)
 			if len(items) == 0 {
 				continue
@@ -878,12 +930,15 @@ func (i *instance) liveChannelDetail(w http.ResponseWriter, r *http.Request, v *
 				continue
 			}
 			path := prefix + "/api/v2/images/" + grant
+			// The same plates as the On Now card: the TV marquee upgrades
+			// the hero to this backdrop, and a bare logo stretched across
+			// it is cropped to a giant fragment.
 			if _, ok := out["poster_url"]; !ok {
-				out["poster_url"] = path
+				out["poster_url"] = path + "?tile=poster"
 			}
 			if _, ok := out["backdrop_url"]; !ok {
-				out["backdrop_url"] = path
-				out["backdrop_urls"] = []string{path}
+				out["backdrop_url"] = path + "?tile=backdrop"
+				out["backdrop_urls"] = []string{path + "?tile=backdrop"}
 			}
 		}
 	}
@@ -1111,11 +1166,12 @@ func (i *instance) detail(w http.ResponseWriter, r *http.Request) {
 				chosenLanguage := ""
 				choseDefault := false
 				// Track details require a probe. Release facts can still
-				// describe the version before playback.
+				// describe the version before playback, and its known audio
+				// languages can be offered by name alone.
 				estimated := version.Media.Estimated
 				streams := version.Media.Streams
 				if estimated {
-					streams = nil
+					streams = estimatedAudioStreams(offers[n].Target)
 				}
 				langs, ordered := i.audioPreference(r.Context(), v, d.Title.Language)
 				wantedAudio := -1
@@ -1129,6 +1185,13 @@ func (i *instance) detail(w http.ResponseWriter, r *http.Request) {
 					if pos := frontend.AudioPositionForLanguage(frontend.MediaInfo{Streams: streams}, lang); pos >= 0 {
 						wantedAudio, slotAudio, ordered = pos, pos, true
 					}
+				}
+				if estimated && slotAudio < 0 && (wantedAudio < 0 || !slices.ContainsFunc(langs, func(lang string) bool {
+					return frontend.LanguageMatchTier(lang, streams[wantedAudio].Language) > 0
+				})) {
+					// The first listed language is no default: with none of the
+					// viewer's languages listed, the opened file decides.
+					wantedAudio, ordered = -1, true
 				}
 				for si, stream := range streams {
 					if stream.Type == "video" {
@@ -1251,15 +1314,20 @@ func (i *instance) detail(w http.ResponseWriter, r *http.Request) {
 								chosenAudio = audioOrdinal
 								chosenLanguage = siloAudioLanguage(stream.Language)
 							}
-						} else if chosenAudio < 0 || (stream.Default && !choseDefault) {
+						} else if !estimated && (chosenAudio < 0 || (stream.Default && !choseDefault)) {
 							chosenAudio = audioOrdinal
 							chosenLanguage = siloAudioLanguage(stream.Language)
 							choseDefault = stream.Default
 						}
 						audioOrdinal++
-						track := map[string]any{"default": stream.Default}
-						if slotAudio >= 0 {
-							track["default"] = si == slotAudio
+						// Silo's Apple app opens no page with a track that lacks this
+						// field. Before the probe no track is known to be the default.
+						track := map[string]any{"default": false}
+						if !estimated {
+							track["default"] = stream.Default
+							if slotAudio >= 0 {
+								track["default"] = si == slotAudio
+							}
 						}
 						if stream.Codec != "" {
 							track["codec"] = stream.Codec

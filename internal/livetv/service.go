@@ -438,7 +438,12 @@ func (s *Service) ChannelLogoContext(ctx context.Context, c Channel, rawURL stri
 	if guide {
 		sourceID = guideSource(c)
 	}
-	return s.providerArtworkContext(ctx, sourceID, rawURL)
+	ctx = s.providerArtworkContext(ctx, sourceID, rawURL)
+	if s.o.LogoHosts != nil {
+		// The owner's local addresses for channel logos, and for nothing else.
+		ctx = safefetch.WithTrustedHosts(ctx, s.o.LogoHosts())
+	}
+	return ctx
 }
 
 // ProgrammeArtworkContext uses the source of the stored guide row, which can

@@ -674,17 +674,13 @@ func (a *App) newSurfaceExperience(protocol core.Protocol, artwork ...frontend.A
 		if err := a.state.HideContinue(ctx, u.ID, k); err != nil {
 			return err
 		}
-		if a.discoveryPersonal != nil && !k.IsPluginKey() && !a.isPersonalLocalKey(k) {
-			if err := a.discoveryPersonal.RemoveContinue(ctx, u.ID, k); err != nil && !errors.Is(err, core.ErrNotFound) {
-				return err
-			}
+		return a.continueRemoved(ctx, u, k, protocol)
+	}, DismissContinue: func(ctx context.Context, u *core.User, k core.RatingKey, card core.ContinueCard) (bool, error) {
+		removed, err := a.state.DismissContinue(ctx, u.ID, k, card)
+		if err != nil || !removed {
+			return false, err
 		}
-		if a.sessionEvents != nil {
-			if e := a.sessionEvents.Publish(ctx, frontend.Event{Type: "UserDataChanged", ViewerID: u.ID, Item: k, OriginProtocol: protocol}); e != nil && a.log != nil {
-				a.log.Warn("remove continue event publication failed", "err", e)
-			}
-		}
-		return nil
+		return true, a.continueRemoved(ctx, u, k, protocol)
 	}, CanFavoriteEntity: func(ctx context.Context, u *core.User, r frontend.FavoriteRef) bool {
 		return a.favoriteAllowed(ctx, u, favorites.Subject{Kind: favorites.Kind(r.Kind), ID: r.ID}, vis)
 	}, SetEntityFavoriteSource: func(ctx context.Context, u *core.User, r frontend.FavoriteRef, on bool) error {
@@ -2108,4 +2104,25 @@ func (v stepAsideVibe) CancelDescribeSearch(user *core.User, query string) {
 // awaitingDigitalRelease uses recorded availability, without starting a search.
 func (a *App) awaitingDigitalRelease(ctx context.Context, title core.Title) bool {
 	return a.availability.AwaitingDigitalRelease(ctx, title)
+}
+
+// continueRemoved follows a Continue Watching removal already stored in the
+// watch state: discovery forgets the title and the viewer's apps are told.
+func (a *App) continueRemoved(ctx context.Context, u *core.User, k core.RatingKey, protocol core.Protocol) error {
+	if a.discoveryPersonal != nil && !k.IsPluginKey() && !a.isPersonalLocalKey(k) {
+		if err := a.discoveryPersonal.RemoveContinue(ctx, u.ID, k); err != nil && !errors.Is(err, core.ErrNotFound) && a.log != nil {
+			// The watch-state transaction is committed. Still tell all clients.
+			a.log.Warn("remove continue discovery cleanup failed", "err", err)
+		}
+	}
+	if a.sessionEvents != nil {
+		event := frontend.Event{Type: "UserDataChanged", ViewerID: u.ID, Item: k, OriginProtocol: protocol}
+		if origin := frontend.WatchOriginFrom(ctx); origin.Surface == protocol {
+			event.OriginClientID = origin.ClientID
+		}
+		if e := a.sessionEvents.Publish(ctx, event); e != nil && a.log != nil {
+			a.log.Warn("remove continue event publication failed", "err", e)
+		}
+	}
+	return nil
 }

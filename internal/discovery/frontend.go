@@ -21,6 +21,7 @@ func (d *Features) Frontend() *frontend.DiscoveryFeatures {
 		PrepareArtworkFn:   d.PrepareArtwork,
 		RenderArtworkFn:    d.RenderArtworkSized,
 		CachedRecapFn:      d.CachedRecap,
+		RecoverArtworkFn:   d.RecoverArtwork,
 	}
 	if d.Watchlist != nil {
 		out.Watchlist = discoveryWatchlist{d.Watchlist}

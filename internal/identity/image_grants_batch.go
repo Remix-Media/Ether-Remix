@@ -48,6 +48,10 @@ func (s *ImageGrantService) IssueBatch(ctx context.Context, req frontend.ImageBa
 	if err != nil {
 		return nil, err
 	}
+	scope, err := s.imageHousehold(ctx, viewer.ID)
+	if err != nil {
+		return nil, err
+	}
 	macKey, encBlock, err := s.grantKeys()
 	if err != nil {
 		return nil, core.ErrNotAvailable
@@ -96,7 +100,7 @@ func (s *ImageGrantService) IssueBatch(ctx context.Context, req frontend.ImageBa
 		if err != nil {
 			return nil, err
 		}
-		item, err := sealTitleBatchItem(macKey, encBlock, string(s.surface), viewer.ID, req.Device.Language, key, images, complete, wanted, false)
+		item, err := sealTitleBatchItem(scope, macKey, encBlock, string(s.surface), viewer.ID, req.Device.Language, key, images, complete, wanted, false)
 		if err != nil {
 			return nil, err
 		}

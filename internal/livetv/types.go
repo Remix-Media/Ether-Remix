@@ -511,6 +511,7 @@ type Options struct {
 	LatencyProfile       func() string // owner preference; nil means Automatic
 	Stability            func() string // server-wide stability preset; nil or "" is balanced (reserve_policy.go)
 	Now                  func() time.Time
+	LogoHosts            func() []string
 	// Logger receives credential-safe import, playback and delivery diagnostics.
 	Logger *slog.Logger
 	// Events receives Live TV domain events when non-nil.

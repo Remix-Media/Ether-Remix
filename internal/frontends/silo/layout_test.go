@@ -123,3 +123,53 @@ func TestProfileSectionPositionUsesSharedPin(t *testing.T) {
 		t.Fatalf("Silo position did not become a Recommendations pin: %+v, %v", rows, err)
 	}
 }
+
+func TestLiveRowOpensWithoutBuildingHome(t *testing.T) {
+	viewer := &frontend.Viewer{ID: 7}
+	var asked []frontend.RowPurpose
+	exp := frontendtest.Experience{
+		RowsFunc: func(_ context.Context, q frontend.RowRequest) ([]frontend.Row, error) {
+			asked = append(asked, q.Purpose)
+			live := frontend.Row{ID: "live", Title: "On Now", Purpose: frontend.RowLive, Entries: []frontend.RowEntry{
+				{Kind: frontend.RowEntryLiveChannel, LiveChannel: &frontend.RowLiveChannel{ID: "one", Name: "One"}},
+			}}
+			if q.Purpose == frontend.RowLive {
+				return []frontend.Row{live}, nil
+			}
+			// Only the whole page knows this one.
+			trending := live
+			trending.ID = "live-trending"
+			return []frontend.Row{live, trending}, nil
+		},
+	}
+	inst, err := (Frontend{MachineID: "test"}).Mount(t.Context(), frontend.Host{
+		Identity:   frontendtest.Identity{ResolveFunc: func(context.Context, string) (*frontend.Viewer, error) { return viewer, nil }},
+		Experience: exp, LiveTV: frontendtest.NewCatchUpLive(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(id string) int {
+		asked = nil
+		r := httptest.NewRequest("GET", "/api/v2/catalog?source=section&scope=home&section_id="+id, nil)
+		r.Header.Set("Authorization", "Bearer viewer")
+		w := httptest.NewRecorder()
+		inst.Handler().ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := open("live"); code != 200 || !reflect.DeepEqual(asked, []frontend.RowPurpose{frontend.RowLive}) {
+		t.Fatalf("live row: status %d, reads %q", code, asked)
+	}
+	if code := open("live-trending"); code != 200 || !reflect.DeepEqual(asked, []frontend.RowPurpose{frontend.RowLive, ""}) {
+		t.Fatalf("live row found on the whole page: status %d, reads %q", code, asked)
+	}
+}
+
+func TestLiveSectionIDStableOnCollision(t *testing.T) {
+	rows := []frontend.Row{{ID: "live-news", Purpose: frontend.RowNextUp}, {ID: "live-news", Purpose: frontend.RowLive}}
+	full := projectSections(rows, false, "en")
+	direct := projectSections(rows[1:], false, "en")
+	if len(full) != 2 || len(direct) != 1 || full[1].metadata["id"] != direct[0].metadata["id"] || full[0].metadata["id"] == full[1].metadata["id"] {
+		t.Fatal("live row ID depends on the other Home rows")
+	}
+}

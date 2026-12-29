@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/frontend/kit/rowtext"
@@ -99,6 +100,14 @@ type projectedSection struct {
 
 func projectSections(rows []frontend.Row, library bool, locale string) []projectedSection {
 	out := make([]projectedSection, 0, len(rows))
+	// Reserve live IDs before projecting other purposes. Looking up just
+	// the live snapshot must return the same row as the full layout.
+	reserved := make(map[string]bool)
+	for _, row := range rows {
+		if row.Purpose == frontend.RowLive && row.Layout.Present.Surface == nil && liveSectionID(row.ID) {
+			reserved[row.ID] = true
+		}
+	}
 	used := make(map[string]bool, len(rows))
 	for _, row := range rows {
 		if row.Layout.Present.Surface != nil {
@@ -114,7 +123,7 @@ func projectSections(rows []frontend.Row, library bool, locale string) []project
 			base = "row"
 		}
 		id := base
-		for n := 1; used[id]; n++ {
+		for n := 1; used[id] || (reserved[id] && row.Purpose != frontend.RowLive); n++ {
 			id = base + ":" + strconv.Itoa(n)
 		}
 		used[id] = true
@@ -153,15 +162,38 @@ func selectSection(sections []projectedSection, id string) []projectedSection {
 	return nil
 }
 
+// liveSectionID reports whether id names a Home row of live channels.
+func liveSectionID(id string) bool {
+	return id == string(frontend.RowLive) || strings.HasPrefix(id, "live-")
+}
+
 // readProjectedSections preserves the original row and completeness flags after
 // assigning the same section IDs used by the layout and section endpoints.
 func (i *instance) readProjectedSections(r *http.Request, v *frontend.Viewer, placement frontend.Placement, native string, limit int, id string) ([]projectedSection, bool, error) {
+	// Live rows come from the channel list alone, so one opened by itself does
+	// not wait for every other Home row. A row not found this way is looked for
+	// in the whole page below.
+	if placement == frontend.PlacementHome && liveSectionID(id) {
+		rows, err := i.snapshotRows(r, frontend.RowRequest{Viewer: v, Device: device(r), Placement: placement, Purpose: frontend.RowLive, Limit: limit})
+		if err == nil {
+			if found := selectSection(projectSections(rows, false, rowtext.Locale(device(r).Language)), id); len(found) > 0 {
+				return found, false, nil
+			}
+		}
+	}
 	rows, partial, err := i.sectionRows(r, v, placement, native, limit)
 	if err != nil {
 		return nil, partial, err
 	}
 	projected := projectSections(rows, native != "", rowtext.Locale(device(r).Language))
 	if id != "" {
+		if match := selectSection(projected, id); placement == frontend.PlacementHome && len(match) > 0 && match[0].row.Purpose == frontend.RowNextUp {
+			projected, err = i.fillNextUp(r, v, projected, limit)
+			if err != nil {
+				i.logSectionError("next-up", placement, native, id, err)
+				partial = true
+			}
+		}
 		projected = selectSection(projected, id)
 	}
 	return projected, partial, nil

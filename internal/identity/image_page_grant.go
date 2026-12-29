@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -29,14 +30,15 @@ type pageArtKey struct {
 }
 
 type imageClaims struct {
-	Viewer   int64
-	Item     int64
-	Channel  string
-	Kind     string
-	Path     string
-	Tag      string
-	Subject  string
-	Language string
+	Household imageHousehold
+	Viewer    int64
+	Item      int64
+	Channel   string
+	Kind      string
+	Path      string
+	Tag       string
+	Subject   string
+	Language  string
 }
 
 // SetImageKey installs the server image key for stateless grants. An empty key
@@ -131,6 +133,11 @@ func encodeImageClaims(c imageClaims) []byte {
 		out = binary.AppendUvarint(out, uint64(len(field)))
 		out = append(out, field...)
 	}
+	// Preserve the wire format of ordinary single-profile tickets.
+	if c.Household.Anchor != 0 {
+		extra, _ := json.Marshal(c.Household)
+		out = append(out, extra...)
+	}
 	return out
 }
 
@@ -160,7 +167,10 @@ func decodeImageClaims(plain []byte) (imageClaims, bool) {
 		*dst = string(plain[pos : pos+int(length)])
 		pos += int(length)
 	}
-	if pos != len(plain) || !validateImageClaims(c) {
+	if pos < len(plain) && (len(plain)-pos > 256 || json.Unmarshal(plain[pos:], &c.Household) != nil || c.Household.Anchor <= 0) {
+		return imageClaims{}, false
+	}
+	if !validateImageClaims(c) {
 		return imageClaims{}, false
 	}
 	return c, true
@@ -212,7 +222,12 @@ func openImageGrant(macKey []byte, encBlock cipher.Block, surface, secret string
 	return claims, nil
 }
 
-func (s *ImageGrantService) sealClaims(c imageClaims) (string, error) {
+func (s *ImageGrantService) sealClaims(ctx context.Context, c imageClaims) (string, error) {
+	scope, err := s.imageHousehold(ctx, c.Viewer)
+	if err != nil {
+		return "", err
+	}
+	c.Household = scope
 	macKey, encBlock, err := s.grantKeys()
 	if err != nil {
 		return "", core.ErrNotAvailable
@@ -249,6 +264,10 @@ func (s *ImageGrantService) SignPage(ctx context.Context, req frontend.ImagePage
 		}
 	}
 	viewer, _, err := s.resolveCredential(ctx, req.Credential)
+	if err != nil {
+		return nil, err
+	}
+	scope, err := s.imageHousehold(ctx, viewer.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -303,7 +322,7 @@ func (s *ImageGrantService) SignPage(ctx context.Context, req frontend.ImagePage
 			}
 			continue
 		}
-		item, err := sealTitleBatchItem(macKey, encBlock, string(s.surface), viewer.ID, req.Device.Language, key, rankedPageImages(images, ranks[key], req.RankedWide), true, wanted, req.IncludeVariants)
+		item, err := sealTitleBatchItem(scope, macKey, encBlock, string(s.surface), viewer.ID, req.Device.Language, key, rankedPageImages(images, ranks[key], req.RankedWide), true, wanted, req.IncludeVariants)
 		if err != nil {
 			return nil, err
 		}
@@ -337,7 +356,7 @@ func (s *ImageGrantService) listImagePage(ctx context.Context, viewer *core.View
 	return listed, unavailable, nil
 }
 
-func sealTitleBatchItem(macKey []byte, encBlock cipher.Block, surface string, viewer int64, language string, key core.RatingKey, images []frontend.Image, complete bool, wanted map[string]bool, includeVariants bool) (frontend.ImageBatchItem, error) {
+func sealTitleBatchItem(scope imageHousehold, macKey []byte, encBlock cipher.Block, surface string, viewer int64, language string, key core.RatingKey, images []frontend.Image, complete bool, wanted map[string]bool, includeVariants bool) (frontend.ImageBatchItem, error) {
 	item := frontend.ImageBatchItem{Item: key, Authoritative: complete}
 	if !complete {
 		return item, nil
@@ -348,13 +367,14 @@ func sealTitleBatchItem(macKey []byte, encBlock cipher.Block, surface string, vi
 			continue
 		}
 		claims := imageClaims{
-			Viewer:   viewer,
-			Item:     int64(key),
-			Kind:     image.Kind,
-			Path:     image.Path,
-			Tag:      image.Tag,
-			Subject:  image.Subject,
-			Language: language,
+			Household: scope,
+			Viewer:    viewer,
+			Item:      int64(key),
+			Kind:      image.Kind,
+			Path:      image.Path,
+			Tag:       image.Tag,
+			Subject:   image.Subject,
+			Language:  language,
 		}
 		if !validateImageClaims(claims) {
 			return frontend.ImageBatchItem{}, core.ErrNotAvailable
