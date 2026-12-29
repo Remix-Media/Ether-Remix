@@ -132,6 +132,9 @@ var upgradeRowWorkAllowed = map[store.Dialect]map[string]string{
 // listed with what it was read to do.
 var upgradeCodedReviewed = map[store.Dialect]map[string]string{
 	store.SQLite: {
+		"collections_remix/1":               "lit les colonnes de collections_members et ajoute origins_json si nécessaire, puis invalide les empreintes des seules définitions de collections",
+		"collections_remix/2":               "lit les colonnes de collections_specs, ajoute rebuild_queued si nécessaire et indexe la file des définitions à reconstruire",
+		"plugins/20":                        "lit les colonnes de plugins_installed et ajoute source_scope si nécessaire, sans parcourir le catalogue",
 		"arr_library_sources/1":             "reads the Arr connections and the libraries they fill",
 		"catalog_child_rating_projection/2": "drops and creates triggers",
 		"catalog_child_rating_projection/3": "creates an empty queue table, and drops and creates triggers",
@@ -144,6 +147,9 @@ var upgradeCodedReviewed = map[store.Dialect]map[string]string{
 		"viewer_policy/16":                  "drops triggers",
 	},
 	store.Postgres: {
+		"collections_remix/1":     "lit les colonnes de collections_members et ajoute origins_json si nécessaire, puis invalide les empreintes des seules définitions de collections",
+		"collections_remix/2":     "lit les colonnes de collections_specs, ajoute rebuild_queued si nécessaire et indexe la file des définitions à reconstruire",
+		"plugins/20":              "lit les colonnes de plugins_installed et ajoute source_scope si nécessaire, sans parcourir le catalogue",
 		"arr_library_sources/1":   "reads the Arr connections and the libraries they fill",
 		"catalog_short_literal/5": "replaces two functions, reads no rows: ether_literal_prefix_grams_chars is the old body renamed, and ether_literal_prefix_grams gains an ASCII path with the same lexemes, so its GIN indexes stay valid (catalog TestShortLiteralGramsMatchOldBody)",
 		"localmedia_plex_parts/2": "replaces a view",

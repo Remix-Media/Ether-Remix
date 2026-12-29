@@ -142,3 +142,23 @@ func TestSourceOfferKeepsEstimatedAudioAcrossProbe(t *testing.T) {
 		}
 	}
 }
+
+func TestAudioFallbackRespectsSubtitlePreference(t *testing.T) {
+	b := &Broker{}
+	b.deps.SelectTracks = func(_ context.Context, _ *core.Viewer, _ *core.Title, _ core.MediaInfo, opts core.DecideOptions, _, subtitleSet bool) (core.DecideOptions, error) {
+		if !subtitleSet {
+			opts.SubtitleStream = -1
+		}
+		return opts, nil
+	}
+	ps := &core.PlaySession{AudioFallback: &core.AudioFallbackTracks{Audio: -1, Subtitle: 8}}
+	req := frontend.PlanRequest{Viewer: &core.Viewer{}}
+	if err := b.selectPlanTracks(t.Context(), &req, &core.Title{}, ps); err != nil || req.Intent.Options.SubtitleStream != -1 {
+		t.Fatalf("fallback ignored subtitle preference: %v", err)
+	}
+	req.Intent.SubtitleSet = true
+	req.Intent.Options.SubtitleStream = 2
+	if err := b.selectPlanTracks(t.Context(), &req, &core.Title{}, ps); err != nil || req.Intent.Options.SubtitleStream != 2 {
+		t.Fatalf("explicit subtitle lost: %v", err)
+	}
+}

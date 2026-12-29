@@ -38,3 +38,4 @@
 ./internal/releaseparse
 ./internal/plexwatch
 ./internal/agent
+./internal/sessions
