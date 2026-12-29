@@ -285,47 +285,94 @@ func (s *Service) Ensure(ctx context.Context, req core.SearchRequest, rel core.R
 	id := fingerprint(c, req, rel)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var state, body string
-	var updated int64
-	var translated bool
-	e := s.DB.QueryRowContext(ctx, "SELECT state,srt,updated,translated FROM remix_submaker_jobs WHERE id=?", id).Scan(&state, &body, &updated, &translated)
-	if e == nil {
-		if state == "ready" {
-			return &Proof{ID: id, Language: c.Target, Release: rel.Name, Translated: translated, SRT: body}, false
+	// Another instance may have queued the same release after this read.
+	// Recheck the state if the conditional write below loses that race.
+	current := func() (proof *Proof, pending, stop bool) {
+		var state, body string
+		var updated int64
+		var translated bool
+		err := s.DB.QueryRowContext(ctx, "SELECT state,srt,updated,translated FROM remix_submaker_jobs WHERE id=?", id).Scan(&state, &body, &updated, &translated)
+		if err != nil {
+			return nil, false, !errors.Is(err, sql.ErrNoRows)
 		}
-		if state == "queued" || state == "running" {
-			return nil, true
+		switch state {
+		case "ready":
+			return &Proof{ID: id, Language: c.Target, Release: rel.Name, Translated: translated, SRT: body}, false, true
+		case "queued", "running":
+			return nil, true, true
 		}
-		if time.Now().Unix()-updated < 3600 {
-			return nil, false
-		}
+		return nil, false, time.Now().Unix()-updated < 3600
+	}
+	if proof, pending, stop := current(); stop {
+		return proof, pending
 	}
 	if len(s.queue) >= cap(s.queue) {
 		return nil, true
 	}
-	var count int
-	day := time.Now().UTC().Format("2006-01-02")
-	_ = s.DB.QueryRowContext(ctx, "SELECT attempts FROM remix_submaker_budget WHERE day=?", day).Scan(&count)
-	if count >= c.Daily {
+	// Avoid scanning cached subtitles once the daily budget is exhausted.
+	// The transaction below still checks the limit against concurrent writers.
+	now := time.Now().UTC()
+	var attempts int
+	err := s.DB.QueryRowContext(ctx, "SELECT attempts FROM remix_submaker_budget WHERE day=?", now.Format(time.DateOnly)).Scan(&attempts)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, false
+	}
+	if attempts >= c.Daily {
+		// A peer may have spent the last attempt on this very release.
+		proof, pending, _ := current()
+		return proof, pending
 	}
 	var bytes int64
-	_ = s.DB.QueryRowContext(ctx, "SELECT COALESCE(sum(length(srt)),0) FROM remix_submaker_jobs").Scan(&bytes)
-	if bytes >= 512<<20 {
+	if err := s.DB.QueryRowContext(ctx, "SELECT COALESCE(sum(length(srt)),0) FROM remix_submaker_jobs").Scan(&bytes); err != nil || bytes >= 512<<20 {
 		return nil, false
 	}
-	_, e = s.DB.ExecContext(ctx, "INSERT INTO remix_submaker_budget(day,attempts) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET attempts=attempts+1", day)
-	if e != nil {
+	w := work{id, req, rel, c}
+	reserved, err := s.reserveJob(ctx, w, now)
+	if err != nil {
 		return nil, false
 	}
-	now := time.Now().Unix()
-	_, e = s.DB.ExecContext(ctx, `INSERT INTO remix_submaker_jobs(id,title_key,release_name,state,language,updated,created) VALUES(?,?,?,'queued',?,?,?) ON CONFLICT(id) DO UPDATE SET state='queued',updated=excluded.updated,created=excluded.created,error=''`, id, Key(req), rel.Name, c.Target, now, now)
-	if e != nil {
-		return nil, false
+	if !reserved {
+		proof, pending, _ := current()
+		return proof, pending
 	}
-	s.queue <- work{id, req, rel, c}
+	s.queue <- w
 	return nil, true
 }
+
+// Commit the queued job and its daily attempt together. Neither a rejected
+// insert nor a competing worker may spend a second unit of the shared budget.
+func (s *Service) reserveJob(ctx context.Context, w work, now time.Time) (bool, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT INTO remix_submaker_budget(day,attempts) VALUES(?,1)
+		ON CONFLICT(day) DO UPDATE SET attempts=remix_submaker_budget.attempts+1
+		WHERE remix_submaker_budget.attempts < ?`, now.Format(time.DateOnly), w.cfg.Daily)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return false, err
+	}
+	res, err = tx.ExecContext(ctx, `INSERT INTO remix_submaker_jobs(id,title_key,release_name,state,language,updated,created)
+		VALUES(?,?,?,'queued',?,?,?)
+		ON CONFLICT(id) DO UPDATE SET state='queued',updated=excluded.updated,created=excluded.created,error=''
+		WHERE remix_submaker_jobs.state NOT IN ('ready','queued','running') AND remix_submaker_jobs.updated<=?`,
+		w.id, Key(w.req), w.rel.Name, w.cfg.Target, now.Unix(), now.Unix(), now.Unix()-3600)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *Service) request(ctx context.Context, method, address string, body []byte) ([]byte, error) {
 	r, e := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(body))
 	if e != nil {

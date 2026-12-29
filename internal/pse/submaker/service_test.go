@@ -265,3 +265,72 @@ func TestSubmakerPreservesRegionalLanguageDistinctions(t *testing.T) {
 		}
 	}
 }
+
+func TestSubmakerJobReservation(t *testing.T) {
+	db := store.OpenTest(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	w := work{id: "one", req: core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{TMDB: 42}}, rel: core.Release{Name: "Test.Movie.1080p"}, cfg: Settings{Target: "fr", Daily: 2}}
+	s := &Service{DB: db}
+	check := func(attempts, jobs int) {
+		t.Helper()
+		var a, j int
+		err := db.QueryRowContext(ctx, `SELECT (SELECT COALESCE(sum(attempts),0) FROM remix_submaker_budget), (SELECT COUNT(*) FROM remix_submaker_jobs)`).Scan(&a, &j)
+		if err != nil || a != attempts || j != jobs {
+			t.Fatalf("attempts=%d jobs=%d, want %d/%d: %v", a, j, attempts, jobs, err)
+		}
+	}
+	if ok, err := s.reserveJob(ctx, w, now); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	// A second service raced the initial read, even after the job became ready.
+	for _, state := range []string{"queued", "running", "ready", "failed"} {
+		if _, err := db.ExecContext(ctx, "UPDATE remix_submaker_jobs SET state=?", state); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.reserveJob(ctx, w, now); err != nil || ok {
+			t.Fatalf("%s: %v %v", state, ok, err)
+		}
+		check(1, 1)
+	}
+	if _, err := db.ExecContext(ctx, "CREATE UNIQUE INDEX reject_same_title ON remix_submaker_jobs(title_key)"); err != nil {
+		t.Fatal(err)
+	}
+	w.id = "two"
+	if ok, err := s.reserveJob(ctx, w, now); err == nil || ok {
+		t.Fatalf("expected job insertion failure: %v %v", ok, err)
+	}
+	check(1, 1)
+	if _, err := db.ExecContext(ctx, "DROP INDEX reject_same_title"); err != nil {
+		t.Fatal(err)
+	}
+	const competitors = 6
+	results := make(chan bool, competitors)
+	start := make(chan struct{})
+	for i := range competitors {
+		go func(job work) {
+			<-start
+			job.id = fmt.Sprint(i)
+			ok, err := (&Service{DB: db}).reserveJob(ctx, job, now)
+			if err != nil {
+				t.Errorf("budget: %v", err)
+			}
+			results <- ok
+		}(w)
+	}
+	close(start)
+	var n int
+	for range competitors {
+		if <-results {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("accepted %d attempts for the last unit", n)
+	}
+	check(2, 2)
+	if ok, err := s.reserveJob(ctx, w, now.Add(24*time.Hour)); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	check(3, 3)
+}

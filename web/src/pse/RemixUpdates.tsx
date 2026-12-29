@@ -55,8 +55,8 @@ export const REMIX_UPDATES = [
         "Find local M4Bs on Plex Home and in playlists. Start a book in the Remix player to browse embedded chapters. The current chapter stays selected even when chapters overlap.",
       ],
       [
-        "En option, whisper.cpp transcrit la VO sur votre serveur si SubMaker ne trouve pas de piste adaptée. OpenRouter reçoit le texte à traduire. Si le quota est épuisé, attendez son renouvellement et la fin du délai de six heures depuis le début de la dernière tentative sur ce fichier. Relancez ensuite la même vidéo pour reprendre la traduction. Rouvrez-la pour afficher les sous-titres terminés.",
-        "Optionally, whisper.cpp transcribes dialogue on your server if SubMaker finds no match. OpenRouter receives the text for translation. If the quota runs out, wait until it resets and six hours have passed since the last attempt started for that file. Then play the same video again to resume translation. Reopen it to load the finished subtitles.",
+        "SubMaker fonctionne de nouveau sur PostgreSQL. Seules les tâches enregistrées entament son quota quotidien. En option, whisper.cpp transcrit la VO sur votre serveur si SubMaker ne trouve pas de piste adaptée. OpenRouter reçoit le texte à traduire. Si le quota est épuisé, attendez son renouvellement et la fin du délai de six heures depuis le début de la dernière tentative sur ce fichier. Relancez ensuite la même vidéo pour reprendre la traduction. Rouvrez-la pour afficher les sous-titres terminés.",
+        "SubMaker can queue searches on PostgreSQL again. Only saved jobs count toward its daily limit. Optionally, whisper.cpp transcribes dialogue on your server if SubMaker finds no match. OpenRouter receives the text for translation. If the quota runs out, wait until it resets and six hours have passed since the last attempt started for that file. Then play the same video again to resume translation. Reopen it to load the finished subtitles.",
       ],
     ],
   },
