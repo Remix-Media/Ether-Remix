@@ -1839,14 +1839,13 @@ func chooseFile(files []File, target *core.ReleaseTarget, allowUnnumbered bool) 
 			if len(fileSeasons) > 0 {
 				fullInfo.Seasons = fileSeasons
 			}
-			// PSE-HOOK: seul le numéro de la vidéo établit l’épisode d’un pack SFR — voir docs/pse/FORK.fr.md
-			if releaseparse.EpisodeMatches(baseInfo, cand.Season, cand.Episode) {
-				return f, nil
-			}
-			if target.RequireEpisodeMatch {
+			// SFR requires the video's own episode number. Both paths must
+			// still disambiguate shows sharing an episode number.
+			numbered := releaseparse.EpisodeMatches(baseInfo, cand.Season, cand.Episode)
+			if target.RequireEpisodeMatch && !numbered {
 				continue
 			}
-			if (len(baseInfo.Episodes) == 0 && (len(videos) == 1 || len(fullInfo.Episodes) == 1) && releaseparse.EpisodeMatches(fullInfo, cand.Season, cand.Episode)) ||
+			if numbered || (len(baseInfo.Episodes) == 0 && (len(videos) == 1 || len(fullInfo.Episodes) == 1) && releaseparse.EpisodeMatches(fullInfo, cand.Season, cand.Episode)) ||
 				(cand.Season > 0 && len(baseInfo.Episodes) == 0 && len(baseInfo.AbsoluteEpisodes) == 0 && releaseparse.EpisodeMatchesAirDateString(baseInfo, target.AirDate)) {
 				if len(videos) > 1 && onlyAnotherShow(videos, target) {
 					return File{}, fmt.Errorf("debrid: S%02dE%02d in the torrent belongs to another show (%s): %w", target.Season, target.Episode, torrentFileSummary(files), core.ErrWrongContent)

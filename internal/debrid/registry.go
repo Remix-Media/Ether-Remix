@@ -120,6 +120,16 @@ func init() {
 		factory:      simpleFactory(func(key string, opts ProviderOptions) Provider { return newRealDebrid(key, opts) }),
 	})
 	RegisterKind(KindInfo{
+		Kind: config.DebridLibnup, Label: "Libnup",
+		DefaultBaseURL: libnupBase,
+		TokenURL:       "https://libnup.com/api",
+		Blurb:          "Download and play files on your own Libnup account.",
+		Capabilities:   Capabilities{TorrentList: true},
+		factory: func(cfg config.DebridProvider, opts ProviderOptions) (Provider, error) {
+			return newLibnup(cfg, opts), nil
+		},
+	})
+	RegisterKind(KindInfo{
 		DefaultBaseURL: torBoxBase,
 		Kind:           config.DebridTorBox, Label: "TorBox",
 		TokenURL:     "https://torbox.app/settings",
@@ -182,9 +192,6 @@ func init() {
 			return newDebridge(cfg.APIKey, opts), nil
 		},
 	})
-	RegisterKind(KindInfo{Kind: config.DebridLibnup, Label: "Libnup", DefaultBaseURL: libnupBase, TokenURL: "https://libnup.com/api", Blurb: "Download and play files on your own Libnup account.", Capabilities: Capabilities{TorrentList: true}, factory: func(cfg config.DebridProvider, opts ProviderOptions) (Provider, error) {
-		return newLibnup(cfg, opts), nil
-	}})
 	RegisterKind(KindInfo{
 		DefaultBaseURL: easyDebridBase,
 		Kind:           config.DebridEasyDebrid, Label: "EasyDebrid",

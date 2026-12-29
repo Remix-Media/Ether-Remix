@@ -30,6 +30,8 @@ func TestProviderAccountCredentialEcho(t *testing.T) {
 			client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				body := obsAccounts[r.URL.Path]
 				switch kind {
+				case config.DebridLibnup:
+					body = `{"plan":{"id":"owner"},"key":{"scope":"full"}}`
 				case config.DebridPremiumize:
 					body = `{"status":"success","customer_id":"owner"}`
 				case config.DebridDebridge:
@@ -311,6 +313,7 @@ func TestProviderClaimCredentialEchoDoesNotGrantOwnership(t *testing.T) {
 
 func TestProviderMediaRequestContract(t *testing.T) {
 	fixtures := map[string]struct{ route, authQuery string }{
+		config.DebridLibnup:     {"https://cdn.libnup.com/download/opaque-link/Movie.mkv?signature=test", ""},
 		config.DebridRealDebrid: {"https://42.download.real-debrid.com/d/opaque-link/Movie.mkv", ""},
 		config.DebridTorBox:     {"https://nexus-001.wnam.tb-cdn.io/123/01234567-89ab-cdef-0123-456789abcdef?token=", "token"},
 		config.DebridTorrin:     {"https://cdn.torrin.app/download/opaque-link/Movie.mkv", ""},

@@ -23,6 +23,7 @@ var builtInAPIHosts = map[string]string{
 	"premiumize": "www.premiumize.me",
 	"realdebrid": "api.real-debrid.com",
 	"alldebrid":  "api.alldebrid.com",
+	"libnup":     "api.libnup.com",
 	"torbox":     "api.torbox.app",
 	"debridlink": "debrid-link.com",
 	"offcloud":   "offcloud.com",
@@ -60,6 +61,8 @@ func providerIssuedURL(provider Provider, rawURL string) string {
 	case *realDebrid:
 		opts = p.opts
 	case *allDebrid:
+		opts = p.opts
+	case *libnup:
 		opts = p.opts
 	case *torBox:
 		opts = p.opts

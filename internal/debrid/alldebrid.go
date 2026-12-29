@@ -684,7 +684,7 @@ func (p *allDebrid) Link(ctx context.Context, h Handle) (DirectLink, error) {
 	// by AcquireForKeep for this account permits that operation.
 	if !adPlayback(ctx) {
 		ticket := keepTicketOf(ctx)
-		if ticket == nil || ticket.pacer != p.pace || h.TorrentID == "" {
+		if ticket == nil || ticket.pacer != p.pace || (h.TorrentID == "" && h.Link == "") {
 			return DirectLink{}, core.ErrForegroundOnly
 		}
 	}

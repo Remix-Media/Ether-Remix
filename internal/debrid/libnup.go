@@ -16,6 +16,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/safefetch"
 )
 
 const libnupBase = "https://api.libnup.com/v1"
@@ -84,7 +85,9 @@ func (p *libnup) request(ctx context.Context, method, endpoint, ctype string, bo
 	if wait > 0 {
 		return &rateLimitError{retryAfter: wait}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, p.opts.BaseURL+endpoint, bytes.NewReader(body))
+	target := p.opts.BaseURL + endpoint
+	ctx = safefetch.WithTrustedOriginFor(ctx, p.opts.BaseURL, target)
+	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
 		return ErrTransport
 	}
@@ -137,7 +140,7 @@ func (p *libnup) request(ctx context.Context, method, endpoint, ctype string, bo
 		_ = json.Unmarshal(raw, &envelope)
 		// Only stable codes are reported, never upstream messages/URLs or raw bodies.
 		code := envelope.Error.Code
-		if len(code) > 64 || strings.IndexFunc(code, func(r rune) bool { return !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_') }) >= 0 {
+		if len(code) > 64 || providerCredentialEcho(p.cfg.APIKey, code) || strings.IndexFunc(code, func(r rune) bool { return !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_') }) >= 0 {
 			code = "API_ERROR"
 		}
 		cause := ErrTransient
@@ -161,6 +164,9 @@ func (p *libnup) request(ctx context.Context, method, endpoint, ctype string, bo
 	}
 	if out == nil {
 		return nil
+	}
+	if providerCredentialEcho(p.cfg.APIKey, string(raw)) {
+		return errProviderCredentialEcho
 	}
 	if err = json.Unmarshal(raw, out); err != nil {
 		return errors.New("libnup: invalid API response")

@@ -2387,6 +2387,22 @@ func (s *Server) findHub(ctx context.Context, pr *Request, id string, sections [
 			}
 		}
 	}
+	// A partitioned Home uses the global recommendation producer. Reopen
+	// that exact row with the pinned library's type and visibility on More.
+	if section != 0 && isVideoSection(discoverySection) && strings.HasPrefix(native, "home.") &&
+		libraryHubID(native, discoverySection) == id && s.canSeeSectionCtx(ctx, pr.User, section) {
+		if hubs, err := s.sharedRecommendationCandidates(ctx, pr, Section{}, count, false); err == nil {
+			for _, h := range hubs {
+				if h.ID != native {
+					continue
+				}
+				if view, ok := frontend.SectionView(h.Hub, discoverySection.Type); ok {
+					view.ID = id
+					return hubSpec{Hub: view, renderSec: &discoverySection}, true, nil
+				}
+			}
+		}
+	}
 	if src, ok := s.recommender().(frontend.HubItemSource); ok {
 		secID := 0
 		if len(sections) == 1 {

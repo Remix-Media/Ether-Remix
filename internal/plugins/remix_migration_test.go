@@ -10,9 +10,26 @@ import (
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
+// Build the actual pre-0.4.2 schema before rolling back older Remix or
+// Ether versions. Resetting the ledger alone leaves PostgreSQL triggers
+// that did not exist in those releases.
+func openBefore042(t *testing.T) *sql.DB {
+	t.Helper()
+	ctx := store.WithMigrationCeiling(t.Context(), map[string]int{"plugins": 17})
+	db, err := store.OpenMemory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
 func TestRemixPluginUpgradePreservesSettings(t *testing.T) {
 	ctx := context.Background()
-	db := store.OpenTest(t)
+	db := openBefore042(t)
+	if _, err := db.ExecContext(ctx, `INSERT INTO plugins_kv(plugin,kkey,value,size) VALUES('upgrade','key',?,3)`, []byte("abc")); err != nil {
+		t.Fatal(err)
+	}
 	// Recreate the previously shipped Remix v12 schema with existing data.
 	for _, q := range []string{
 		`ALTER TABLE plugins_installed DROP COLUMN package_revision`,
@@ -22,7 +39,6 @@ func TestRemixPluginUpgradePreservesSettings(t *testing.T) {
 		`DELETE FROM schema_migrations WHERE component='plugins' AND version=13`,
 		`INSERT INTO plugins_installed(id,name,version,manifest,installed_at,updated_at,manifest_refresh_hours) VALUES('upgrade','Upgrade','1','{}',1,1,24)`,
 		`INSERT INTO plugins_schedule_runs(plugin,call,last_run) VALUES('upgrade','sync',123000)`,
-		`INSERT INTO plugins_kv(plugin,kkey,value,size) VALUES('upgrade','key',X'616263',3)`,
 		`INSERT INTO plugins_kv_usage(plugin,byte_count,key_count) VALUES('upgrade',3,1)`,
 	} {
 		if _, err := db.ExecContext(ctx, q); err != nil {
@@ -73,7 +89,7 @@ func TestEtherPluginUpgradePreservesSettings(t *testing.T) {
 	for _, version := range []int{10, 11, 12, 13, 14, 15} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			ctx := context.Background()
-			db := store.OpenTest(t)
+			db := openBefore042(t)
 			exec := func(q string, args ...any) {
 				t.Helper()
 				if _, err := db.ExecContext(ctx, q, args...); err != nil {
@@ -97,7 +113,7 @@ func TestEtherPluginUpgradePreservesSettings(t *testing.T) {
 			exec(`INSERT INTO plugins_installed(id,name,version,manifest,installed_at,updated_at) VALUES('ether','Ether','1','{}',1,1)`)
 			exec(`INSERT INTO plugins_settings(plugin,settings) VALUES('ether','{"channels":["manual-iptv"]}')`)
 			exec(`INSERT INTO plugins_schedule_runs(plugin,call,last_run) VALUES('ether','sync',987000)`)
-			exec(`INSERT INTO plugins_kv(plugin,kkey,value,size) VALUES('ether','key',X'616263',3)`)
+			exec(`INSERT INTO plugins_kv(plugin,kkey,value,size) VALUES('ether','key',?,3)`, []byte("abc"))
 			exec(`INSERT INTO plugins_calls(plugin,route,method,status,ms,created) VALUES('ether','sync','GET',200,1,123)`)
 			if version >= 11 {
 				exec(`INSERT INTO plugins_kv_usage(plugin,byte_count,key_count) VALUES('ether',3,1)`)
