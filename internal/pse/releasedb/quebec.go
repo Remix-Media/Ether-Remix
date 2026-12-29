@@ -119,3 +119,24 @@ func (s *Store) quebecChanged(ctx context.Context) ([]core.RatingKey, error) {
 	}
 	return keys, rows.Err()
 }
+
+// watchQuebec ne consulte que la base locale. La maintenance habituelle
+// assure déjà ce contrôle quand l'indexeur tourne.
+func (s *Service) watchQuebec(ctx context.Context) {
+	for sleepCtx(ctx, maintainEvery) {
+		p := Playable()
+		if !p.Enabled || !p.HideQuebec {
+			continue
+		}
+		keys, err := s.st.quebecChanged(ctx)
+		if err == nil && len(keys) > 0 {
+			err = s.st.RefreshPlayableBatch(ctx, keys, p)
+			if err == nil {
+				s.refreshRisk(ctx)
+			}
+		}
+		if err != nil && ctx.Err() == nil {
+			s.d.Logger.Warn("pse VFQ refresh failed", "err", err)
+		}
+	}
+}

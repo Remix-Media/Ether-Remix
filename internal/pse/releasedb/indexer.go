@@ -195,6 +195,13 @@ func (s *Service) Start() {
 	}
 	if !s.d.Settings.Enabled || len(s.d.Settings.Types) == 0 {
 		s.d.Logger.Info("pse release indexer disabled (set PSE_INDEXER=on to enable)")
+		// Sans boucle d'indexation, les exceptions VFQ peuvent encore
+		// changer au fil du temps ou après une correction du catalogue.
+		if p := Playable(); p.Enabled && p.HideQuebec {
+			ctx, cancel := context.WithCancel(context.Background())
+			s.stop = cancel
+			s.wg.Go(func() { s.watchQuebec(ctx) })
+		}
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())

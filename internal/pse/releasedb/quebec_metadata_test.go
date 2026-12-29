@@ -2,6 +2,7 @@ package releasedb
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -64,4 +65,44 @@ func TestHideQuebecMetadataCorrections(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(5, 0, 0)
+}
+
+// L'horloge simulée franchit une sortie déjà enregistrée, sans écriture
+// du catalogue ni recherche programmée.
+func TestHideQuebecWithoutIndexer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := newQuebecEnv(t)
+		e.now = time.Now()
+		e.s.d.Now, e.s.st.now = time.Now, time.Now
+		previous := riskCur.Load()
+		t.Cleanup(func() { riskCur.Store(previous) })
+		key := core.MovieKey(347)
+		e.saveNames(t, key, "Film.MULTi.VFQ.1080p.WEB-A", "Film.MULTi.VFQ.720p.WEB-B", "Film.MULTi.1080p.WEB-C")
+		if _, err := e.s.st.db.Exec("INSERT INTO catalog_home_release_dates VALUES(?,'FR',4,?)", int64(key), e.now.Add(maintainEvery).Unix()); err != nil {
+			t.Fatal(err)
+		}
+		p := NewPlayable(1, "lang=fr,multi", false)
+		p.HideQuebec = true
+		t.Cleanup(OverridePlayable(p))
+		e.s.d.Settings.Enabled = false
+		e.s.Start()
+		defer e.s.Close()
+		synctest.Wait()
+		if n := e.playable(t, key); n != 0 {
+			t.Fatalf("avant la sortie : %d versions", n)
+		}
+		advance := func(want int) {
+			t.Helper()
+			time.Sleep(maintainEvery)
+			synctest.Wait()
+			if n := e.playable(t, key); n != want {
+				t.Fatalf("sans indexeur : %d versions, attendu %d", n, want)
+			}
+		}
+		advance(3)
+		if _, err := e.s.st.db.Exec("DELETE FROM catalog_home_release_dates WHERE key=?", int64(key)); err != nil {
+			t.Fatal(err)
+		}
+		advance(0)
+	})
 }
