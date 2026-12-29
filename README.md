@@ -40,7 +40,7 @@ Remix est un fork du projet [Ether](https://github.com/braedonsaunders/ether) de
 Vous préférez les films en VFF et les animés en VOSTFR ? Définissez vos préférences de langue et de qualité par bibliothèque ou par collection. Remix compare les versions disponibles et essaie les sources dans l’ordre que vous avez choisi.
 
 - **Films, séries et animés**. Réunissez vos fichiers locaux et vos catalogues en ligne dans une même bibliothèque. Pour les animés, vérifiez la correspondance entre les épisodes et leur numérotation.
-- **Sous-titres**. Recherchez des sous-titres avec SubSense ou Addic7ed et traduisez-les avec SubMaker.
+- **Sous-titres**. Recherchez des sous-titres avec SubSense ou Addic7ed et traduisez-les avec SubMaker. Si aucune piste française ne convient, [whisper.cpp](docs/pse/REQUESTS.fr.md#sous-titres-de-secours-avec-whisper) peut transcrire la première piste audio sur votre serveur. OpenRouter reçoit le texte des dialogues pour la traduction française. Si le décodage ou la traduction échoue, réessayez six heures après le début de la tentative sur ce fichier. Si Whisper détecte une coupure du flux, relancez la lecture sans attendre. En cas de quota épuisé, attendez aussi son renouvellement. Relancez ensuite la lecture pour reprendre la traduction.
 - **Télévision en direct**. Ajoutez vos chaînes IPTV et consultez leur guide des programmes dans les applications compatibles.
 
 ### Composer un accueil pour chaque spectateur
@@ -58,7 +58,7 @@ Créez une bibliothèque de documentaires, regroupez vos concerts ou réservez l
 - **Musique**. Parcourez le catalogue Deezer, vos fichiers et vos comptes iBroadcast. Écoutez vos morceaux dans Plexamp ou un client Subsonic selon les sources activées.
 - **Playlists et découvertes**. Importez vos listes Deezer, Spotify ou ListenBrainz, explorez les artistes similaires et retrouvez vos habitudes d’écoute avec Last.fm. AudioMuse et Digarr proposent des recommandations complémentaires.
 - **Livres audio**. Le lecteur web mémorise votre progression et propose chapitres, marque-pages, vitesse réglable et minuterie. Vos livres apparaissent aussi dans Jellyfin et sous forme d’albums dans Plex.
-- **Demandes et conversion**. Recherchez des livres avec EbookRequest, ReadMeABook ou Shelfmark. Avec Piper, vous pouvez convertir vos EPUB en livres audio.
+- **Demandes et conversion**. Pour une [demande SeerrNG](docs/pse/REQUESTS.fr.md#recherche-par-étapes-et-lecture), choisissez dans Remix un livre audio en streaming ou une édition à télécharger. Pour un ebook demandé via SeerrNG, confirmez l’édition et la voix de Piper local. Si vous avez déjà l’EPUB, sélectionnez le fichier et la voix dans **Conversion EPUB en audio**. La limite est de 25 Mio par EPUB. EbookRequest, ReadMeABook et Shelfmark restent disponibles selon votre configuration.
 
 <a id="nav-demarrer"></a>
 <a id="demarrer"></a>
@@ -97,7 +97,7 @@ Dans **Sources**, choisissez où chercher les fichiers et quel service peut les 
 | Vous souhaitez… | Solutions disponibles |
 | --- | --- |
 | Lire vos propres fichiers | Dossiers locaux, montages réseau, FTP, SFTP et iBroadcast pour la musique |
-| [Demandes Seerr et SeerrNG](docs/pse/REQUESTS.fr.md) | Affichez les disponibilités avant toute demande avec Jellyfin émulé sans compte Plex, ou avec Plex et un jeton vérifié par Plex.tv. Remix vérifie son index et regroupe les disponibilités avec celles de SeerrCatalog dans la bibliothèque Demandes. Sur un même profil Remix, créez une bibliothèque par personne avec le filtre Demandeur Seerr / SeerrNG. Pour chercher les titres manquants, activez les recherches automatiques et choisissez vos sources. SeerrNG peut aussi envoyer les albums et livres à Remix via les destinations émulées DroppedNeedle et BookOrbit. Confirmez une playlist, une édition audio française ou la conversion automatique d’un EPUB par Piper local. |
+| [Demandes Seerr et SeerrNG](docs/pse/REQUESTS.fr.md) | Affichez les disponibilités avant toute demande avec Jellyfin émulé sans compte Plex, ou avec Plex et un jeton vérifié par Plex.tv. Remix vérifie son index et regroupe les disponibilités avec celles de SeerrCatalog dans la bibliothèque Demandes. Sur un même profil Remix, créez une bibliothèque par personne avec le filtre Demandeur Seerr / SeerrNG. La [recherche par étapes](docs/pse/REQUESTS.fr.md#recherche-par-étapes-et-lecture) consulte les PRE, Alkodiques et les entrées RSS locales avant de solliciter les indexeurs Prowlarr autorisés dans la limite de leurs quotas. Pour un même film ou épisode, deux annonces PRE distinctes à la qualité demandée peuvent arrêter la veille. Pour une demande de fichier, seules les références utilisables comptent dans ce seuil. Ce mode réserve les débrideurs et les addons à la lecture et aux actions manuelles. SeerrNG peut aussi envoyer les albums et livres à Remix via les destinations émulées DroppedNeedle et BookOrbit. Confirmez dans Remix la playlist personnelle, l’édition audio ou la conversion d’un EPUB par Piper local. |
 | Alimenter le catalogue | Listes MDBList, flux RSS, SeerrCatalog, Pre et catalogues Stremio |
 | Rechercher des fichiers | Prowlarr, Jackett, NZBHydra2, StreamFusion Reborn et extensions Stremio |
 | Lire à la demande | Débrideurs, Usenet ou extensions fournissant un flux. Les Alkodiques nécessitent AllDebrid et une clé de lecture StreamFusion. |

@@ -24,6 +24,9 @@ func init() {
 	store.Register("pse_ebookrequest", 1, `CREATE TABLE pse_ebookrequest(id INTEGER PRIMARY KEY,url TEXT NOT NULL,secret TEXT NOT NULL);`)
 }
 
+// MaxEPUBBytes matches MAX_UPLOAD in the bundled Piper worker.
+const MaxEPUBBytes = 25 << 20
+
 // The connection is independent of the TTS worker and the audiobook request service.
 type EbookSettings struct {
 	revision string
@@ -207,7 +210,7 @@ func (s *Service) DownloadEPUB(ctx context.Context, id, revision string) ([]byte
 	}
 	for _, b := range books {
 		if b.ID == id {
-			data, err := s.ebookRead(ctx, c, "download/"+id, 25<<20)
+			data, err := s.ebookRead(ctx, c, "download/"+id, MaxEPUBBytes)
 			if err != nil {
 				return nil, err
 			}

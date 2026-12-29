@@ -224,6 +224,7 @@ func (a *App) pseAudiobookMetadataAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) pseEnrichLocalBooks(ctx context.Context, root string, items []core.KindItem) error {
+	authors := make(map[string]json.RawMessage)
 	for i := range items {
 		if items[i].Level != "book" {
 			continue
@@ -234,6 +235,18 @@ func (a *App) pseEnrichLocalBooks(ctx context.Context, root string, items []core
 		}
 		if b != nil {
 			audiobookmetadata.Overlay(&items[i], *b)
+			authors[items[i].ID] = items[i].Fields["authors"]
+		}
+	}
+	// Plex reads the artist from each track. Share the matched credit
+	// without replacing the part's local title, duration or identity.
+	for i := range items {
+		part := &items[i]
+		if credit := authors[part.ParentID]; part.Level == "part" && credit != nil {
+			if part.Fields == nil {
+				part.Fields = map[string]json.RawMessage{}
+			}
+			part.Fields["authors"] = credit
 		}
 	}
 	return nil

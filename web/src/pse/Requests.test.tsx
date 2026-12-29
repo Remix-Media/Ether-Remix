@@ -270,8 +270,8 @@ it("précise le rôle de Piper avant de confirmer l’EPUB", async () => {
     ])
     .mockResolvedValueOnce({ choices: [{ Label: "Piper · voix", Token: "revision" }] });
   render(<RequestAdmin />);
-  fireEvent.click(await screen.findByText("Vérifier la voix"));
-  expect(await screen.findByText(/Piper le convertira automatiquement/)).toBeTruthy();
+  fireEvent.click(await screen.findByText("Chercher un EPUB et vérifier la voix"));
+  expect(await screen.findByText(/Piper lit le texte localement/)).toBeTruthy();
   expect(screen.getByText("Demander et convertir")).toBeTruthy();
   expect(apiFetch).toHaveBeenCalledTimes(3);
 });

@@ -19,14 +19,19 @@ type EtherRowPlugin struct {
 
 // SetEtherRowPlugins binds the plugin inventory during server startup.
 func (s *Service) SetEtherRowPlugins(list func(context.Context) (map[string]EtherRowPlugin, error)) {
-	s.rowPlugins = list
+	// Background SeerrCatalog sync may already be listing collections.
+	if list == nil {
+		s.rowPlugins.Store(nil)
+		return
+	}
+	s.rowPlugins.Store(&list)
 }
 
 func (s *Service) etherRowPlugins(ctx context.Context) (map[string]EtherRowPlugin, error) {
-	if s.rowPlugins == nil {
-		return nil, nil
+	if list := s.rowPlugins.Load(); list != nil {
+		return (*list)(ctx)
 	}
-	return s.rowPlugins(ctx)
+	return nil, nil
 }
 
 func etherRowPlugin(src core.CollectionSource) (id string, fromPlugin bool) {
@@ -129,10 +134,12 @@ func pluginShelfCopy(title, description string, src core.CollectionSource) (stri
 // PruneEtherRowPlugins removes generated rows for uninstalled plugins and the
 // old unscoped shelf records after the scoped copies have been created.
 func (s *Service) PruneEtherRowPlugins(ctx context.Context) error {
-	if s.rowPlugins == nil {
+	// Use a single snapshot. An unbound inventory is not an empty one.
+	list := s.rowPlugins.Load()
+	if list == nil {
 		return nil
 	}
-	plugins, err := s.etherRowPlugins(ctx)
+	plugins, err := (*list)(ctx)
 	if err != nil {
 		return err
 	}

@@ -65,3 +65,30 @@ func TestAudiobookPlexLibraryAndPlayableParts(t *testing.T) {
 		}
 	}
 }
+
+type privateAudiobookExperience struct{ *audiobookExperience }
+
+func (e *privateAudiobookExperience) PublishedViews(ctx context.Context) ([]frontend.View, error) {
+	if core.CatalogViewerID(ctx) != ownerUser.ID {
+		return []frontend.View{}, nil
+	}
+	return e.audiobookExperience.PublishedViews(ctx)
+}
+
+func TestPrivateAudiobookHomeAndPlaylist(t *testing.T) {
+	srv := newTestServer(testServerDeps{Experience: &privateAudiobookExperience{&audiobookExperience{newKindExperience()}}})
+	const uri = "/library/sections/7/all?type=10"
+	if ids := srv.allowedSectionIDs(&ownerUser, []int{7}); len(ids) != 1 || ids[0] != 7 {
+		t.Errorf("missing owner-only library on Home: %v", ids)
+	}
+	if _, err := srv.smartSectionURI(&ownerUser, uri); err != nil {
+		t.Errorf("missing owner-only library when creating a playlist: %v", err)
+	}
+	guest := &core.User{ID: 2}
+	if len(srv.allowedSectionIDs(guest, []int{7})) != 0 {
+		t.Fatal("private books visible to guest on Home")
+	}
+	if _, err := srv.smartSectionURI(guest, uri); err == nil {
+		t.Fatal("private books visible to guest in playlists")
+	}
+}

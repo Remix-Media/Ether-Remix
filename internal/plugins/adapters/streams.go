@@ -26,6 +26,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/plugins"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/stremio"
 )
 
@@ -534,7 +535,10 @@ func (s *StreamSources) FetchNZB(ctx context.Context, r core.Release) ([]byte, e
 		s.mu.RLock()
 		usenetReady := s.usenetReady
 		s.mu.RUnlock()
-		if r.Protocol == core.ProtocolUsenet && usenetReady != nil && !usenetReady() {
+		// The explicit Libnup queue needs only the original descriptor.
+		// A normal Usenet playback probe still needs a local NNTP provider.
+		if r.Protocol == core.ProtocolUsenet && usenetReady != nil && !usenetReady() &&
+			!(core.TorrentUpload(ctx) && core.QuickSource(ctx) == "usenet" && pseenv.StreamFirst()) {
 			return nil, fmt.Errorf("usenet release %q: %w", r.Name, core.ErrNotAvailable)
 		}
 		if s.inner == nil {

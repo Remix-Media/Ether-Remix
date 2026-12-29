@@ -4,6 +4,28 @@ import (
 	"testing"
 )
 
+func TestAudiobookSharedAuthor(t *testing.T) {
+	for _, tt := range []struct{ first, second, want string }{
+		{"  Alice ", "alice", `[{"name":"Alice"}]`},
+		{"Alice", "Bob", ""},
+		{"Alice", "  ", ""},
+		{"", "Alice", ""},
+	} {
+		items := AudiobookItems([]File{
+			{ID: 1, Path: "Book/1.mp3", Name: "1", Author: tt.first},
+			{ID: 2, Path: "Book/2.mp3", Name: "2", Author: tt.second},
+		})
+		if len(items) != 3 {
+			t.Fatalf("got %d items", len(items))
+		}
+		for _, item := range items {
+			if got := string(item.Fields["authors"]); got != tt.want {
+				t.Fatalf("authors for %s (%q, %q): %q, want %q", item.ID, tt.first, tt.second, got, tt.want)
+			}
+		}
+	}
+}
+
 func TestAudiobookGroupingAndOrdering(t *testing.T) {
 	files := []File{
 		{ID: 1, Path: "Livre/10.mp3", Name: "10", Album: "Livre"},

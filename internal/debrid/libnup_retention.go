@@ -8,7 +8,17 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
+
+// A manual pin is 1. Only a successful book guard may clear this automatic pin.
+const libnupBookProtection = 2
+
+// SetLibnupBookGuard is installed before maintenance starts. A video and
+// an active book request may share a single remote transfer.
+func (s *Service) SetLibnupBookGuard(inUse func(context.Context, string, string) (bool, error)) {
+	s.libnupBookInUse = inUse
+}
 
 // SetLibnupSessions is called before the worker starts. Timeline evidence comes
 // from actual sessions, never a file read, byte counter, seek or imported history.
@@ -73,9 +83,53 @@ func (s *Service) libnupCandidates(ctx context.Context, p *libnup) ([]libnupCand
 		if j.Status != "completed" {
 			continue
 		}
-		out = append(out, libnupCandidate{id: id, media: r.Name, protocol: libnupProtocol(r), created: at, size: j.Size, protected: protected != 0})
+		// Allow libnupDelete to recheck temporary pins under the maintenance lock.
+		pinned := protected != 0 && (protected != libnupBookProtection || s.libnupBookInUse == nil)
+		out = append(out, libnupCandidate{id: id, media: r.Name, protocol: libnupProtocol(r), created: at, size: j.Size, protected: pinned})
 	}
 	return out, rows.Err()
+}
+
+func (s *Service) libnupRetentionAllowed(ctx context.Context, account, id string) error {
+	var protected int
+	readPolicy := func() error {
+		var owned int
+		err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(protected),0),COALESCE(MIN(owned),0)
+			FROM libnup_jobs WHERE account=? AND remote_id=?`, account, id).Scan(&protected, &owned)
+		if err != nil {
+			return err
+		}
+		if owned != 1 {
+			return ErrUnsupported
+		}
+		return nil
+	}
+	if err := readPolicy(); err != nil {
+		return err
+	}
+	if s.libnupBookInUse != nil && (protected == 0 || protected == libnupBookProtection) {
+		busy, err := s.libnupBookInUse(ctx, account, id)
+		if err != nil {
+			return err
+		}
+		if busy {
+			return ErrUnsupported
+		}
+		if protected == libnupBookProtection {
+			if _, err := s.db.ExecContext(ctx, `UPDATE libnup_jobs SET protected=0
+				WHERE account=? AND remote_id=? AND protected=?`, account, id, libnupBookProtection); err != nil {
+				return err
+			}
+			// A second release may still hold a manual pin on this remote item.
+			if err := readPolicy(); err != nil {
+				return err
+			}
+		}
+	}
+	if protected != 0 {
+		return ErrUnsupported
+	}
+	return nil
 }
 
 // libnupDelete revalidates the remote item and every local protection just
@@ -90,18 +144,14 @@ func (s *Service) libnupDelete(ctx context.Context, p *libnup, c libnupCandidate
 		return ErrUnsupported
 	}
 	return s.libnupIdle(p.cfg.ID, c.id, func() error {
-		var protected, owned, remixOwned int
-		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(MAX(protected),0),COALESCE(MIN(owned),0) FROM libnup_jobs WHERE account=? AND remote_id=?`, libnupAccount(p), c.id).Scan(&owned, &protected, &remixOwned); err != nil {
+		if err := s.libnupRetentionAllowed(ctx, libnupAccount(p), c.id); err != nil {
 			return err
-		}
-		if owned == 0 || protected != 0 || remixOwned == 0 {
-			return ErrUnsupported
 		}
 		j, err := p.job(ctx, c.id)
 		if err != nil {
 			return err
 		}
-		if j.Status != "completed" || len(j.Files) != 1 || j.Files[0].Size <= 0 {
+		if j.ID != c.id || j.Status != "completed" || len(j.Files) != 1 || j.Files[0].Size <= 0 {
 			return ErrUnsupported
 		}
 		if reason == "watched" {
@@ -177,6 +227,16 @@ func (s *Service) maintainLibnup(ctx context.Context) {
 	}
 }
 func (s *Service) libnupSpace(ctx context.Context, p *libnup, required int64) error {
+	if pseenv.StreamFirst() {
+		if required <= 0 {
+			return nil
+		}
+		u, err := p.user(ctx)
+		if err != nil {
+			return err
+		}
+		return checkStorage(u.Storage.Total, u.Storage.Used, required, int64(p.cfg.Libnup.FreeSpaceGB)*1_000_000_000)
+	}
 	if p.cfg.Libnup.TorrentRetention != "fifo" {
 		return nil
 	}
@@ -217,4 +277,26 @@ func (s *Service) libnupSpace(ctx context.Context, p *libnup, required int64) er
 		}
 	}
 	return ErrQuotaExceeded
+}
+
+// ErrStorageFull is returned only after a positive capacity check.
+// A timeout or invalid reply must never submit a second job elsewhere.
+type storageFallback struct{}
+
+// StorageFallback is set only after a definite Libnup storage refusal.
+func StorageFallback(ctx context.Context) bool {
+	_, ok := ctx.Value(storageFallback{}).(fallbackAttempt)
+	return ok
+}
+
+var ErrStorageFull = errors.New("libnup: insufficient storage")
+
+func checkStorage(total, used, size, margin int64) error {
+	if total <= 0 || used < 0 || size <= 0 || margin < 0 {
+		return core.ErrDownloadRefused
+	}
+	if used >= total || total-used <= margin || total-used-margin < size {
+		return ErrStorageFull
+	}
+	return nil
 }

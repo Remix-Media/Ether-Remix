@@ -49,7 +49,7 @@ func (s *Server) allowedContentSections(u *frontend.User, ids []int) []Section {
 		if seen[id] {
 			continue
 		}
-		if sec, ok := s.sectionByID(id); ok && (isVideoSection(sec) || isKindSection(sec)) && s.canSeeSection(u, id) {
+		if sec, ok := s.visibleSectionByID(s.ctx, u, id); ok && (isVideoSection(sec) || isKindSection(sec)) {
 			seen[id] = true
 			out = append(out, sec)
 		}
@@ -76,7 +76,7 @@ func (s *Server) firstPinnedSectionID(u *frontend.User, pinned string) int {
 		if err != nil || id <= 0 {
 			continue
 		}
-		if sec, ok := s.sectionByID(id); ok && isVideoSection(sec) && s.canSeeSection(u, id) {
+		if sec, ok := s.visibleSectionByID(s.ctx, u, id); ok && isVideoSection(sec) {
 			return sec.ID
 		}
 	}
@@ -88,7 +88,7 @@ func (s *Server) firstPinnedSectionID(u *frontend.User, pinned string) int {
 	}
 	// A viewer with only plugin libraries still needs a Home anchor.
 	for _, id := range parseSectionList(pinned) {
-		if _, ok := s.sectionByID(id); ok && s.canSeeSection(u, id) {
+		if _, ok := s.visibleSectionByID(s.ctx, u, id); ok {
 			return id
 		}
 	}

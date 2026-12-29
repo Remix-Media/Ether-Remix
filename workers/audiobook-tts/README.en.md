@@ -49,7 +49,7 @@ Once all segments are ready, export produces AAC M4B with chapters, title, autho
 
 Compose limits: 2 CPUs, 2 GiB RAM, 128 processes, non-root user, read-only root filesystem, no Docker socket. Synthesis concurrency is fixed at one; never start multiple Uvicorn processes against the same data. `TTS_MAX_STORAGE_MB=4096` gates new work, including model cache. Each segment requires a 20 MiB reserve, and export reserves the WAV total size. This application quota is not a strict filesystem quota: use a volume/filesystem quota when a physical ceiling is required.
 
-`TTS_CACHE_DAYS=30` removes completed jobs and files after that many days without updates; `0` disables automatic cleanup. Paused/failed jobs remain. `DELETE /jobs/{id}` explicitly removes jobs except during active synthesis. At most 100 jobs may be stored. Cleanup never resets the cumulative API reservation ledger. Back up `/data` with a consistent SQLite backup.
+`TTS_CACHE_DAYS=30` removes completed jobs and files after that many days without updates; `0` disables automatic cleanup. Paused/failed jobs remain. `DELETE /jobs/{id}` explicitly removes jobs except during active synthesis. At most 100 jobs may be stored. After deletion, SQLite keeps the opaque ID in `job_ids` to prevent reuse. This table contains no book titles or text. Cleanup never resets the cumulative API reservation ledger. Back up `/data` with a consistent SQLite backup.
 
 Remix starts only its managed local process; the external worker is started by its own deployment. Closed panels do not poll it. A five-second refresh runs only for active conversions in an explicitly connected panel.
 
@@ -104,6 +104,8 @@ Measured on 12 December 2026 in the Docker worker, capped at 2 CPUs and 3 GiB, u
 | kokoro | ff_siwis | 13.81 | 6.08 | 2.14× | 1853 |
 | kokoro | af_heart | 12.53 | 6.55 | 2.00× | 1753 |
 
-Local and external modes keep separate queues. Switching modes does not move or delete conversions. After an embedded worker code update, use the install button again to refresh private files; verified voices and conversions are preserved.
+Local and external modes keep separate queues. Switching modes does not move or delete conversions. For SeerrNG requests, Remix reserves a job ID before sending the EPUB to local Piper. If the reply is lost, Remix looks for this ID and voice in the queue. Only the private Unix socket worker accepts the `X-Remix-Job-ID` header. Reusing an ID returns HTTP 409. The local worker records reservations in `job_ids`. It can retire an unused reservation to block delayed uploads before a retry. Unknown IDs and accepted jobs, including deleted jobs, do not qualify for retry.
+
+When Remix recognizes the previous unmodified installation, it runs the compatible scripts from a private temporary directory and keeps existing voices and conversions. Installed scripts stay unchanged. For another version shown as uninstalled, back up any customized scripts and use the install button to refresh the worker.
 
 ![Local installation](../../docs/assets/screenshots/piper-local-install-en.png)

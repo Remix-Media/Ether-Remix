@@ -91,6 +91,10 @@ jobs:
           fi
           ffmpeg -version
           ffprobe -version
+      - name: Tests des sous-titres Whisper FR
+        if: matrix.lot == 'autres'
+        working-directory: workers/whisper-fr
+        run: python3 -m unittest discover -p 'test*.py' -v
       - name: Tests de la synchronisation
         if: matrix.lot == 'controles'
         run: python3 -m unittest discover -s .github/pse -p 'test_*.py'
