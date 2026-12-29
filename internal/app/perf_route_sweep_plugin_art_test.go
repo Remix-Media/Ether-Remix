@@ -49,6 +49,11 @@ func TestRouteSweepPluginArtworkSurvivesColdOpen(t *testing.T) {
 				t.Fatal(err)
 			}
 			path := fmt.Sprintf("/ether/api/libraries/%d/item/%s/art/poster", library, url.PathEscape(item.Ref.String()))
+			// La réplique ne copie que ether.db. Y inclure les écritures du
+			// catalogue même si une autre connexion garde le journal ouvert.
+			if err := store.CheckpointFull(ctx, initial.db); err != nil {
+				t.Fatal(err)
+			}
 			initial.Close()
 
 			replica := t.TempDir()

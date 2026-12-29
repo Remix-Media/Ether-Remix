@@ -450,7 +450,7 @@ func TestKeepPlayUncachedAddsUsesIndex(t *testing.T) {
 				if _, err := db.ExecContext(ctx, `DROP INDEX IF EXISTS debrid_claims_account_sent`); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE component='debrid' AND version=14`); err != nil {
+				if _, err := db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE component='debrid' AND version=19`); err != nil {
 					t.Fatal(err)
 				}
 			}
