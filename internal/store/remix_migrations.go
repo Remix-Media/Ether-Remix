@@ -8,6 +8,9 @@ import (
 // RegisterApplyByDialect binds a migration that needs the dialect inside
 // the transaction. A *sql.Tx does not expose its driver.
 func RegisterApplyByDialect(component string, version int, fn func(context.Context, *sql.Tx, Dialect) error) {
+	if fn == nil {
+		panic("store: RegisterApplyByDialect requires a function")
+	}
 	RegisterSQLiteApply(component, version, func(ctx context.Context, tx *sql.Tx) error { return fn(ctx, tx, SQLite) })
 	RegisterPostgresApply(component, version, func(ctx context.Context, tx *sql.Tx) error { return fn(ctx, tx, Postgres) })
 }
