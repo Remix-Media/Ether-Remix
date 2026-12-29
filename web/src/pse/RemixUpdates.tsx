@@ -26,18 +26,6 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-29-silo-episode-generique",
-    version: "current",
-    date: "2026-12-29",
-    title: ["Épisodes quittés pendant le générique", "Episodes left during the closing credits"],
-    items: [
-      [
-        "Dans Silo, un épisode quitté pendant son générique de fin est marqué comme vu quand le début du générique est connu. Sinon, la règle des 90 % s’applique toujours.",
-        "In Silo, an episode left during its closing credits is marked as watched when the start of the credits is known. Otherwise the 90% rule still applies.",
-      ],
-    ],
-  },
-  {
     id: "2026-12-29-ether-042",
     version: "current",
     date: "2026-12-29",
@@ -54,6 +42,10 @@ export const REMIX_UPDATES = [
       [
         "Les profils Silo avec PIN, les chaînes récentes et les préférences audio et de sous-titres de Remix restent disponibles.",
         "Remix keeps PIN-protected Silo profiles, recent channels and your audio and subtitle preferences.",
+      ],
+      [
+        "Dans Silo, un épisode quitté pendant son générique de fin est marqué comme vu quand le début du générique est connu. Sinon, la règle des 90 % s’applique toujours.",
+        "In Silo, an episode left during its closing credits is marked as watched when the start of the credits is known. Otherwise the 90% rule still applies.",
       ],
     ],
   },
