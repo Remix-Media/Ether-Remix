@@ -254,13 +254,15 @@ func releaseHasLanguage(target string, rel core.Release) bool {
 		(target == "fr" && frenchMetadata(rel.Name))
 }
 
-// AllowFrenchFallback keeps a queued or running SubMaker request ahead of
+// AllowFrenchFallback keeps a queued or running French SubMaker request ahead of
 // transcription. A database error must not trigger an external translation.
 func (s *Service) AllowFrenchFallback(ctx context.Context, req core.SearchRequest, rel core.Release) bool {
 	c := Load()
 	if !c.Enabled || !s.Allowed(ctx, req) || releaseHasLanguage("fr", rel) {
 		return false
 	}
+	// The configured target may have changed since a French job was queued.
+	c.Target = "fr"
 	var state string
 	err := s.DB.QueryRowContext(ctx, "SELECT state FROM remix_submaker_jobs WHERE id=?", fingerprint(c, req, rel)).Scan(&state)
 	return errors.Is(err, sql.ErrNoRows) || (err == nil && (state == "failed" || state == "interrupted" || state == "cancelled"))
@@ -522,12 +524,26 @@ func SameTiming(a, b string) bool {
 	return len(x) > 0 && strings.Join(x, "\n") == strings.Join(y, "\n")
 }
 func (s *Service) Cached(req core.SearchRequest, rel core.Release) *Proof {
+	return s.cached(context.Background(), Load(), req, rel)
+}
+
+// CachedFrenchFallback reuses an existing French subtitle when the main
+// target is another language. It never schedules a second translation.
+func (s *Service) CachedFrenchFallback(ctx context.Context, req core.SearchRequest, rel core.Release) *Proof {
 	c := Load()
-	if !c.Enabled || !s.Allowed(context.Background(), req) {
+	if c.Target == "fr" {
+		return nil // Already checked by Cached.
+	}
+	c.Target = "fr"
+	return s.cached(ctx, c, req, rel)
+}
+
+func (s *Service) cached(ctx context.Context, c Settings, req core.SearchRequest, rel core.Release) *Proof {
+	if !c.Enabled || !s.Allowed(ctx, req) {
 		return nil
 	}
 	p := &Proof{ID: fingerprint(c, req, rel), Language: c.Target, Release: rel.Name}
-	if s.DB.QueryRow("SELECT srt,translated FROM remix_submaker_jobs WHERE id=? AND state='ready'", p.ID).Scan(&p.SRT, &p.Translated) != nil {
+	if s.DB.QueryRowContext(ctx, "SELECT srt,translated FROM remix_submaker_jobs WHERE id=? AND state='ready'", p.ID).Scan(&p.SRT, &p.Translated) != nil {
 		return nil
 	}
 	return p

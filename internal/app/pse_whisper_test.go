@@ -3,13 +3,16 @@ package app
 import (
 	"context"
 	"errors"
+	"maps"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/pse/submaker"
 	"github.com/braedonsaunders/ether/internal/store"
+	"github.com/braedonsaunders/ether/internal/subtitles"
 )
 
 func TestWhisperReleaseScope(t *testing.T) {
@@ -105,7 +108,7 @@ func TestWhisperSourceRetirementAllowsImmediateRetry(t *testing.T) {
 }
 
 func TestWhisperYieldsToSubmakerRetry(t *testing.T) {
-	defer pseenv.Replace(map[string]string{"PSE_WHISPER_FR": "on", "PSE_SUBMAKER": "on",
+	defer pseenv.Replace(map[string]string{"PSE_WHISPER_FR": "on", "PSE_SUBMAKER": "on", "PSE_SUBMAKER_TARGET": "fr",
 		"PSE_SUBMAKER_MANIFEST": "https://example.invalid/addon/test/manifest.json"})()
 	db := store.OpenTest(t)
 	if _, err := db.Exec(`INSERT INTO remix_submaker_scopes(id,value) VALUES(1,'{"global":true}')`); err != nil {
@@ -140,5 +143,64 @@ func TestWhisperYieldsToSubmakerRetry(t *testing.T) {
 				t.Fatal("SubMaker retry did not interrupt Whisper", err)
 			}
 		})
+	}
+}
+
+func TestWhisperAlongsideOtherSubmakerTargets(t *testing.T) {
+	settings := map[string]string{"PSE_WHISPER_FR": "on", "PSE_SUBMAKER": "on", "PSE_SUBMAKER_TARGET": "de", "PSE_SUBMAKER_DAILY": "2",
+		"PSE_SUBMAKER_MANIFEST": "https://example.invalid/addon/test/manifest.json"}
+	defer pseenv.Replace(settings)()
+	db := store.OpenTest(t)
+	if _, err := db.Exec(`INSERT INTO remix_submaker_scopes(id,value) VALUES(1,'{"global":true}')`); err != nil {
+		t.Fatal(err)
+	}
+	svc := submaker.New(db, nil)
+	svc.Close() // No external calls. Complete jobs through the database.
+	app := &App{subtitles: subtitles.New(subtitles.Options{CacheDir: t.TempDir()})}
+	title := &core.Title{Key: core.MovieKey(42), Type: core.TypeMovie, IDs: core.IDs{TMDB: 42, IMDB: "tt1234567"}}
+	rel := core.Release{ID: "one", Name: "Sample.Movie.2025.1080p.WEB-DL"}
+	req := pseSubmakerRequest(title)
+	const cue = "1\n00:00:00,000 --> 00:00:02,000\n"
+	ready := func(language, line string) {
+		t.Helper()
+		if _, pending := svc.Ensure(t.Context(), req, rel); !pending {
+			t.Fatal("no pending job", language)
+		}
+		if _, err := db.Exec("UPDATE remix_submaker_jobs SET state='ready',srt=? WHERE language=?", cue+line+"\n\n", language); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ready("de", "Guten Morgen")
+	cache := fstest.MapFS{whisperID(title.Key, rel) + ".srt": &fstest.MapFile{Data: []byte(cue + "Bonjour\n\n")}}
+	check := func(wantWhisper bool) {
+		t.Helper()
+		info := core.MediaInfo{Streams: []core.StreamInfo{{Type: "audio", Language: "en", Index: 2}}}
+		app.addReleaseSubtitles(t.Context(), svc, title, rel, &info, cache)
+		tracks := info.Streams
+		if len(tracks) != 3 || tracks[1].Language != "de" || tracks[2].Language != "fr" || (tracks[2].ProviderTitle == "Whisper") != wantWhisper || tracks[2].Index <= tracks[1].Index {
+			t.Fatalf("want German and French (Whisper=%t), got %v", wantWhisper, tracks)
+		}
+	}
+	check(true)
+	// A French track from a previous configuration takes priority over Whisper.
+	func() {
+		french := maps.Clone(settings)
+		french["PSE_SUBMAKER_TARGET"] = "fr"
+		defer pseenv.Replace(french)()
+		ready("fr", "Bonjour à tous")
+	}()
+	check(false)
+	if _, err := db.Exec("UPDATE remix_submaker_jobs SET srt='' WHERE language='fr'"); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	// Respect the opt-in even if a Whisper file remains cached.
+	disabled := maps.Clone(settings)
+	disabled["PSE_WHISPER_FR"] = "off"
+	defer pseenv.Replace(disabled)()
+	var info core.MediaInfo
+	app.addReleaseSubtitles(t.Context(), svc, title, rel, &info, cache)
+	if len(info.Streams) != 1 || info.Streams[0].Language != "de" {
+		t.Fatal("French fallback was disabled", info.Streams)
 	}
 }

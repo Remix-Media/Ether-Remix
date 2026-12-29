@@ -244,6 +244,45 @@ func TestFrenchFallbackRequiresSubmakerMiss(t *testing.T) {
 	}
 }
 
+func TestFrenchFallbackIgnoresOtherSubmakerTargets(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_SUBMAKER": "on", "PSE_SUBMAKER_TARGET": "de"})()
+	s := &Service{DB: store.OpenTest(t), scopes: Scopes{Global: true}}
+	ctx := t.Context()
+	req := core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{TMDB: 42}}
+	rel := core.Release{Name: "Example.Movie.2025.1080p.WEB-DL"}
+	cfg := Load()
+	for _, state := range []string{"queued", "running", "ready"} {
+		if _, err := s.DB.ExecContext(ctx, "INSERT INTO remix_submaker_jobs(id,title_key,release_name,state,language,updated,created) VALUES(?,?,?,?,?,1,1) ON CONFLICT(id) DO UPDATE SET state=excluded.state", fingerprint(cfg, req, rel), Key(req), rel.Name, state, cfg.Target); err != nil {
+			t.Fatal(err)
+		}
+		if !s.AllowFrenchFallback(ctx, req, rel) {
+			t.Errorf("German job in state %s blocked French transcription", state)
+		}
+	}
+	cfg.Target = "fr"
+	if _, err := s.DB.ExecContext(ctx, "INSERT INTO remix_submaker_jobs(id,title_key,release_name,state,language,updated,created) VALUES(?,?,?,'running','fr',1,1)", fingerprint(cfg, req, rel), Key(req), rel.Name); err != nil {
+		t.Fatal(err)
+	}
+	if s.AllowFrenchFallback(ctx, req, rel) {
+		t.Fatal("ignored a French job after switching to German")
+	}
+	if _, err := s.DB.ExecContext(ctx, "UPDATE remix_submaker_jobs SET state='failed' WHERE language='fr'"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.AllowFrenchFallback(ctx, req, rel) {
+		t.Fatal("German track blocked fallback after the French job failed")
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if s.AllowFrenchFallback(cancelled, req, rel) {
+		t.Fatal("transcription despite failed database read")
+	}
+	rel.Info.SubtitleLanguages = []string{"fr-CA"}
+	if s.AllowFrenchFallback(ctx, req, rel) {
+		t.Fatal("transcription despite existing French subtitles")
+	}
+}
+
 func TestSubmakerPreservesRegionalLanguageDistinctions(t *testing.T) {
 	for _, tc := range []struct {
 		target, track string

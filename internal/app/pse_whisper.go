@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,38 +38,61 @@ func whisperFrench(info *core.MediaInfo) bool {
 	}
 	return false
 }
-func whisperPath(id string) string { return filepath.Join("/config/whisper-fr", id+".srt") }
+
+const whisperDir = "/config/whisper-fr"
+
 func whisperEnabled() bool {
 	return pseenv.Get("PSE_WHISPER_FR") == "on" && submaker.Load().Enabled
 }
-func (a *App) addWhisperTrack(t *core.Title, r core.Release, info *core.MediaInfo) {
-	if !whisperEnabled() || info.UnmappedEpisodeTimeline || whisperFrench(info) {
+
+// A cached subtitle for another language must not hide a French track.
+func (a *App) addReleaseSubtitles(ctx context.Context, service *submaker.Service, t *core.Title, r core.Release, info *core.MediaInfo, cache fs.FS) {
+	if service == nil {
 		return
+	}
+	add := func(track core.StreamInfo, err error) bool {
+		if err != nil {
+			return false
+		}
+		for _, st := range info.Streams {
+			if st.Index >= track.Index {
+				track.Index = st.Index + 1
+			}
+		}
+		info.Streams = append(info.Streams, track)
+		return true
+	}
+	req := pseSubmakerRequest(t)
+	if p := service.Cached(req, r); p != nil {
+		add(a.subtitles.StoreExternal(t, p.Language, p.Release, []byte(p.SRT), p.Translated))
+	} else {
+		service.Ensure(ctx, req, r)
+	}
+	if !whisperEnabled() || info.UnmappedEpisodeTimeline || whisperFrench(info) || !service.Allowed(ctx, req) {
+		return
+	}
+	if p := service.CachedFrenchFallback(ctx, req, r); p != nil {
+		// An unreadable SubMaker file must not hide a usable local track.
+		if add(a.subtitles.StoreExternal(t, p.Language, p.Release, []byte(p.SRT), p.Translated)) {
+			return
+		}
 	}
 	id := whisperID(t.Key, r)
 	if id == "" {
 		return
 	}
-	f, err := os.Stat(whisperPath(id))
+	f, err := fs.Stat(cache, id+".srt")
 	if err != nil || !f.Mode().IsRegular() || f.Size() > 2_000_000 {
 		return
 	}
-	raw, err := os.ReadFile(whisperPath(id))
+	raw, err := fs.ReadFile(cache, id+".srt")
 	if err != nil {
 		return
 	}
 	track, err := a.subtitles.StoreExternal(t, "fr", r.Name, raw, true)
-	if err != nil {
-		return
-	}
-	for _, st := range info.Streams {
-		if st.Index >= track.Index {
-			track.Index = st.Index + 1
-		}
-	}
 	track.Title = "Français (Whisper, traduction automatique)"
 	track.ProviderTitle = "Whisper"
-	info.Streams = append(info.Streams, track)
+	add(track, err)
 }
 
 // A short range probe can leave a session marked playing for a minute.
@@ -119,7 +143,7 @@ func (a *App) whisperLoop(ctx context.Context) {
 			if id == "" || !done[id].IsZero() {
 				continue
 			}
-			if _, err := os.Stat(whisperPath(id)); !os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(whisperDir, id+".srt")); !os.IsNotExist(err) {
 				continue
 			}
 			if !strings.HasPrefix(url, "http://127.0.0.1:") {
@@ -197,7 +221,7 @@ func watchWhisper(ctx context.Context, ticks <-chan time.Time, allowed func() bo
 }
 
 func runWhisper(ctx context.Context, id, url string) error {
-	cache := filepath.Dir(whisperPath(id))
+	cache := whisperDir
 	if err := os.MkdirAll(cache, 0700); err != nil {
 		return err
 	}

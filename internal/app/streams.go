@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 
@@ -62,26 +63,7 @@ func (a *App) enrichSubtitles(ctx context.Context, t *core.Title, u *core.User, 
 	if t == nil || res == nil || info == nil || a.db == nil {
 		return
 	}
-	req := pseSubmakerRequest(t)
-	if service := a.pseSubmaker(); service != nil {
-		if p := service.Cached(req, res.Release); p != nil {
-			track, err := a.subtitles.StoreExternal(t, p.Language, p.Release, []byte(p.SRT), p.Translated)
-			if err == nil {
-				for _, st := range info.Streams {
-					if st.Index >= track.Index {
-						track.Index = st.Index + 1
-					}
-				}
-				info.Streams = append(info.Streams, track)
-			}
-		} else {
-			service.Ensure(ctx, req, res.Release)
-			if whisperEnabled() && service.Allowed(ctx, req) {
-				a.addWhisperTrack(t, res.Release, info)
-			}
-		}
-	}
-
+	a.addReleaseSubtitles(ctx, a.pseSubmaker(), t, res.Release, info, os.DirFS(whisperDir))
 }
 
 var (
