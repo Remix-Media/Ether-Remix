@@ -48,7 +48,8 @@ func (startMedia) Search(_ context.Context, q core.SearchRequest) ([]core.Releas
 		seasons, episodes = []int{q.Season}, []int{q.Episode}
 	}
 	return []core.Release{{
-		ID: id, GUID: id, Indexer: "remote fixture", Name: name + ".720p.WEB-DL.H264.AAC", Size: 8 << 20, TitleIDs: core.IDs{TMDB: q.IDs.TMDB},
+		ID: id, GUID: id, Indexer: "remote fixture", Protocol: core.ProtocolUsenet, NZBURL: "https://fixtures.invalid/" + id + ".nzb",
+		Name: name + ".720p.WEB-DL.H264.AAC", Size: 8 << 20, TitleIDs: core.IDs{TMDB: q.IDs.TMDB},
 		Info: core.ReleaseInfo{Title: q.Title, Year: q.Year, Seasons: seasons, Episodes: episodes, Height: 720, Source: core.SourceWEBDL, VideoCodec: "h264", AudioCodec: "aac", Container: "mp4"},
 	}}, nil
 }

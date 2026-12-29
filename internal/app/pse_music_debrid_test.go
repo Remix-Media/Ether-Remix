@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,7 +14,25 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/debrid"
 	"github.com/braedonsaunders/ether/internal/pse/music"
+	"github.com/braedonsaunders/ether/internal/store"
 )
+
+func cachedMusicAccount(t *testing.T, base string) *pseDebridAccount {
+	acc := musicTestAccount(config.DebridRealDebrid, base)
+	cfg := acc.cfg()
+	cfg.RemoveUncached = true
+	acc.service = debrid.NewService(cfg, debrid.Options{DB: store.OpenTest(t), InstallID: "music-test", ProviderOptions: acc.opts})
+	t.Cleanup(acc.service.Close)
+	return acc
+}
+
+func musicRemovals(deleted *atomic.Int32) int32 {
+	until := time.Now().Add(4 * time.Second)
+	for deleted.Load() == 0 && time.Now().Before(until) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	return deleted.Load()
+}
 
 func musicTestAccount(kind, base string) *pseDebridAccount {
 	return &pseDebridAccount{kind: kind, cfg: func() config.Debrid {
@@ -68,10 +87,10 @@ func TestPSEMusicTorBoxStreamsDistinctAlbumTracks(t *testing.T) {
 }
 
 func TestPSEMusicRealDebridAlbumSelection(t *testing.T) {
-	for _, mode := range []string{"new", "existing-partial", "uncached"} {
+	for _, mode := range []string{"new", "existing-partial", "uncached", "unconfirmed"} {
 		t.Run(mode, func(t *testing.T) {
 			selection := ""
-			deleted := 0
+			var deleted atomic.Int32
 			mux := http.NewServeMux()
 			mux.HandleFunc("GET /torrents", func(w http.ResponseWriter, r *http.Request) {
 				if mode == "existing-partial" {
@@ -80,7 +99,12 @@ func TestPSEMusicRealDebridAlbumSelection(t *testing.T) {
 					fmt.Fprint(w, `[]`)
 				}
 			})
-			mux.HandleFunc("POST /torrents/addMagnet", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"id":"T1"}`) })
+			mux.HandleFunc("POST /torrents/addMagnet", func(w http.ResponseWriter, r *http.Request) {
+				if mode != "unconfirmed" {
+					w.WriteHeader(http.StatusCreated)
+				}
+				fmt.Fprint(w, `{"id":"T1"}`)
+			})
 			mux.HandleFunc("GET /torrents/info/T1", func(w http.ResponseWriter, r *http.Request) {
 				status := "waiting_files_selection"
 				first, second := 0, 0
@@ -94,7 +118,7 @@ func TestPSEMusicRealDebridAlbumSelection(t *testing.T) {
 					first = 1
 					second = 1
 					links = `["https://rd.example/first","https://rd.example/second"]`
-					if mode == "uncached" {
+					if mode == "uncached" || mode == "unconfirmed" {
 						status = "downloading"
 					}
 				}
@@ -105,18 +129,24 @@ func TestPSEMusicRealDebridAlbumSelection(t *testing.T) {
 				selection = r.Form.Get("files")
 				w.WriteHeader(204)
 			})
-			mux.HandleFunc("DELETE /torrents/delete/T1", func(w http.ResponseWriter, r *http.Request) { deleted++; w.WriteHeader(204) })
+			mux.HandleFunc("DELETE /torrents/delete/T1", func(w http.ResponseWriter, r *http.Request) { deleted.Add(1); w.WriteHeader(204) })
 			mux.HandleFunc("POST /unrestrict/link", func(w http.ResponseWriter, r *http.Request) {
 				_ = r.ParseForm()
 				fmt.Fprintf(w, `{"download":%q}`, strings.Replace(r.Form.Get("link"), "rd.example", "audio.example", 1))
 			})
 			srv := httptest.NewServer(mux)
 			defer srv.Close()
-			acc := musicTestAccount(config.DebridRealDebrid, srv.URL)
+			acc := cachedMusicAccount(t, srv.URL)
 			files, err := acc.OpenCached(t.Context(), music.TorrentHit{InfoHash: strings.Repeat("a", 40), Magnet: "magnet:test"})
+			if mode == "unconfirmed" {
+				if err == nil || deleted.Load() != 0 {
+					t.Fatalf("suppression sans preuve de création, erreur %v, suppressions %d", err, deleted.Load())
+				}
+				return
+			}
 			if mode == "uncached" {
-				if err == nil || deleted != 1 {
-					t.Fatalf("uncached album not removed: %v %d", err, deleted)
+				if err == nil || musicRemovals(&deleted) != 1 {
+					t.Fatalf("uncached album not removed: %v %d", err, deleted.Load())
 				}
 				return
 			}
@@ -135,7 +165,7 @@ func TestPSEMusicRealDebridAlbumSelection(t *testing.T) {
 					t.Fatalf("wrong track: %+v %v", st, err)
 				}
 			}
-			if deleted != 0 {
+			if deleted.Load() != 0 {
 				t.Fatal("ready torrent removed")
 			}
 		})

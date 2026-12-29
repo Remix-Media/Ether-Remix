@@ -65,11 +65,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # Lots en parallèle. internal/app est de loin le paquet le plus long : ses tests
-    # sont coupés en deux (un sur deux avec -run, tout le reste avec -skip).
+    # sont répartis en quatre groupes sans répétition.
     strategy:
       fail-fast: false
       matrix:
-        lot: [controles, app-1, app-2, autres]
+        lot: [controles, app-1, app-2, app-3, app-4, autres]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,9 +122,13 @@ jobs:
             pkgs="$(echo "$pkgs" | grep -vFx "$app" || true)"
           else
             pkgs="$(echo "$pkgs" | grep -Fx "$app" || true)"
-            half="$(grep -hoE '^func Test[A-Za-z0-9_]*\(' internal/app/*_test.go | sed -E 's/^func //; s/\($//' | grep -vx TestMain | LC_ALL=C sort -u | awk 'NR % 2' | paste -sd'|')"
-            test -n "$half"
-            if [ "$LOT" = app-1 ]; then select=(-run "^($half)\$"); else select=(-skip "^($half)\$"); fi
+            # Le dernier lot couvre aussi les tests dont la déclaration
+            # ne suit pas le format usuel et les tests générés.
+            part="${LOT#app-}"
+            names="$(grep -hoE '^func Test[A-Za-z0-9_]*\(' internal/app/*_test.go | sed -E 's/^func //; s/\($//' | grep -vx TestMain | LC_ALL=C sort -u)"
+            pattern="$(echo "$names" | awk -v part="$part" 'part == 4 ? NR % 4 != 0 : NR % 4 == part' | paste -sd'|')"
+            test -n "$pattern"
+            if [ "$part" = 4 ]; then select=(-skip "^($pattern)\$"); else select=(-run "^($pattern)\$"); fi
           fi
           if [ -n "$(echo $pkgs | tr -d ' ')" ]; then
             # shellcheck disable=SC2086 # one argument per package

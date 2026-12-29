@@ -1010,6 +1010,9 @@ func (s *Service) versionSlotsWithSavedResults(ctx context.Context, req core.Res
 		// Keep the configured selector for Plex Web without inventing a file.
 		keepUpperTier := slot.Ordinal == 0 && webCopyOnly && anchorHeight > 0 && slot.Height > anchorHeight
 		unfilledOrdinalTier := labels && req.Client.Protocol == "plex" && slot.Kind == "tier" && slot.Ordinal > 0
+		// Remix garde les sélecteurs configurés et les renomme si la recherche
+		// ne les remplit pas. Les téléchargements et les alternatives
+		// à un épinglage du propriétaire exigent un fichier concret.
 		if positional {
 			// Plex always lists the profile's resolution rows, so a title
 			// nobody searched yet offers them and no row moves once a file
@@ -1021,7 +1024,7 @@ func (s *Service) versionSlotsWithSavedResults(ctx context.Context, req core.Res
 			if i != 0 && (pick.ID == "" || savedRows) && !always {
 				continue
 			}
-		} else if i != 0 && pick.ID == "" && ((searchWarm && !keepUpperTier) || unfilledOrdinalTier) {
+		} else if i != 0 && pick.ID == "" && ((searchWarm && !keepUpperTier && (req.Client.Download || hasOwnerPin)) || unfilledOrdinalTier) {
 			continue
 		}
 		out = append(out, slotVariant(i, slot, pick))

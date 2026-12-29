@@ -50,7 +50,7 @@ CREATE INDEX agent_audit_created ON agent_audit(created_at);
 	// The renumbering reads every message, so it runs after the server
 	// listens, a few threads at a time; the unique index follows it.
 	store.Register("agent", 2, store.BackfillPending(messageOrderBackfill))
-	store.RegisterBackfill(messageOrderBackfill, "agent", 2, messageOrderChunk, messageOrderChunk)
+	store.RegisterBackfill(messageOrderBackfill, "agent", 2, messageOrderChunk, messageOrderPostgres)
 	const unique = "agent_message_order_index"
 	store.Register(unique, 1, `DROP INDEX IF EXISTS agent_messages_thread;
 CREATE UNIQUE INDEX agent_messages_thread ON agent_messages(thread_id, seq);`)
@@ -70,6 +70,14 @@ const messageOrderBackfill = "agent_message_order_backfill"
 // messageOrderChunk renumbers the messages of the next threads, keeping
 // their relative order. The cursor is the last thread renumbered, as JSON.
 func messageOrderChunk(ctx context.Context, tx *sql.Tx, cursor string) (string, bool, error) {
+	return renumberMessages(ctx, tx, cursor, false)
+}
+
+func messageOrderPostgres(ctx context.Context, tx *sql.Tx, cursor string) (string, bool, error) {
+	return renumberMessages(ctx, tx, cursor, true)
+}
+
+func renumberMessages(ctx context.Context, tx *sql.Tx, cursor string, postgres bool) (string, bool, error) {
 	var after string
 	if cursor != "" {
 		if err := json.Unmarshal([]byte(cursor), &after); err != nil {
@@ -85,6 +93,18 @@ func messageOrderChunk(ctx context.Context, tx *sql.Tx, cursor string) (string, 
 	}
 	if !last.Valid {
 		return cursor, true, nil
+	}
+	if postgres {
+		// Même verrou que AppendMessage avant le calcul des numéros.
+		// Une seconde instruction relit les messages après toute attente.
+		var count int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM (
+			SELECT id FROM agent_threads WHERE id IN (
+				SELECT DISTINCT thread_id FROM agent_messages WHERE thread_id>? AND thread_id<=?
+			) ORDER BY id FOR UPDATE
+		) AS locked_threads`, after, last.String).Scan(&count); err != nil {
+			return "", false, err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `WITH ordered AS (
   SELECT id, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY seq, created_at, id) AS new_seq

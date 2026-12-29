@@ -148,7 +148,7 @@ func (h *Handler) RemoteSetupAccess(r *http.Request) bool {
 }
 
 func (h *Handler) handleSetupCode(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) || !h.setupCodeAvailable(r) {
+	if !csrfOK(w, r) || !h.setupCodeAvailable(r) {
 		writeError(w, http.StatusForbidden, "setup_code_unavailable", "Setup code access is unavailable.")
 		return
 	}

@@ -318,7 +318,7 @@ func recoveryError(w http.ResponseWriter, code int, kind, msg string) {
 func (rc *recovery) mutating(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ct := strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0])
-		if r.Header.Get("X-Ether-Request") != "1" || (!strings.EqualFold(ct, "application/json") && !admin.EmptyRequestBody(r)) {
+		if r.Header.Get("X-Ether-Request") != "1" || (!strings.EqualFold(ct, "application/json") && !admin.EmptyRequestBody(w, r)) {
 			recoveryError(w, http.StatusForbidden, "csrf", "mutating requests require the X-Ether-Request: 1 header and a JSON content type")
 			return
 		}
@@ -330,7 +330,7 @@ func (rc *recovery) mutating(next http.HandlerFunc) http.HandlerFunc {
 // local network before a setup known to be unfinished, and never once a
 // local owner exists (as the console stops tokenless access then).
 func (rc *recovery) open(r *http.Request, f nodeFacts) bool {
-	if !f.Readable || f.SetupComplete {
+	if !f.Readable || f.SetupComplete || f.SetupOwnerRetained {
 		return false
 	}
 	if _, ok := readOwnerMirror(rc.dataDir); ok {

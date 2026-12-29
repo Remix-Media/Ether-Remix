@@ -73,7 +73,7 @@ func TestViewerLimitsApplyToLiveTV(t *testing.T) {
 	t.Cleanup(a.frontends.stop)
 	from, until := now.Add(-2*time.Hour).Format(time.RFC3339), now.Add(3*time.Hour).Format(time.RFC3339)
 	for _, viewer := range viewers[1:] {
-		catchUp, _ := ids.GUID(ids.View, 1<<61+2) // the catch-up library in Jellyfin and Emby
+		catchUp, _ := ids.GUID(ids.View, 1<<61+3) // TV de rattrapage après les deux vues Scrob de Remix
 		call := signInToApps(t, server.URL, viewer)
 		for _, look := range []struct{ app, path string }{
 			{"jellyfin", "/LiveTv/Channels"}, {"jellyfin", "/LiveTv/Programs?MinEndDate=" + from + "&MaxStartDate=" + until}, {"jellyfin", "/LiveTv/Programs/Recommended?Limit=50"}, {"jellyfin", "/LiveTv/Programs/Recommended?IsAiring=true&Limit=50"},

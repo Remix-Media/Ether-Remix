@@ -57,7 +57,7 @@ func (h *Handler) webPlayer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	discovery := r.Method == http.MethodGet || r.Method == http.MethodHead
-	if !discovery && !csrfOK(r) {
+	if !discovery && !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "Request rejected")
 		return
 	}

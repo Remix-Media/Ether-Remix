@@ -161,7 +161,7 @@ func (h *Handler) mediuxRoutes(api func(string, http.HandlerFunc)) {
 	}))
 	api("POST /api/artwork/mediux/applications/{id}/revert", owner(func(w http.ResponseWriter, r *http.Request, owner int64) error {
 		var body MediUXRevertRequest
-		if !EmptyRequestBody(r) {
+		if !EmptyRequestBody(w, r) {
 			if err := mediuxDecode(w, r, &body, 512<<10); err != nil {
 				return err
 			}

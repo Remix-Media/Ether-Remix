@@ -168,8 +168,13 @@ func (a *App) newSharedArtwork(ctx context.Context) (*artworkservice.Source, fun
 			if title == nil {
 				return nil, nil
 			}
-			got := a.fetchExternalArtworkVariants(fetchCtx, title)
-			pluginCache.put(title.Key, got, now())
+			got, complete := a.fetchExternalArtworkVariants(fetchCtx, title)
+			ttl := pluginArtworkVariantsTTL
+			if !complete {
+				// Temporiser les erreurs sans masquer un logo pendant 30 minutes.
+				ttl = 30 * time.Second
+			}
+			pluginCache.put(title.Key, got, now(), ttl)
 			return got, nil
 		},
 	)

@@ -543,18 +543,23 @@ func hasTMDBArtwork(t *core.Title) bool {
 }
 
 func (a *App) sourceArtworkVariants(ctx context.Context, t *core.Title, source core.MetadataSource) *core.Artwork {
+	got, _ := a.readSourceArtwork(ctx, t, source)
+	return got
+}
+
+func (a *App) readSourceArtwork(ctx context.Context, t *core.Title, source core.MetadataSource) (*core.Artwork, error) {
 	if t == nil || a.catalog == nil || source == nil || !source.Configured() || !source.Capabilities().Images {
-		return nil
+		return nil, nil
 	}
 	ref, err := a.catalog.TitleSourceRef(ctx, t, source)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	got, err := source.Images(ctx, ref)
-	if err != nil || (len(got.Posters) == 0 && len(got.Backdrops) == 0 && len(got.Thumbs) == 0) {
-		return nil
+	if err != nil || len(got.Posters)+len(got.Backdrops)+len(got.Thumbs)+len(got.Logos)+len(got.Still) == 0 {
+		return nil, err
 	}
-	return &got
+	return &got, nil
 }
 
 func (a *App) artworkVariants(ctx context.Context, t *core.Title, lang string) (overlays.Artwork, error) {

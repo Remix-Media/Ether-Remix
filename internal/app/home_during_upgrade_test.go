@@ -42,7 +42,7 @@ func TestHomeDuringUpgradeIsConstantAndCached(t *testing.T) {
 	}
 	// What a page waits for can get ready while it is read, whenever this machine finds the
 	// time for it, and the page is built again then. Such a read says nothing about one
-	// build. So each of Plex's pages is read twice, under two names, and where the first read
+	// build. So each Plex or Vela page is read twice, under two names, and where the first read
 	// was not a single build at either size, the second ones are compared.
 	type measured struct{ cold, again homeUpgradeRead }
 	alone := func(read func() homeUpgradeRead) (homeUpgradeRead, bool) {
@@ -76,7 +76,7 @@ func TestHomeDuringUpgradeIsConstantAndCached(t *testing.T) {
 		}
 		byScale[scale] = map[routeKey]measured{}
 		for _, route := range f.routes {
-			capture := isPlexHome(route.name, route.path)
+			capture := isPlexHome(route.name, route.path) || route.name == "vela"
 			read := func(route homeUpgradeRoute) homeUpgradeRead {
 				if capture {
 					store.CaptureCallSites(true)
@@ -86,7 +86,7 @@ func TestHomeDuringUpgradeIsConstantAndCached(t *testing.T) {
 			}
 			cold, single := alone(func() homeUpgradeRead { return read(route) })
 			var again homeUpgradeRead
-			if strings.HasPrefix(route.name, "plex") {
+			if strings.HasPrefix(route.name, "plex") || route.name == "vela" {
 				for n := range 50 {
 					other, sep := route, "?"
 					if strings.Contains(route.path, "?") {
@@ -198,7 +198,7 @@ func TestHomeDuringUpgradeIsConstantAndCached(t *testing.T) {
 		// work per title or per hub moves by hundreds.
 		if l.cold.stmts > builds*s.cold.stmts+6 {
 			perfbudget.Exceeded(t, "%s: cold Home grew with the library: %d statements at 1×, %d at 10×", label, s.cold.stmts, l.cold.stmts)
-			if isPlexHome(route.name, route.path) {
+			if isPlexHome(route.name, route.path) || route.name == "vela" {
 				logColdPlexHubsDifference(t, s.cold, l.cold)
 			}
 		}

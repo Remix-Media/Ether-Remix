@@ -37,6 +37,24 @@ func setupDrainTestApp(t *testing.T) *App {
 	}
 }
 
+func TestPrivateDrainSurvivesUpdate(t *testing.T) {
+	a := setupDrainTestApp(t)
+	cu := &clusterUpdates{a: a}
+	for _, owner := range []drainOwner{drainOwnerCLI, drainOwnerShutdown} {
+		cu.SetDraining(true)
+		a.setDrainOwner(owner, true)
+		cu.SetDraining(false)
+		if a.activeDrainOwners() != owner || !a.nodeDraining() || !a.playback.Draining() {
+			t.Fatal("la mise à jour a rouvert le noeud")
+		}
+		if owner == drainOwnerShutdown && a.drainReason() != "shutdown" {
+			t.Fatal("motif d'arrêt perdu")
+		}
+		a.setDrainOwner(owner, false)
+		a.applyDrainState("")
+	}
+}
+
 func TestDrainOwnerInterlock(t *testing.T) {
 	a := setupDrainTestApp(t)
 	cu := &clusterUpdates{a: a}

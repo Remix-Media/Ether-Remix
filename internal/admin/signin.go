@@ -68,7 +68,7 @@ func (p *pinHandles) remove(handle string) {
 
 // handleSignInStart begins "Sign in with Plex" for the admin UI.
 func (h *Handler) handleSignInStart(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, http.StatusForbidden, "csrf", "mutating requests require the X-Ether-Request: 1 header and a JSON content type")
 		return
 	}
@@ -145,7 +145,7 @@ func (h *Handler) handleSignInPoll(w http.ResponseWriter, r *http.Request) {
 // handleSessionCreate exchanges an owner credential sent in the request
 // headers (a pasted Plex token) for a console session.
 func (h *Handler) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, http.StatusForbidden, "csrf", "mutating requests require the X-Ether-Request: 1 header and a JSON content type")
 		return
 	}
@@ -161,7 +161,7 @@ func (h *Handler) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 // working on every node. It needs no other credential, and ending an
 // unknown or expired session succeeds.
 func (h *Handler) handleSessionDelete(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, http.StatusForbidden, "csrf", "mutating requests require the X-Ether-Request: 1 header and a JSON content type")
 		return
 	}

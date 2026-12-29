@@ -188,10 +188,10 @@ func (a *App) consoleActorID(ctx context.Context) int64 {
 	return 0
 }
 
-// messageViewer messages every stream of one viewer.
+// Le courtier ne peut cibler que les sessions du noeud local.
 func (a *App) messageViewer(ctx context.Context, actorID, viewerID int64, text string, stop bool) streamMessageResult {
 	out := streamMessageResult{Found: true}
-	for _, s := range (ownerPlayback{Playback: a.playback, app: a}).Sessions(ctx) {
+	for _, s := range (ownerPlayback{Playback: a.playback, app: a}).localSessions() {
 		if s == nil || s.UserID != viewerID {
 			continue
 		}

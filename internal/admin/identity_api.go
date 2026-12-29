@@ -41,7 +41,7 @@ func (h *Handler) readLocalLogin(w http.ResponseWriter, r *http.Request) (localL
 		writeError(w, 503, "unavailable", "sign in unavailable")
 		return localLogin{}, false
 	}
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return localLogin{}, false
 	}
@@ -170,7 +170,7 @@ func (h *Handler) ownerCredentialChanged(r *http.Request) {
 	}
 }
 func (h *Handler) handleOwnerReset(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) || !sameOrigin(r) {
+	if !csrfOK(w, r) || !sameOrigin(r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -195,7 +195,7 @@ func (h *Handler) handleLocalViewerLogin(w http.ResponseWriter, r *http.Request)
 	h.localLogin(w, r, "viewer-portal")
 }
 func (h *Handler) handleLocalSetup(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) || !h.setupAccess(r, h.setupClosed(r)) {
+	if !csrfOK(w, r) || !h.setupAccess(r, h.setupClosed(r)) {
 		writeError(w, 403, "forbidden", "setup is local only")
 		return
 	}
@@ -276,7 +276,7 @@ func (h *Handler) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, body)
 }
 func (h *Handler) handleApproveQuickConnect(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -352,7 +352,7 @@ func quickConnectApproval(r *http.Request, h *Handler, code string, viewerID int
 }
 
 func (h *Handler) handlePortalPIN(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -428,7 +428,7 @@ func (h *Handler) handleMeIdentities(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"identities": items, "hasPassword": hasPassword})
 }
 func (h *Handler) handleMePassword(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -470,7 +470,7 @@ func (h *Handler) handleMeDevices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"devices": items})
 }
 func (h *Handler) handleMeRevoke(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -525,7 +525,7 @@ func (h *Handler) handleOwnerQuickConnect(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -542,7 +542,7 @@ func (h *Handler) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"url": h.inviteURL(secret)})
 }
 func (h *Handler) handleInviteRedeem(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -660,7 +660,7 @@ func (h *Handler) limitIdentityAuth(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (h *Handler) handlePlexLinkStart(w http.ResponseWriter, r *http.Request) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}

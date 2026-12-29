@@ -100,6 +100,8 @@ func (a *App) applyDrainState(reason string) {
 	if a == nil {
 		return
 	}
+	a.drainApplyMu.Lock()
+	defer a.drainApplyMu.Unlock()
 	draining := a.draining.Load()
 	if draining {
 		a.emitClusterNodeDraining(reason)

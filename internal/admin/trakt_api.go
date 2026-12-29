@@ -160,7 +160,7 @@ func (h *Handler) handleTraktUnmatched(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) portalTraktCall(w http.ResponseWriter, r *http.Request, rateLimited bool, call func(Trakt, context.Context, int64) (TraktStatus, error)) {
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, http.StatusForbidden, "csrf", "request rejected")
 		return
 	}

@@ -54,7 +54,7 @@ func (h *Handler) viewerContactInfo(w http.ResponseWriter, r *http.Request, id i
 	var v contactinfo.Viewer
 	var err error
 	if r.Method == http.MethodPut {
-		if !csrfOK(r) {
+		if !csrfOK(w, r) {
 			writeError(w, http.StatusForbidden, "csrf", "Request rejected.")
 			return
 		}

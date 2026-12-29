@@ -191,7 +191,7 @@ Lors des prochaines synchronisations, vérifier les numéros dans le registre, l
 | `plugins` | 16 à 19 | 18 à 21, puis 22 pour actualiser les autorisations existantes |
 | Index `collections_calendar_shared_members` | `collections` 18 | `collections_remix` 3 |
 
-Le contrôle `TestIndexManifests` compare les schémas SQLite et PostgreSQL. Vérifier également la reconstruction d'un index manquant et la mise à niveau d'une base existante.
+Le contrôle `TestIndexManifests` compare les index du moteur actif à son manifeste. Le lancer une fois sur SQLite, puis séparément avec `ETHER_TEST_POSTGRES` sur une base PostgreSQL de test. Vérifier également la reconstruction d'un index manquant et la mise à niveau d'une base existante.
 
 ## Workflows d'Ether désactivés
 

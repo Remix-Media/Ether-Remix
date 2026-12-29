@@ -94,6 +94,23 @@ func signIn(t *testing.T, h http.Handler, path, body string, header map[string]s
 	return w
 }
 
+func TestRecoveryRequiresRetainedOwner(t *testing.T) {
+	dir := t.TempDir()
+	rc := newRecovery(dir, newFrontDoor(startup.NewTracker("1", time.Now), quietLog()), quietLog())
+	r := httptest.NewRequest(http.MethodPost, "http://localhost/", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
+	if !rc.open(r, readNodeFacts(dir, nil)) {
+		t.Fatal("première installation inaccessible en local")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"setupComplete":false,"plex":{"setupOwnerRetained":true}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	facts := readNodeFacts(dir, nil)
+	if !facts.Readable || !facts.SetupOwnerRetained || rc.open(r, facts) {
+		t.Fatal("restauration sans authentification malgré le propriétaire conservé")
+	}
+}
+
 func TestRecoveryCSRFChecksActualBody(t *testing.T) {
 	rc := &recovery{}
 	handler := rc.mutating(func(w http.ResponseWriter, r *http.Request) {

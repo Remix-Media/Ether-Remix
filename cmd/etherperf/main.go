@@ -109,6 +109,9 @@ func runReal(ctx context.Context, args []string) (int, error) {
 	keepProviders := f.Bool("keep-providers", false, "keep the copy's Usenet, debrid and indexer settings (outbound stays blocked), so availability work runs as in production")
 	readyTimeout := f.Duration("ready-timeout", defaultReadyTimeout, "maximum time to wait for Ether to be ready")
 	_ = f.Parse(args)
+	if *backgroundSync > 0 && (*bin != "" || *pgURL != "") {
+		return 2, fmt.Errorf("-background-sync requires SQLite and a server built from this checkout (omit -pg and -bin)")
+	}
 	if *readyTimeout <= 0 {
 		return 2, fmt.Errorf("-ready-timeout must be positive")
 	}

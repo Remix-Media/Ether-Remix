@@ -288,13 +288,18 @@ func (d *Discovery) filterContinue(ctx context.Context, u *core.User, titles []c
 			return []core.Title{}
 		}
 	}
-	if !scoped && d.preparesPolicy(u) {
+	// Une reprise sans vérification préalable doit rester dans les
+	// bibliothèques visibles du profil. Vérifier la page en une passe.
+	var libraries map[core.RatingKey]bool
+	if !scoped && d.libraryRestricted(u) && d.LibraryAllowed != nil {
+		libraries = d.LibraryAllowed(ctx, u, titles)
+	} else if !scoped && d.preparesPolicy(u) {
 		ctx = d.PreparePolicy(ctx, u, titles)
 	}
 	clear(seen)
 	for _, t := range titles {
 		k := discoveryIdentity(&t)
-		if seen[k] || hidden[k] || t.Adult || contentrating.Exceeds(t.ContentRating, u.MaxContentRating) || (!scoped && d.allowed != nil && !d.allowed(ctx, u, &t)) {
+		if seen[k] || hidden[k] || t.Adult || contentrating.Exceeds(t.ContentRating, u.MaxContentRating) || (!scoped && !d.visible(ctx, u, &t, libraries)) {
 			continue
 		}
 		seen[k] = true

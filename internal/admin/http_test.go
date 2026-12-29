@@ -8,6 +8,28 @@ import (
 	"testing"
 )
 
+type deadlineBody struct {
+	io.ReadCloser
+	w       *deadlineRecorder
+	guarded bool
+}
+
+func (b *deadlineBody) Read(buf []byte) (int, error) {
+	b.guarded = b.w.armed
+	return b.ReadCloser.Read(buf)
+}
+
+func TestCSRFStreamDeadline(t *testing.T) {
+	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(""))
+	r.Header.Set("X-Ether-Request", "1")
+	b := &deadlineBody{ReadCloser: r.Body, w: w}
+	r.ContentLength, r.Body = -1, b
+	if !csrfOK(w, r) || !b.guarded || w.armed {
+		t.Fatal("le délai doit couvrir uniquement la lecture du flux")
+	}
+}
+
 func TestCSRFChecksActualBody(t *testing.T) {
 	const (
 		browse    = "/api/catalog/browse"
@@ -39,7 +61,7 @@ func TestCSRFChecksActualBody(t *testing.T) {
 			r.Header.Set("Content-Type", tc.contentType)
 			r.Header.Set("Origin", tc.origin)
 			r.Header.Set("X-Ether-Request", tc.header)
-			if got := csrfOK(r); got != tc.want {
+			if got := csrfOK(httptest.NewRecorder(), r); got != tc.want {
 				t.Fatalf("csrfOK = %t, want %t", got, tc.want)
 			}
 			got, err := io.ReadAll(r.Body)

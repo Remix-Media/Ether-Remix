@@ -279,7 +279,7 @@ func TestQuickHistoryContext(t *testing.T) {
 			if err := svc.flushBookkeeping(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			rows, total, err := svc.History(t.Context(), HistoryFilter{})
+			rows, total, err := svc.History(t.Context(), HistoryFilter{Background: mode == "warmup" || mode == "indexer"})
 			if err != nil || total != 1 {
 				t.Fatalf("history total=%d error=%v", total, err)
 			}

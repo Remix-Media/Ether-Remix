@@ -1063,8 +1063,8 @@ func (s *Service) maxCandidates() int {
 
 // Available implements core.Resolver.
 func (s *Service) Available(ctx context.Context, key core.RatingKey) (bool, bool) {
-	if localmedia.IsKey(key) || localmedia.Known(ctx, s.db, key) {
-		return true, localmedia.Known(ctx, s.db, key)
+	if known := localmedia.Known(ctx, s.db, key); known || localmedia.IsKey(key) {
+		return true, known
 	}
 	if s.HasPlaybackPin(key) {
 		return true, true

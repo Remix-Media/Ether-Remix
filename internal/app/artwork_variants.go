@@ -45,7 +45,7 @@ func (c *pluginVariantsCache) get(key core.RatingKey, now time.Time) (*core.Artw
 	return e.images, true
 }
 
-func (c *pluginVariantsCache) put(key core.RatingKey, images *core.Artwork, now time.Time) {
+func (c *pluginVariantsCache) put(key core.RatingKey, images *core.Artwork, now time.Time, ttl time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(c.entries) >= pluginArtworkVariantsCap {
@@ -65,7 +65,7 @@ func (c *pluginVariantsCache) put(key core.RatingKey, images *core.Artwork, now 
 			delete(c.entries, oldest)
 		}
 	}
-	c.entries[key] = pluginVariantsEntry{images: images, expires: now.Add(pluginArtworkVariantsTTL)}
+	c.entries[key] = pluginVariantsEntry{images: images, expires: now.Add(ttl)}
 }
 
 func (a *App) externalImageMetadataSources() []core.MetadataSource {
@@ -90,21 +90,21 @@ func (a *App) externalImageMetadataSources() []core.MetadataSource {
 	return out
 }
 
-func (a *App) fetchExternalArtworkVariants(ctx context.Context, title *core.Title) *core.Artwork {
+func (a *App) fetchExternalArtworkVariants(ctx context.Context, title *core.Title) (*core.Artwork, bool) {
 	if title == nil {
-		return nil
-	}
-	sources := a.externalImageMetadataSources()
-	if len(sources) == 0 {
-		return nil
+		return nil, false
 	}
 	var merged *core.Artwork
-	for _, src := range sources {
-		if got := a.sourceArtworkVariants(ctx, title, src); got != nil {
+	complete := true
+	for _, src := range a.externalImageMetadataSources() {
+		got, err := a.readSourceArtwork(ctx, title, src)
+		if err != nil {
+			complete = false
+		} else if got != nil {
 			merged = mergeArtworkImages(merged, got)
 		}
 	}
-	return merged
+	return merged, complete
 }
 
 func mergeArtworkImages(primary, extra *frontend.ArtworkImages) *frontend.ArtworkImages {

@@ -44,6 +44,9 @@ ARG COMMIT=
 ARG ETHER_UPDATE_PUBLIC_KEY=
 # Optional private-build fallback: docker build --secret id=ETHER_TMDB_BUNDLED_KEY,env=ETHER_TMDB_BUNDLED_KEY \
 #   --secret id=ETHER_TVDB_BUNDLED_KEY,env=ETHER_TVDB_BUNDLED_KEY .
+# Pour une compilation privée, changer BUNDLED_KEYS_REVISION à chaque rotation
+# des clés ou utiliser --no-cache. Ne jamais passer de clé en argument de build.
+ARG BUNDLED_KEYS_REVISION=0
 # BuildKit keeps the inputs out of image metadata; the resulting binary embeds them.
 RUN --mount=type=secret,id=ETHER_TMDB_BUNDLED_KEY \
     --mount=type=secret,id=ETHER_TVDB_BUNDLED_KEY \

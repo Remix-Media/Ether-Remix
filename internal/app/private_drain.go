@@ -376,14 +376,8 @@ func (a *App) pollDrain(ctx context.Context) {
 	if err != nil || req.Boot != a.cluster.Self().Incarnation || req.Operation == "" || req.State != "requested" {
 		return
 	}
-	a.draining.Store(true)
-	a.emitClusterNodeDraining(req.Operation)
-	if remote, ok := a.brokerPlayback.(interface{ SetDraining(bool) }); ok {
-		remote.SetDraining(true)
-	}
-	if a.playback != nil {
-		a.playback.SetDraining(true)
-	}
+	a.setDrainOwner(drainOwnerCLI, true)
+	a.applyDrainState(req.Operation)
 	st, err := a.privatePendingSnapshot(ctx)
 	req.Pending = st.total
 	req.PendingRuntime, req.PendingCategories = nil, nil
@@ -408,14 +402,8 @@ func (a *App) drainPrivate() {
 		// Dormant auto-managed node has no private runtime or remote ownership.
 		return
 	}
-	a.draining.Store(true)
-	a.emitClusterNodeDraining("shutdown")
-	if remote, ok := a.brokerPlayback.(interface{ SetDraining(bool) }); ok {
-		remote.SetDraining(true)
-	}
-	if a.playback != nil {
-		a.playback.SetDraining(true)
-	}
+	a.setDrainOwner(drainOwnerShutdown, true)
+	a.applyDrainState("shutdown")
 	a.stepDownForShutdown()
 	drainSeconds := a.deployment.settings.DrainSeconds
 	if a.deployment.autoManaged && drainSeconds <= 0 {

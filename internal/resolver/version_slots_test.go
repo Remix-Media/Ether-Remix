@@ -124,7 +124,16 @@ func TestConfiguredVersionSlots(t *testing.T) {
 			if err != nil || len(warm) == 0 || warm[0].ID != before[0] {
 				t.Fatalf("completed menu lost Auto: %v", err)
 			}
-			if !reflect.DeepEqual(ids(warm), before) {
+			// Une édition absente des choix configurés prend la dernière
+			// place si le menu est plein. Aucun autre sélecteur ne change.
+			wantIDs := slices.Clone(before)
+			if mode == "default" || mode == "source" || mode == "both" {
+				wantIDs = append(wantIDs[:min(len(wantIDs), core.MaxVariants-1)], "dc")
+				if !warm[len(warm)-1].EditionSlot {
+					t.Fatal("Director's Cut sans sélecteur d'édition")
+				}
+			}
+			if !reflect.DeepEqual(ids(warm), wantIDs) {
 				t.Fatalf("configured slot identities changed: %v", ids(warm))
 			}
 			for _, v := range warm[1:] {

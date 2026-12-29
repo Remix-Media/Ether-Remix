@@ -706,7 +706,7 @@ func (h *Handler) routes() *route.Mux {
 	mux.HandleFunc("GET /api/me/kids", h.handleMyKids)
 	viewerRequests := func(w http.ResponseWriter, r *http.Request) {
 		v, e := h.portalViewer(r)
-		if e != nil || v == nil || v.Delegated || v.PlexRestricted || v.MaxContentRating != "" || len(v.AllowedLibraries) > 0 || h.deps.IsKidProfile != nil && h.deps.IsKidProfile(v.ID) || h.deps.ViewerRequests == nil || r.Method == "POST" && !csrfOK(r) {
+		if e != nil || v == nil || v.Delegated || v.PlexRestricted || v.MaxContentRating != "" || len(v.AllowedLibraries) > 0 || h.deps.IsKidProfile != nil && h.deps.IsKidProfile(v.ID) || h.deps.ViewerRequests == nil || r.Method == "POST" && !csrfOK(w, r) {
 			writeError(w, 403, "forbidden", "request rejected")
 			return
 		}

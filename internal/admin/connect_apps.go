@@ -206,7 +206,7 @@ func (h *Handler) connectApps(w http.ResponseWriter, r *http.Request, viewer *co
 		writeJSON(w, 200, resp)
 		return
 	}
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}
@@ -479,7 +479,7 @@ func (h *Handler) ownerXtreamLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "forbidden", "owner required")
 		return
 	}
-	if !csrfOK(r) {
+	if !csrfOK(w, r) {
 		writeError(w, 403, "csrf", "request rejected")
 		return
 	}

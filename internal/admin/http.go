@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 const maxBodyBytes = 4 << 20 // 4 MiB: config documents are small
@@ -103,7 +104,7 @@ func decodeJSONLenient(r *http.Request, dst any) error {
 
 func requireCSRF(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !csrfOK(r) {
+		if !csrfOK(w, r) {
 			writeError(w, http.StatusForbidden, "csrf", "mutating requests require the X-Ether-Request: 1 header and a JSON content type")
 			return
 		}
@@ -155,7 +156,7 @@ var csvUploads = map[string]bool{
 // permitted file content type from a same-origin page. Owner authentication
 // uses explicit headers. The first-run setup cookie also relies on this
 // CSRF check and is limited to setup.
-func csrfOK(r *http.Request) bool {
+func csrfOK(w http.ResponseWriter, r *http.Request) bool {
 	if !isMutating(r) {
 		return true
 	}
@@ -185,7 +186,7 @@ func csrfOK(r *http.Request) bool {
 			return true
 		}
 	}
-	return EmptyRequestBody(r)
+	return EmptyRequestBody(w, r)
 }
 
 type bufferedRequestBody struct {
@@ -196,12 +197,19 @@ type bufferedRequestBody struct {
 // EmptyRequestBody reports whether the request has no body. When a
 // reverse proxy leaves the length unknown, only EOF confirms an empty
 // stream. Keep any bytes read ahead available and preserve Close.
-func EmptyRequestBody(r *http.Request) bool {
+func EmptyRequestBody(w http.ResponseWriter, r *http.Request) bool {
 	if r.ContentLength > 0 {
 		return false
 	}
 	if r.Body == nil || r.Body == http.NoBody {
 		return true
+	}
+	controller := http.NewResponseController(w)
+	if err := controller.SetReadDeadline(time.Now().Add(5 * time.Second)); err == nil {
+		defer controller.SetReadDeadline(time.Time{})
+	} else if r.ContentLength < 0 && r.Context().Value(http.ServerContextKey) != nil {
+		// Un intermédiaire sans délai de lecture ne doit pas bloquer le serveur.
+		return false
 	}
 	body := &bufferedRequestBody{Reader: bufio.NewReaderSize(r.Body, 16), Closer: r.Body}
 	r.Body = body
