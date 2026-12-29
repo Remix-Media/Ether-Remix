@@ -1,9 +1,11 @@
 package audiobooktts
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -163,24 +165,35 @@ func TestPreviousWorkerPreservesInstallation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Model an older release without committing a second copy of the scripts.
+	// Only read the old scripts as data. Recreate the fixture from workers/audiobook-tts
+	// with git archive --format=zip 57a1ea52b:workers/audiobook-tts jobs.py local_runner.py server.py.
+	legacy, err := zip.OpenReader("testdata/worker-57a1ea52b.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer legacy.Close()
 	for _, name := range []string{"jobs.py", "server.py", "local_runner.py"} {
-		write("app/"+name, "# previous "+name)
+		data, err := fs.ReadFile(legacy, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write("app/"+name, string(data))
 	}
 	previous := compatibleBundleVersion(app)
-	if previous == "" || previous == bundleVersion() {
-		t.Fatal("invalid fixture")
+	if previous != previousWorkerVersion || previous == bundleVersion() {
+		t.Fatalf("unexpected legacy worker fingerprint %q", previous)
 	}
 	const voice = "fr_FR-siwis-medium"
 	marker := fmt.Sprintf(`{"phase":"ready","version":%q,"voice":%q}`, previous, voice)
-	write("ready.json", marker)
+	write("ready.json", strings.Replace(marker, previous, strings.Repeat("0", 64), 1))
 	unknown := NewLocal(root)
 	t.Cleanup(unknown.Close)
 	if unknown.Status().Phase == "ready" {
 		t.Fatal("unrecognized worker accepted")
 	}
+	write("ready.json", marker)
 	for range 2 {
-		l := newLocal(root, previous)
+		l := NewLocal(root)
 		t.Cleanup(l.Close)
 		if st := l.Status(); st.Phase != "ready" || st.Voice != voice || st.Running {
 			t.Fatal(st)
@@ -195,7 +208,7 @@ func TestPreviousWorkerPreservesInstallation(t *testing.T) {
 		}
 	}
 	write("app/jobs.py", "# local edit")
-	edited := newLocal(root, previous)
+	edited := NewLocal(root)
 	t.Cleanup(edited.Close)
 	if edited.Status().Phase == "ready" {
 		t.Fatal("locally edited worker accepted")

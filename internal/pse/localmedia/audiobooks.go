@@ -53,13 +53,17 @@ func AudiobookItems(files []File) []core.KindItem {
 			title = filepath.Base(dir)
 		}
 		duration := 0
+		author := strings.TrimSpace(parts[0].Author)
 		for _, f := range parts {
 			duration += f.Duration
+			if !strings.EqualFold(author, strings.TrimSpace(f.Author)) {
+				author = ""
+			}
 		}
 		rawDuration, _ := json.Marshal(duration)
 		fields := map[string]json.RawMessage{"durationSec": rawDuration}
-		if len(parts) == 1 && parts[0].Author != "" {
-			fields["authors"], _ = json.Marshal([]map[string]string{{"name": parts[0].Author}})
+		if author != "" {
+			fields["authors"], _ = json.Marshal([]map[string]string{{"name": author}})
 		}
 		out = append(out, core.KindItem{ID: id, Level: "book", Title: title, ChildCount: len(parts), Fields: fields})
 		for i, f := range parts {

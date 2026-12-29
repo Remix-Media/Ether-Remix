@@ -194,14 +194,16 @@ func reconcileSeerrJobs(ctx context.Context, c requests.Config, s *requests.Serv
 		return
 	}
 	defer resp.Body.Close()
-	var list []struct{ ID, Engine, Voice string }
+	type job struct{ ID, Engine, Voice string }
+	var list []job
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&list) != nil {
 		return
 	}
-	found := make(map[string]bool, len(list))
+	found := make(map[string]job, len(list))
 	for _, j := range list {
-		found[j.ID] = j.Engine == "piper" && j.Voice == voice
+		found[j.ID] = j
 	}
+	voices := audiobooktts.Models()
 	for _, b := range rows {
 		if b.Kind != "ebook" || b.State != "uncertain" {
 			continue
@@ -211,11 +213,14 @@ func reconcileSeerrJobs(ctx context.Context, c requests.Config, s *requests.Serv
 			continue
 		}
 		id, revision, ok := strings.Cut(pending, "/")
-		if !ok || len(id) != 32 || !ttsRoute.MatchString("/jobs/"+id) || revision[strings.LastIndexByte(revision, '/')+1:] != voice || requests.Load() != c {
+		submittedVoice := revision[strings.LastIndexByte(revision, '/')+1:]
+		_, validVoice := voices[submittedVoice]
+		if !ok || len(id) != 32 || !ttsRoute.MatchString("/jobs/"+id) || !validVoice || requests.Load() != c {
 			continue
 		}
-		if matches, exists := found[id]; exists {
-			if matches {
+		// A later settings change cannot alter the voice of an accepted job.
+		if j, exists := found[id]; exists {
+			if j.Engine == "piper" && j.Voice == submittedVoice {
 				_ = s.MoveAudio(ctx, c, b, "conversion", id, revision)
 			}
 			continue
@@ -223,7 +228,7 @@ func reconcileSeerrJobs(ctx context.Context, c requests.Config, s *requests.Serv
 		// Retirement excludes late arrivals even if the worker accepted the
 		// request body but has not finished parsing it. Never replay a job
 		// that is unknown, already accepted, or deleted after conversion.
-		if !seerrPiperReservation(ctx, worker, transport, id, http.MethodDelete) || requests.Load() != c {
+		if submittedVoice != voice || !seerrPiperReservation(ctx, worker, transport, id, http.MethodDelete) || requests.Load() != c {
 			continue
 		}
 		if revision == voice {

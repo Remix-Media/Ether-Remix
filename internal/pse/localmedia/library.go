@@ -234,6 +234,8 @@ func (l *Library) ScanRoot(ctx context.Context, id string) error {
 // A busy scan, failed publication or unavailable root is a separate failure.
 var ErrBookProbe = errors.New("analyse du livre audio impossible")
 
+var errRootMissing = errors.New("racine d'analyse introuvable")
+
 // ScanImportedBook supplies missing tags for exactly the published file.
 // A scan racing publication may have already cached a filename-only title.
 func (l *Library) ScanImportedBook(ctx context.Context, book File) error {
@@ -254,11 +256,17 @@ func (l *Library) scanRoots(ctx context.Context, id string, book *File) error {
 		return err
 	}
 	var failures []error
+	matched := false
 	for _, r := range roots {
-		if id != "" && r.ID != id {
+		if (id != "" && r.ID != id) || (book != nil && (id == "" || r.Kind != "audiobook")) {
 			continue
 		}
+		matched = true
 		if err = l.scanRoot(ctx, r, book); err != nil {
+			// A full scan can skip roots removed while the scan was running.
+			if id == "" && errors.Is(err, errRootMissing) {
+				continue
+			}
 			failures = append(failures, err)
 			l.mu.Lock()
 			l.status.Errors++
@@ -268,6 +276,13 @@ func (l *Library) scanRoots(ctx context.Context, id string, book *File) error {
 			}
 			l.mu.Unlock()
 		}
+	}
+	if !matched && (id != "" || book != nil) {
+		l.mu.Lock()
+		l.status.Errors++
+		l.status.LastError = errRootMissing.Error()
+		l.mu.Unlock()
+		return errRootMissing
 	}
 	return errors.Join(failures...)
 }
@@ -388,7 +403,7 @@ func (l *Library) scanRoot(ctx context.Context, r Root, book *File) error {
 		return err
 	}
 	if exists == 0 {
-		return nil
+		return errRootMissing
 	}
 	// Retain absent entries: an empty or partially disconnected mount must never
 	// remove a library. Missing files remain diagnosable and recover on the next scan.

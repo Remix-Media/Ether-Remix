@@ -51,7 +51,7 @@ func (a *App) bookStreams(ctx context.Context, b requests.Audio) ([]core.KindIte
 	var out []core.KindItem
 	pending := false
 	for _, lib := range libs {
-		if lib.Hidden || lib.Source != core.LibraryPlugin {
+		if lib.Hidden || lib.Source != core.LibraryPlugin || !audiobookpath.PlaybackAllowed(lib.PluginID) || !a.localAudiobookLibraryAllowed(ctx, lib) {
 			continue
 		}
 		rec, err := items.GetKindByLibrary(ctx, lib.ID)
@@ -64,16 +64,39 @@ func (a *App) bookStreams(ctx context.Context, b requests.Audio) ([]core.KindIte
 		}
 		loading, err := (&librariesConsole{app: a}).prepareAudiobookSearch(ctx, items, lib, b.Title)
 		pending = pending || loading || err != nil
-		page, err := items.Search(ctx, pluginitems.SearchQuery{LibraryID: lib.ID, Policy: policy.ForSearch(), Query: b.Title, Limit: 48})
+		query := pluginitems.SearchQuery{LibraryID: lib.ID, Policy: policy.ForSearch(), Query: b.Title, Limit: 48}
+		local := strings.HasPrefix(lib.PluginID, localmedia.AudiobookPluginPrefix)
+		if local {
+			query.Level = "book"
+		}
+		page, err := items.Search(ctx, query)
 		if err != nil {
 			pending = true
 			continue
 		}
 		for _, hit := range page.Items {
-			if !hit.Playable || !audioName(hit.Title, b.Title) {
+			if !audioName(hit.Title, b.Title) || !bookAuthor(hit.Fields["authors"], b.Creator) {
 				continue
 			}
-			if bookAuthor(hit.Fields["authors"], b.Creator) {
+			if local {
+				// Local books carry the title and author. Start one edition at
+				// its first part even if no chapter title matches the book.
+				parts, err := items.Browse(ctx, pluginitems.BrowseQuery{
+					LibraryID: lib.ID, ParentRef: hit.Ref, Level: "part", Sort: "index",
+					Policy: query.Policy, Limit: 1, NoTotal: true,
+				})
+				if err != nil {
+					pending = true
+					continue
+				}
+				if len(parts.Items) == 0 || parts.Items[0].Index != 1 {
+					continue
+				}
+				title := hit.Title
+				hit = parts.Items[0]
+				hit.Title = title
+			}
+			if hit.Playable {
 				out = append(out, hit)
 			}
 		}
@@ -864,6 +887,9 @@ func (a *App) audiobookChoices(ctx context.Context, b requests.Audio, stage stri
 			}
 			return true
 		}
+	}
+	if stage == "download" {
+		return false
 	}
 	if releases := a.bookReleases(ctx, b, true); len(releases) > 0 {
 		for _, r := range releases {

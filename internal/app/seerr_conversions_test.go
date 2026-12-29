@@ -79,7 +79,7 @@ func TestSeerrConversionLostPiperReply(t *testing.T) {
 				t.Fatal("attached another job", err)
 			}
 			list = fmt.Sprintf(`[{"id":%q,"engine":"piper","voice":%q}]`, id, voice)
-			reconcileSeerrJobs(ctx, c, s, uncertain, worker, transport, voice)
+			reconcileSeerrJobs(ctx, c, s, uncertain, worker, transport, "en_US-lessac-medium")
 			row, err := s.AudioItem(ctx, c, b.ID)
 			if err != nil || row.State != "conversion" || row.Revision != revision || row.Receipt != id || posts != 1 {
 				t.Fatal(row.State, posts, err)
@@ -192,6 +192,11 @@ func TestSeerrConversionInterruptedBeforeUpload(t *testing.T) {
 				t.Fatal("retried without proof", err)
 			}
 			retireStatus = http.StatusNoContent
+			// A new voice may reconcile existing jobs, never resubmit a missing one.
+			reconcileSeerrJobs(ctx, c, s, pending, worker, transport, "en_US-lessac-medium")
+			if row, err := s.AudioItem(ctx, c, b.ID); err != nil || row.State != "uncertain" {
+				t.Fatal("resumed unconfirmed job with a different voice", err)
+			}
 			reconcileSeerrJobs(ctx, c, s, pending, worker, transport, voice)
 			if row, err := s.AudioItem(ctx, c, b.ID); err != nil || row.State != initial || row.Receipt != b.Receipt || row.Revision != b.Revision {
 				t.Fatal("original request not restored", err)

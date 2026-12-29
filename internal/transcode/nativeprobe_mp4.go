@@ -45,7 +45,7 @@ func (s *nativeSource) mp4() (*core.MediaInfo, error) {
 			if size <= int64(s.left) || off+size <= int64(len(s.head)) {
 				moov, err = s.read(off, int(size))
 			} else {
-				moov, err = s.mp4ProbeBoxes("moov", off+header, off+size, 0)
+				moov, err = s.mp4ProbeBoxes("moov", off+header, off+size, 0, false)
 			}
 			if err != nil {
 				return nil, err
@@ -92,7 +92,7 @@ func (s *nativeSource) mp4BoxHeader(off, end int64) (string, int64, int64, error
 // mp4ProbeBoxes retains the boxes read by mp4Info and skips large seek tables.
 // Keep stsz and stts intact for exact sample bitrate and frame-rate facts.
 // Presence-only boxes preserve the parser's existing format checks.
-func (s *nativeSource) mp4ProbeBoxes(kind string, off, end int64, depth int) ([]byte, error) {
+func (s *nativeSource) mp4ProbeBoxes(kind string, off, end int64, depth int, audioTrack bool) ([]byte, error) {
 	if depth > 7 {
 		return nil, incomplete("MP4 box nesting exceeds probe limit")
 	}
@@ -106,13 +106,13 @@ func (s *nativeSource) mp4ProbeBoxes(kind string, off, end int64, depth int) ([]
 		// The chapter reader needs duration and track metadata, not one
 		// sample size per AAC frame. On long books this table alone
 		// exceeds the entire probe budget. Keep it for video probes.
-		if s.allowAudio && (child == "stsz" || child == "stts") {
+		if audioTrack && kind == "stbl" && (child == "stsz" || child == "stts") {
 			off += size
 			continue
 		}
 		switch child {
 		case "trak", "mdia", "minf", "stbl", "edts", "tref", "udta":
-			nested, err := s.mp4ProbeBoxes(child, off+header, off+size, depth+1)
+			nested, err := s.mp4ProbeBoxes(child, off+header, off+size, depth+1, audioTrack)
 			if err != nil {
 				return nil, err
 			}
@@ -121,6 +121,11 @@ func (s *nativeSource) mp4ProbeBoxes(kind string, off, end int64, depth int) ([]
 			raw, err := s.read(off, int(size))
 			if err != nil {
 				return nil, err
+			}
+			// Only the media handler identifies the track. A nested minf
+			// handler may describe data access instead (QuickTime).
+			if s.allowAudio && kind == "mdia" && child == "hdlr" && size >= header+12 {
+				audioTrack = string(raw[header+8:header+12]) == "soun"
 			}
 			data = append(data, raw...)
 		case "mvex", "co64", "chap", "ctts":

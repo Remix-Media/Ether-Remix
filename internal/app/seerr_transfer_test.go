@@ -72,12 +72,13 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var adds, uploads, checks, queries atomic.Int32
+	var adds, uploads, checks, queries, torrentQueries atomic.Int32
 	var capacity atomic.Int32
 	preflight := make(chan func(), 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api":
+			torrentQueries.Add(1)
 			fmt.Fprintf(w, `<rss><channel><item><title>Test.Volume.M4B</title><guid>edition</guid><link>http://%s/descriptor</link><enclosure type="application/x-bittorrent" url="http://%s/descriptor" length="4"/></item>
 			<item><title>Test.Volume.Album.MP3</title><guid>music</guid><link>http://%s/music</link><enclosure type="application/x-bittorrent" url="http://%s/music" length="4"/><category>3010</category></item></channel></rss>`, r.Host, r.Host, r.Host, r.Host)
 		case "/descriptor":
@@ -172,6 +173,15 @@ func checkBookFallback(t *testing.T, fullAtAdd bool, cleanup string) {
 		list, err := s.AudioList(ctx, c, "review")
 		if err != nil || len(list) != 1 {
 			t.Fatal("review", len(list), err)
+		}
+		before := torrentQueries.Load()
+		data := adminTestAudio(t, worker, s, fmt.Sprintf(`{"id":%d,"action":"download"}`, list[0].ID), 200)
+		var usenet struct {
+			Choices    []any
+			Incomplete bool
+		}
+		if json.Unmarshal([]byte(data), &usenet) != nil || usenet.Choices == nil || len(usenet.Choices) != 0 || usenet.Incomplete || torrentQueries.Load() != before {
+			t.Fatal("explicit Usenet request fell back to another source", data)
 		}
 		return list[0], audioSelection(t, worker, s, list[0].ID)
 	}

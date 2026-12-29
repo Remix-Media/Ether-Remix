@@ -1,12 +1,46 @@
 package transcode
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestAudiobookProbeKeepsVideoSampleTables(t *testing.T) {
+	data, err := os.ReadFile("testdata/nativeprobe/h264_aac_movtext_faststart.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	boxes, err := readBoxes(data, 0, len(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Force the bounded moov reader on a book with audio, video, text
+	// and a Nero chapter starting at zero.
+	const budget = nativeHeadBytes + 8192
+	var book []byte
+	for _, box := range boxes {
+		if box.typ == "moov" {
+			chpl := mkBox("chpl", []byte{0, 0, 0, 0, 1}, make([]byte, 8), []byte("\x05Intro"))
+			book = append(book, mkBox("moov", mkBox("free", make([]byte, budget)), mkBox("udta", chpl), box.payload(data))...)
+		} else {
+			book = append(book, data[box.start:box.end]...)
+		}
+	}
+	info, err := ProbeAudioHeader(t.Context(), bytes.NewReader(book), int64(len(book)), budget)
+	if err != nil || len(info.Chapters) != 1 || info.Chapters[0].Title != "Intro" {
+		t.Fatalf("bounded chapters with video: %+v %v", info, err)
+	}
+	for _, stream := range info.Streams {
+		if stream.Type == "video" && stream.FrameRate > 0 && stream.BitrateKbps > 0 {
+			return
+		}
+	}
+	t.Fatalf("lost video timing or sample sizes: %+v", info.Streams)
+}
 
 func TestAudiobookProbeChaptersWithoutVideo(t *testing.T) {
 	ffmpeg, err := exec.LookPath("ffmpeg")

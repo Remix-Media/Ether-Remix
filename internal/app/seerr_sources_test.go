@@ -218,8 +218,77 @@ func (r *interruptedBookReader) Read(dst []byte) (int, error) {
 	return r.reader.Read(dst)
 }
 
+func TestSeerrGroupedBookStreaming(t *testing.T) {
+	a, s := audioFixture(t)
+	a.background.Close()
+	vars := pseenv.Snapshot()
+	vars["PSE_STREAM_FIRST"] = "on"
+	defer pseenv.Replace(vars)()
+	c := requests.Load()
+	owner, err := a.users.Authenticate(t.Context(), "test-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := core.WithCatalogViewer(t.Context(), owner)
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "Volume"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"10.mp3", "2.mp3"} {
+		if err := os.WriteFile(filepath.Join(dir, "Volume", name), []byte("book"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := &localmedia.Library{DB: a.db, Publish: a.publishLocalMedia, Probe: func(context.Context, *os.File, string) (localmedia.File, error) {
+		return localmedia.File{Duration: 120, MIME: "audio/mpeg", Author: "Test", BookTagVersion: 1}, nil
+	}}
+	if err := l.Add(ctx, localmedia.Root{Name: "Books", Path: dir, Kind: "audiobook"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dispatchTestAudio(t, a, "bookorbit/api/v1/book-requests", `{"mediaKind":"audiobook","title":"Volume","authors":["Test"]}`)
+	rows, err := s.AudioList(ctx, c, "review")
+	if err != nil || len(rows) != 1 {
+		t.Fatal("review", len(rows), err)
+	}
+	b := rows[0]
+	choices, pending := a.bookStreams(ctx, b)
+	if pending || len(choices) != 1 || choices[0].Title != b.Title || !choices[0].Playable || choices[0].Index != 1 {
+		t.Fatalf("grouped book: %+v, pending=%t", choices, pending)
+	}
+	other := b
+	other.Creator = "Other"
+	if got, _ := a.bookStreams(ctx, other); len(got) != 0 {
+		t.Fatal("wrong author matched")
+	}
+	denied := core.WithCatalogViewer(t.Context(), &core.User{ID: owner.ID + 1})
+	if got, _ := a.bookStreams(denied, b); len(got) != 0 {
+		t.Fatal("private books exposed to another viewer")
+	}
+	confirm := audioSelection(t, a, s, b.ID)
+	disabled := pseenv.Snapshot()
+	disabled["PSE_AUDIOBOOK_LOCAL"] = "off"
+	restore := pseenv.Replace(disabled)
+	adminTestAudio(t, a, s, confirm, 409)
+	restore()
+	allow := rejectSeerrWrite(t, a.db, "reject_stream", "UPDATE", "pse_request_audio", "NEW.state='stream'")
+	adminTestAudio(t, a, s, confirm, 409)
+	allow()
+	if row, err := s.AudioItem(ctx, c, b.ID); err != nil || row.State != "review" || row.Receipt != "" {
+		t.Fatalf("failed stream confirmation stranded request: %+v %v", row, err)
+	}
+	adminTestAudio(t, a, s, confirm, 200)
+	adminTestAudio(t, a, s, confirm, 409)
+	if row, err := s.AudioItem(ctx, c, b.ID); err != nil || row.State != "stream" || row.Receipt != fmt.Sprint(consoleKindItem(choices[0]).Key) {
+		t.Fatalf("stream receipt: %+v %v", row, err)
+	}
+}
+
 func TestSeerrImportInterruptedCopy(t *testing.T) {
 	a, s := audioFixture(t)
+	a.background.Close()
 	dir := t.TempDir()
 	vars := pseenv.Snapshot()
 	vars["PSE_STREAM_FIRST"], vars["PSE_BOOK_AUDIO_ROOT"] = "on", dir

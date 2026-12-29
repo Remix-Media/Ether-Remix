@@ -16,6 +16,48 @@ import (
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
+func TestScanRootMissingTarget(t *testing.T) {
+	l := &Library{DB: store.OpenTest(t)}
+	ctx := t.Context()
+	if err := l.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.ScanRoot(ctx, "missing"); !errors.Is(err, errRootMissing) || l.Status().Errors != 1 || l.Status().Running {
+		t.Fatal("missing root", err, l.Status())
+	}
+	for _, id := range []string{"missing", ""} {
+		if err := l.ScanImportedBook(ctx, File{RootID: id}); !errors.Is(err, errRootMissing) {
+			t.Fatalf("missing import destination %q: %v", id, err)
+		}
+	}
+}
+
+func TestScanRootRemovedDuringImport(t *testing.T) {
+	l := &Library{DB: store.OpenTest(t)}
+	ctx := core.WithCatalogViewer(t.Context(), &core.User{ID: 1})
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "book.m4b"), []byte("book"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Add(ctx, Root{Name: "Books", Kind: "audiobook", Path: dir}); err != nil {
+		t.Fatal(err)
+	}
+	roots, err := l.Roots(ctx)
+	if err != nil || len(roots) != 1 {
+		t.Fatal("roots", roots, err)
+	}
+	id := roots[0].ID
+	l.Probe = func(context.Context, *os.File, string) (File, error) {
+		if err := l.Remove(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		return File{Duration: 60}, nil
+	}
+	if err := l.ScanImportedBook(ctx, File{RootID: id, Path: "book.m4b"}); !errors.Is(err, errRootMissing) {
+		t.Fatal("removed root", err)
+	}
+}
+
 func TestScanReopenRangeConfinementAndUnavailableRoot(t *testing.T) {
 	db := store.OpenTest(t)
 	dir := t.TempDir()

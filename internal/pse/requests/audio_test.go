@@ -10,6 +10,14 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
+func TestBookConversionIsApprovedButNotImported(t *testing.T) {
+	// Piper accepted the job, but no exported book has been matched yet.
+	item := (Audio{Kind: "ebook", State: "conversion", Receipt: "job-id"}).book()
+	if id, ok := item["matchedBookId"]; !ok || id != nil || item["status"] != "approved" {
+		t.Fatalf("unexpected BookOrbit status: %+v", item)
+	}
+}
+
 func TestAudioAdapters(t *testing.T) {
 	s, _ := fixture(t)
 	h := s.Dispatch(nil)

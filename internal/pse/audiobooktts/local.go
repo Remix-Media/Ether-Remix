@@ -113,18 +113,14 @@ type Local struct {
 }
 
 func NewLocal(root string) *Local {
-	return newLocal(root, previousWorkerVersion)
-}
-
-func newLocal(root, previous string) *Local {
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &Local{root: filepath.Join(root, "audiobook-tts"), ctx: ctx, cancel: cancel, status: LocalStatus{Supported: runtime.GOOS == "linux", Phase: "not_installed"}}
 	if b, err := os.ReadFile(filepath.Join(l.root, "ready.json")); err == nil {
 		var s LocalStatus
 		if json.Unmarshal(b, &s) == nil && s.Phase == "ready" && s.Version != "" {
 			current := s.Version == bundleVersion()
-			l.temporaryWorker = !current && s.Version == previous && ValidVoice(s.Voice) &&
-				compatibleBundleVersion(filepath.Join(l.root, "app")) == previous
+			l.temporaryWorker = !current && s.Version == previousWorkerVersion && ValidVoice(s.Voice) &&
+				compatibleBundleVersion(filepath.Join(l.root, "app")) == previousWorkerVersion
 			if current || l.temporaryWorker {
 				l.status.Voice = s.Voice
 				l.status.Phase = "ready"
