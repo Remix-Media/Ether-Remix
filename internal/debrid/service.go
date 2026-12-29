@@ -1646,6 +1646,10 @@ func (s *Service) Acquire(ctx context.Context, rel core.Release) ([]byte, error)
 	entries := s.torrentEntries(core.QuickSource(ctx) == "debrid")
 	// PSE-HOOK: sequential source scope — see docs/pse/FORK.fr.md.
 	if core.QuickSource(ctx) == "torrent" {
+		// Native lookups and queue entries share the same v1 hex identity.
+		if h := normalizeBareHash(rel.InfoHash); h != "" {
+			rel.InfoHash = h
+		}
 		filtered := entries[:0:0]
 		for _, e := range entries {
 			if e.config().Kind == "plugin:remix-torrent" {
@@ -2515,6 +2519,13 @@ func (s *Service) queueDownload(ctx context.Context, rel core.Release, fetch fun
 	}
 	if !shadowed(ctx, lane.SiteQueue, lane.Download, lane.CacheChecked, !core.IsBackgroundCheck(ctx)) || (cachedOnly && !s.LocalDownloads()) {
 		return nil, fmt.Errorf("%q: %w", rel.Name, core.ErrNotCached)
+	}
+	// Libnup accepts base32, but the native client requires hex. Normalize
+	// before claiming the title so retries also find the same receipt.
+	if fetch != nil {
+		if h := normalizeBareHash(rel.InfoHash); h != "" {
+			rel.InfoHash = h
+		}
 	}
 	hash := strings.ToLower(strings.TrimSpace(rel.InfoHash))
 	if hash == "" || rel.Protocol != core.ProtocolTorrent {

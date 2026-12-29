@@ -1,6 +1,8 @@
 package adapters
 
 import (
+	"encoding/base32"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -39,6 +41,7 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 		{"next after mismatch", 0, 1, 0, true},
 		{"descriptor", 0, 1, 0, true},
 		{"full", 99, 0, 1, true},
+		{"full base32", 99, 0, 1, true},
 		{"unbound", 99, 0, 0, false},
 		{"quota", 0, 1, 0, false},
 		{"music", 0, 0, 0, false},
@@ -102,7 +105,7 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 					fmt.Fprintf(w, `[{"id":"VPN1","bind_interface":"hgvpn1","listening":%t}]`, tc.name != "unbound")
 				case "/api/v2/torrents/add":
 					native.Add(1)
-					if r.FormValue("engine") != "VPN1" || !strings.Contains(r.FormValue("urls"), meta.InfoHash) {
+					if r.FormValue("engine") != "VPN1" || newznab.InfoHashFromMagnet(r.FormValue("urls")) != meta.InfoHash {
 						t.Error("wrong native target")
 					}
 					if tc.name == "ambiguous native" {
@@ -144,6 +147,13 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 			ctx := withReleaseQueueMode(core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback))
 			rel := core.Release{ID: "kind:test", InfoHash: meta.InfoHash, Name: "test", Protocol: core.ProtocolTorrent, Size: 12, Category: 2000}
 			switch tc.name {
+			case "full base32":
+				digest, err := hex.DecodeString(meta.InfoHash)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rel.InfoHash = base32.StdEncoding.EncodeToString(digest)
+				rel.MagnetURL = "magnet:?xt=urn:btih:" + rel.InfoHash
 			case "private":
 				rel.Private = true
 			case "mismatch":
@@ -219,6 +229,23 @@ func TestKindStreamFirstTorrentQueue(t *testing.T) {
 				}
 				if _, e := kr.openPreparedRelease(ctx, retry); !errors.Is(e, core.ErrDownloadQueued) && !errors.As(e, new(*core.LocalDownloadError)) {
 					t.Fatal("confirmed download not followed", e)
+				}
+			}
+			if tc.name == "full base32" {
+				if !errors.Is(err, core.ErrDownloadQueued) || native.Load() != 1 {
+					t.Fatalf("base32 fallback: %v, native adds=%d", err, native.Load())
+				}
+				confirmed.Store(true)
+				// A fresh service must find the receipt by hex hash alone.
+				retry := rel
+				retry.ID, retry.InfoHash, retry.MagnetURL = "kind:retry", meta.InfoHash, ""
+				restarted := open("video")
+				if _, e := restarted.openPreparedRelease(ctx, retry); !errors.Is(e, core.ErrDownloadQueued) || storageChecks.Load() != 1 {
+					t.Fatalf("hex retry after restart: %v, storage checks=%d", e, storageChecks.Load())
+				}
+				lookup := core.WithQuickSource(withoutReleaseQueueMode(ctx), "torrent", nil)
+				if _, e := restarted.openPreparedRelease(lookup, rel); !errors.Is(e, core.ErrDownloadQueued) {
+					t.Fatalf("base32 playback: %v", e)
 				}
 			}
 			if tc.name == "mismatch" && (!errors.Is(err, core.ErrWrongContent) || !errors.Is(err, core.ErrNotSubmitted)) {
