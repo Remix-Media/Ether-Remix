@@ -16,6 +16,48 @@ import (
 	"github.com/braedonsaunders/ether/internal/store"
 )
 
+func TestScanRootMissingTarget(t *testing.T) {
+	l := &Library{DB: store.OpenTest(t)}
+	ctx := t.Context()
+	if err := l.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.ScanRoot(ctx, "missing"); !errors.Is(err, errRootMissing) || l.Status().Errors != 1 || l.Status().Running {
+		t.Fatal("missing root", err, l.Status())
+	}
+	for _, id := range []string{"missing", ""} {
+		if err := l.ScanImportedBook(ctx, File{RootID: id}); !errors.Is(err, errRootMissing) {
+			t.Fatalf("missing import destination %q: %v", id, err)
+		}
+	}
+}
+
+func TestScanRootRemovedDuringImport(t *testing.T) {
+	l := &Library{DB: store.OpenTest(t)}
+	ctx := core.WithCatalogViewer(t.Context(), &core.User{ID: 1})
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "book.m4b"), []byte("book"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Add(ctx, Root{Name: "Books", Kind: "audiobook", Path: dir}); err != nil {
+		t.Fatal(err)
+	}
+	roots, err := l.Roots(ctx)
+	if err != nil || len(roots) != 1 {
+		t.Fatal("roots", roots, err)
+	}
+	id := roots[0].ID
+	l.Probe = func(context.Context, *os.File, string) (File, error) {
+		if err := l.Remove(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		return File{Duration: 60}, nil
+	}
+	if err := l.ScanImportedBook(ctx, File{RootID: id, Path: "book.m4b"}); !errors.Is(err, errRootMissing) {
+		t.Fatal("removed root", err)
+	}
+}
+
 func TestScanReopenRangeConfinementAndUnavailableRoot(t *testing.T) {
 	db := store.OpenTest(t)
 	dir := t.TempDir()
@@ -174,6 +216,100 @@ func TestPrivateLocalFileRejectsOtherViewers(t *testing.T) {
 	}
 	if !Known(owner, db, key) {
 		t.Fatal("owner denied")
+	}
+}
+
+func TestAudiobookImportFillsOnlyMissingTags(t *testing.T) {
+	ctx := core.WithCatalogViewer(t.Context(), &core.User{ID: 1})
+	dir := t.TempDir()
+	path := "SeerrNG-1 - Title.m4b"
+	if err := os.WriteFile(filepath.Join(dir, path), []byte("book"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tags := File{Duration: 12, BookTagVersion: 1}
+	l := &Library{DB: store.OpenTest(t), Probe: func(context.Context, *os.File, string) (File, error) { return tags, nil }}
+	if err := l.Add(ctx, Root{Name: "Books", Path: dir, Kind: "audiobook"}); err != nil {
+		t.Fatal(err)
+	}
+	// A regular background scan can win the race with request publication.
+	if err := l.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	read := func() File {
+		t.Helper()
+		files, err := l.Files(ctx, "audiobook")
+		if err != nil || len(files) != 1 {
+			t.Fatal(files, err)
+		}
+		return files[0]
+	}
+	hint := read()
+	hint.Name, hint.Author = "Title: volume 1", "Author"
+	hint.Size++
+	if err := l.ScanImportedBook(ctx, hint); err != nil || read().Name == hint.Name {
+		t.Fatal("applied metadata to another revision", err)
+	}
+	hint.Size--
+	if err := l.ScanImportedBook(ctx, hint); err != nil || read().Name != hint.Name || read().Author != hint.Author {
+		t.Fatal("cached filename masked the requested title", err)
+	}
+	tags.Name, tags.Author = "Embedded title", "Embedded author"
+	if err := l.ScanImportedBook(ctx, hint); err != nil || read().Name != tags.Name || read().Author != tags.Author {
+		t.Fatal("request took priority over embedded tags", err)
+	}
+}
+
+func TestAudiobookImportProbeFailureKeepsCachedBookForRetry(t *testing.T) {
+	ctx := core.WithCatalogViewer(t.Context(), &core.User{ID: 1})
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "book.m4b"), []byte("book"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var probeErr error
+	published := 0
+	l := &Library{
+		DB: store.OpenTest(t),
+		Probe: func(context.Context, *os.File, string) (File, error) {
+			return File{Duration: 12, BookTagVersion: 1}, probeErr
+		},
+		Publish: func(context.Context, Root, []File) error {
+			published++
+			return nil
+		},
+	}
+	if err := l.Add(ctx, Root{Name: "Books", Path: dir, Kind: "audiobook"}); err != nil {
+		t.Fatal(err)
+	}
+	read := func() File {
+		t.Helper()
+		files, err := l.Files(ctx, "audiobook")
+		if err != nil || len(files) != 1 {
+			t.Fatal(files, err)
+		}
+		return files[0]
+	}
+	if err := l.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	hint := read()
+	hint.Name, hint.Author = "Requested title", "Author"
+	probeErr = errors.New("temporary probe failure")
+	if err := l.ScanImportedBook(ctx, hint); !errors.Is(err, probeErr) {
+		t.Fatalf("expected the import probe error, got %v", err)
+	}
+	if f := read(); f.Name != "book" || f.Author != "" || published != 1 || l.Status().Errors != 1 {
+		t.Fatalf("failed import changed the catalogue or counted errors twice: %+v published=%d status=%+v", f, published, l.Status())
+	}
+	// A regular scan still uses the cached entry. The import must probe again.
+	if err := l.Scan(ctx); err != nil || l.Status().Errors != 0 || published != 2 {
+		t.Fatalf("regular scan: %v published=%d status=%+v", err, published, l.Status())
+	}
+	probeErr = nil
+	if err := l.ScanImportedBook(ctx, hint); err != nil {
+		t.Fatal(err)
+	}
+	if f := read(); f.Name != hint.Name || f.Author != hint.Author || published != 3 {
+		t.Fatalf("retry did not publish the requested metadata: %+v published=%d", f, published)
 	}
 }
 

@@ -46,6 +46,45 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-28-seerrng-playback",
+    version: "0.2.37-remix.274.1",
+    date: "2026-12-29",
+    title: [
+      "Lecture en streaming, chapitres M4B et sous-titres",
+      "Streaming, M4B chapters and subtitles",
+    ],
+    items: [
+      [
+        'En mode expert, ouvrez Indexation → Réglages. Activez "Rechercher automatiquement des releases" et "PRE et Alkodiques, puis RSS, puis Prowlarr". Désactivez "Indexation passive sans débrideur".',
+        'In expert mode, open Indexing → Settings. Enable "Automatically search for releases" and "PRE and Alkodiques, then RSS, then Prowlarr". Disable "Passive indexing without debrid".',
+      ],
+      [
+        "Remix et SeerrCatalog partagent le même budget. Pour compléter les résultats locaux, cochez les indexeurs Prowlarr autorisés et réglez le budget quotidien par source. Remix ignore les indexeurs dont le quota de recherche est inconnu.",
+        "Remix and SeerrCatalog share a search budget. To supplement local results, select the allowed Prowlarr indexers and set the daily budget per source. Remix skips indexers with unknown search quotas.",
+      ],
+      [
+        "Avec PSE_STREAM_FIRST=on, la musique reste en streaming. Remix utilise HiFi si c’est la seule source active. Pour les vidéos, un manque de place confirmé sur Libnup permet le repli sur Hydranos 4.10.0 ou plus récent via VPN1, y compris pour un torrent identifié en base32. Après un redémarrage, Remix retrouve les nouveaux transferts Libnup par titre ou épisode. Si la réponse se perd, vérifiez le compte d’origine. Changer de clé ne renvoie plus le même torrent ou NZB. Une réponse incertaine d’Hydranos bloque aussi l’envoi d’une autre édition du même titre depuis un plugin. Un NZB déjà suivi reste lisible en mode cache uniquement. La liste Libnup affiche le fichier et le mode de lecture dès leur sélection. Pour les livres et vidéos, Remix vérifie que le client Hydranos retenu n’a qu’une copie du torrent, sur VPN1.",
+        "With PSE_STREAM_FIRST=on, music is streaming only. Remix uses HiFi if it is the only active source. Video downloads fall back to Hydranos 4.10.0 or later over VPN1 only when Libnup storage is confirmed full. This also works for base32 torrent hashes. After a restart, Remix finds new Libnup transfers by title or episode. If the reply is lost, check the original account. Changing the API key no longer resubmits the same torrent or NZB. If Hydranos has not confirmed the transfer, plugins cannot submit another edition of the same title. Tracked NZBs remain playable in cache-only mode. The Libnup list shows the file and playback mode as soon as they are selected. For books and videos, Remix checks that the selected Hydranos client has only one copy of the torrent and that it runs on VPN1.",
+      ],
+      [
+        "Dans Remix, les demandes SeerrNG distinguent la lecture d’un livre existant de la demande d’une édition. Les livres locaux autorisés restent disponibles si vous désactivez le streaming distant. Pour un EPUB de 25 Mio maximum, sélectionnez une édition ou EbookRequest et confirmez la voix de Piper local. Un transfert de livre en cours sur Hydranos bloque un second envoi à Libnup. Après une coupure, Remix vérifie la copie du livre et la file de Piper. Si Piper manque de place, libérez de l’espace pour permettre la reprise. Si Piper refuse un EPUB, les demandes liées reviennent en attente de validation. Vérifiez le fichier et la voix avant de confirmer à nouveau. Une conversion déjà acceptée ne sera pas relancée.",
+        "For SeerrNG requests, Remix distinguishes playing an existing audiobook from requesting an edition. Enabled local books remain available when remote streaming is off. For EPUBs up to 25 MiB, select an edition or EbookRequest and confirm the local Piper voice. An active book transfer on Hydranos prevents a second submission to Libnup. After an interruption, Remix checks the staged book and the Piper queue. If Piper runs out of space, free up storage to resume. If Piper rejects an EPUB, linked requests return to review. Check the file and voice before confirming again. Remix never resubmits an accepted conversion.",
+      ],
+      [
+        "Retrouvez vos M4B locaux sur l’accueil Plex et dans vos playlists. Plex reprend l’auteur corrigé avec Audnexus sur toutes les pistes. Dans le lecteur Remix, lancez le livre pour parcourir les chapitres intégrés. Le chapitre en cours reste sélectionné même si plusieurs chapitres se chevauchent. Remix écarte les métadonnées M4B ambiguës. Après 10 secondes sans confirmation d’une sauvegarde, rechargez la reprise du serveur pour vérifier votre position. Si la reprise ne se charge pas en 30 secondes, vous pouvez réessayer sans perdre votre position locale. En cas de coupure réseau, vous pouvez réessayer la sauvegarde même si la lecture démarre.",
+        "Find local M4Bs on Plex Home and in playlists. Plex uses the author you selected in Audnexus for all tracks. Start a book in the Remix player to browse embedded chapters. The current chapter stays selected even when chapters overlap. Remix skips ambiguous M4B metadata. After 10 seconds without a save confirmation, reload server progress to check your position. If loading progress takes more than 30 seconds, you can retry without losing your local position. After a network failure, you can retry saving even if playback starts.",
+      ],
+      [
+        "SubMaker fonctionne de nouveau sur PostgreSQL. Seules les tâches enregistrées entament son quota quotidien. Si vous activez whisper.cpp, il transcrit la première piste audio sur votre serveur en l’absence de piste française. Si vous ciblez une autre langue dans SubMaker, la page VOSTFR continue de vérifier les pistes françaises. Vous pouvez choisir le français à la lecture. OpenRouter reçoit le texte à traduire. Si Whisper détecte une coupure du flux, relancez la lecture sans attendre. En cas d’erreur de décodage ou de traduction, attendez six heures depuis le début de la tentative sur ce fichier. Ce délai survit à un redémarrage. Si le quota est épuisé, attendez aussi son renouvellement. Relancez ensuite la même vidéo pour reprendre la traduction. Rouvrez-la pour afficher les sous-titres terminés.",
+        "SubMaker can queue searches on PostgreSQL again. Only saved jobs count toward its daily limit. If enabled, whisper.cpp transcribes the first audio track on your server when no French track is available. If you select another language in SubMaker, the VOSTFR page still checks for French tracks. You can choose French during playback. OpenRouter receives the text for translation. If Whisper detects a stream interruption, restart playback right away. For decoding or translation failures, wait six hours from the start of the attempt on that file. This delay survives a restart. If you ran out of quota, wait for it to reset as well. Then play the same video again to resume translation. Reopen it to load the finished subtitles.",
+      ],
+      [
+        "Avec PostgreSQL, si une migration des plugins ou du suivi Plex a bloqué le démarrage, relancez Remix après la mise à jour en conservant votre base. Les tâches gardent leurs horaires. La recherche retrouve les films d’une saga et accepte les grands identifiants StreamFusion. Le nombre de titres des collections tient compte des dossiers partagés avec chaque lecteur.",
+        "If a plugin or Plex tracking migration blocked startup with PostgreSQL, restart Remix after updating and keep your database. Scheduled tasks retain their timing. Search finds movies by franchise and handles large StreamFusion IDs. Collection counts reflect the folders shared with each viewer.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-29-silo-profils-tv-audio",
     version: "0.2.37-remix.272.1",
     date: "2026-12-29",
@@ -72,8 +111,8 @@ export const REMIX_UPDATES = [
     title: ["Films doublés seulement en VFQ", "Movies dubbed only in Québec French"],
     items: [
       [
-        "Une option du catalogue « lisible uniquement », éteinte par défaut, masque les films dont aucune release n’annonce de VF de France. Les séries, les films tournés en français et les installations qui acceptent la VFQ ne changent pas.",
-        "An option of the “playable only” catalogue, off by default, hides movies with no release stating a dub from France. Shows, French-language movies and servers that accept VFQ do not change.",
+        'Une option du catalogue "lisible uniquement", éteinte par défaut, masque les films dont aucune release n’annonce de VF de France. Les séries, les films tournés en français et les installations qui acceptent la VFQ ne changent pas.',
+        'An option of the "playable only" catalogue, off by default, hides movies with no release stating a dub from France. Shows, French-language movies and servers that accept VFQ do not change.',
       ],
     ],
   },

@@ -574,7 +574,7 @@ func TestKeepRemovingUsesIndex(t *testing.T) {
 			db := store.OpenTest(t)
 			ctx := t.Context()
 			if from == "upgrade" {
-				for _, q := range []string{`DROP INDEX IF EXISTS debrid_claims_removing`, `DROP INDEX IF EXISTS debrid_claims_queued`, `DELETE FROM schema_migrations WHERE component='debrid' AND version=15`} {
+				for _, q := range []string{`DROP INDEX IF EXISTS debrid_claims_removing`, `DROP INDEX IF EXISTS debrid_claims_queued`, `DELETE FROM schema_migrations WHERE component='debrid' AND version=20`} {
 					if _, err := db.ExecContext(ctx, q); err != nil {
 						t.Fatal(err)
 					}
@@ -669,7 +669,7 @@ func TestKeepRemovalReadsWaitForUpgrade(t *testing.T) {
 			ctx := t.Context()
 			openCtx := ctx
 			if state == "indexes and retry column pending" {
-				openCtx = store.WithMigrationCeiling(ctx, map[string]int{"debrid": 14})
+				openCtx = store.WithMigrationCeiling(ctx, map[string]int{"debrid": 19})
 			}
 			db, err := store.OpenMemory(openCtx)
 			if err != nil {
@@ -678,7 +678,7 @@ func TestKeepRemovalReadsWaitForUpgrade(t *testing.T) {
 			t.Cleanup(func() { _ = db.Close() })
 			if state == "indexes pending" {
 				for _, q := range []string{"DROP INDEX debrid_claims_removing", "DROP INDEX debrid_claims_queued",
-					"DELETE FROM schema_migrations WHERE component='debrid' AND version=15"} {
+					"DELETE FROM schema_migrations WHERE component='debrid' AND version=20"} {
 					if _, err := db.ExecContext(ctx, q); err != nil {
 						t.Fatal(err)
 					}

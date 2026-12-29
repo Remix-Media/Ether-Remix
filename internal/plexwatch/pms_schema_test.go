@@ -20,7 +20,8 @@ func TestPMSUpgradeFromBothV6Layouts(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			exec("DELETE FROM schema_migrations WHERE component='plexwatch_pms' AND version=7")
+			exec("DELETE FROM schema_migrations WHERE component='plexwatch_pms' AND version IN (7,11)")
+			exec("ALTER TABLE plexwatch_pms_viewer DROP COLUMN in_boundary")
 			if upstream {
 				exec("ALTER TABLE plexwatch_pms_viewer DROP COLUMN in_library_section")
 				exec("ALTER TABLE plexwatch_pms_viewer DROP COLUMN in_library_start")
@@ -41,7 +42,7 @@ func TestPMSUpgradeFromBothV6Layouts(t *testing.T) {
 				if err := db.QueryRow("SELECT held_capped FROM plexwatch_pms WHERE machine_id='machine'").Scan(&held); err != nil || (held == 1) != upstream {
 					t.Fatalf("held=%d err=%v", held, err)
 				}
-				exec("SELECT in_library_start,in_library_section FROM plexwatch_pms_viewer")
+				exec("SELECT in_boundary,in_library_start,in_library_section FROM plexwatch_pms_viewer")
 				exec("SELECT retry_at FROM plexwatch_pms_sent")
 			}
 		})

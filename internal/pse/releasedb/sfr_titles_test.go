@@ -34,6 +34,30 @@ func titlesOf(t *testing.T, st *Store, source string) map[core.RatingKey]SourceT
 	return out
 }
 
+func TestSourceTitlesUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.OpenMemory(store.WithMigrationCeiling(ctx, map[string]int{"pse_source_titles": 1}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	old := SourceTitle{Key: 42, Releases: 3, FR: 2}
+	if _, err := db.ExecContext(ctx, `INSERT INTO pse_source_titles(title_key,source_id,releases,fr) VALUES(?,'src',?,?)`, old.Key, old.Releases, old.FR); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	st := NewStore(db)
+	show := SourceTitle{Key: core.ShowKey(42), Releases: 1, VOSTFR: 1}
+	if n, err := st.ReplaceSourceTitles(ctx, "src", []SourceTitle{old, show}); err != nil || n != 1 {
+		t.Fatalf("migration des résumés : %d écriture(s), %v", n, err)
+	}
+	if got := titlesOf(t, st, "src"); len(got) != 2 || got[old.Key] != old || got[show.Key] != show {
+		t.Fatalf("résumés après migration : %+v", got)
+	}
+}
+
 func TestReplaceSourceTitles(t *testing.T) {
 	ctx := context.Background()
 	st := newTitlesStore(t)
@@ -80,7 +104,7 @@ func visibleBy(t *testing.T, st *Store, clause string, args []any, key core.Rati
 	t.Helper()
 	var ok bool
 	all := append([]any{int64(key)}, args...)
-	if err := st.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM (SELECT ? AS key) t WHERE `+clause+`)`, all...).Scan(&ok); err != nil {
+	if err := st.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM (SELECT CAST(? AS BIGINT) AS key) t WHERE `+clause+`)`, all...).Scan(&ok); err != nil {
 		t.Fatalf("%s : %v", clause, err)
 	}
 	return ok

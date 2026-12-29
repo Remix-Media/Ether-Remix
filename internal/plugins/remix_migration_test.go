@@ -27,9 +27,6 @@ func openBefore042(t *testing.T) *sql.DB {
 func TestRemixPluginUpgradePreservesSettings(t *testing.T) {
 	ctx := context.Background()
 	db := openBefore042(t)
-	if _, err := db.ExecContext(ctx, `INSERT INTO plugins_kv(plugin,kkey,value,size) VALUES('upgrade','key',?,3)`, []byte("abc")); err != nil {
-		t.Fatal(err)
-	}
 	// Recreate the previously shipped Remix v12 schema with existing data.
 	for _, q := range []string{
 		`ALTER TABLE plugins_installed DROP COLUMN package_revision`,
@@ -44,6 +41,9 @@ func TestRemixPluginUpgradePreservesSettings(t *testing.T) {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO plugins_kv(plugin,kkey,value,size) VALUES('upgrade','key',?,3)`, []byte("abc")); err != nil {
+		t.Fatal(err)
 	}
 	for range 2 {
 		if err := store.Migrate(ctx, db); err != nil {

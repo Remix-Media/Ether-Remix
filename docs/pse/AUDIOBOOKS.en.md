@@ -73,6 +73,8 @@ Enrichment adds title, summary, cover, authors, narrators, language, genres, pub
 
 Additional scanner fields read `album_artist`/`artist`, `composer`/`narrator`, `asin`/`audible_asin` and `language`. Older scan results gain these tags on the next normal local scan. Enabling triggers no scan or global remote lookup. Identification and searches are targeted administrator actions; opening a page or running a normal scan never queries Audnexus. Files are never rewritten, renamed or downloaded. Disabling blocks new remote requests but preserves saved matches until explicitly removed.
 
+If you correct the author with Audnexus, Plex displays the same credit on the book and each of its tracks. For an existing library, rescan the local folder to update the credits. You can also select a match that does not list a narrator.
+
 ### Cache, network and outages
 
 Requests use region `fr` and retain only explicitly French audio records. `/books/search` provides searches and exact ASIN verification. During the audit, `/books/{ASIN}?region=fr` could return a cached `us` record; the regional search path was checked independently. Coverage depends on Audible and Audnexus and is not guaranteed complete.
@@ -120,7 +122,7 @@ Under Sources > Audiobooks, enable local Piper from the console or configure the
 
 Open a book in an audiobook library, then choose "Open player". The player runs on demand in the console, with no background task while closed. Plugin libraries and local books grouped into parts share this path. Native browser controls remain available on smartphones.
 
-Server-side resume is scoped by viewer and book, retaining part and position, speed (0.5–3×), and up to 200 bookmarks. Global position is shown only when preceding part durations are known. Stale writes from another device are rejected instead of silently overwriting progress. Network failures report unsaved resume and offer retry or server-state reload. Abruptly closing the browser can lose recent unsent seconds; saves occur every ten seconds during playback and on pause.
+Server-side resume is scoped by viewer and book, retaining part and position, speed (0.5–3×), and up to 200 bookmarks. Global position is shown only when preceding part durations are known. If another device changed your position, reload server progress before resuming. After a network failure, "Retry saving" remains available even if playback starts. It disappears when the save succeeds. After 10 seconds without confirmation of a save, the player lets you reload server progress. Check the position before resuming because the server may have saved it even if the response never reached you. If reloading takes more than 30 seconds, the player keeps your local position and lets you retry. The player saves every ten seconds during playback and on pause. Abruptly closing the browser can lose recent unsent seconds.
 
 The local sleep timer offers 5–120 minutes. Smart rewind removes ten seconds after a pause exceeding thirty seconds, or thirty seconds after an hour; it can be disabled. M4B embedded chapters are read on part preparation using Ether's bounded native MP4 probe. Unsupported chapter layouts do not prevent playback and do not produce invented chapter markers. Part changes preserve book-level progress.
 
@@ -129,6 +131,8 @@ Suggestions use a bounded sample of the accessible library, combining authors, n
 Ether Books 1.1 offers LibriVox. The [proposed 1.2 release](https://github.com/Remix-Media/ether-plugin-books/pull/2) adds Littérature Audio, Archive/LibriVox, Audiocité/Radio France feeds, Audiobookshelf and direct audiobook addons. All remain optional; provider capabilities and terms are documented in the [plugin](https://github.com/Remix-Media/ether-plugin-books). AudioBookBay and Knaben exclusively use your Jackett/Prowlarr indexers and category 3030.
 
 Thanks to [Ether](https://github.com/braedonsaunders/ether) for the reused resolver, access control and stream tickets, and [Vox](https://github.com/fspecii/vox-audiobooks) for the functional player reference. No client code is copied and no Vox/VyseTV fork is required.
+
+In Plex, open the audiobook library as the owner or with a profile allowed to access the folder. In Remix, select "Open player", then "Listen / resume". The "File chapters" menu tracks playback and lets you jump to a chapter. The player skips large audio sample tables to read chapters without downloading the entire book.
 
 Audio-only M4B files with Nero chapter tables (`udta/chpl`, including the worker's FFmpeg exports) use the bounded native parser. Files containing only a QuickTime chapter track without that table remain playable, but their chapters are not extracted. Opening a local part shares resume state with the whole book.
 

@@ -181,7 +181,7 @@ func chain(cfg Settings, debrid DebridSources, hc *http.Client) ([]namedResolver
 	switch {
 	case cfg.HiFiURL == "":
 		off("HiFi API", "hifi", "Non réglée")
-	case cfg.Mode() != "hifi":
+	case !cfg.useHiFi(rs):
 		// Jamais ajoutée en repli : HiFi API ne sert que seule.
 		off("HiFi API · "+addonName(cfg.HiFiURL), "hifi", "Utilisée seulement quand aucune autre source (Eclipse, Audius, debrid) n'est active")
 	default:
@@ -244,7 +244,7 @@ func DiagnoseSource(ctx context.Context, cfg Settings, debrid DebridSources, que
 		}
 		d.Sources = append(d.Sources, rep)
 	}
-	if hifi := "HiFi API · " + addonName(cfg.HiFiURL); cfg.HiFiURL != "" && cfg.Mode() == "hifi" && (only == "" || only == hifi) {
+	if hifi := "HiFi API · " + addonName(cfg.HiFiURL); cfg.useHiFi(all) && (only == "" || only == hifi) {
 		start := time.Now()
 		rep := SourceReport{Name: hifi, Kind: "hifi", Priority: 1}
 		c := NewClient(cfg.HiFiURL, nil)

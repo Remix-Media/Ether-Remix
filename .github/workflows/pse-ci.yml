@@ -31,6 +31,7 @@ jobs:
     outputs:
       web: ${{ steps.diff.outputs.web }}
       code: ${{ steps.diff.outputs.code }}
+      postgres: ${{ steps.diff.outputs.postgres }}
     steps:
       - id: diff
         env:
@@ -42,9 +43,15 @@ jobs:
           # synchronisation doit toujours vérifier le serveur et l’interface.
           if [ "${{ github.event_name }}" != "pull_request" ] || [ "${FILE_COUNT:-0}" -ge 3000 ]; then
             echo "web=true" >> "$GITHUB_OUTPUT"
-            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "postgres=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           files=$(gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate -q '.[].filename')
+          if echo "$files" | grep -qE '^(internal/(catalog|collections|plexwatch|plugins|store|pse/(localmedia|mediaaccess|releasedb))/.*\.go$|go\.(mod|sum)$|\.github/workflows/pse-ci\.yml$)'; then
+            echo "postgres=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "postgres=false" >> "$GITHUB_OUTPUT"
+          fi
           if echo "$files" | grep -qvE '(\.md$|^docs/|^release-notes/|^LICENSE$)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
@@ -87,6 +94,10 @@ jobs:
           fi
           ffmpeg -version
           ffprobe -version
+      - name: Tests des sous-titres Whisper FR
+        if: matrix.lot == 'autres'
+        working-directory: workers/whisper-fr
+        run: python3 -m unittest discover -p 'test*.py' -v
       - name: Tests de la synchronisation
         if: matrix.lot == 'controles'
         run: python3 -m unittest discover -s .github/pse -p 'test_*.py'
@@ -137,6 +148,45 @@ jobs:
             echo "Aucun paquet du fork à tester."
           fi
 
+  postgres:
+    name: Migrations et catalogue PostgreSQL 14
+    needs: changes
+    if: needs.changes.outputs.postgres == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:14
+        env:
+          POSTGRES_USER: ether
+          POSTGRES_PASSWORD: ether
+          POSTGRES_DB: ether
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U ether -d ether"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Vérifier aussi la mise à niveau des plugins sur SQLite
+        run: go test -count=1 -run '^Test(MigrationsApply|.*PluginUpgradePreservesSettings|ScheduleMigrationPreservesUnixMilliseconds)$' ./internal/plugins
+      - name: Tester les migrations, les droits et l’indexation sur le service temporaire
+        env:
+          ETHER_TEST_POSTGRES: postgres://ether:ether@127.0.0.1:${{ job.services.postgres.ports[5432] }}/ether?sslmode=disable
+        run: |
+          export PSE_SFR_TEST_POSTGRES="$ETHER_TEST_POSTGRES"
+          go test -count=1 -p 1 -timeout 10m ./internal/store ./internal/pse/releasedb ./internal/pse/mediaaccess
+          go test -count=1 -p 1 -timeout 10m \
+            -run '^Test(MigrationsApply|KnownSQLVideoAccess|LocalOriginsVisibility|.*PluginUpgradePreservesSettings|Schedule.*|PMSUpgradeFromBothV6Layouts|RepairBackupFailureAndNewPlayback|SearchRecordsUsesCollectionIndexForFranchises|SearchFranchiseNameFindsItsFilms|PrepareSearchPublishesLocalAndTailIndexes|RemixCollectionOrigins.*|TitleRefsMigrationsTolerateExistingObjects|MixedMembershipChecksEachOriginAndRevocation|Collection.*Local.*)$' \
+            ./internal/plugins ./internal/plexwatch ./internal/catalog ./internal/collections ./internal/pse/localmedia
+
   web:
     name: Interface web
     needs: changes
@@ -186,7 +236,7 @@ jobs:
   result:
     name: Ether-Remix CI
     if: always()
-    needs: [changes, go, web]
+    needs: [changes, go, postgres, web]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

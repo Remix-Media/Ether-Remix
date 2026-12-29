@@ -1221,6 +1221,17 @@ func (s *Server) sectionByID(id int) (Section, bool) {
 	return s.sectionByIDCtx(s.ctx, id)
 }
 
+// Private libraries are published for their viewer. Resolve and authorize
+// against the same catalogue, including calls outside an HTTP request.
+func (s *Server) visibleSectionByID(ctx context.Context, u *frontend.User, id int) (Section, bool) {
+	ctx = frontend.WithCatalogViewer(ctx, u)
+	sec, ok := s.sectionByIDCtx(ctx, id)
+	if !ok || !s.canSeeSectionCtx(ctx, u, id) {
+		return Section{}, false
+	}
+	return sec, true
+}
+
 type sectionIndex struct {
 	ordered   []Section
 	byID      map[int]Section
@@ -1304,7 +1315,7 @@ func (s *Server) untitledSectionForCtx(ctx context.Context, t frontend.MediaType
 
 // userSections lists the sections a user may see.
 func (s *Server) userSections(u *frontend.User) []Section {
-	return s.userSectionsCtx(s.ctx, u)
+	return s.userSectionsCtx(frontend.WithCatalogViewer(s.ctx, u), u)
 }
 
 func (s *Server) userSectionsCtx(ctx context.Context, u *frontend.User) []Section {
@@ -1318,7 +1329,7 @@ type sectionAccess struct {
 
 func (s *Server) viewerSectionAccess(ctx context.Context, u *frontend.User) sectionAccess {
 	access, _ := reqmemo.Do(ctx, fmt.Sprintf("plex:section-access:%p", u), func() (sectionAccess, error) {
-		index := s.sectionsByID(ctx)
+		index := s.sectionsByID(frontend.WithCatalogViewer(ctx, u))
 		if u == nil || len(u.AllowedLibraries) == 0 || u.IsOwner {
 			return sectionAccess{ordered: index.ordered, byID: index.byID}, nil
 		}
@@ -1335,11 +1346,7 @@ func (s *Server) viewerSectionAccess(ctx context.Context, u *frontend.User) sect
 }
 
 func (s *Server) canSeeSection(u *frontend.User, id int) bool {
-	ctx := s.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	return s.canSeeSectionCtx(ctx, u, id)
+	return s.canSeeSectionCtx(frontend.WithCatalogViewer(s.ctx, u), u, id)
 }
 
 func (s *Server) canSeeSectionCtx(ctx context.Context, u *frontend.User, id int) bool {

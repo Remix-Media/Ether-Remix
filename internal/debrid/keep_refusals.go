@@ -15,7 +15,7 @@ import (
 )
 
 func init() {
-	store.Register("debrid", 13, `
+	store.Register("debrid", 18, `
 CREATE TABLE debrid_keep_admission (
   account TEXT PRIMARY KEY,
   state TEXT NOT NULL,
@@ -25,7 +25,7 @@ CREATE INDEX debrid_keep_admission_expiry ON debrid_keep_admission(expires_at);`
 	// Keep counts an account's uncached adds of the last hour
 	// (keepUncachedQuery): read by account and send time, so the count
 	// costs the hour's claims, not the account's whole history.
-	store.Register("debrid", 14, `CREATE INDEX debrid_claims_account_sent ON debrid_claims(account_fp, sent_at);`)
+	store.Register("debrid", 19, `CREATE INDEX debrid_claims_account_sent ON debrid_claims(account_fp, sent_at);`)
 	// Like Play's add pacing: waits, not data worth restoring.
 	store.RegisterBackupExcludedTable("debrid_keep_admission")
 }

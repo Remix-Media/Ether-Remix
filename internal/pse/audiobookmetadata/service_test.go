@@ -188,3 +188,22 @@ func TestOverlayPreservesIdentityAndLocalDuration(t *testing.T) {
 		t.Fatal("unsafe artwork allowed")
 	}
 }
+
+func TestOverlayWithoutNarrators(t *testing.T) {
+	b := fixture()
+	b.Narrators = nil
+	var item core.KindItem
+	Overlay(&item, b)
+	if _, ok := item.Fields["narrators"]; ok {
+		t.Error("missing narrator credits must not produce a null field")
+	}
+	const local = `[{"name":"Local narrator"}]`
+	item.Fields["narrators"] = json.RawMessage(local)
+	for _, narrators := range [][]Person{nil, {}} {
+		b.Narrators = narrators
+		Overlay(&item, b)
+		if got := string(item.Fields["narrators"]); got != local {
+			t.Fatalf("local narrator credit replaced by %s", got)
+		}
+	}
+}

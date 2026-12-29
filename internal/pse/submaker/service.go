@@ -24,6 +24,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/langtag"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/releaseparse"
 	"github.com/braedonsaunders/ether/internal/store"
 	"github.com/braedonsaunders/ether/internal/subtitles"
 )
@@ -177,6 +178,9 @@ func fingerprint(c Settings, req core.SearchRequest, r core.Release) string {
 	return hex.EncodeToString(h[:])
 }
 
+var hasFrenchTag = regexp.MustCompile(` (?:truefrench|fr|vf|vff|vfq|vfi|vf2|subfrench|vostfr|vost|stfr|subfr) `)
+var bracketedFrench = regexp.MustCompile(`(?i)[\[({]\s*french\s*[\])}]`)
+var subSuffix = regexp.MustCompile(`(?i)(?:[._](?:fr|fre|fra|en|eng|sdh|hi))+(?:\.srt|\.vtt|\.ass|\.ssa)$`)
 var separators = regexp.MustCompile(`[^\pL\pN]+`)
 
 // SubMaker may list several exact release aliases before its provider label.
@@ -185,8 +189,48 @@ func matchesRelease(label, release string) bool {
 		if Canonical(alias) == Canonical(release) {
 			return true
 		}
+		// Only strip language and accessibility suffixes on subtitle files.
+		// Never drop edition, episode, source, frame rate or group tags.
+		if subSuffix.MatchString(alias) && Canonical(subSuffix.ReplaceAllString(alias, "")) == Canonical(release) {
+			return true
+		}
 	}
 	return false
+}
+
+func frenchMetadata(name string, titles ...string) bool {
+	name, _, _ = strings.Cut(name, " • ")
+	stem := " " + Canonical(name) + " "
+	// Prefixes like VOSTFR can be parsed as part of the title. Only
+	// "French" is also a common title word (French Kiss, The French Dispatch).
+	if hasFrenchTag.MatchString(stem) || bracketedFrench.MatchString(name) {
+		return true
+	}
+	if !strings.Contains(stem, " french ") {
+		return false
+	}
+	info := releaseparse.Parse(name)
+	// A scene suffix such as x264-FRENCH can name the group. Only drop
+	// the attached suffix after technical metadata, keeping any separate
+	// language tag, including an earlier occurrence of the same word.
+	if strings.EqualFold(info.Group, "french") && (info.VideoCodec != "" || info.Source != "" || info.Height > 0) {
+		if i := strings.LastIndex(name, "-"+info.Group); i > 0 && name[i-1] != ' ' {
+			stem = " " + Canonical(name[:i]) + " "
+		}
+	}
+	title := Canonical(info.Title)
+	// A bare "FRENCH" prefix is ambiguous without a known title.
+	if rest, ok := strings.CutPrefix(title, "french "); ok {
+		for _, candidate := range titles {
+			if rest == Canonical(candidate) {
+				return true
+			}
+		}
+	}
+	if title != "" {
+		stem = strings.Replace(stem, " "+title+" ", " ", 1)
+	}
+	return strings.Contains(stem, " french ")
 }
 
 var providerVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9.-]+)?$`)
@@ -213,6 +257,42 @@ func Canonical(s string) string {
 	return strings.Trim(separators.ReplaceAllString(strings.ToLower(s), " "), " ")
 }
 
+// Release parsers use language names ("french"), while stream probes and
+// providers usually report ISO or regional codes ("fre", "fr-CA").
+func hasLanguage(target string, languages []string) bool {
+	for _, language := range languages {
+		if langtag.MatchTier(target, language) > 0 {
+			return true
+		}
+		// Normalize preserves a region only when it distinguishes variants,
+		// including zh-Hant and zh-Hans. LanguageName would collapse both
+		// to "chinese". Keep the fallback for parser names and aliases (VFF).
+		if !strings.Contains(langtag.Normalize(language), "-") && releaseparse.LanguageMatch(language, target) == releaseparse.LanguageExactMatch {
+			return true
+		}
+	}
+	return false
+}
+
+func releaseHasLanguage(target string, req core.SearchRequest, rel core.Release) bool {
+	return hasLanguage(target, rel.Info.Languages) || hasLanguage(target, rel.Info.SubtitleLanguages) ||
+		(target == "fr" && frenchMetadata(rel.Name, req.Title, req.OriginalTitle, req.EnglishTitle))
+}
+
+// AllowFrenchFallback keeps a queued or running French SubMaker request ahead of
+// transcription. A database error must not trigger an external translation.
+func (s *Service) AllowFrenchFallback(ctx context.Context, req core.SearchRequest, rel core.Release) bool {
+	c := Load()
+	if !c.Enabled || !s.Allowed(ctx, req) || releaseHasLanguage("fr", req, rel) {
+		return false
+	}
+	// The configured target may have changed since a French job was queued.
+	c.Target = "fr"
+	var state string
+	err := s.DB.QueryRowContext(ctx, "SELECT state FROM remix_submaker_jobs WHERE id=?", fingerprint(c, req, rel)).Scan(&state)
+	return errors.Is(err, sql.ErrNoRows) || (err == nil && (state == "failed" || state == "interrupted" || state == "cancelled"))
+}
+
 // Ensure never blocks an indexer on translation. One worker and a persisted daily
 // attempt budget prevent fan-out and duplicate charges across repeated searches.
 func (s *Service) Ensure(ctx context.Context, req core.SearchRequest, rel core.Release) (*Proof, bool) {
@@ -223,10 +303,8 @@ func (s *Service) Ensure(ctx context.Context, req core.SearchRequest, rel core.R
 	if _, _, e := Endpoint(c.Manifest); e != nil {
 		return nil, false
 	}
-	for _, l := range append(append([]string{}, rel.Info.Languages...), rel.Info.SubtitleLanguages...) {
-		if langtag.MatchTier(c.Target, l) > 0 {
-			return nil, false
-		}
+	if releaseHasLanguage(c.Target, req, rel) {
+		return nil, false
 	}
 	if len(Canonical(rel.Name)) < 12 {
 		return nil, false
@@ -234,47 +312,94 @@ func (s *Service) Ensure(ctx context.Context, req core.SearchRequest, rel core.R
 	id := fingerprint(c, req, rel)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var state, body string
-	var updated int64
-	var translated bool
-	e := s.DB.QueryRowContext(ctx, "SELECT state,srt,updated,translated FROM remix_submaker_jobs WHERE id=?", id).Scan(&state, &body, &updated, &translated)
-	if e == nil {
-		if state == "ready" {
-			return &Proof{ID: id, Language: c.Target, Release: rel.Name, Translated: translated, SRT: body}, false
+	// Another instance may have queued the same release after this read.
+	// Recheck the state if the conditional write below loses that race.
+	current := func() (proof *Proof, pending, stop bool) {
+		var state, body string
+		var updated int64
+		var translated bool
+		err := s.DB.QueryRowContext(ctx, "SELECT state,srt,updated,translated FROM remix_submaker_jobs WHERE id=?", id).Scan(&state, &body, &updated, &translated)
+		if err != nil {
+			return nil, false, !errors.Is(err, sql.ErrNoRows)
 		}
-		if state == "queued" || state == "running" {
-			return nil, true
+		switch state {
+		case "ready":
+			return &Proof{ID: id, Language: c.Target, Release: rel.Name, Translated: translated, SRT: body}, false, true
+		case "queued", "running":
+			return nil, true, true
 		}
-		if time.Now().Unix()-updated < 3600 {
-			return nil, false
-		}
+		return nil, false, time.Now().Unix()-updated < 3600
+	}
+	if proof, pending, stop := current(); stop {
+		return proof, pending
 	}
 	if len(s.queue) >= cap(s.queue) {
 		return nil, true
 	}
-	var count int
-	day := time.Now().UTC().Format("2006-01-02")
-	_ = s.DB.QueryRowContext(ctx, "SELECT attempts FROM remix_submaker_budget WHERE day=?", day).Scan(&count)
-	if count >= c.Daily {
+	// Avoid scanning cached subtitles once the daily budget is exhausted.
+	// The transaction below still checks the limit against concurrent writers.
+	now := time.Now().UTC()
+	var attempts int
+	err := s.DB.QueryRowContext(ctx, "SELECT attempts FROM remix_submaker_budget WHERE day=?", now.Format(time.DateOnly)).Scan(&attempts)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, false
+	}
+	if attempts >= c.Daily {
+		// A peer may have spent the last attempt on this very release.
+		proof, pending, _ := current()
+		return proof, pending
 	}
 	var bytes int64
-	_ = s.DB.QueryRowContext(ctx, "SELECT COALESCE(sum(length(srt)),0) FROM remix_submaker_jobs").Scan(&bytes)
-	if bytes >= 512<<20 {
+	if err := s.DB.QueryRowContext(ctx, "SELECT COALESCE(sum(length(srt)),0) FROM remix_submaker_jobs").Scan(&bytes); err != nil || bytes >= 512<<20 {
 		return nil, false
 	}
-	_, e = s.DB.ExecContext(ctx, "INSERT INTO remix_submaker_budget(day,attempts) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET attempts=attempts+1", day)
-	if e != nil {
+	w := work{id, req, rel, c}
+	reserved, err := s.reserveJob(ctx, w, now)
+	if err != nil {
 		return nil, false
 	}
-	now := time.Now().Unix()
-	_, e = s.DB.ExecContext(ctx, `INSERT INTO remix_submaker_jobs(id,title_key,release_name,state,language,updated,created) VALUES(?,?,?,'queued',?,?,?) ON CONFLICT(id) DO UPDATE SET state='queued',updated=excluded.updated,created=excluded.created,error=''`, id, Key(req), rel.Name, c.Target, now, now)
-	if e != nil {
-		return nil, false
+	if !reserved {
+		proof, pending, _ := current()
+		return proof, pending
 	}
-	s.queue <- work{id, req, rel, c}
+	s.queue <- w
 	return nil, true
 }
+
+// Commit the queued job and its daily attempt together. Neither a rejected
+// insert nor a competing worker may spend a second unit of the shared budget.
+func (s *Service) reserveJob(ctx context.Context, w work, now time.Time) (bool, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT INTO remix_submaker_budget(day,attempts) VALUES(?,1)
+		ON CONFLICT(day) DO UPDATE SET attempts=remix_submaker_budget.attempts+1
+		WHERE remix_submaker_budget.attempts < ?`, now.Format(time.DateOnly), w.cfg.Daily)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return false, err
+	}
+	res, err = tx.ExecContext(ctx, `INSERT INTO remix_submaker_jobs(id,title_key,release_name,state,language,updated,created)
+		VALUES(?,?,?,'queued',?,?,?)
+		ON CONFLICT(id) DO UPDATE SET state='queued',updated=excluded.updated,created=excluded.created,error=''
+		WHERE remix_submaker_jobs.state NOT IN ('ready','queued','running') AND remix_submaker_jobs.updated<=?`,
+		w.id, Key(w.req), w.rel.Name, w.cfg.Target, now.Unix(), now.Unix(), now.Unix()-3600)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *Service) request(ctx context.Context, method, address string, body []byte) ([]byte, error) {
 	r, e := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(body))
 	if e != nil {
@@ -355,11 +480,13 @@ func (s *Service) resolve(ctx context.Context, w work) (*Proof, error) {
 	if json.Unmarshal(raw, &listing) != nil {
 		return nil, errors.New("invalid SubMaker listing")
 	}
-	for _, wanted := range []string{w.cfg.Target, w.cfg.Source} {
+	languageHits, releaseHits := 0, 0
+	for pass, wanted := range []string{w.cfg.Target, w.cfg.Source} {
 		for _, sub := range listing.Subtitles {
-			if langtag.MatchTier(wanted, sub.Lang) == 0 {
+			if langtag.MatchTier(wanted, sub.Lang) == 0 || (pass == 1 && langtag.MatchTier(w.cfg.Target, sub.Lang) > 0) {
 				continue
 			}
+			languageHits++
 			name := sub.Filename
 			if name == "" {
 				name = sub.Label
@@ -367,6 +494,7 @@ func (s *Service) resolve(ctx context.Context, w work) (*Proof, error) {
 			if !matchesRelease(name, w.rel.Name) {
 				continue
 			}
+			releaseHits++
 			u, e := url.Parse(sub.URL)
 			if e != nil || u.Host != base.Host || u.Scheme != base.Scheme || !subtitlePath(u.Path, token) {
 				continue
@@ -401,7 +529,7 @@ func (s *Service) resolve(ctx context.Context, w work) (*Proof, error) {
 			return &Proof{ID: w.id, Language: w.cfg.Target, Release: w.rel.Name, Translated: translated, SRT: out}, nil
 		}
 	}
-	return nil, errors.New("No subtitle matched this exact release; manual validation required")
+	return nil, fmt.Errorf("SubMaker: %d listings, %d in selected languages, %d matching release names, no safe download", len(listing.Subtitles), languageHits, releaseHits)
 }
 
 var timing = regexp.MustCompile(`(?m)^\d{2}:\d{2}:\d{2}[,.]\d{3} --> \d{2}:\d{2}:\d{2}[,.]\d{3}`)
@@ -421,12 +549,26 @@ func SameTiming(a, b string) bool {
 	return len(x) > 0 && strings.Join(x, "\n") == strings.Join(y, "\n")
 }
 func (s *Service) Cached(req core.SearchRequest, rel core.Release) *Proof {
+	return s.cached(context.Background(), Load(), req, rel)
+}
+
+// CachedFrenchFallback reuses an existing French subtitle when the main
+// target is another language. It never schedules a second translation.
+func (s *Service) CachedFrenchFallback(ctx context.Context, req core.SearchRequest, rel core.Release) *Proof {
 	c := Load()
-	if !c.Enabled || !s.Allowed(context.Background(), req) {
+	if c.Target == "fr" {
+		return nil // Already checked by Cached.
+	}
+	c.Target = "fr"
+	return s.cached(ctx, c, req, rel)
+}
+
+func (s *Service) cached(ctx context.Context, c Settings, req core.SearchRequest, rel core.Release) *Proof {
+	if !c.Enabled || !s.Allowed(ctx, req) {
 		return nil
 	}
 	p := &Proof{ID: fingerprint(c, req, rel), Language: c.Target, Release: rel.Name}
-	if s.DB.QueryRow("SELECT srt,translated FROM remix_submaker_jobs WHERE id=? AND state='ready'", p.ID).Scan(&p.SRT, &p.Translated) != nil {
+	if s.DB.QueryRowContext(ctx, "SELECT srt,translated FROM remix_submaker_jobs WHERE id=? AND state='ready'", p.ID).Scan(&p.SRT, &p.Translated) != nil {
 		return nil
 	}
 	return p

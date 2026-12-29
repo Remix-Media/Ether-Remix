@@ -309,21 +309,26 @@ func (s *Store) setCursor(ctx context.Context, typ core.MediaType, off int) erro
 // spend réserve n requêtes du jour (UTC) pour une source ; false si la
 // limite quotidienne serait dépassée.
 func (s *Store) spend(ctx context.Context, source string, n, limit int, now time.Time) (bool, error) {
-	day := now.UTC().Format("2006-01-02")
+	if n <= 0 || n > limit {
+		return false, nil
+	}
+	day := now.UTC().Format(time.DateOnly)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
-	var used int
-	err = tx.QueryRowContext(ctx, `SELECT hits FROM pse_index_budget WHERE day=? AND source_id=?`, day, source).Scan(&used)
-	if err != nil && err != sql.ErrNoRows {
+	// Vérifier le solde dans la même écriture pour départager les recherches
+	// concurrentes. Une ancienne valeur négative ne donne aucun crédit.
+	res, err := tx.ExecContext(ctx, `INSERT INTO pse_index_budget(day, source_id, hits)
+VALUES (?, ?, ?)
+ON CONFLICT(day, source_id) DO UPDATE SET
+  hits = CASE WHEN pse_index_budget.hits < 0 THEN 0 ELSE pse_index_budget.hits END + excluded.hits
+WHERE pse_index_budget.hits <= ?`, day, source, n, limit-n)
+	if err != nil {
 		return false, err
 	}
-	if n <= 0 || n > limit || max(0, used) > limit-n {
-		return false, nil
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO pse_index_budget(day,source_id,hits) VALUES(?,?,?) ON CONFLICT(day,source_id) DO UPDATE SET hits=MAX(0,pse_index_budget.hits)+excluded.hits`, day, source, n); err != nil {
+	if changed, err := res.RowsAffected(); err != nil || changed == 0 {
 		return false, err
 	}
 	// Les journées anciennes ne servent plus.

@@ -28,12 +28,12 @@ func init() {
 	store.Register("plugins", 21, "")
 	store.RegisterDialect("plugins", 21, store.Postgres, store.PostgresCacheInvalidationSQL("plugins_settings", pluginSettingsStoreInvalidation))
 	store.Register("plugins", 20, `ALTER TABLE plugins_installed ADD COLUMN source_scope TEXT NOT NULL DEFAULT '';`)
-	store.RegisterRemixApply("plugins", 20, pluginColumnMigration("plugins_installed", "source_scope", "TEXT NOT NULL DEFAULT ''"))
+	store.RegisterApplyByDialect("plugins", 20, pluginColumnMigration("plugins_installed", "source_scope", "TEXT NOT NULL DEFAULT ''"))
 	store.Register("plugins", 19, "")
 	store.RegisterDialect("plugins", 19, store.Postgres, store.PostgresCacheInvalidationSQL("plugins_installed", pluginHostAccessInvalidation))
 	store.Register("plugins", 18, `ALTER TABLE plugins_installed ADD COLUMN marketplace_id TEXT NOT NULL DEFAULT '';
  ALTER TABLE plugins_installed ADD COLUMN update_marketplace_id TEXT NOT NULL DEFAULT '';`)
-	store.RegisterRemixApply("plugins", 18, func(ctx context.Context, tx *sql.Tx, dialect store.Dialect) error {
+	store.RegisterApplyByDialect("plugins", 18, func(ctx context.Context, tx *sql.Tx, dialect store.Dialect) error {
 		for _, column := range []string{"marketplace_id", "update_marketplace_id"} {
 			if err := pluginColumnMigration("plugins_installed", column, "TEXT NOT NULL DEFAULT ''")(ctx, tx, dialect); err != nil {
 				return err
@@ -47,8 +47,8 @@ func init() {
 	store.Register("plugins", 16, "")
 	// Remix v15 already shipped the refresh interval. Ether v15 instead
 	// shipped package_revision, so check both columns on upgrade.
-	store.RegisterRemixApply("plugins", 16, pluginColumnMigration("plugins_installed", "manifest_refresh_hours", "INTEGER NOT NULL DEFAULT 1"))
-	store.RegisterRemixApply("plugins", 17, pluginColumnMigration("plugins_installed", "package_revision", "TEXT NOT NULL DEFAULT ''"))
+	store.RegisterApplyByDialect("plugins", 16, pluginColumnMigration("plugins_installed", "manifest_refresh_hours", "INTEGER NOT NULL DEFAULT 1"))
+	store.RegisterApplyByDialect("plugins", 17, pluginColumnMigration("plugins_installed", "package_revision", "TEXT NOT NULL DEFAULT ''"))
 	// v14 (Remix): upstream v13, preserving the published v13 mapping.
 	store.Register("plugins", 14, `ALTER TABLE plugins_calls ADD COLUMN failure_json TEXT NOT NULL DEFAULT '';`)
 	// v13 (Remix): upstream v12; v12 already tracks KV usage here.

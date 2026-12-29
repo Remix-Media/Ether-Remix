@@ -81,7 +81,22 @@ func TestVaultEmitsAllEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 2. vault.record.dead
+	// 2. A late failure for k1 must leave the new verdict untouched.
+	// The first dead event below must belong to k2.
+	observed, err := s.Entry(ctx, k1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := s.(ObservedHealthWriter)
+	if changed, err := writer.MarkHealthIfUnchanged(ctx, observed, HealthOK); err != nil || !changed {
+		t.Fatalf("premier verdict %v, erreur %v", changed, err)
+	}
+	if changed, err := writer.MarkHealthIfUnchanged(ctx, observed, HealthDead); err != nil || changed {
+		t.Fatalf("ancien verdict accepté %v, erreur %v", changed, err)
+	}
+	if got, err := s.Entry(ctx, k1); err != nil || got.Health != HealthOK {
+		t.Fatalf("stale health update: health=%v err=%v", got.Health, err)
+	}
 	if err := s.MarkHealth(ctx, k2, HealthDead); err != nil {
 		t.Fatal(err)
 	}

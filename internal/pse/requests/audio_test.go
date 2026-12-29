@@ -10,6 +10,14 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
+func TestBookConversionIsApprovedButNotImported(t *testing.T) {
+	// Piper accepted the job, but no exported book has been matched yet.
+	item := (Audio{Kind: "ebook", State: "conversion", Receipt: "job-id"}).book()
+	if id, ok := item["matchedBookId"]; !ok || id != nil || item["status"] != "approved" {
+		t.Fatalf("unexpected BookOrbit status: %+v", item)
+	}
+}
+
 func TestAudioAdapters(t *testing.T) {
 	s, _ := fixture(t)
 	h := s.Dispatch(nil)
@@ -94,6 +102,7 @@ func TestAudioReservation(t *testing.T) {
 	defer pseenv.Replace(map[string]string{"PSE_REQUESTS_ON": "on", "PSE_REQUESTS_URL": "https://example.invalid", "PSE_REQUESTS_KEY": "sync", "PSE_REQUESTS_AUDIO_KEY": "bok_" + strings.Repeat("X", 49)})()
 	ctx := t.Context()
 	c := Load()
+	var subscribers []Audio
 	for _, source := range []string{"first", "second"} {
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
@@ -107,8 +116,20 @@ func TestAudioReservation(t *testing.T) {
 			t.Fatal("duplicate confirmation")
 		}
 		item.State = "uncertain"
-		if err := s.MoveAudio(ctx, c, item, "waiting", "file", "account/voice"); err != nil {
-			t.Fatal(err)
+		subscribers = append(subscribers, item)
+	}
+	start := make(chan struct{})
+	done := make(chan error, len(subscribers))
+	for _, item := range subscribers {
+		go func() {
+			<-start
+			done <- s.MoveAudio(ctx, c, item, "waiting", "file", "account/voice")
+		}()
+	}
+	close(start)
+	for range subscribers {
+		if err := <-done; err != nil {
+			t.Error(err)
 		}
 	}
 	waiting, err := s.AudioList(ctx, c, "waiting")
@@ -117,5 +138,141 @@ func TestAudioReservation(t *testing.T) {
 	}
 	if s.MoveAudio(ctx, c, waiting[0], "cancelled", "", "") != nil || s.MoveAudio(ctx, c, waiting[0], "uncertain", "", "") == nil {
 		t.Fatal("cancelled work started")
+	}
+	if review, err := s.AudioList(ctx, c, "review"); err != nil || len(review) != 1 || review[0].ID == waiting[0].ID {
+		t.Fatal("cancelled subscription left a linked request", err)
+	}
+}
+
+func TestAudioRefusedEbookReleasesSubscribers(t *testing.T) {
+	s, _ := fixture(t)
+	defer pseenv.Replace(map[string]string{"PSE_REQUESTS_ON": "on", "PSE_REQUESTS_URL": "https://example.invalid", "PSE_REQUESTS_KEY": "sync", "PSE_REQUESTS_AUDIO_KEY": "bok_" + strings.Repeat("X", 49)})()
+	ctx, c := t.Context(), Load()
+	const revision = "account/voice"
+	subscribe := func(source, file string) Audio {
+		t.Helper()
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		a, err := acceptAudio(ctx, tx, c, Audio{Kind: "ebook", Title: "Test", Creator: "Name", Source: source})
+		if err != nil || tx.Commit() != nil {
+			t.Fatal("insert", err)
+		}
+		if err := s.MoveAudio(ctx, c, a, "waiting", file, revision); err != nil {
+			t.Fatal(err)
+		}
+		a, err = s.AudioItem(ctx, c, a.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	owner, other := subscribe("first", "file"), subscribe("second", "file")
+	accepted := subscribe("accepted", "another")
+	if owner.State != "waiting" || other.State != "linked" || s.MoveAudio(ctx, c, accepted, "conversion", "job", revision) != nil {
+		t.Fatal("unexpected initial subscriptions")
+	}
+	original := owner
+	pending := "piper/" + strings.Repeat("a", 32) + "/" + revision
+	if err := s.MoveAudio(ctx, c, owner, "uncertain", owner.Receipt, pending); err != nil {
+		t.Fatal(err)
+	}
+	owner.State, owner.Revision = "uncertain", pending
+	// A stale poll must roll back the entire change, including the linked row.
+	stale := owner
+	stale.Revision = "piper/" + strings.Repeat("b", 32) + "/" + revision
+	if err := s.MoveAudio(ctx, c, stale, "review", "", ""); err == nil {
+		t.Fatal("stale refusal accepted")
+	}
+	if row, err := s.AudioItem(ctx, c, other.ID); err != nil || row.State != "linked" {
+		t.Fatal("stale refusal detached a live subscriber", err)
+	}
+	if err := s.MoveAudio(ctx, c, owner, "review", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []Audio{owner, other} {
+		row, err := s.AudioItem(ctx, c, a.ID)
+		if err != nil || row.State != "review" || row.Revision != "" || row.Receipt != "" {
+			t.Errorf("refused subscription: state=%s err=%v", row.State, err)
+		}
+	}
+	if got := subscribe("third", "file"); got.State != "waiting" {
+		t.Errorf("refused file still claimed: %s", got.State)
+	}
+	retry := subscribe("first", "replacement")
+	if retry.State != "waiting" {
+		t.Fatal("cannot select a corrected source", retry.State)
+	}
+	linked := subscribe("new subscriber", "replacement")
+	if linked.State != "linked" || s.MoveAudio(ctx, c, original, "cancelled", "", "") == nil {
+		t.Fatal("stale stop cancelled the corrected subscription")
+	}
+	oldVoice := retry
+	oldVoice.Revision = "account/previous"
+	if s.MoveAudio(ctx, c, oldVoice, "cancelled", "", "") == nil {
+		t.Fatal("stale stop cancelled the corrected voice")
+	}
+	if row, err := s.AudioItem(ctx, c, linked.ID); err != nil || row.State != "linked" {
+		t.Fatal("stale stop detached a current subscriber", err)
+	}
+	retry.Receipt = "file"
+	if err := s.MoveAudio(ctx, c, retry, "uncertain", retry.Receipt, pending); err == nil {
+		t.Fatal("stale upload displaced the corrected source")
+	}
+	if got := subscribe("another subscriber", "another"); got.State != "linked" {
+		t.Errorf("accepted conversion lost its subscription: %s", got.State)
+	}
+}
+
+func TestAudioStaleEbookPollPreservesReplacement(t *testing.T) {
+	s, _ := fixture(t)
+	defer pseenv.Replace(map[string]string{"PSE_REQUESTS_ON": "on", "PSE_REQUESTS_URL": "https://example.invalid", "PSE_REQUESTS_KEY": "sync", "PSE_REQUESTS_AUDIO_KEY": "bok_" + strings.Repeat("X", 49)})()
+	ctx, c := t.Context(), Load()
+	acquire := func(source string) Audio {
+		t.Helper()
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		a, err := acceptAudio(ctx, tx, c, Audio{Kind: "ebook", Title: "Test", Creator: "Name", Source: "book"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ReserveTransfer(ctx, tx, c, a, source, "pending-"+source); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		a.State, a.Receipt = "uncertain", "pending-"+source
+		if err := s.MoveAudio(ctx, c, a, "acquiring", source, ""); err != nil {
+			t.Fatal(err)
+		}
+		a.State, a.Receipt = "acquiring", source
+		return a
+	}
+	old := acquire("first")
+	pending := "piper/" + strings.Repeat("a", 32) + "/voice"
+	if err := s.MoveAudio(ctx, c, old, "uncertain", old.Receipt, pending); err != nil {
+		t.Fatal(err)
+	}
+	refused := old
+	refused.State, refused.Revision = "uncertain", pending
+	if err := s.MoveAudio(ctx, c, refused, "review", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	current := acquire("replacement")
+	// A second poll started before the refusal and only now reports its error.
+	if current.ID != old.ID || s.MoveAudio(ctx, c, old, "uncertain", old.Receipt, "") == nil {
+		t.Fatal("stale poll overwrote the new receipt")
+	}
+	if row, err := s.AudioItem(ctx, c, current.ID); err != nil || row != current {
+		t.Fatal("replacement changed", err)
+	}
+	if err := s.MoveAudio(ctx, c, current, "uncertain", current.Receipt, ""); err != nil {
+		t.Fatal("current poll was rejected", err)
 	}
 }

@@ -49,6 +49,9 @@ func (s *Service) uncachedOutcome(ctx context.Context, ranked []candidate, resul
 			continue
 		}
 		switch {
+		case errors.Is(ct.err, core.ErrSubmissionUncertain):
+			tr.Err = ct.err.Error()
+			return -1, nil, ct.err, true
 		case errors.Is(ct.err, core.ErrDebridAddPaced):
 			continue // no provider answer for this candidate
 		case ct.err != nil && errors.Is(ct.err, core.ErrNotCached):
@@ -148,6 +151,12 @@ func (s *Service) uncachedOutcome(ctx context.Context, ranked []candidate, resul
 		}
 		if !errors.Is(qerr, core.ErrDebridAddPaced) {
 			ct.Reason = qerr.Error()
+		}
+		// Waiting means a title claim is in flight or the queue is full.
+		// A different edition cannot safely replace an ongoing submission.
+		if errors.Is(qerr, core.ErrSubmissionUncertain) || errors.Is(qerr, core.ErrDownloadWaiting) {
+			tr.Err = qerr.Error()
+			return -1, nil, qerr, true
 		}
 		if errors.Is(qerr, core.ErrDownloadQueued) {
 			out.Err = qerr

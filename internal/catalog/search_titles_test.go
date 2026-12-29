@@ -377,6 +377,15 @@ func TestSearchRecordsUsesCollectionIndexForFranchises(t *testing.T) {
 	if store.DialectOf(c.db) == store.SQLite && !strings.Contains(plan, "catalog_titles_collection") {
 		t.Fatalf("franchise lookup did not use catalog_titles_collection:\n%s", plan)
 	}
+	// PostgreSQL and SQLite during an index swap both omit INDEXED BY.
+	previous := c.titleIndexesMissing.Swap(&map[string]bool{"catalog_titles_collection": true})
+	defer c.titleIndexesMissing.Store(previous)
+	if strings.Contains(c.searchRecordsQuery("1=0"), "INDEXED BY catalog_titles_collection") {
+		t.Fatal("index de collection encore forcé pendant la migration")
+	}
+	if _, err := c.readSearchRecords(ctx, "1=0"); err != nil {
+		t.Fatalf("franchise lookup without index hints: %v", err)
+	}
 }
 
 func TestShortChildLookupFollowsVisibilityAndKeepsLiteralMatch(t *testing.T) {

@@ -18,10 +18,10 @@ func TestCoverageUsesDistinctLocalEpisodeKeys(t *testing.T) {
 		}
 	}
 	exec(`CREATE TABLE catalog_titles(
-		key INTEGER PRIMARY KEY,type TEXT,browsable INTEGER,language TEXT,leaf_count INTEGER,
-		show_key INTEGER,season INTEGER,episode INTEGER,release_known INTEGER,released_ts INTEGER);
-		CREATE TABLE catalog_keywords(key INTEGER,keyword TEXT);
-		CREATE TABLE catalog_genres(key INTEGER,genre TEXT);`)
+		key BIGINT PRIMARY KEY,type TEXT,browsable INTEGER,language TEXT,leaf_count INTEGER,
+		show_key BIGINT,season INTEGER,episode INTEGER,release_known INTEGER,released_ts INTEGER);
+		CREATE TABLE catalog_keywords(key BIGINT,keyword TEXT);
+		CREATE TABLE catalog_genres(key BIGINT,genre TEXT);`)
 	if c, err := st.Coverage(t.Context()); err != nil || c != (Coverage{}) {
 		t.Fatalf("empty catalogue: %+v %v", c, err)
 	}

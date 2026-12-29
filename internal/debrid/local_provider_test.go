@@ -3,8 +3,11 @@ package debrid
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 )
 
@@ -15,6 +18,62 @@ type localFake struct {
 }
 
 func (l *localFake) LocalDownloads() bool { return l.downloads }
+
+func TestNativeConfirmationHonorsProviderLimit(t *testing.T) {
+	s := NewService(config.Debrid{}, Options{})
+	defer s.Close()
+	e := newEntry(config.DebridProvider{ID: "local", Kind: "plugin:remix-torrent", Enabled: true}, 1)
+	local := newFakeProvider("remix-torrent", nil, nil)
+	e.p = local
+	q := queuedDownload{hash: strings.Repeat("a", 40), provider: "local", uncertain: true}
+	local.torrents[q.hash] = q.hash
+	if err := e.acquire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	e.sem.onSaturated = func(int, int, int) { cancel() }
+	if s.confirmQueued(ctx, "title", &q, []*entry{e}) || !q.uncertain || local.callCount("find") != 0 {
+		t.Fatal("confirmation bypassed provider concurrency limit")
+	}
+	e.release()
+	if !s.confirmQueued(t.Context(), "title", &q, []*entry{e}) || q.uncertain || local.callCount("find") != 1 {
+		t.Fatal("confirmation did not resume")
+	}
+	if !e.sem.tryAcquire(0) {
+		t.Fatal("confirmation leaked a slot")
+	}
+	e.release()
+}
+
+func TestNativeUncertainSurvivesQueueExpiration(t *testing.T) {
+	clock := newClock()
+	s := NewService(config.Debrid{}, Options{Now: clock.now})
+	defer s.Close()
+	local := &localFake{fakeProvider: newFakeProvider("remix-torrent", nil, nil), downloads: true}
+	local.failErr = core.ErrSubmissionUncertain
+	s.RegisterPluginProvider("remix-torrent", "local", local)
+	first := torrentRelease("first")
+	first.QueueTitleKey = 17
+	if _, err := s.QueueDownload(t.Context(), first); !errors.Is(err, core.ErrSubmissionUncertain) {
+		t.Fatal(err)
+	}
+	clock.add(queuedTTL + time.Hour)
+	next := first
+	next.InfoHash = strings.Repeat("b", 40)
+	for _, rel := range []core.Release{next, first} {
+		if _, err := s.QueueDownload(t.Context(), rel); !errors.Is(err, core.ErrSubmissionUncertain) || local.callCount("acquire") != 1 {
+			t.Fatal("repeated ambiguous add", err, local.callCount("acquire"))
+		}
+	}
+	local.torrents[first.InfoHash] = first.InfoHash
+	if _, err := s.QueueDownload(t.Context(), next); !errors.Is(err, core.ErrDownloadQueued) {
+		t.Fatal("confirmed original transfer not followed", err)
+	}
+	if _, q, ok := s.queuedFor(first); !ok || q.uncertain || !q.at.Equal(clock.now()) {
+		t.Fatal("queue TTL must start on confirmation")
+	}
+}
 
 // With cached-only on, an uncached release goes to the local BitTorrent
 // client only: the debrid account is never asked to download it.

@@ -19,11 +19,11 @@ import (
 // on SQLite by the upgrade's index-only path where that path exists. Keep
 // waits for the receipt before walking the indexed removal records.
 func init() {
-	store.Register("debrid", 15, `CREATE INDEX debrid_claims_removing ON debrid_claims(claim_id) WHERE `+keepRemovingRows+`;
+	store.Register("debrid", 20, `CREATE INDEX debrid_claims_removing ON debrid_claims(claim_id) WHERE `+keepRemovingRows+`;
 CREATE INDEX debrid_claims_queued ON debrid_claims(account_fp, alt_id, item_kind, item_id) WHERE `+removalQueuedRows+`;`)
 	// A removing record's next lookup time (unix ms, database clock), on
 	// the row so a restart and every node see it.
-	store.Register("debrid", 16, `ALTER TABLE debrid_claims ADD COLUMN remove_lookup_at INTEGER NOT NULL DEFAULT 0;`)
+	store.Register("debrid", 21, `ALTER TABLE debrid_claims ADD COLUMN remove_lookup_at INTEGER NOT NULL DEFAULT 0;`)
 }
 
 // keepRemovingRows is a removing record, spelled with literals as the
@@ -124,13 +124,13 @@ func (s *Service) RecoverKeepRemovals(ctx context.Context, clock func(context.Co
 	if fence == nil && s.clusterNode() != nil {
 		return page, errors.New("debrid: clustered removal recovery needs a leader fence")
 	}
-	ready, err := store.Applied(ctx, s.db, "debrid", 15)
+	ready, err := store.Applied(ctx, s.db, "debrid", 20)
 	if err != nil {
 		return page, err
 	}
 	if ready {
 		// The page also reads the retry clock column from step 13.
-		ready, err = store.Applied(ctx, s.db, "debrid", 16)
+		ready, err = store.Applied(ctx, s.db, "debrid", 21)
 		if err != nil {
 			return page, err
 		}

@@ -188,7 +188,9 @@ func TestAlkoTouchByChunks(t *testing.T) {
 	for i := range 5*alkoChunk*2 + 7 { // plus de deux tranches, dernière incomplète
 		rs = append(rs, Release{ID: "alko-" + strconv.Itoa(i), TitleKey: core.MovieKey(1), Type: core.TypeMovie, SourceID: AlkoSourceID, Name: "Film"})
 	}
-	rs = append(rs, Release{ID: "autre", TitleKey: core.MovieKey(1), Type: core.TypeMovie, SourceID: SFRSourceID, Name: "Film"})
+	rs = append(rs,
+		Release{ID: "alko-0-next", TitleKey: core.MovieKey(2), Type: core.TypeMovie, SourceID: AlkoSourceID, Name: "Film"},
+		Release{ID: "autre", TitleKey: core.MovieKey(1), Type: core.TypeMovie, SourceID: SFRSourceID, Name: "Film"})
 	if err := e.s.st.Save(e.ctx, rs, old); err != nil {
 		t.Fatal(err)
 	}
@@ -220,17 +222,19 @@ func TestAlkoDropPostgresDuplicatesInChunks(t *testing.T) {
 	if err := e.s.st.Save(e.ctx, rs, e.now); err != nil {
 		t.Fatal(err)
 	}
-	lib := func(source, release string) {
+	lib := func(key core.RatingKey, source, release string) {
 		t.Helper()
-		if _, err := e.s.st.db.ExecContext(e.ctx, `INSERT INTO pse_release_library(title_key,release_id,source_id,source_signature,payload,first_seen,last_seen,expires) VALUES(1,?,?,'s','p',1,1,1)`, release, source); err != nil {
+		if _, err := e.s.st.db.ExecContext(e.ctx, `INSERT INTO pse_release_library(title_key,release_id,source_id,source_signature,payload,first_seen,last_seen,expires) VALUES(?,?,?,'s','p',1,1,1)`, int64(key), release, source); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for i := range 2*alkoChunk + 1 {
-		lib(alkoPostgresLibrary, core.VerifiedFileIDPrefix+strconv.Itoa(i))
+		lib(core.MovieKey(1), alkoPostgresLibrary, core.VerifiedFileIDPrefix+strconv.Itoa(i))
 	}
-	lib(alkoPostgresLibrary, "autre:reference")
-	lib(AlkoSourceID, core.VerifiedFileIDPrefix+"api")
+	// Le même identifiant réapparaît sur plusieurs titres et deux sources.
+	lib(core.MovieKey(2), alkoPostgresLibrary, core.VerifiedFileIDPrefix+"0")
+	lib(core.MovieKey(1), alkoPostgresLibrary, "autre:reference")
+	lib(core.MovieKey(1), AlkoSourceID, core.VerifiedFileIDPrefix+"0")
 	n, err := alkoPub(e, nil).DropPostgresDuplicates(e.ctx)
 	if err != nil || n != 2*alkoChunk+3 {
 		t.Fatalf("retirées : %d %v", n, err)
@@ -243,6 +247,9 @@ func TestAlkoDropPostgresDuplicatesInChunks(t *testing.T) {
 	}
 	if got := alkoCount(t, e, `SELECT COUNT(*) FROM pse_release_library`); got != 2 {
 		t.Fatalf("références conservées : %d", got)
+	}
+	if got := alkoCount(t, e, `SELECT COUNT(*) FROM pse_release_library WHERE source_id=? AND release_id LIKE ?`, alkoPostgresLibrary, core.VerifiedFileIDPrefix+"%"); got != 0 {
+		t.Fatalf("références en double : %d", got)
 	}
 	if n, err := alkoPub(e, nil).DropPostgresDuplicates(e.ctx); err != nil || n != 0 {
 		t.Fatalf("second passage : %d %v", n, err)

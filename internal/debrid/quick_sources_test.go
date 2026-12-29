@@ -1,8 +1,10 @@
 package debrid
 
 import (
-	"github.com/braedonsaunders/ether/internal/core"
 	"testing"
+
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 func TestQuickNativeNeverAcquiresOnDebrid(t *testing.T) {
@@ -47,5 +49,23 @@ func TestQuickNativeQueueNeverUsesCloud(t *testing.T) {
 	_, _ = h.svc.QueueDownload(ctx, torrentRelease("native-missing"))
 	if h.provs["torbox-0"].adds != 0 {
 		t.Fatal("native queue used cloud account")
+	}
+}
+
+func TestStreamFirstRemoteDebrid(t *testing.T) {
+	defer pseenv.Replace(map[string]string{"PSE_STREAM_FIRST": "on"})()
+	for _, kind := range []string{"torbox", "realdebrid", "alldebrid"} {
+		t.Run(kind, func(t *testing.T) {
+			h := newHarness(t, 1<<20, kind)
+			h.provs[kind+"-0"].cached[testHash] = true
+			data, err := h.svc.Acquire(core.WithQuickSource(core.WithIndexerPurpose(core.WithExplicitPlay(t.Context()), core.IndexerPurposePlayback), "debrid", nil), torrentRelease("cloud"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := DecodePayload(data)
+			if err != nil || p.Kind != kind {
+				t.Fatalf("wrong provider %v %v", p, err)
+			}
+		})
 	}
 }

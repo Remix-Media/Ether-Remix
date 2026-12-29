@@ -28,7 +28,7 @@ func (a *App) localAudiobookLibraryAllowed(ctx context.Context, lib core.Library
 // only the host can bind scanned files to playable item keys.
 func localAudiobookManifest(root localmedia.Root) []byte {
 	raw, _ := json.Marshal(map[string]any{
-		"id": localmedia.AudiobookPluginID(root.ID), "version": "1.1.0", "name": root.Name,
+		"id": localmedia.AudiobookPluginID(root.ID), "version": "1.2.0", "name": root.Name,
 		"ether": map[string]any{"protocol": 1, "kind": "content", "summary": "Livres audio locaux",
 			"runtime":      map[string]any{"kind": "hosted", "entry": "dist/plugin.js"},
 			"capabilities": []string{"catalog_provider", "kind_resolver"},
@@ -37,6 +37,7 @@ func localAudiobookManifest(root localmedia.Root) []byte {
 				"library": map[string]any{"name": root.Name},
 				"levels":  []any{map[string]any{"key": "book", "label": "Livre", "role": "audiobook", "container": true}, map[string]any{"key": "part", "label": "Partie", "role": "track", "playable": true}},
 				"fields":  pseAudiobookFields(),
+				"browse":  map[string]any{"facets": []string{"authors"}},
 				"sync":    map[string]any{"mode": "push"},
 			}}},
 		},
@@ -50,7 +51,7 @@ func (a *App) publishLocalAudiobooks(ctx context.Context, root localmedia.Root, 
 		return errors.New("catalogue de plugins indisponible")
 	}
 	id := localmedia.AudiobookPluginID(root.ID)
-	if record, err := rt.mgr.Get(ctx, id); errors.Is(err, plugins.ErrNotFound) || (err == nil && record.Version == "1.0.0") {
+	if record, err := rt.mgr.Get(ctx, id); errors.Is(err, plugins.ErrNotFound) || (err == nil && (record.Version == "1.0.0" || record.Version == "1.1.0")) {
 		preview, err := rt.mgr.PreviewInstall(ctx, plugins.Source{Kind: "studio", Manifest: localAudiobookManifest(root), Files: map[string][]byte{"dist/plugin.js": []byte(`globalThis.handle = function(req) { return {status:200,headers:{"Content-Type":"application/json"},body:req.path.includes("resolve") ? {sources:[]} : {items:[],status:"ok"}}; };`)}})
 		if err != nil {
 			return err

@@ -18,14 +18,14 @@ func init() {
 	// rebuild queue Remix registered under the same number: a new database
 	// never gets it. Create it under a Remix-owned version.
 	store.Register("collections_remix", 2, "SELECT 1;")
-	store.RegisterRemixApply("collections_remix", 1, repairMemberOrigins)
-	store.RegisterRemixApply("collections_remix", 2, ensureRebuildQueue)
+	store.RegisterApplyByDialect("collections_remix", 1, repairMemberOrigins)
+	store.RegisterApplyByDialect("collections_remix", 2, ensureRebuildQueue)
 	invalidate := []string{`UPDATE collections_specs SET build_hash='' WHERE $range AND build_hash<>''`}
 	store.RegisterRangeBackfill(originBackfill, "collections_remix", 1, "collections_specs", "id", 200, invalidate, invalidate)
 }
 
 func ensureRebuildQueue(ctx context.Context, tx *sql.Tx, dialect store.Dialect) error {
-	has, err := store.MigrationHasColumn(ctx, tx, dialect, "collections_specs", "rebuild_queued")
+	has, err := store.TableHasColumn(ctx, tx, dialect, "collections_specs", "rebuild_queued")
 	if err != nil {
 		return err
 	}
@@ -41,7 +41,7 @@ func ensureRebuildQueue(ctx context.Context, tx *sql.Tx, dialect store.Dialect) 
 func repairMemberOrigins(ctx context.Context, tx *sql.Tx, dialect store.Dialect) error {
 	// SQL identifiers are fixed; an unexpected schema or SQL error must abort
 	// the migration.
-	has, err := store.MigrationHasColumn(ctx, tx, dialect, "collections_members", "origins_json")
+	has, err := store.TableHasColumn(ctx, tx, dialect, "collections_members", "origins_json")
 	if err != nil || has {
 		return err
 	}

@@ -191,7 +191,7 @@ it("shows the indexing and quota changes after the requester update", async () =
   );
   render(<RemixUpdates version={version} />);
   const dialog = await screen.findByRole("dialog");
-  expect(dialog).toHaveTextContent("Prowlarr");
+  expect(dialog).toHaveTextContent(/Prowlarr quotas|quotas Prowlarr/i);
   expect(dialog).toHaveTextContent("Alkodiques");
   expect(dialog).not.toHaveTextContent(/A library for each|Une bibliothèque par demandeur/);
 });
@@ -205,9 +205,105 @@ it("précise quand réessayer un plugin après la lecture de la note sur les quo
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent(/retry only if|relancez-la uniquement si/i);
   expect(dialog).toHaveTextContent(/wait for a Remix update|attendez une mise à jour de Remix/i);
-  expect(dialog).not.toHaveTextContent("Prowlarr");
+  expect(dialog).not.toHaveTextContent(/Prowlarr quotas|quotas Prowlarr/i);
   dismiss();
   first.unmount();
   render(<RemixUpdates version={version} />);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("conserve la note VFQ dans l’historique après sa lecture et présente les nouveautés SeerrNG", async () => {
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.271.1", ids: ["2026-12-28-films-vfq-seulement"] }),
+  );
+  const first = render(<RemixUpdates version={version} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("SeerrNG");
+  expect(dialog).toHaveTextContent("base32");
+  expect(dialog).toHaveTextContent("PostgreSQL");
+  expect(dialog).not.toHaveTextContent(/VFQ|Québec French/);
+  fireEvent.click(screen.getByRole("button", { name: /Full history|Historique complet/ }));
+  expect(dialog).toHaveTextContent(/VFQ|Québec French/);
+  dismiss();
+  first.unmount();
+  render(<RemixUpdates version={version} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("shows the M4B and subtitle changes after the plugin compatibility update", async () => {
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.270.1", ids: ["2026-12-28-plugin-min-ether"] }),
+  );
+  render(<RemixUpdates version={version} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("PSE_STREAM_FIRST=on");
+  expect(dialog).toHaveTextContent("HiFi");
+  expect(dialog).toHaveTextContent("NZB");
+  expect(dialog).toHaveTextContent("SeerrNG");
+  expect(dialog).toHaveTextContent("M4B");
+  expect(dialog).toHaveTextContent("whisper.cpp");
+  expect(dialog).toHaveTextContent("OpenRouter");
+  expect(dialog).not.toHaveTextContent(/Plugin compatibility|Compatibilité des plugins/i);
+  expect(dialog).not.toHaveTextContent(/Prowlarr quotas|quotas Prowlarr/i);
+  fireEvent.click(screen.getByRole("button", { name: /Full history|Historique complet/ }));
+  expect(dialog).toHaveTextContent(/Plugin compatibility|Compatibilité des plugins/i);
+  expect(dialog).toHaveTextContent(/Prowlarr quotas|quotas Prowlarr/i);
+});
+
+it("indique les trois réglages de la recherche par étapes dans les deux langues", () => {
+  const update = REMIX_UPDATES.find((entry) => entry.id === "2026-12-28-seerrng-playback")!;
+  const fr = update.items.map(([text]) => text).join(" ");
+  const en = update.items.map(([, text]) => text).join(" ");
+  expect(fr).toContain("en conservant votre base");
+  expect(en).toContain("keep your database");
+  expect(fr).toContain("dossiers partagés");
+  expect(en).toContain("folders shared");
+  expect(fr).toContain("vérifiez le compte d’origine");
+  expect(en).toContain("check the original account");
+  expect(fr).toContain("transferts Libnup par titre ou épisode");
+  expect(en).toContain("Libnup transfers by title or episode");
+  expect(fr).toContain("reprendre la traduction");
+  expect(en).toContain("resume translation");
+  expect(fr).toContain("la page VOSTFR");
+  expect(en).toContain("VOSTFR page");
+  expect(fr).toContain("première piste audio");
+  expect(en).toContain("first audio track");
+  expect(fr).toContain("Si Piper manque de place");
+  expect(fr).toContain("réessayer la sauvegarde");
+  expect(en).toContain("retry saving");
+  expect(fr).toContain("une copie du torrent, sur VPN1");
+  expect(en).toContain("only one copy of the torrent");
+  expect(fr).toContain("livres locaux autorisés");
+  expect(en).toContain("local books remain available");
+  expect(fr).toContain("les demandes liées");
+  expect(en).toContain("linked requests");
+  expect(fr).toContain("10 secondes sans confirmation");
+  expect(en).toContain("10 seconds without a save confirmation");
+  expect(fr).toContain("l’auteur corrigé avec Audnexus");
+  expect(en).toContain("selected in Audnexus");
+  expect(fr).toContain("une autre édition du même titre");
+  expect(en).toContain("another edition of the same title");
+  expect(fr).toContain("30 secondes");
+  expect(en).toContain("30 seconds");
+  expect(en).toContain("If Piper runs out of space");
+  expect(fr).toContain("coupure du flux");
+  expect(en).toContain("stream interruption");
+  expect(fr).toContain("six heures");
+  expect(en).toContain("six hours");
+  expect(fr).toContain("second envoi à Libnup");
+  expect(en).toContain("second submission to Libnup");
+  expect(fr).toContain("Indexation → Réglages");
+  expect(fr).toContain("indexeurs Prowlarr");
+  expect(fr).toContain("quota de recherche");
+  expect(fr).toContain("Rechercher automatiquement des releases");
+  expect(fr).toContain("PRE et Alkodiques, puis RSS, puis Prowlarr");
+  expect(fr).toContain('Désactivez "Indexation passive sans débrideur"');
+  expect(en).toContain("Indexing → Settings");
+  expect(en).toContain("Prowlarr indexers");
+  expect(en).toContain("search quotas");
+  expect(en).toContain("Automatically search for releases");
+  expect(en).toContain("PRE and Alkodiques, then RSS, then Prowlarr");
+  expect(en).toContain('Disable "Passive indexing without debrid"');
 });

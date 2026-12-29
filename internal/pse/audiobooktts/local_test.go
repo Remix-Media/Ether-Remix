@@ -146,3 +146,71 @@ func TestLocalInterruptedInstallIsNotReportedReady(t *testing.T) {
 		t.Fatal("interrupted install considered ready")
 	}
 }
+
+func TestPreviousWorkerPreservesInstallation(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "audiobook-tts")
+	app := filepath.Join(dir, "app")
+	if err := os.MkdirAll(app, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeWorkerBundle(app); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// These are data only. Preserve the bytes of each legacy script with
+	// git show 57a1ea52b:workers/audiobook-tts/<name> > testdata/worker-57a1ea52b/<name>.txt
+	for _, name := range []string{"jobs.py", "server.py", "local_runner.py"} {
+		data, err := os.ReadFile(filepath.Join("testdata", "worker-57a1ea52b", name+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write("app/"+name, string(data))
+	}
+	previous := compatibleBundleVersion(app)
+	if previous != previousWorkerVersion || previous == bundleVersion() {
+		t.Fatalf("unexpected legacy worker fingerprint %q", previous)
+	}
+	const voice = "fr_FR-siwis-medium"
+	marker := fmt.Sprintf(`{"phase":"ready","version":%q,"voice":%q}`, previous, voice)
+	write("ready.json", strings.Replace(marker, previous, strings.Repeat("0", 64), 1))
+	unknown := NewLocal(root)
+	t.Cleanup(unknown.Close)
+	if unknown.Status().Phase == "ready" {
+		t.Fatal("unrecognized worker accepted")
+	}
+	write("ready.json", marker)
+	for range 2 {
+		l := NewLocal(root)
+		t.Cleanup(l.Close)
+		if st := l.Status(); st.Phase != "ready" || st.Voice != voice || st.Running {
+			t.Fatal(st)
+		}
+		socket := t.TempDir()
+		path, err := l.workerDir(socket)
+		if err != nil || path != socket || compatibleBundleVersion(path) != bundleVersion() {
+			t.Fatal("worker does not use a private copy of the current bundle", err)
+		}
+		if got, err := os.ReadFile(filepath.Join(dir, "ready.json")); err != nil || string(got) != marker || compatibleBundleVersion(app) != previous {
+			t.Fatal("original scripts or marker changed")
+		}
+	}
+	write("app/jobs.py", "# local edit")
+	edited := NewLocal(root)
+	t.Cleanup(edited.Close)
+	if edited.Status().Phase == "ready" {
+		t.Fatal("locally edited worker accepted")
+	}
+	if got, err := os.ReadFile(filepath.Join(app, "jobs.py")); err != nil || string(got) != "# local edit" {
+		t.Fatal("overwrote a local edit")
+	}
+	write("app/requirements.txt", "different dependencies")
+	if compatibleBundleVersion(app) != "" {
+		t.Fatal("incompatible runtime accepted")
+	}
+}

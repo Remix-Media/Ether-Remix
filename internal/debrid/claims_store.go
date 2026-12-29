@@ -62,7 +62,7 @@ import (
 // Times are Unix milliseconds.
 
 func init() {
-	store.Register("debrid", 11, claimsTableSQL)
+	store.Register("debrid", 16, claimsTableSQL)
 }
 
 const claimsTableSQL = `

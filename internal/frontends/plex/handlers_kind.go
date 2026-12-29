@@ -595,7 +595,7 @@ func (s *Server) kindItem(ctx context.Context, pr *Request, k frontend.RatingKey
 	}
 	if detail.Title.LibraryID != 0 {
 		sec, ok := s.sectionForLibraryCtx(ctx, detail.Title.LibraryID)
-		if !ok || !s.canSeeSection(viewer, sec.ID) {
+		if !ok || !s.canSeeSectionCtx(ctx, viewer, sec.ID) {
 			return nil, frontend.ErrNotFound
 		}
 	}
@@ -789,7 +789,7 @@ func (s *Server) writeKindChildPage(w http.ResponseWriter, r *http.Request, pr *
 	ctx := r.Context()
 	mc := s.titleContainer(ctx, parent)
 	if parent.LibraryID != 0 {
-		if sec, ok := s.sectionForLibrary(parent.LibraryID); ok {
+		if sec, ok := s.sectionForLibraryCtx(ctx, parent.LibraryID); ok {
 			mc.LibrarySectionID = model.Ptr(sec.ID)
 			mc.LibrarySectionTitle = sec.Title
 			mc.LibrarySectionUUID = sec.UUID

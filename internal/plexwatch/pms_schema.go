@@ -12,7 +12,7 @@ import (
 // friends).
 func init() {
 	store.Register("plexwatch_pms", 11, "SELECT 1;")
-	store.RegisterRemixApply("plexwatch_pms", 11, reconcilePMSColumns)
+	store.RegisterApplyByDialect("plexwatch_pms", 11, reconcilePMSColumns)
 
 	store.Register("plexwatch_pms", 1, `
 CREATE TABLE plexwatch_pms (
@@ -142,7 +142,7 @@ ALTER TABLE plexwatch_pms ADD COLUMN held_inventory_rev BIGINT NOT NULL DEFAULT 
 	// Ether and Remix shipped different version 6 migrations. Keep the
 	// Remix history and fill in missing columns on either upgrade path.
 	store.Register("plexwatch_pms", 7, "SELECT 1;")
-	store.RegisterRemixApply("plexwatch_pms", 7, reconcilePMSColumns)
+	store.RegisterApplyByDialect("plexwatch_pms", 7, reconcilePMSColumns)
 }
 
 func reconcilePMSColumns(ctx context.Context, tx *sql.Tx, dialect store.Dialect) error {
@@ -153,7 +153,7 @@ func reconcilePMSColumns(ctx context.Context, tx *sql.Tx, dialect store.Dialect)
 		{"plexwatch_pms", "held_capped", "INTEGER NOT NULL DEFAULT 0"},
 		{"plexwatch_pms_sent", "retry_at", "INTEGER NOT NULL DEFAULT 0"},
 	} {
-		has, err := store.MigrationHasColumn(ctx, tx, dialect, c.table, c.name)
+		has, err := store.TableHasColumn(ctx, tx, dialect, c.table, c.name)
 		if err != nil {
 			return err
 		}

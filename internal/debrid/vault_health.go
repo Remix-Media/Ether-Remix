@@ -20,7 +20,7 @@ func init() {
 	// The health is backfilled after the server listens, in chunks of
 	// releases, once its index is built. A release not reached yet keeps
 	// the unknown health v0.4.1 gave it.
-	store.Register("debrid", 12, store.BackfillPending(vaultHealthBackfill))
+	store.Register("debrid", 17, store.BackfillPending(vaultHealthBackfill))
 	store.Register(vaultHealthIndex, 1, `CREATE INDEX IF NOT EXISTS debrid_torrents_vault_health ON debrid_torrents(info_hash, cached DESC, checked_at DESC) WHERE checked_at>0;`)
 	store.RegisterAfter(vaultHealthIndex, "debrid")
 	chunk := func(ctx context.Context, tx *sql.Tx, cursor string) (string, bool, error) {
@@ -39,7 +39,7 @@ WHERE `+r.Where+` AND kind='torrent' AND dead=0 AND health=0 AND EXISTS (
 )`, r.Args...)
 		return r.Next, r.Last, err
 	}
-	store.RegisterBackfill(vaultHealthBackfill, "debrid", 12, chunk, chunk)
+	store.RegisterBackfill(vaultHealthBackfill, "debrid", 17, chunk, chunk)
 	store.RegisterAfter(vaultHealthBackfill, vaultHealthIndex)
 }
 

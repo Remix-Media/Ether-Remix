@@ -17,12 +17,7 @@ func init() {
 	for _, dialect := range []store.Dialect{store.SQLite, store.Postgres} {
 		store.RegisterDialect("collections", 19, dialect, "SELECT 1;")
 	}
-	store.RegisterSQLiteApply("collections", 19, func(ctx context.Context, tx *sql.Tx) error {
-		return migrateCollectionVisibility(ctx, tx, store.SQLite)
-	})
-	store.RegisterPostgresApply("collections", 19, func(ctx context.Context, tx *sql.Tx) error {
-		return migrateCollectionVisibility(ctx, tx, store.Postgres)
-	})
+	store.RegisterApplyByDialect("collections", 19, migrateCollectionVisibility)
 	const indexes = `
 DROP INDEX collections_specs_browse_mode;
 DROP INDEX collections_specs_browse_display;
@@ -55,7 +50,7 @@ CREATE INDEX collections_card_name ON collections_specs
 }
 
 func convertThenRun(ctx context.Context, tx *sql.Tx, dialect store.Dialect, ddl string) error {
-	has, err := store.MigrationHasColumn(ctx, tx, dialect, "collections_specs", "enabled")
+	has, err := store.TableHasColumn(ctx, tx, dialect, "collections_specs", "enabled")
 	if err != nil {
 		return err
 	}

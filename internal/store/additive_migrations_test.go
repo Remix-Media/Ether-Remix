@@ -45,6 +45,7 @@ var destructiveMigrationBaseline = map[string]bool{
 	"pluginitems/16":                  true,
 	"pluginitems/50":                  true,
 	"plugins_catalogue/3":             true,
+	"pse_source_titles/2":             true, // Passage à BIGINT déjà publié sur main dans #392.
 	"release_observations_retired/1":  true,
 	"sessions_version_ids/1":          true,
 	"state/7":                         true,

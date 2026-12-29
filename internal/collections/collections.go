@@ -112,7 +112,7 @@ type Service struct {
 	homeNetworkFilters  func(context.Context, *core.User) ([]core.Filter, error)
 	cardFilter          func(context.Context, *core.User, core.MediaType) (core.Filter, bool, error)
 	kinds               *KindRegistry
-	rowPlugins          func(context.Context) (map[string]EtherRowPlugin, error)
+	rowPlugins          atomic.Pointer[func(context.Context) (map[string]EtherRowPlugin, error)]
 	traktCfg            func() config.Trakt
 	sealer              config.FieldSealer
 	pseDiscovery        func(context.Context, []core.RatingKey) ([]core.RatingKey, error)

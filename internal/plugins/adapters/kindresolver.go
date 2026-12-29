@@ -43,6 +43,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/pluginitems"
 	"github.com/braedonsaunders/ether/internal/plugins"
 	"github.com/braedonsaunders/ether/internal/plugins/wasm"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 	"github.com/braedonsaunders/ether/internal/releasehealth"
 	"github.com/braedonsaunders/ether/internal/releasename"
 	"github.com/braedonsaunders/ether/internal/releaseparse"
@@ -90,6 +91,7 @@ const (
 )
 
 type releaseQueueModeKey struct{}
+type releaseQueueTitleKey struct{}
 
 func withReleaseQueueMode(ctx context.Context) context.Context {
 	return context.WithValue(ctx, releaseQueueModeKey{}, true)
@@ -3238,6 +3240,19 @@ func (r *KindResolver) kindstreamDeps(ctx context.Context, rec pluginitems.KindR
 	}
 	defaultMIME := kindDefaultMIMEForLevel(rec.Decl, item.Level)
 	defaultCategory := kindDefaultCategoryForLevel(rec.Decl, item.Level)
+	// Plugin release hints identify a candidate, not its catalogue item.
+	// Keep editions under the same reservation even when stream-first
+	// was disabled after an earlier submission.
+	queueTitle := func(ctx context.Context) context.Context {
+		if !isReleaseQueueMode(ctx) {
+			return ctx
+		}
+		key := item.PartKey
+		if key == 0 {
+			key = item.Key
+		}
+		return context.WithValue(ctx, releaseQueueTitleKey{}, key)
+	}
 	var sourceRouter kindstream.SourceRouter
 	if r.resolver != nil {
 		sourceRouter = r.resolver
@@ -3299,10 +3314,10 @@ func (r *KindResolver) kindstreamDeps(ctx context.Context, rec pluginitems.KindR
 		HTTP:  r.http,
 		Cache: ns,
 		OpenRelease: func(octx context.Context, hint core.ReleaseHint) (core.MediaSource, error) {
-			return r.openReleaseWithCategory(withPluginReleaseConsumer(octx, rec.PluginID), hint, defaultCategory)
+			return r.openReleaseWithCategory(withPluginReleaseConsumer(queueTitle(octx), rec.PluginID), hint, defaultCategory)
 		},
 		OpenReleaseSource: func(octx context.Context, src core.PlayableSource) (core.MediaSource, error) {
-			return r.openReleaseForSourcePart(withPluginReleaseConsumer(octx, rec.PluginID), src, defaultMIME, defaultCategory, partIdx, secretFn)
+			return r.openReleaseForSourcePart(withPluginReleaseConsumer(queueTitle(octx), rec.PluginID), src, defaultMIME, defaultCategory, partIdx, secretFn)
 		},
 		DefaultReleaseMIME:   defaultMIME,
 		CandidateOpenTimeout: r.candidateOpenTimeout,
@@ -4018,8 +4033,16 @@ func (r *KindResolver) settleUncachedReleases(ctx context.Context, failures []ki
 		if ctx.Err() != nil {
 			return nil, core.PlayableSource{}, ctx.Err(), true
 		}
+		if errors.Is(qerr, core.ErrSubmissionUncertain) {
+			return nil, core.PlayableSource{}, qerr, true
+		}
 		if errors.Is(qerr, core.ErrDownloadQueued) {
 			return nil, core.PlayableSource{}, preparingQueuedError(qerr), true
+		}
+		// In stream-first mode a transport failure can mean Libnup or
+		// Hydranos already accepted the job. Do not send a second candidate.
+		if pseenv.StreamFirst() && !errors.Is(qerr, core.ErrDownloadRefused) && !errors.Is(qerr, core.ErrNotSubmitted) {
+			return nil, core.PlayableSource{}, qerr, true
 		}
 		refused = append(refused, qerr)
 		if errors.Is(qerr, core.ErrDownloadLimit) {
@@ -5006,6 +5029,9 @@ func (r *KindResolver) openReleaseWithCategory(ctx context.Context, hint core.Re
 	if r.engine == nil {
 		return nil, core.ErrSourceUnavailable
 	}
+	if pseenv.StreamFirst() && fallbackCategory == 3000 {
+		ctx = core.WithoutDownloadQueue(ctx)
+	}
 	if hint.CachedOnly && isReleaseQueueMode(ctx) {
 		ctx = withoutReleaseQueueMode(ctx)
 	}
@@ -5033,6 +5059,9 @@ func (r *KindResolver) openReleaseForSourceWithCategory(ctx context.Context, src
 func (r *KindResolver) openReleaseForSourcePart(ctx context.Context, src core.PlayableSource, fallbackMIME string, fallbackCategory int, partIdx *int, secretFn func(context.Context, string) (string, error)) (core.MediaSource, error) {
 	if r.engine == nil {
 		return nil, core.ErrSourceUnavailable
+	}
+	if pseenv.StreamFirst() && fallbackCategory == 3000 {
+		ctx = core.WithoutDownloadQueue(ctx)
 	}
 	if src.Release != nil && src.Release.CachedOnly && isReleaseQueueMode(ctx) {
 		ctx = withoutReleaseQueueMode(ctx)
@@ -5255,17 +5284,47 @@ func (r *KindResolver) openPreparedRelease(ctx context.Context, rel core.Release
 		}
 		rel.Protocol = core.ProtocolTorrent
 		queueMode := isReleaseQueueMode(ctx)
+		var queue debridDownloadQueuer
+		if queueMode {
+			queue, _ = r.debrid.(debridDownloadQueuer)
+			if queue == nil || !r.allowUncachedReleaseQueue(ctx) || core.NoDownloadQueue(ctx) {
+				return nil, fmt.Errorf("%q: %w", rel.Name, core.ErrNotCached)
+			}
+			if pseenv.StreamFirst() {
+				// The indexer owns Libnup admission and only allows the native
+				// VPN fallback after a confirmed storage refusal. Never bypass
+				// client-launch quotas or enable music downloads here.
+				queue, _ = r.indexer.(debridDownloadQueuer)
+				music := rel.Category >= 3000 && rel.Category < 4000 && rel.Category != 3030
+				if queue == nil || !core.PlaybackIntent(ctx) || pseenv.ProtectedWork(ctx) || music || rel.ScopedQueueKey != "" {
+					return nil, core.ErrDownloadRefused
+				}
+				switch core.QuickSource(ctx) {
+				case "":
+					ctx = core.WithQuickSource(ctx, "torrent", nil)
+				case "torrent":
+					// Keep the owner's existing scope.
+				default:
+					return nil, core.ErrDownloadRefused
+				}
+			}
+		}
 		if r.log != nil {
 			r.log.Info("kindresolver: opening release", "release", logredact.Source(rel.ID), "name", logredact.Source(rel.Name), "protocol", rel.Protocol, "queue", queueMode)
 		}
 		acqCtx, acqCancel := withHardTimeout(ctx, r.engineOpenTimeout)
 		defer acqCancel()
 		needsDescriptor := rel.InfoHash == "" && rel.MagnetURL == "" && (rel.NZBURL != "" || rel.TorrentRef != "")
-		if needsDescriptor || queueMode && rel.TorrentRef != "" {
+		if needsDescriptor || queueMode && (rel.TorrentRef != "" || pseenv.StreamFirst() && rel.NZBURL != "") {
 			resolved, err := r.resolveTorrent(acqCtx, rel)
 			if err != nil {
 				if r.log != nil {
 					r.log.Warn("kindresolver: release open failed", "release", logredact.Source(rel.ID), "name", logredact.Source(rel.Name), "protocol", rel.Protocol, "stage", "resolve_torrent", "took", time.Since(start).Round(time.Millisecond), "err", logredact.SourceError(err))
+				}
+				if queueMode && pseenv.StreamFirst() {
+					// QueueDownload has not been called yet. Another descriptor
+					// may be usable even if this indexer failed to resolve one.
+					return nil, errors.Join(core.ErrNotSubmitted, err)
 				}
 				return nil, err
 			}
@@ -5276,11 +5335,10 @@ func (r *KindResolver) openPreparedRelease(ctx context.Context, rel core.Release
 			err     error
 		)
 		if queueMode {
-			q, canQueue := r.debrid.(debridDownloadQueuer)
-			if !canQueue || !r.allowUncachedReleaseQueue(ctx) {
-				return nil, fmt.Errorf("%q: %w", rel.Name, core.ErrNotCached)
+			if key, _ := ctx.Value(releaseQueueTitleKey{}).(core.RatingKey); key != 0 {
+				rel.QueueTitleKey = key
 			}
-			payload, err = q.QueueDownload(acqCtx, rel)
+			payload, err = queue.QueueDownload(acqCtx, rel)
 			if err != nil {
 				if r.log != nil {
 					if errors.Is(err, core.ErrDownloadQueued) {

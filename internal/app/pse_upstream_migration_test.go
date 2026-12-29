@@ -128,6 +128,9 @@ func TestRemix042UpgradeKeepsLibnup(t *testing.T) {
 	}
 	for _, query := range []string{
 		`SELECT remove_lookup_at FROM debrid_claims LIMIT 0`,
+		`SELECT book_token FROM libnup_submissions LIMIT 0`,
+		`SELECT title_key FROM libnup_jobs LIMIT 0`,
+		`SELECT title_key FROM debrid_storage_fallbacks LIMIT 0`,
 		`SELECT package_revision,marketplace_id,update_marketplace_id,source_scope FROM plugins_installed LIMIT 0`,
 		`SELECT origins_json,sort_key FROM collections_members LIMIT 0`,
 	} {

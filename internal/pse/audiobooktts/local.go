@@ -1,6 +1,7 @@
 package audiobooktts
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -37,15 +38,50 @@ func Models() map[string][]ModelFile {
 }
 func ValidVoice(voice string) bool { _, ok := Models()[voice]; return ok }
 
-func bundleVersion() string {
+// This is the exact bundle installed before local conversion IDs were
+// supported. Never infer compatibility from an unrecognized ready marker.
+const previousWorkerVersion = "68490153ff13ebd38bd2a6d9bfb8144a097e7aa07ac0c3c2cd1cbd8bf64f88b2"
+
+func bundleVersion() string { return compatibleBundleVersion("") }
+
+// Fingerprint either the embedded bundle or a previous installation. Only
+// the conversion-ID scripts may differ. Changes to requirements, models,
+// other sources or the set of embedded files require an explicit install.
+func compatibleBundleVersion(installed string) string {
+	entries, err := ttsbundle.Files.ReadDir(".")
+	if err != nil {
+		return ""
+	}
 	h := sha256.New()
-	entries, _ := ttsbundle.Files.ReadDir(".")
 	for _, e := range entries {
-		if !e.IsDir() {
-			b, _ := ttsbundle.Files.ReadFile(e.Name())
-			_, _ = h.Write([]byte(e.Name()))
-			_, _ = h.Write(b)
+		if e.IsDir() {
+			continue
 		}
+		b, err := ttsbundle.Files.ReadFile(e.Name())
+		if err != nil {
+			return ""
+		}
+		if installed != "" {
+			path := filepath.Join(installed, e.Name())
+			st, err := os.Lstat(path)
+			if err != nil || !st.Mode().IsRegular() || st.Size() > 1<<20 {
+				return ""
+			}
+			old, err := os.ReadFile(path)
+			if err != nil {
+				return ""
+			}
+			switch e.Name() {
+			case "jobs.py", "server.py", "local_runner.py":
+				b = old
+			default:
+				if !bytes.Equal(b, old) {
+					return ""
+				}
+			}
+		}
+		_, _ = h.Write([]byte(e.Name()))
+		_, _ = h.Write(b)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -68,6 +104,7 @@ type Local struct {
 	cancel           context.CancelFunc
 	installCancel    context.CancelFunc
 	installing       bool
+	temporaryWorker  bool
 	wg               sync.WaitGroup
 	cmd              *exec.Cmd
 	done             chan struct{}
@@ -80,9 +117,14 @@ func NewLocal(root string) *Local {
 	l := &Local{root: filepath.Join(root, "audiobook-tts"), ctx: ctx, cancel: cancel, status: LocalStatus{Supported: runtime.GOOS == "linux", Phase: "not_installed"}}
 	if b, err := os.ReadFile(filepath.Join(l.root, "ready.json")); err == nil {
 		var s LocalStatus
-		if json.Unmarshal(b, &s) == nil && s.Version == bundleVersion() {
-			l.status.Voice = s.Voice
-			l.status.Phase = "ready"
+		if json.Unmarshal(b, &s) == nil && s.Phase == "ready" && s.Version != "" {
+			current := s.Version == bundleVersion()
+			l.temporaryWorker = !current && s.Version == previousWorkerVersion && ValidVoice(s.Voice) &&
+				compatibleBundleVersion(filepath.Join(l.root, "app")) == previousWorkerVersion
+			if current || l.temporaryWorker {
+				l.status.Voice = s.Voice
+				l.status.Phase = "ready"
+			}
 		}
 	}
 	if _, err := os.Stat(filepath.Join(l.root, ".installing")); err == nil {
@@ -142,12 +184,34 @@ func (l *Local) Install(voice string) error {
 			l.status.Phase = "error"
 			l.status.Message = err.Error()
 		} else {
+			l.temporaryWorker = false
 			l.status.Phase = "ready"
 			l.status.Message = ""
 		}
 	}()
 	return nil
 }
+
+func writeWorkerBundle(dir string) error {
+	entries, err := ttsbundle.Files.ReadDir(".")
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		b, err := ttsbundle.Files.ReadFile(e.Name())
+		if err != nil {
+			return err
+		}
+		if err = os.WriteFile(filepath.Join(dir, e.Name()), b, 0600); err != nil {
+			return errors.New("écriture du moteur impossible")
+		}
+	}
+	return nil
+}
+
 func (l *Local) install(ctx context.Context, voice string) error {
 	for _, dir := range []string{l.root, filepath.Join(l.root, "app"), filepath.Join(l.root, "voices"), filepath.Join(l.root, "data")} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
@@ -157,18 +221,8 @@ func (l *Local) install(ctx context.Context, voice string) error {
 	if err := os.WriteFile(filepath.Join(l.root, ".installing"), []byte("pending"), 0600); err != nil {
 		return err
 	}
-	entries, _ := ttsbundle.Files.ReadDir(".")
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		b, err := ttsbundle.Files.ReadFile(e.Name())
-		if err != nil {
-			return err
-		}
-		if err = os.WriteFile(filepath.Join(l.root, "app", e.Name()), b, 0600); err != nil {
-			return errors.New("écriture du moteur impossible")
-		}
+	if err := writeWorkerBundle(filepath.Join(l.root, "app")); err != nil {
+		return err
 	}
 	python, err := exec.LookPath("python3")
 	if err != nil {
@@ -305,6 +359,15 @@ func installerEnv() ([]string, error) {
 	return env, nil
 }
 
+// Run a compatible upgrade beside the private socket. Leave the old
+// app and ready.json intact for rollback, including on startup failure.
+func (l *Local) workerDir(socketDir string) (string, error) {
+	if l.temporaryWorker {
+		return socketDir, writeWorkerBundle(socketDir)
+	}
+	return filepath.Join(l.root, "app"), nil
+}
+
 // Ensure starts only on an explicit worker operation, never from a settings GET.
 func (l *Local) Ensure(ctx context.Context) (Settings, *http.Transport, error) {
 	l.mu.Lock()
@@ -322,10 +385,15 @@ func (l *Local) Ensure(ctx context.Context) (Settings, *http.Transport, error) {
 			os.RemoveAll(dir)
 			return Settings{}, nil, err
 		}
+		app, err := l.workerDir(dir)
+		if err != nil {
+			os.RemoveAll(dir)
+			return Settings{}, nil, err
+		}
 		l.token = hex.EncodeToString(secret)
 		l.socketDir = dir
 		socket := filepath.Join(dir, "worker.sock")
-		cmd := exec.Command(filepath.Join(l.root, "runtime", "bin", "python"), filepath.Join(l.root, "app", "local_runner.py"), socket)
+		cmd := exec.Command(filepath.Join(l.root, "runtime", "bin", "python"), filepath.Join(app, "local_runner.py"), socket)
 		env := baseEnv()
 		if executable, err := os.Executable(); err == nil {
 			env = append(env, "PATH="+filepath.Dir(executable)+string(os.PathListSeparator)+os.Getenv("PATH"))

@@ -70,7 +70,7 @@ func TestNewDatabaseHasRebuildQueue(t *testing.T) {
 // An Ether database that stopped at collections/12 already holds the title
 // reference table and triggers; Remix numbers 13 and 14 create them again.
 func TestTitleRefsMigrationsTolerateExistingObjects(t *testing.T) {
-	ctx, db := openCeiling(t, map[string]int{"collections": 14, cappedBrowseModeComponent: 0, "collections_release_counts": 0, "published_collection_seek": 0, "viewer_policy": 0})
+	ctx, db := openCeiling(t, map[string]int{"collections": 14, cappedBrowseModeComponent: 0, "collections_release_counts": 0, "published_collection_seek": 0, "viewer_policy": 0, "collections_removed_refs": 0})
 	if !schemaHas(t, db, "table", "collections_title_refs") {
 		t.Fatal("setup: title refs table missing")
 	}
@@ -92,6 +92,13 @@ func TestTitleRefsMigrationsTolerateExistingObjects(t *testing.T) {
 	}
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM collections_title_refs WHERE spec_id=1`).Scan(&keys); err != nil || keys != 2 {
 		t.Fatalf("trigger not kept: %d refs: %v", keys, err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE collections_specs SET spec_json='{"excludeKeys":["d"]}' WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*),MIN(title_key) FROM collections_title_refs WHERE spec_id=1`).Scan(&keys, &key); err != nil || keys != 1 || key != "d" {
+		t.Fatalf("expected only the exclusion after trigger upgrade: %d refs, %q, %v", keys, key, err)
 	}
 }
 

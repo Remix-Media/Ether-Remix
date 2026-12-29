@@ -80,6 +80,20 @@ func (w *verdictWriter) payload(key string) (payloadWrite, bool) {
 	return payloadWrite{}, false
 }
 
+// Take a bounded snapshot before a multi-row query. A flush can otherwise
+// retire a pending write after the database has taken its own snapshot.
+func (w *verdictWriter) pendingPayloads(db *sql.DB) map[string]payloadWrite {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := make(map[string]payloadWrite, len(w.payloads))
+	for key, p := range w.payloads {
+		if p.db == db {
+			out[key] = *p
+		}
+	}
+	return out
+}
+
 func (w *verdictWriter) enqueuePayload(s *Service, key string, p payloadWrite) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

@@ -196,7 +196,7 @@ func (s *Service) KeepAdoptionRemovalStarted(ctx context.Context, credentialFP, 
 	}
 	// Even the current credential's queued ID lookup needs its step 12
 	// partial index. Adoption must wait for both indexes to be committed.
-	ready, err := store.Applied(ctx, s.db, "debrid", 15)
+	ready, err := store.Applied(ctx, s.db, "debrid", 20)
 	if err != nil || !ready {
 		return true, err
 	}

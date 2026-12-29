@@ -58,7 +58,7 @@ func (s Settings) Enabled() bool {
 	return (s.EclipseURLs != "" || s.hasCommunity()) || s.HiFiURL != "" || (s.Debrid || s.RealDebrid || s.TorBox || s.DMM || s.Torrent || s.Peers) || s.audiusEnabled() || s.openDeezerEnabled()
 }
 
-// Mode renvoie la source utilisée : "eclipse", "alldebrid",
+// Mode renvoie le mode configuré, avant vérification des comptes : "eclipse", "alldebrid",
 // "eclipse+alldebrid", "debrid", "audius" (éventuellement combiné), "hifi" ou "".
 func (s Settings) Mode() string {
 	switch {
@@ -82,8 +82,11 @@ func (s Settings) Mode() string {
 
 // LoadSettings lit l'environnement.
 func LoadSettings() Settings {
+	// Match the resolvers allowed at playback. A policy change must also
+	// invalidate the settings snapshot used by reloadMusic.
+	downloads := !pseenv.StreamFirst()
 	s := Settings{
-		Peers:              peerclient.Load("amule").Enabled || peerclient.Load("slskd").Enabled,
+		Peers:              downloads && (peerclient.Load("amule").Enabled || peerclient.Load("slskd").Enabled),
 		EclipseURLs:        strings.Join(ParseEclipseURLs(pseenv.Get("PSE_MUSIC_ECLIPSE_URL")), " "),
 		HiFiURL:            strings.TrimSpace(pseenv.Get("PSE_MUSIC_HIFI_URL")),
 		Quality:            strings.ToUpper(strings.TrimSpace(pseenv.Get("PSE_MUSIC_QUALITY"))),
@@ -98,7 +101,7 @@ func LoadSettings() Settings {
 		DMMURL:             pseenv.Get("PSE_MUSIC_DMM_URL"),
 		DMM:                on(pseenv.Get("PSE_MUSIC_DMM")),
 		TorBox:             on(pseenv.Get("PSE_MUSIC_TORBOX")),
-		Torrent: on(pseenv.Get("PSE_TORRENT")) && strings.TrimSpace(pseenv.Get("PSE_TORRENT_URL")) != "" &&
+		Torrent: downloads && on(pseenv.Get("PSE_TORRENT")) && strings.TrimSpace(pseenv.Get("PSE_TORRENT_URL")) != "" &&
 			!off(pseenv.Get("PSE_TORRENT_MUSIC")),
 	}
 	for i, a := range CommunityAddons() {
@@ -120,37 +123,26 @@ func LoadSettings() Settings {
 	return s
 }
 
-// NewSource construit la source correspondant aux réglages ; debrid est un
-// ensemble des résolveurs debrid, filtrés par leurs activations respectives.
+// HiFi uses a different catalogue. Select it only when the full playback
+// chain is empty, before applying any single-source diagnostic filter.
+func (s Settings) useHiFi(active []namedResolver) bool {
+	return s.HiFiURL != "" && len(active) == 0
+}
+
+// NewSource utilise les mêmes sources actives que le diagnostic.
 func (s Settings) NewSource(debrid DebridSources) Source {
-	switch s.Mode() {
-	case "debrid", "eclipse", "alldebrid", "eclipse+alldebrid", "audius", "opendeezer":
-		var rs Resolvers
-		if s.openDeezerEnabled() && s.OpenDeezerOrder == "first" {
-			rs = append(rs, NewOpenDeezerQuality(s.OpenDeezerARL, nil, s.OpenDeezerLossless))
-		}
-		if s.Audius == "first" {
-			rs = append(rs, NewAudius(nil))
-		}
-		for _, n := range s.eclipseSources(nil) {
-			rs = append(rs, n.r)
-		}
-		for _, d := range debrid {
-			if s.DebridEnabled(d.Kind) && d.Resolver != nil {
-				rs = append(rs, d.Resolver)
-			}
-		}
-		if s.Audius == "last" {
-			rs = append(rs, NewAudius(nil))
-		}
-		if s.openDeezerEnabled() && s.OpenDeezerOrder != "first" {
-			rs = append(rs, NewOpenDeezerQuality(s.OpenDeezerARL, nil, s.OpenDeezerLossless))
-		}
-		return NewDeezerSource(rs, nil)
-	case "hifi":
+	active, _ := chain(s, debrid, nil)
+	if s.useHiFi(active) {
 		return NewHiFiSource(NewClient(s.HiFiURL, nil), s.CoverBase)
 	}
-	return nil
+	if len(active) == 0 {
+		return nil
+	}
+	rs := make(Resolvers, len(active))
+	for i, n := range active {
+		rs[i] = n.r
+	}
+	return NewDeezerSource(rs, nil)
 }
 
 func on(v string) bool {
@@ -179,8 +171,7 @@ type DebridSources []DebridSource
 type DebridSource struct {
 	Kind, Name string
 	Resolver   Resolver
-	// NoAccount : aucun compte actif avec clé pour ce service ; il reste
-	// dans la chaîne mais ne peut rien lire.
+	// NoAccount garde le service sans compte visible dans le diagnostic.
 	NoAccount bool
 }
 

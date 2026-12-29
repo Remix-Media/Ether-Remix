@@ -3228,6 +3228,26 @@ func (m *Manager) InputURL(id string) string {
 	return m.urlFor(s.current())
 }
 
+// TranscriptionInput binds eligibility, cache identity and the background
+// read to one generation. A replacement has a new token and context.
+func (m *Manager) TranscriptionInput(id string) (*core.PlaySession, string, context.Context) {
+	s := m.lookup(id)
+	if s == nil {
+		return nil, "", nil
+	}
+	g := s.current()
+	if g == nil || g.src == nil {
+		return nil, "", nil
+	}
+	ps := m.snapshotWithEncoder(s, m.now())
+	if s.current() != g || g.ctx.Err() != nil {
+		return nil, "", nil
+	}
+	// A full audio read needs link refresh and range retries. Only short
+	// subtitle extraction reads opt out of those with subtitle=1.
+	return ps, m.urlFor(g) + "?background=1", g.ctx
+}
+
 // SourceKey names the release the session currently reads, the same for
 // every session of that release, so work derived from the file (an
 // extracted subtitle track) can be shared; "" when there is none.
