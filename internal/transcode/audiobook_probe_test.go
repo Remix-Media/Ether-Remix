@@ -9,6 +9,39 @@ import (
 	"time"
 )
 
+func TestAudiobookProbeMediaHandlerAfterSampleTable(t *testing.T) {
+	const budget = nativeHeadBytes + 1024
+	const samples = 3000 // 64 seconds of AAC, with a 12 KiB size table
+	mvhd := mkFullBox("mvhd", 0, 0, u32(0), u32(0), u32(1000), u32(64000))
+	mdhd := mkFullBox("mdhd", 0, 0, u32(0), u32(0), u32(48000), u32(samples*1024))
+	hdlr := mkFullBox("hdlr", 0, 0, u32(0), []byte("soun"), make([]byte, 12))
+	stsd := mkFullBox("stsd", 0, 0, u32(1), audioEntry("mp4a", 2, 48000, esdsAAC(2)))
+	stsz := mkFullBox("stsz", 0, 0, u32(0), u32(samples), bytes.Repeat(u32(96), samples))
+	stts := mkFullBox("stts", 0, 0, u32(1), u32(samples), u32(1024))
+	// A QuickTime data handler is not the media handler.
+	dhlr := mkFullBox("hdlr", 0, 0, []byte("dhlrurl "), make([]byte, 12))
+	minf := mkBox("minf", dhlr, mkBox("stbl", stsd, stsz, stts))
+	chpl := mkBox("chpl", []byte{0, 0, 0, 0, 1}, u64(0), []byte("\x05Intro"))
+	probe := func(first, second []byte) int32 {
+		t.Helper()
+		mdia := mkBox("mdia", mdhd, first, second)
+		moov := mkBox("moov", mvhd, mkBox("trak", mdia), mkBox("udta", chpl))
+		book := append(mkBox("mdat", make([]byte, samples*96)), moov...)
+		src := &metaCountingReader{r: bytes.NewReader(book)}
+		info, err := ProbeAudioHeader(t.Context(), src, int64(len(book)), budget)
+		if err != nil || len(info.Chapters) != 1 || info.Chapters[0].Title != "Intro" || info.Chapters[0].End != 64*time.Second {
+			t.Fatalf("first box %s: chapters %+v, error %v", first[4:8], info, err)
+		}
+		return src.far.Load()
+	}
+	// Put moov entirely beyond the cached head. Reordering the boxes
+	// must not require a second pass over remote ranges.
+	want := probe(hdlr, minf)
+	if got := probe(minf, hdlr); got != want {
+		t.Fatalf("remote reads with late handler = %d, want %d", got, want)
+	}
+}
+
 func TestAudiobookProbeKeepsVideoSampleTables(t *testing.T) {
 	data, err := os.ReadFile("testdata/nativeprobe/h264_aac_movtext_faststart.mp4")
 	if err != nil {
