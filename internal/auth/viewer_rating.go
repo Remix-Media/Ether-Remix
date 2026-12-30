@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 
 	"github.com/braedonsaunders/ether/internal/contentrating"
@@ -20,6 +21,26 @@ func (s *Service) SetManagedViewerMaxRating(ctx context.Context, id int64, curre
 }
 
 func (s *Service) setViewerMaxRating(ctx context.Context, id int64, rating string, owner int, expected *string) error {
+	if err := s.writeViewerRating(ctx, s.db, id, rating, owner, expected); err != nil {
+		return err
+	}
+	return s.publishViewerRating(ctx, id, rating, "owner")
+}
+
+// StageManagedViewerRating returns the cache and event publication to run
+// only after the transaction containing the policy change commits.
+func (s *Service) StageManagedViewerRating(ctx context.Context, tx *sql.Tx, id int64, current, rating, actor string) (func() error, error) {
+	if err := s.writeViewerRating(ctx, tx, id, rating, 0, &current); err != nil {
+		return nil, err
+	}
+	return func() error { return s.publishViewerRating(ctx, id, rating, actor) }, nil
+}
+
+type ratingWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func (s *Service) writeViewerRating(ctx context.Context, db ratingWriter, id int64, rating string, owner int, expected *string) error {
 	rating = strings.ToUpper(strings.TrimSpace(rating))
 	if rating != "" && int(contentrating.LevelOf(rating)) == 0 {
 		return core.ErrNotAvailable
@@ -30,7 +51,7 @@ func (s *Service) setViewerMaxRating(ctx context.Context, id int64, rating strin
 		query += ` AND max_content_rating=?`
 		args = append(args, *expected)
 	}
-	res, err := s.db.ExecContext(ctx, query, args...)
+	res, err := db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -41,8 +62,13 @@ func (s *Service) setViewerMaxRating(ctx context.Context, id int64, rating strin
 	if n != 1 {
 		return core.ErrUnauthorized
 	}
+	return nil
+}
+
+func (s *Service) publishViewerRating(ctx context.Context, id int64, rating, actor string) error {
+	rating = strings.ToUpper(strings.TrimSpace(rating))
 	s.accessChanged()
-	if err = s.reload(ctx); err != nil {
+	if err := s.reload(ctx); err != nil {
 		return err
 	}
 	s.notify("")
@@ -64,7 +90,7 @@ func (s *Service) setViewerMaxRating(ctx context.Context, id int64, rating strin
 		StreamLimit:      streamLimit,
 		MaxContentRating: rating,
 		AllowedLibraries: libs,
-		Actor:            "owner",
+		Actor:            actor,
 	})
 	return nil
 }

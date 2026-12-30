@@ -2,9 +2,10 @@ package app
 
 import (
 	"context"
-	"github.com/braedonsaunders/ether/internal/perftrace"
 	"reflect"
 	"time"
+
+	"github.com/braedonsaunders/ether/internal/perftrace"
 )
 
 const (
@@ -31,10 +32,10 @@ func (a *App) catalogStatus(context.Context) any {
 // including when Stats returned its fallback after the deadline.
 func (a *App) refreshCatalogStatus(ctx context.Context) bool {
 	s, err := a.catalog.Stats(ctx)
+	a.catalogStatusAt.Store(time.Now().UnixNano())
 	if err != nil || ctx.Err() != nil {
 		return false
 	}
-	a.catalogStatusAt.Store(time.Now().UnixNano())
 	if prev := a.catalogStatusSnapshot.Load(); prev != nil && reflect.DeepEqual(*prev, s) {
 		return false
 	}
@@ -74,6 +75,10 @@ func (a *App) startCatalogStatus() {
 }
 
 func (a *App) sampleCatalogStatus(ctx context.Context) {
+	// Un réveil peut avoir été demandé pendant la lecture précédente.
+	if time.Since(time.Unix(0, a.catalogStatusAt.Load())) < catalogStatusInterval {
+		return
+	}
 	sampleCtx, done, admitted := a.background.Enter(ctx)
 	if !admitted {
 		return

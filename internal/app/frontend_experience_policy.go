@@ -43,12 +43,32 @@ func (a *App) viewerTitleAllowed(ctx context.Context, u *core.User, key core.Rat
 }
 
 func (a *App) viewerTitleKeysCached(ctx context.Context, u *core.User, keys []core.RatingKey, visibility experience.Visibility) (map[core.RatingKey]bool, error) {
-	allowed, err := experience.FavoriteAllowedTitleKeys(ctx, u, keys, visibility, a.catalog.CachedGetMany)
+	allowed := make(map[core.RatingKey]bool, len(keys))
+	if u == nil {
+		return allowed, nil
+	}
+	catalogue := make([]core.RatingKey, 0, len(keys))
+	for _, key := range keys {
+		if key.IsPluginKey() || a.isPersonalLocalKey(key) {
+			if _, checked := allowed[key]; !checked {
+				allowed[key] = a.viewerTitleAllowed(ctx, u, key, visibility, true)
+			}
+		} else {
+			catalogue = append(catalogue, key)
+		}
+	}
+	if len(catalogue) == 0 || a.catalog == nil {
+		return allowed, nil
+	}
+	items, err := experience.FavoriteAllowedTitleKeys(ctx, u, catalogue, visibility, a.catalog.CachedGetMany)
 	if err != nil {
 		return nil, err
 	}
+	for key, ok := range items {
+		allowed[key] = ok
+	}
 	var unresolved []core.RatingKey
-	for _, key := range keys {
+	for _, key := range catalogue {
 		if !allowed[key] && key.Kind() == core.KindMovie {
 			unresolved = append(unresolved, key)
 		}

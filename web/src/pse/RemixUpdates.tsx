@@ -26,8 +26,28 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-29-ether-042",
+    id: "2026-12-30-correctifs-042",
     version: "current",
+    date: "2026-12-30",
+    title: ["Calendrier, affiches et profils enfants", "Calendar, artwork and kids profiles"],
+    items: [
+      [
+        "Le calendrier personnel suit aussi une série quand vous ajoutez une seule saison ou un épisode à votre liste.",
+        "Your personal calendar now follows a series when you add a single season or episode to your watchlist.",
+      ],
+      [
+        "Après une mise à jour MediUX, vous pouvez toujours restaurer l’affiche qui précédait le premier import.",
+        "After a MediUX update, you can still restore the poster you had before the first import.",
+      ],
+      [
+        "Les changements de tranche d’âge et de limite de classification sont enregistrés ensemble. Le journal indique le parent qui a modifié la limite.",
+        "Age group and rating limit changes are saved together. The log shows which parent changed the limit.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-29-ether-042",
+    version: "0.2.37-remix.276.1",
     date: "2026-12-29",
     title: ["Remix passe à Ether 0.4.2", "Remix moves to Ether 0.4.2"],
     items: [

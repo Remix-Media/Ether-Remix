@@ -1,5 +1,14 @@
 # Changelog
 
+## Ether-Remix - 2026-12-30
+
+- Le calendrier personnel inclut les séries dont une saison ou un épisode figure dans votre liste. Les changements de réglages sans rapport avec les sources de métadonnées ne relancent plus les vérifications.
+- Une mise à jour manuelle MediUX conserve l’affiche d’origine pour l’annulation. Le journal attribue au parent ses changements de classification et le profil enfant enregistre ensemble la tranche d’âge et la limite.
+- Les extensions reconnaissent les films en plusieurs fichiers, les fichiers STRM et les images ISO. Après un remplacement Sonarr ou Radarr, Remix vérifie aussi les anciens dossiers.
+- La recherche retrouve les films d’animation reliés uniquement à IMDb. Les copies d’un épisode peuvent être regroupées même si l’identifiant de la série manque.
+- Les recherches VOD en arrière-plan conservent leur priorité sur un autre nœud. Les fournisseurs IPTV désactivés ne déclenchent plus de tentatives de synchronisation chaque minute.
+- Le nouveau modèle d’alerte de lecture distingue les sessions sans identifiant de titre. Le lien du rapport HTML est réservé au propriétaire. L’assistant détaille les rôles d’extension concernés avant accord et permet d’annuler un changement de thème Vela.
+
 ## Ether-Remix - 2026-12-29
 
 - Synchronisation avec [Ether 0.4.2](https://github.com/braedonsaunders/ether/releases/tag/v0.4.2). Les bibliothèques peuvent réunir dossiers et catalogue. La mise à niveau se poursuit en arrière-plan et la lecture peut reprendre avant la fin des traitements. Consultez les [précautions de sauvegarde](README.md#ether-042) avant la mise à jour.

@@ -304,15 +304,15 @@ func (m *ownerMediUX) Preview(ctx context.Context, owner int64, req admin.MediUX
 	if err != nil {
 		return nil, err
 	}
-	return m.savePreview(ctx, owner, key, set, assets)
+	return m.savePreview(ctx, owner, key, set, assets, "")
 }
 
-func (m *ownerMediUX) savePreview(ctx context.Context, owner int64, key core.RatingKey, set mediux.Set, assets []artworkservice.MediUXPreviewAsset) (any, error) {
+func (m *ownerMediUX) savePreview(ctx context.Context, owner int64, key core.RatingKey, set mediux.Set, assets []artworkservice.MediUXPreviewAsset, syncApplication string) (any, error) {
 	// Store the normalized asset manifest once. Set cards need only headers.
 	head := set
 	head.Assets = nil
 	head.Members = nil
-	p, err := m.previewStore.SaveMediUXPreview(ctx, owner, artworkservice.MediUXPreview{Set: head, Target: key, Assets: assets})
+	p, err := m.previewStore.SaveMediUXPreview(ctx, owner, artworkservice.MediUXPreview{Set: head, Target: key, Assets: assets, SyncApplication: syncApplication})
 	if err != nil {
 		return nil, err
 	}
@@ -783,6 +783,18 @@ func (m *ownerMediUX) Apply(ctx context.Context, owner int64, req admin.MediUXAp
 	}
 	if m.app.cfg.Read().MediUX.Disabled {
 		return nil, admin.ErrMediUXDisabled
+	}
+	if p.SyncApplication != "" {
+		// The owner and original application come from the stored preview.
+		// Sync rechecks slot versions under lock and keeps the original undo data.
+		app, _, conflicts, err := m.app.artwork.SyncMediUX(ctx, owner, p.SyncApplication, p.Set.Header, images, false)
+		if err != nil {
+			return nil, mediuxOperationError(err, conflicts)
+		}
+		if conflicts == nil {
+			conflicts = []artworkservice.MediUXConflict{}
+		}
+		return map[string]any{"application": mediuxApplicationWire(app), "conflicts": conflicts}, nil
 	}
 	app, conflicts, err := m.app.artwork.ApplyMediUX(ctx, owner, p, images, choice, false, req.SkipTitleOverlays)
 	if err != nil {

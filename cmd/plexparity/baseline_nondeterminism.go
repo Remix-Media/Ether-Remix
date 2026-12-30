@@ -74,7 +74,7 @@ func sameHeadersButLength(a, b capture) bool {
 				if len(values) != 1 || values[0] != strconv.Itoa(item.size) {
 					return false
 				}
-				delete(item.h, key)
+				item.h[key] = nil // Seule la valeur peut varier. La présence doit rester identique.
 			}
 		}
 	}

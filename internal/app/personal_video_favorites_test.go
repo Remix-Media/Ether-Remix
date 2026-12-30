@@ -7,6 +7,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/experience"
 	"github.com/braedonsaunders/ether/internal/favorites"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/localmedia"
@@ -88,6 +89,12 @@ func TestPersonalVideoFavoriteUsesLocalViewerPolicy(t *testing.T) {
 	restricted.AllowedLibraries = []core.LibraryID{core.LibraryMovies}
 	if err := a.users.UpdateUser(ctx, *restricted); err != nil {
 		t.Fatal(err)
+	}
+	for _, viewer := range []*core.User{owner, restricted} {
+		got, err := a.viewerTitleKeysCached(ctx, viewer, []core.RatingKey{key}, experience.Visibility{})
+		if err != nil || got[key] != (viewer == owner) {
+			t.Fatalf("restauration du profil %d = %v (%v)", viewer.ID, got, err)
+		}
 	}
 	if err := exp.SetFavorite(ctx, restricted, key, true); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("restricted favorite write: %v", err)

@@ -268,6 +268,15 @@ func TestMediUXIntegrationPausesRemoteWorkAndRetainsArtwork(t *testing.T) {
 		t.Fatal("checking for updates downloaded artwork")
 	}
 	assertPoster()
+	confirm := fmt.Sprintf(`{"previewId":%q,"assetIds":[%q]}`, update.Preview.PreviewID, update.ChangedAssetIDs[0])
+	request(http.MethodPost, root+"/apply", confirm, http.StatusOK)
+	var applications int
+	if err := a.db.QueryRowContext(ctx, `SELECT count(*) FROM artwork_mediux_application`).Scan(&applications); err != nil || applications != 1 {
+		t.Fatalf("sync left %d applications: %v", applications, err)
+	}
+	if raw := request(http.MethodPost, appPath+"/sync", "", http.StatusOK); !bytes.Contains(raw, []byte(`"changed":0`)) {
+		t.Fatalf("update still pending: %s", raw)
+	}
 	toggle(true)
 	// Older records may identify the active bytes without a verified creator.
 	var assetPayload []byte
@@ -293,7 +302,9 @@ func TestMediUXIntegrationPausesRemoteWorkAndRetainsArtwork(t *testing.T) {
 		t.Fatalf("uncredited Mediux poster response: %d %v", response.Code, response.Header())
 	}
 	request(http.MethodPatch, appPath, `{"skipTitleOverlays":true}`, http.StatusOK)
-	request(http.MethodPost, appPath+"/revert", `{}`, http.StatusOK)
+	if raw := request(http.MethodPost, appPath+"/revert", `{}`, http.StatusOK); !bytes.Contains(raw, []byte(`"restored":1`)) {
+		t.Fatalf("sync broke undo: %s", raw)
+	}
 	owner, err := a.users.Owner(ctx)
 	if err != nil {
 		t.Fatal(err)

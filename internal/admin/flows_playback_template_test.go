@@ -33,6 +33,17 @@ func TestPlaybackIssuesTemplateDebouncesRepeatedFailures(t *testing.T) {
 		switch node.Kind {
 		case flows.NodeLogicWindow:
 			cfg, err := flows.DecodeConfig[flows.WindowNodeConfig](node)
+			for _, tc := range []struct{ title, session, want string }{
+				{"title-1", "s1", "title-1"}, {"", "s1", "s1"}, {"", "s2", "s2"}, {"", "", "ev-1"},
+			} {
+				got, err := flows.RenderTemplate(cfg.KeyTemplate, flows.EvalContext{
+					Payload: map[string]any{"titleKey": tc.title, "sessionId": tc.session},
+					Event:   map[string]any{"id": "ev-1"},
+				})
+				if err != nil || got != tc.want {
+					t.Fatalf("clé = %q, attendu %q (%v)", got, tc.want, err)
+				}
+			}
 			if err != nil || cfg.Threshold != 1 || cfg.Window != "5m" {
 				t.Fatalf("custom threshold: %+v, %v", cfg, err)
 			}

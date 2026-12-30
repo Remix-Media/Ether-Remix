@@ -422,17 +422,6 @@ func (e parentEdit) apply(p *safety.Policy) error {
 	return nil
 }
 
-// policyEdited reports whether the edit names a field stored in the policy
-// (everything but the age group and the rating).
-func (e parentEdit) policyEdited() bool {
-	for key := range e.fields {
-		if key != "kidsAge" && key != "maxContentRating" {
-			return true
-		}
-	}
-	return false
-}
-
 func (m myKidsPortal) SaveKidPolicy(ctx context.Context, parentID, kidID int64, fields map[string]json.RawMessage) (any, error) {
 	a := m.a
 	kid, before, err := a.parentKid(ctx, parentID, kidID)
@@ -444,36 +433,15 @@ func (m myKidsPortal) SaveKidPolicy(ctx context.Context, parentID, kidID int64, 
 		return nil, err
 	}
 	beforeRating := kid.MaxContentRating
-	// The age group goes first, through the owner's switch: it moves the
-	// values still at the old group's defaults, then the fields named here
-	// apply on top.
-	if edit.fields["kidsAge"] && edit.body.KidsAge != safety.NormalizeKidsAge(before.KidsAge) {
-		if _, err := a.setKidsAge(ctx, kidID, edit.body.KidsAge, "", true); err != nil {
+	actor := a.auditlogViewerName(ctx, parentID)
+	if actor == "" {
+		actor = "A parent"
+	}
+	if _, err := a.editKids(ctx, kid, edit.body.KidsAge, "", actor, &edit); err != nil {
+		if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrUnauthorized) {
 			return nil, err
 		}
-	}
-	if edit.policyEdited() {
-		if err := a.safety.Patch(ctx, kidID, func(p *safety.Policy) error {
-			if !p.KidProfile {
-				return core.ErrNotFound
-			}
-			return edit.apply(p)
-		}); errors.Is(err, core.ErrNotFound) {
-			return nil, err
-		} else if err != nil {
-			return nil, admin.MyKidsInvalid(upperFirstText(err.Error()))
-		}
-	}
-	if edit.rating != "" {
-		u, err := a.users.User(ctx, kidID)
-		if err != nil || u == nil {
-			return nil, core.ErrNotFound
-		}
-		if contentrating.LevelOf(u.MaxContentRating) != contentrating.LevelOf(edit.rating) {
-			if err := a.users.SetManagedViewerMaxRating(ctx, kidID, u.MaxContentRating, edit.rating); err != nil {
-				return nil, err
-			}
-		}
+		return nil, admin.MyKidsInvalid(upperFirstText(err.Error()))
 	}
 	kid, err = a.users.User(ctx, kidID)
 	if err != nil || kid == nil {

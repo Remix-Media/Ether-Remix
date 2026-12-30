@@ -1080,6 +1080,7 @@ func New(ctx context.Context, opts Options) (_ *App, err error) {
 	a.initUpdates()
 	a.wireSystemEvents()
 	a.replayNotebook(ctx)
+	a.workers.Start(originated("resume plugin shelf policies", a.resumeMarkedShelves))
 	// Keep the owner's recovery sign-in in step with the database.
 	a.syncOwnerRecovery(ctx)
 	phase("hooks and recovery")

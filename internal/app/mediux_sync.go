@@ -37,7 +37,7 @@ func (m *ownerMediUX) Sync(ctx context.Context, owner int64, id string) (any, er
 	}
 	var preview any
 	if len(ids) > 0 {
-		preview, err = m.savePreview(ctx, owner, app.Target, set, assets)
+		preview, err = m.savePreview(ctx, owner, app.Target, set, selected, app.ID)
 		if err != nil {
 			return nil, err
 		}

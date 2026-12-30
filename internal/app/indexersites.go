@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/admin"
@@ -40,6 +41,8 @@ func (a *App) validateExtraScoped(c config.Config, sections []string) []admin.Fi
 		if c.Cache.Storage == "shared" && c.Cache.NASShare != "" {
 			field = "cache.nasShare"
 			err = segcache.ValidateNAS(cacheNAS(c.Cache), a.db)
+		} else if strings.TrimSpace(c.Cache.Dir) == "" {
+			return errs
 		} else if c.Cache.Storage == "shared" {
 			err = segcache.ValidateSharedMount(c.Cache.Dir, a.db)
 		} else {

@@ -406,10 +406,16 @@ func (s *Service) Put(ctx context.Context, id int64, p Policy) error {
 // Patch applies an authorized field edit to the current durable policy. It
 // serializes with full policy replacements, including writes on other nodes.
 func (s *Service) Patch(ctx context.Context, id int64, edit func(*Policy) error) error {
+	return s.PatchTx(ctx, id, func(_ *sql.Tx, p *Policy) error { return edit(p) })
+}
+
+// PatchTx lets an authorized edit update related rows under the same policy
+// lock. The callback must leave commit and rollback to the service.
+func (s *Service) PatchTx(ctx context.Context, id int64, edit func(*sql.Tx, *Policy) error) error {
 	return s.writePolicy(ctx, id, Policy{}, edit)
 }
 
-func (s *Service) writePolicy(ctx context.Context, id int64, p Policy, edit func(*Policy) error) error {
+func (s *Service) writePolicy(ctx context.Context, id int64, p Policy, edit func(*sql.Tx, *Policy) error) error {
 	if id <= 0 {
 		return fmt.Errorf("invalid viewer or bitrate")
 	}
@@ -437,7 +443,7 @@ func (s *Service) writePolicy(ctx context.Context, id int64, p Policy, edit func
 		if err := json.Unmarshal([]byte(raw), &p); err != nil {
 			return err
 		}
-		if err := edit(&p); err != nil {
+		if err := edit(tx, &p); err != nil {
 			return err
 		}
 	}

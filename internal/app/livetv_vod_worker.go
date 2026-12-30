@@ -11,9 +11,30 @@ import (
 	"github.com/braedonsaunders/ether/internal/core"
 )
 
+// Keep Purpose at the top level for workers on older versions.
+type placedVODWork struct {
+	Purpose                 string
+	Unattended, Speculative bool
+}
+
+func vodWork(ctx context.Context) placedVODWork {
+	return placedVODWork{Purpose: core.IndexerPurpose(ctx), Unattended: core.MarkedUnattended(ctx), Speculative: core.IsSpeculative(ctx)}
+}
+
+func (work placedVODWork) withContext(ctx context.Context) context.Context {
+	ctx = core.WithIndexerPurpose(ctx, work.Purpose)
+	if work.Unattended {
+		ctx = core.WithUnattendedSearch(ctx)
+	}
+	if work.Speculative {
+		ctx, _ = core.WithSpeculative(ctx)
+	}
+	return ctx
+}
+
 type placedVODSearch struct {
-	Search  core.SearchRequest
-	Purpose string
+	Search core.SearchRequest
+	placedVODWork
 }
 
 type placedVODAnswer struct {
@@ -32,7 +53,7 @@ func (a *App) searchPlacedVOD(ctx context.Context, search core.SearchRequest, ar
 		return nil, err
 	}
 	defer tr.CloseIdleConnections()
-	payload, err := json.Marshal(placedVODSearch{search, core.IndexerPurpose(ctx)})
+	payload, err := json.Marshal(placedVODSearch{search, vodWork(ctx)})
 	if err != nil {
 		return nil, core.ErrNotAvailable
 	}
@@ -78,7 +99,7 @@ func (a *App) servePlacedVODSearch(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid Live TV request", http.StatusBadRequest)
 		return
 	}
-	ctx, cancel := context.WithCancel(core.WithIndexerPurpose(r.Context(), in.Purpose))
+	ctx, cancel := context.WithCancel(in.withContext(r.Context()))
 	defer cancel()
 	ctx, coverage := core.WithSearchCoverage(ctx)
 	w.Header().Set("Content-Type", "application/x-ndjson")
@@ -94,7 +115,8 @@ func (a *App) servePlacedVODSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 type placedVODMedia struct {
-	Provider, URL, Purpose string
+	Provider, URL string
+	placedVODWork
 }
 
 func (a *App) openPlacedVOD(r *http.Request, provider string) (*http.Response, bool, error) {
@@ -105,7 +127,7 @@ func (a *App) openPlacedVOD(r *http.Request, provider string) (*http.Response, b
 	if err != nil {
 		return nil, true, err
 	}
-	raw, err := json.Marshal(placedVODMedia{provider, r.URL.String(), core.IndexerPurpose(r.Context())})
+	raw, err := json.Marshal(placedVODMedia{provider, r.URL.String(), vodWork(r.Context())})
 	if err != nil || len(raw) > 16<<10 {
 		return nil, true, core.ErrNotAvailable
 	}
@@ -130,7 +152,7 @@ func (a *App) servePlacedVOD(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid Live TV request", http.StatusBadRequest)
 		return
 	}
-	resp, err := a.livetv.OpenPlacedVOD(r.WithContext(core.WithIndexerPurpose(r.Context(), in.Purpose)), in.Provider, in.URL)
+	resp, err := a.livetv.OpenPlacedVOD(r.WithContext(in.withContext(r.Context())), in.Provider, in.URL)
 	if err != nil {
 		http.Error(w, "Live TV is unavailable", http.StatusServiceUnavailable)
 		return

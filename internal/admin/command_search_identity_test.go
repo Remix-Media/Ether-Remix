@@ -33,3 +33,14 @@ func TestDistinctCommandTitlesKeepsFirstRankedEntity(t *testing.T) {
 		t.Fatalf("got %v, want %v", keys, want)
 	}
 }
+
+func TestRemixEpisodeIdentityWithoutShow(t *testing.T) {
+	a := core.Title{Type: core.TypeEpisode, Key: core.LocalKey(11), Season: 1, Episode: 2, IDs: core.IDs{TMDB: 123}}
+	b, c := a, a
+	b.Key = core.EpisodeKey(321, 1, 2)
+	c.Key, c.Episode = core.LocalKey(12), 3
+	got := distinctCommandTitles([]core.Title{a, b, c})
+	if len(got) != 2 || got[0].Key != a.Key || got[1].Key != c.Key {
+		t.Fatalf("expected two distinct episodes, got %d", len(got))
+	}
+}

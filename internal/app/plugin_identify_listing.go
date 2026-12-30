@@ -20,7 +20,7 @@ func (a *App) identifyPluginListing(ctx context.Context, arrFolder string, files
 	listing := make([]identify.Entry, 0, len(files))
 	for _, file := range files {
 		kind := scan.ListedFileKind(path.Base(file.Path))
-		if kind != scan.Video && kind != scan.Subtitle {
+		if kind != scan.Video && kind != scan.Subtitle && kind != scan.Disc && kind != scan.Strm {
 			continue
 		}
 		var modified time.Time
@@ -36,7 +36,9 @@ func (a *App) identifyPluginListing(ctx context.Context, arrFolder string, files
 	}
 	options := identify.Options{
 		Searcher: search, EpisodeChecker: search.EpisodeExists,
-		RefreshMatch: func(rel, _, _ string) bool { return target[rel] },
+		SelectGroup: func(rel string, parts []string) bool {
+			return target[rel] || slices.ContainsFunc(parts, func(part string) bool { return target[part] })
+		},
 	}
 	if filepath.IsAbs(arrFolder) && len(listing) > 0 {
 		inventory := make([]localmedia.Entry, 0, len(listing))
@@ -53,7 +55,7 @@ func (a *App) identifyPluginListing(ctx context.Context, arrFolder string, files
 	if err != nil {
 		return nil, err
 	}
-	proposals = slices.DeleteFunc(proposals, func(proposal identify.Proposal) bool { return !target[proposal.RelPath] })
+	proposals = slices.DeleteFunc(proposals, func(proposal identify.Proposal) bool { return !options.SelectGroup(proposal.RelPath, proposal.Parts) })
 	type listedProposal struct {
 		identify.Proposal
 		Coordinates []localmedia.EpisodeRef
