@@ -132,6 +132,28 @@ func TestConnCapCancelledWaiterCannotReceiveSlot(t *testing.T) {
 	})
 }
 
+// Deux appels se sont mis en file avant le premier passage de la boucle.
+// Le second attribue une place au premier, puis doit utiliser la place
+// restante sans attendre une libération ni un autre signal.
+func TestConnCapGrantsRemainingSlotWithoutSignal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const addr = "media.invalid:443"
+		limit := newConnCap(2)
+		first := &dialWaiter{urgent: func() bool { return true }}
+		limit.waiters[addr] = []*dialWaiter{first}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if err := limit.acquire(ctx, addr); err != nil {
+			t.Fatalf("seconde place libre inaccessible : %v", err)
+		}
+		if !first.granted || limit.inUse(addr) != 2 || len(limit.waiters[addr]) != 0 {
+			t.Fatalf("première demande servie %t, connexions %d, en attente %d", first.granted, limit.inUse(addr), len(limit.waiters[addr]))
+		}
+		limit.release(addr)
+		limit.release(addr)
+	})
+}
+
 func TestConnCapNeverExceedsHostLimit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(20 * time.Millisecond)

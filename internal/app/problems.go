@@ -270,7 +270,14 @@ func (a *App) optionalStartup(ctx context.Context, id, name string, err error) {
 	}
 	// Recording the outcome reads and may write the problem list. During
 	// startup that waits until the server listens.
-	a.listening.afterListening(func() { a.recordOptionalStartup(context.WithoutCancel(ctx), id, name, err) })
+	a.listening.afterListening(func() {
+		work, done, admitted := a.workers.Enter(context.WithoutCancel(ctx))
+		if !admitted {
+			return
+		}
+		defer done()
+		a.recordOptionalStartup(work, id, name, err)
+	})
 }
 
 func (a *App) recordOptionalStartup(ctx context.Context, id, name string, err error) {

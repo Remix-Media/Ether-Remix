@@ -300,7 +300,7 @@ func runReal(ctx context.Context, args []string) (int, error) {
 				r.Sequential(ctx, "sync", viewers, consoleOnlyOwner(cs))
 			}
 		})
-		if err != nil {
+		if err != nil && ctx.Err() == nil {
 			return 2, fmt.Errorf("background sync: %w", err)
 		}
 		meta = append(meta, "catalogue-sync phase: "+report)

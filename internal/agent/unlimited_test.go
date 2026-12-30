@@ -309,3 +309,19 @@ func TestAnswerLimitHoldsOverAllRounds(t *testing.T) {
 		}
 	}
 }
+
+func TestCircleGuardCountsOneRoundPerBatch(t *testing.T) {
+	var g circleGuard
+	calls, results := round("test", "{}", "ready")
+	for _, id := range []string{"d", "e"} {
+		c, r := calls[0], results[0]
+		c.ID, r.ToolCallID = id, id
+		calls = append(calls, c)
+		results = append(results, r)
+	}
+	for i := 1; i <= circleCalls; i++ {
+		if _, end := g.step(calls, results, time.Now()); end != (i == circleCalls) {
+			t.Fatalf("tour %d, arrêt %v", i, end)
+		}
+	}
+}

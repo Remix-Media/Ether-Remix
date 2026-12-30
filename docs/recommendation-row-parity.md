@@ -41,9 +41,10 @@ title and ordered contents. The test is unit-level and performs no network I/O.
   separate page. Pins do not decide which Home rows or Continue Watching
   titles Plex Web, desktop, mobile, Apple TV, Android TV and Fire TV
   receive; only an unscoped one-row-per-library row follows them, and what
-  was half watched in a plugin library: it is in Home's progress rows only
-  when that library is pinned, in every app. An app that sends no pins gets
-  everything, and so does the old `/library/onDeck` list. Continue
+  was half watched in a plugin library. When an app supplies a pin list,
+  Home's progress rows include that title only if the library is pinned.
+  Requests without pins and the old `/library/onDeck` list include progress
+  from all available libraries. Continue
   Watching for a single directory without a pin list is Home only in Plex
   Web and desktop; elsewhere it stays with that library until the app's
   requests have been seen. Roku and the smart TV apps still follow the pins.

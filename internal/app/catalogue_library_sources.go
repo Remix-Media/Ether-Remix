@@ -171,13 +171,20 @@ func (a *App) refreshCatalogueSources(ctx context.Context, askedOnly bool) {
 	for _, row := range a.cfg.Read().ArrIntegrations {
 		consider(core.ArrCatalogueSourcePrefix+row.ID, row.Mode != "full" && row.ArrPath == "")
 	}
+	// Only the active provider list can schedule IPTV. An attached library
+	// can retain the ID of a removed or disabled provider indefinitely.
 	if vodSources, err := a.iptvVODSources(ctx, false); err == nil {
 		for _, src := range vodSources {
-			consider(core.IPTVCatalogueSource(src.ID), false)
+			if !src.Disabled && src.VOD {
+				consider(core.IPTVCatalogueSource(src.ID), false)
+			}
 		}
 	}
 	for _, lib := range libs {
 		for _, id := range lib.Sources {
+			if core.IsIPTVCatalogueSource(id) {
+				continue
+			}
 			consider(id, false)
 		}
 	}

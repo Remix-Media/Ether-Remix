@@ -25,7 +25,7 @@ Ether only talks to indexers that the server owner explicitly configures with th
    - **Next-episode warm-up:** near the end of an episode, the next one may likewise cost one primary targeted query and one download. It shares the title's 6-hour count with its page and stays within a separate share of 10% of the indexer's daily limits. Watchlist checks only use what Ether already knows.
    - **Optional recent-release monitoring:** when enabled by the owner (`availability.monitor`, configurable and switchable to digital-date mode), polls recent category feeds (`t=search`) on a bounded schedule (default every 15 minutes, up to 5 pages) while reserving 80% of each indexer's daily cap for playback by default.
    - **Search result caching:** successful searches are cached for 6 hours by default, scaling up to 7 days for titles older than a year. Empty searches are cached for 3 minutes for titles released within the past week and 30 minutes for older titles.
-3. **NZB and torrent downloads** — `t=get` or feed-supplied NZB / `.torrent` URLs when a chosen release is grabbed. Concurrent fetches for the same release are coalesced in flight, and downloaded NZB/torrent payloads are cached locally so Ether does not re-download the same file.
+3. **NZB and torrent downloads** use `t=get` or feed-supplied NZB / `.torrent` URLs when a release is selected for playback. The bounded detail-page and next-episode warm-ups described above can also download a file before Play. Concurrent fetches for the same release are coalesced in flight, and downloaded NZB/torrent payloads are cached locally so Ether does not re-download the same file.
 
 ## Capabilities (`t=caps`) Caching
 

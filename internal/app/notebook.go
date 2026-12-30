@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/braedonsaunders/ether/internal/problems"
 	"github.com/braedonsaunders/ether/internal/state"
 )
 
@@ -34,6 +35,12 @@ func (a *App) replayNotebook(ctx context.Context) {
 		a.log.Info("saves of the last run are stored now", "component", "state", "saves", report.Waiting)
 	}
 	if report.Aside == "" {
+		// A fresh tracker silently seeds its first healthy status. Also close
+		// any persistent problem left by a previous process.
+		a.observeSystemHealth("waiting_saves_aside", "ok", "No saves remain set aside")
+		if svc := a.problemsService(); svc != nil {
+			svc.Recover(ctx, problems.TypeHealth, "waiting_saves_aside", "No saves remain set aside")
+		}
 		return
 	}
 	a.log.Warn("saves that another version of Ether left are not applied", "component", "state", "saves", report.AsideSaves, "path", report.Aside)

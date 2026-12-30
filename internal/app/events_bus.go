@@ -89,8 +89,9 @@ func (a *App) videoConversionOffReason(viewer *core.User) string {
 		return ""
 	}
 	where := "this server"
-	if a.cluster != nil {
-		where = "the server " + cmp.Or(a.cluster.Self().Name, a.cluster.Self().ID)
+	if a.clustered() {
+		self := a.cluster.Self()
+		where = "the server " + cmp.Or(self.Name, self.ID)
 	}
 	return "this device needs video conversion, and " + where + " has no working converter"
 }

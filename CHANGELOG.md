@@ -3,6 +3,12 @@
 ## Ether-Remix - 2026-12-30
 
 - [Listes de suivi SeerrNG](docs/pse/REQUESTS.fr.md#afficher-une-liste-de-suivi-seerrng). Dans une bibliothèque personnalisée, choisissez la liste d’un compte et les spectateurs qui y auront accès. Remix suit les ajouts et les retraits de films et séries sans créer de demande. Vous pouvez ainsi retrouver les titres déjà disponibles dans une bibliothèque "À voir" par personne, même sur un profil partagé.
+- Le calendrier personnel inclut les séries dont une saison ou un épisode figure dans votre liste. Les changements de réglages sans rapport avec les sources de métadonnées ne relancent plus les vérifications.
+- Une mise à jour manuelle MediUX conserve l’affiche d’origine pour l’annulation. Le journal attribue au parent ses changements de classification et le profil enfant enregistre ensemble la tranche d’âge et la limite.
+- Les extensions reconnaissent les films en plusieurs fichiers, les fichiers STRM et les images ISO. Après un remplacement Sonarr ou Radarr, Remix vérifie aussi les anciens dossiers.
+- La recherche retrouve les films d’animation reliés uniquement à IMDb. Les copies d’un épisode peuvent être regroupées même si l’identifiant de la série manque.
+- Les recherches VOD en arrière-plan conservent leur priorité sur un autre nœud. Les fournisseurs IPTV désactivés ne déclenchent plus de tentatives de synchronisation chaque minute.
+- Le nouveau modèle d’alerte de lecture distingue les sessions sans identifiant de titre. Le lien du rapport HTML est réservé au propriétaire. L’assistant détaille les rôles d’extension concernés avant accord et permet d’annuler un changement de thème Vela.
 - Dans [Silo](docs/pse/SILO.fr.md), un épisode quitté pendant le générique final est marqué comme vu si son début est connu. Sans repère fiable, le seuil reste à 90 %. Aucune action requise. Merci à [foXaCe](https://github.com/foXaCe) pour cette [correction](https://github.com/Remix-Media/Ether-Remix/pull/401).
 - La VF principale garde la priorité sur les pistes "AD", d’audiodescription et de commentaires. Les mentions "sans commentaires" et "sans audiodescription" préservent la VF. Aucune action requise. Merci à [foXaCe](https://github.com/foXaCe) pour cette [correction](https://github.com/Remix-Media/Ether-Remix/pull/400).
 

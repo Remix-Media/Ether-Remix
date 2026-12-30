@@ -85,3 +85,17 @@ func TestCalendarFollowedReadsOnlyCandidateActivity(t *testing.T) {
 		t.Fatalf("unexpected followed keys: %v, %v", got, err)
 	}
 }
+
+func TestRemixCalendarWatchlistChild(t *testing.T) {
+	db := store.OpenTest(t)
+	s := New(db, Options{})
+	for _, key := range []core.RatingKey{core.SeasonKey(11, 2), core.EpisodeKey(11, 1, 3), core.EpisodeKey(22, 1, 2)} {
+		if _, err := db.ExecContext(t.Context(), `INSERT INTO watchlist_items(user_id,item_key,source,title,added) VALUES(2,?,'ether','',1)`, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys, err := s.CalendarInterests(t.Context(), 2, false)
+	if err != nil || len(keys) != 2 || !(keys[0] == core.ShowKey(11) && keys[1] == core.ShowKey(22) || keys[1] == core.ShowKey(11) && keys[0] == core.ShowKey(22)) {
+		t.Fatalf("shows: %v %v", keys, err)
+	}
+}

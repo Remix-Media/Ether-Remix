@@ -77,7 +77,18 @@ func (s *State) CalendarInterests(ctx context.Context, userID int64, favorites b
 	defer rows.Close()
 	seen := make(map[core.RatingKey]bool)
 	var out []core.RatingKey
+	var children []core.RatingKey
 	add := func(key core.RatingKey) {
+		if key.Kind() == core.KindSeason || key.Kind() == core.KindEpisode {
+			if key.Allocated() {
+				children = append(children, key)
+				return
+			}
+			if key.TMDB() <= 0 {
+				return
+			}
+			key = core.ShowKey(key.TMDB())
+		}
 		if (key.Kind() == core.KindShow || key.Kind() == core.KindMovie) && !seen[key] {
 			seen[key] = true
 			out = append(out, key)
@@ -108,10 +119,16 @@ func (s *State) CalendarInterests(ctx context.Context, userID int64, favorites b
 	// Progress still waiting for the database counts as activity too.
 	if s.pending != nil {
 		for _, key := range s.pending.userKeys(userID) {
-			if key.Kind() == core.KindEpisode && !key.Allocated() {
-				key = core.ShowKey(key.TMDB())
-			}
 			add(key)
+		}
+	}
+	parents, err := s.allocatedAncestry(ctx, children)
+	if err != nil {
+		return nil, err
+	}
+	for _, child := range children {
+		if parent := parents[child]; parent.Kind() == core.KindShow {
+			add(parent)
 		}
 	}
 	return out, nil

@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/llm/llmtest"
@@ -43,15 +44,16 @@ func main() {
 		}
 		model.Answer = strings.TrimSpace(text.String())
 	}
-	server := &llmtest.Server{Model: model}
+	var count atomic.Uint64
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		began := time.Now()
-		before := len(server.Requests())
+		// The fixture records every request. Keep its history local to this call.
+		server := &llmtest.Server{Model: model}
 		server.ServeHTTP(w, r)
-		if asked := server.Requests(); len(asked) > before {
+		if asked := server.Requests(); len(asked) > 0 {
 			last := asked[len(asked)-1]
 			log.Printf("request %d: question %d tokens, %d tools, reply budget %d, %d results so far, %s",
-				len(asked), last.Tokens, len(last.Tools), last.Budget, len(last.Results), time.Since(began).Round(time.Millisecond))
+				count.Add(1), last.Tokens, len(last.Tools), last.Budget, len(last.Results), time.Since(began).Round(time.Millisecond))
 		}
 	})
 	log.Printf("model \"lab\" on http://%s/v1", *listen)

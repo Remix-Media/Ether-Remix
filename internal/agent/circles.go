@@ -67,6 +67,17 @@ func (g *circleGuard) step(calls []llm.ToolCall, results []llm.ToolResult, now t
 			call = &repeatedCall{since: now}
 			g.calls[key] = call
 		}
+		if round[call] {
+			// Le modèle peut répéter le même appel dans un seul lot.
+			if call.result != content {
+				call.result, call.same = content, 1
+				news, circling = true, false
+			}
+			if !proposal && !result.IsError && stillWorkingRe.MatchString(content) {
+				working, circling = true, false
+			}
+			continue
+		}
 		round[call] = true
 		call.times++
 		if call.times > 1 && call.result == content {

@@ -2,12 +2,14 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/plextv"
 	"github.com/braedonsaunders/ether/internal/plugins"
+	"github.com/braedonsaunders/ether/internal/viewerpolicy"
 )
 
 // The rules of a library are saved before viewers' remembered rows are told of them.
@@ -46,6 +48,9 @@ func TestRefusedNoteOfLibraryRulesIsTriedAgain(t *testing.T) {
 	}
 	// Here the answer is given.
 	<-refused
+	if _, err := viewerpolicy.Read(ctx, a.db); !errors.Is(err, viewerpolicy.ErrChanged) {
+		t.Errorf("stale generation readable: %v", err)
+	}
 	if generation() != before || noted() != 0 {
 		t.Fatal("the note was not refused")
 	}
@@ -174,5 +179,33 @@ func TestLibraryRulesReachPluginShelvesBehindTheAnswer(t *testing.T) {
 	}
 	for policy() == before {
 		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestRemixShelfRestartAfterPolicyCommit(t *testing.T) {
+	a := setupTestApp(t, true)
+	ctx := t.Context()
+	if idle := a.workers.Stop(); idle != nil {
+		<-idle
+	}
+	if err := a.libraries.SetRules(ctx, core.LibraryMovies, nil, "hide"); err != nil {
+		t.Fatal(err)
+	}
+	marks, err := viewerpolicy.OwedConfig(ctx, a.db)
+	if err != nil || len(marks) == 0 {
+		t.Fatalf("missing config mark: %v", err)
+	}
+	if err := a.publishPolicyConfig(ctx, marks...); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.rebuildPolicyInputs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := viewerpolicy.OwedShelves(ctx, a.db); err != nil || len(pending) == 0 {
+		t.Fatalf("lost shelf mark: %v", err)
+	}
+	a.resumeMarkedShelves(ctx)
+	if pending, err := viewerpolicy.OwedShelves(ctx, a.db); err != nil || len(pending) != 0 {
+		t.Fatalf("failed to resume: %v %v", pending, err)
 	}
 }

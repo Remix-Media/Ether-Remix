@@ -58,10 +58,14 @@ func TestCatalogStatusWithDatabaseConnectionHeld(t *testing.T) {
 
 	// Holding the only SQLite connection forces an inline status read to
 	// exhaust the provider deadline, even with a previously successful sample.
+	a.catalogStatusAt.Store(0)
 	busyCtx, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
 	defer cancel()
 	if a.refreshCatalogStatus(busyCtx) {
 		t.Fatal("timed-out refresh published a new snapshot")
+	}
+	if a.catalogStatusAt.Load() == 0 {
+		t.Fatal("la tentative expirée ne limite pas la relance")
 	}
 	if got := readStatus(); string(got) != string(before) {
 		t.Fatalf("catalog status with database busy = %s, want %s", got, before)

@@ -156,18 +156,46 @@ func insertInputs(ctx context.Context, tx *sql.Tx, source string, in Inputs) err
 // (RebuildInputs) advances the epoch, whatever the rules read before and after.
 const owedField = "owed"
 
+// PublishedSQL guards a generation read in the same statement snapshot.
+// The rules are durable before the catalogue installs them. During that gap
+// and any publication retries, neither old nor new receipts are safe.
+const PublishedSQL = ` NOT EXISTS (SELECT 1 FROM viewer_policy_inputs WHERE field='owed' AND source='config')`
+
+// A separate source survives a policy input rebuild on startup.
+const shelfSource = "plugin-shelf"
+
 // OweConfig leaves such a mark in the transaction that saves the rules, for rules that are
 // in use only after they are saved: an epoch advanced here would be taken for answers of
 // the old ones.
 func OweConfig(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO viewer_policy_inputs(field,value,source) VALUES(?,?,?)`, owedField, rand.Text(), SourceConfig)
+	mark := rand.Text()
+	_, err := tx.ExecContext(ctx, `INSERT INTO viewer_policy_inputs(field,value,source) VALUES(?,?,?),(?,?,?)`, owedField, mark, SourceConfig, owedField, mark, shelfSource)
 	return err
 }
 
 // OwedConfig returns the marks there are. PublishConfig takes them away for whoever read
 // them before the rules it publishes.
 func OwedConfig(ctx context.Context, db *sql.DB) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT value FROM viewer_policy_inputs WHERE field=? AND source=?`, owedField, SourceConfig)
+	return policyMarks(ctx, db, SourceConfig)
+}
+
+// OwedShelves returns the saved rule changes that still need shelf publication.
+func OwedShelves(ctx context.Context, db *sql.DB) ([]string, error) {
+	return policyMarks(ctx, db, shelfSource)
+}
+
+// ShelvesPublished clears only the marks seen before this publication.
+func ShelvesPublished(ctx context.Context, db *sql.DB, marks []string) error {
+	for _, mark := range marks {
+		if _, err := db.ExecContext(ctx, `DELETE FROM viewer_policy_inputs WHERE field=? AND value=? AND source=?`, owedField, mark, shelfSource); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func policyMarks(ctx context.Context, db *sql.DB, source string) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT value FROM viewer_policy_inputs WHERE field=? AND source=?`, owedField, source)
 	if err != nil {
 		return nil, err
 	}

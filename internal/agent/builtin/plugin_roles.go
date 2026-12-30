@@ -3,6 +3,7 @@ package builtin
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/braedonsaunders/ether/internal/agent/tools"
 )
@@ -30,8 +31,12 @@ func pluginRolesTool(d Deps) tools.Tool {
 			if err != nil || json.Unmarshal(raw, &off) != nil || off == nil || len(off) > 64 {
 				return tools.Result{}, tools.Userf("Provide the list of roles to turn off.")
 			}
+			roles := strings.Join(off, ", ")
+			if len(off) == 0 {
+				roles = "None (enable all roles)"
+			}
 			return propose(title, "Change the roles this plugin can perform.",
-				[]tools.ProposalDetail{{Label: "Plugin", Value: id}}, in,
+				[]tools.ProposalDetail{{Label: "Plugin", Value: id}, {Label: "Roles to disable", Value: roles}}, in,
 				func(ctx context.Context) (tools.Result, error) {
 					state, err := service.SetPluginRoles(ctx, id, off)
 					return tools.Result{Data: map[string]any{"roleSettings": state}}, err

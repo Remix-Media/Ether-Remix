@@ -185,6 +185,19 @@ func prepareCurationUndo(ctx context.Context, d Deps, u curationUndo) (func(cont
 			_, err := d.Viewers.SetTasteOverrides(ctx, user, before)
 			return err
 		})
+	case "velaSkin":
+		if service, ok := d.Viewers.(viewerSkinService); ok {
+			return restoreSetting(ctx, u, func(ctx context.Context) (string, error) {
+				user, _, err := lookupViewer(ctx, d.Viewers, u.ViewerID)
+				if err != nil {
+					return "", err
+				}
+				return user.DefaultVelaSkinID, nil
+			}, func(ctx context.Context, before string) error {
+				_, err := service.SetDefaultVelaSkin(ctx, u.ViewerID, before)
+				return err
+			})
+		}
 	case "languages":
 		if service, ok := d.Viewers.(viewerLanguageService); ok {
 			return restoreSetting(ctx, u, func(ctx context.Context) ([]string, error) {

@@ -285,8 +285,8 @@ func (s *Receipts) publishReceiptBatch(ctx context.Context, tx *sql.Tx, viewer i
 	// Reject a stale preflight before writing. On SQLite this establishes
 	// the snapshot that the first write must successfully upgrade.
 	checkEpoch := func() error {
-		var actual int64
-		if e := tx.QueryRowContext(ctx, `SELECT generation FROM viewer_policy_generation WHERE id=1`).Scan(&actual); e != nil {
+		actual, e := viewerpolicy.ReadTx(ctx, tx)
+		if e != nil {
 			return e
 		}
 		if actual != epoch {

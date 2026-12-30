@@ -37,7 +37,8 @@ func viewerDefaultVelaSkinSetTool(d Deps) tools.Tool {
 			if err != nil {
 				return tools.Result{}, err
 			}
-			replay, match, err := withSettingMatch(in, user.DefaultVelaSkinID)
+			before := user.DefaultVelaSkinID
+			replay, match, err := withSettingMatch(in, before)
 			if err != nil {
 				return tools.Result{}, err
 			}
@@ -48,10 +49,10 @@ func viewerDefaultVelaSkinSetTool(d Deps) tools.Tool {
 				if err != nil {
 					return tools.Result{}, err
 				}
-				return tools.Result{
+				return reversibleResult(tools.Result{
 					Data:  map[string]any{"viewerId": id, "defaultVelaSkinId": saved},
 					Links: []tools.Link{{Label: "Open Viewers", Route: "/viewers"}},
-				}, nil
+				}, curationUndo{Kind: "velaSkin", ViewerID: id}, before, saved), nil
 			}), nil
 		},
 	})
