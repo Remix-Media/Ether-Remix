@@ -78,8 +78,11 @@ func (r Requester) WatchlistKeys(ctx context.Context, db *sql.DB, typ string) ([
 		return nil, err
 	}
 	keys, err := watchlistRows(rows)
-	if err != nil || c != Load() {
+	if err != nil {
 		return nil, err
+	}
+	if c != Load() {
+		return nil, invalid
 	}
 	return keys, nil
 }

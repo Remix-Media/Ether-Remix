@@ -160,10 +160,9 @@ func (s *Service) syncWatchlists(ctx context.Context, c Config, selected func() 
 	if pruned {
 		changed()
 	}
-	// Honour the server-wide backoff, then resume after the limited account
-	// so that it cannot indefinitely starve the rest of the libraries.
+	// Resume after the last attempted account, even if a slow read exhausted
+	// the time budget for the entire pass.
 	start := max(0, slices.Index(targets, s.watchNext))
-	s.watchNext = Requester{}
 	var first error
 	for offset := range targets {
 		i := (start + offset) % len(targets)
@@ -174,6 +173,7 @@ func (s *Service) syncWatchlists(ctx context.Context, c Config, selected func() 
 		if !slices.Contains(selected(), r) {
 			continue
 		}
+		s.watchNext = targets[(i+1)%len(targets)]
 		keys, readErr := s.readWatchlist(ctx, c, r)
 		if Load() != c || ctx.Err() != nil {
 			return 0, ctx.Err()
@@ -194,10 +194,10 @@ func (s *Service) syncWatchlists(ctx context.Context, c Config, selected func() 
 			}
 			var f Failure
 			if errors.As(readErr, &f) && (f.Code == 429 || f.Retry > 0) {
-				s.watchNext = targets[(i+1)%len(targets)]
 				return time.Duration(max(60, f.Retry)) * time.Second, first
 			}
 		}
 	}
+	s.watchNext = Requester{}
 	return 0, first
 }

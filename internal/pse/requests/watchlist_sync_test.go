@@ -189,6 +189,44 @@ func TestWatchlistScopeAndConcurrentEdit(t *testing.T) {
 	}
 }
 
+func TestWatchlistConfigChangedDuringRead(t *testing.T) {
+	s, c, a, _ := watchlistFixture(t)
+	ctx := t.Context()
+	if _, err := s.saveWatchlist(ctx, c, a, []core.RatingKey{core.MovieKey(1)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Hold the only connection until WatchlistKeys has captured its config.
+	s.db.SetMaxOpenConns(1)
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	waiting := s.db.Stats().WaitCount
+	done := make(chan error, 1)
+	go func() {
+		_, err := a.WatchlistKeys(ctx, s.db, "movie")
+		done <- err
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for s.db.Stats().WaitCount == waiting {
+		if time.Now().After(deadline) {
+			t.Fatal("watchlist read did not wait for the connection")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	env := pseenv.Snapshot()
+	env["PSE_REQUESTS_MINUTES"] = strconv.Itoa(c.Minutes%1440 + 1)
+	restore := pseenv.Replace(env)
+	defer restore()
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, invalid) {
+		t.Fatalf("configuration change treated as a successful read: %v", err)
+	}
+}
+
 func TestWatchlistWorkerStartup(t *testing.T) {
 	s, _, a, _ := watchlistFixture(t)
 	s.watchWake = make(chan struct{}, 1)
@@ -240,6 +278,46 @@ func TestWatchlistPruneReselectedAccount(t *testing.T) {
 	}
 	if pruned, err := s.pruneWatchlists(ctx, c, owners); err != nil || !pruned {
 		t.Fatal("orphan was not pruned", pruned, err)
+	}
+}
+
+func TestWatchlistInterruptedPassResumesWithNextAccount(t *testing.T) {
+	s, c, a, b := watchlistFixture(t)
+	var cancel context.CancelFunc
+	selected := func() []Requester { return []Requester{a, b} }
+	var reads []int64
+	s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Path {
+		case "/api/v1/user/1":
+			reads = append(reads, 1)
+			return response(200, Account{ID: 1}), nil
+		case "/api/v1/user/1/watchlist":
+			cancel()
+			return nil, req.Context().Err()
+		case "/api/v1/user/2":
+			reads = append(reads, 2)
+			return response(200, Account{ID: 2}), nil
+		case "/api/v1/user/2/watchlist":
+			return response(200, map[string]any{"page": 1, "totalPages": 1, "totalResults": 1, "results": []any{map[string]any{"mediaType": "movie", "tmdbId": 2}}}), nil
+		default:
+			t.Fatal("unexpected request", req.URL.Path)
+			return nil, invalid
+		}
+	})}
+	for range 2 {
+		ctx, stop := context.WithCancel(t.Context())
+		cancel = stop
+		_, err := s.syncWatchlists(ctx, c, selected, func() {})
+		stop()
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(reads, []int64{1, 2, 1}) {
+		t.Fatal(reads)
+	}
+	if keys, err := b.WatchlistKeys(t.Context(), s.db, "movie"); err != nil || !slices.Equal(keys, []core.RatingKey{core.MovieKey(2)}) {
+		t.Fatal(keys, err)
 	}
 }
 
