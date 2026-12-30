@@ -626,7 +626,8 @@ func dropMoveTables(ctx context.Context, tx *sql.Tx) error {
 // installs change capture on SQLite.
 func (m *OnlineMove) start(ctx context.Context) error {
 	tx := m.tx()
-	if _, err := checkPostgresTransferTarget(ctx, tx); err != nil {
+	schema, err := checkPostgresTransferTarget(ctx, tx)
+	if err != nil {
 		return err
 	}
 	all, err := schemaTables(ctx, tx)
@@ -638,6 +639,22 @@ func (m *OnlineMove) start(ctx context.Context) error {
 		return err
 	}
 	tx = m.tx()
+	// The copy needs a unique index for replay, but normal PostgreSQL
+	// upgrades must not scan existing history before the server listens.
+	// Only build it on an empty destination. loadTables checks the actual
+	// index definition, including when a previous move left it in place.
+	for _, table := range all {
+		if !moveRowIDTables[table] {
+			continue
+		}
+		if slices.Contains(occupied, table) {
+			return fmt.Errorf("%w (table %s has rows)", ErrNotEmpty, table)
+		}
+		if _, err := tx.ExecContext(ctx, "CREATE UNIQUE INDEX IF NOT EXISTS "+quoteIdent(table+"_move_rowid")+
+			" ON "+postgresTransferName(schema, table)+" ("+moveRowIDColumn+")"); err != nil {
+			return err
+		}
+	}
 	if err := m.loadTables(ctx); err != nil {
 		return err
 	}
@@ -902,7 +919,17 @@ func (m *OnlineMove) describe(ctx context.Context, name string, order int, histo
 		t.srcKinds = append(t.srcKinds, columnKind(c.typ))
 	}
 	if len(pkPos) == 0 {
-		return nil, fmt.Errorf("%w (%s)", ErrMoveNoKey, name)
+		// Only registered history tables can use the implicit SQLite key.
+		// Do not mistake an ordinary column named rowid for that key.
+		if !moveRowIDTables[name] || !server[moveRowIDColumn] || slices.ContainsFunc(cols, func(c col) bool {
+			return strings.EqualFold(c.name, "rowid") || strings.EqualFold(c.name, moveRowIDColumn)
+		}) {
+			return nil, fmt.Errorf("%w (%s)", ErrMoveNoKey, name)
+		}
+		pkPos[1] = len(t.srcCols)
+		t.srcCols = append(t.srcCols, "rowid")
+		t.dstCols = append(t.dstCols, moveRowIDColumn)
+		t.srcKinds = append(t.srcKinds, kindInteger)
 	}
 	for i := 1; i <= len(pkPos); i++ {
 		p, ok := pkPos[i]
@@ -951,7 +978,7 @@ func postgresRowKey(ctx context.Context, q queryer, table string, want []string)
 	rows, err := q.QueryContext(ctx, `SELECT i.indexrelid::bigint, k.n, pg_get_indexdef(i.indexrelid, k.n::int, true)
 		FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid
 		CROSS JOIN LATERAL generate_series(1, i.indnkeyatts) AS k(n)
-		WHERE i.indisunique AND i.indpred IS NULL AND i.indnkeyatts=? AND c.relname=? AND c.relnamespace=current_schema()::regnamespace
+		WHERE i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indnkeyatts=? AND c.relname=? AND c.relnamespace=current_schema()::regnamespace
 		ORDER BY 1, 2`, len(want), table)
 	if err != nil {
 		return nil, err

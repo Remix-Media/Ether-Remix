@@ -985,6 +985,12 @@ the move fails before Ether is ready, Ether resumes on SQLite and shows where
 the move stopped. Use a fresh empty destination if the failed attempt already
 prepared its schema.
 
+Remix includes its settings, request and deletion history, and quarantined
+items in the transfer. If a move reported missing destination tables or
+a missing primary key on `libnup_deletions`, update Remix before retrying.
+Keep the original SQLite database. If you already use PostgreSQL, make a
+new logical backup after updating. Older backups may lack Remix tables.
+
 **The way back.** The move leaves your SQLite database in the data folder
 (`ether.db`), complete up to the switch, and Ether doesn't touch it again. To
 return to it, stop Ether, set `"database": {"driver": "sqlite"}` in

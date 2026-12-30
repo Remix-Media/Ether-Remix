@@ -111,7 +111,7 @@ Under **Sources**, choose where to look for files and which service can play the
 
 **Optional indexing.** Remix can look for versions ahead of time without downloading files or unlocking links. You can pause searches and keep using the existing index. The playable-only filter relies on known sources.
 
-**Audio tracks.** Enable [RemuxDB](docs/user-guide.md#track-details-from-remuxdb) to prioritise tracks in your preferred languages. Requests send the IMDb ID, season and episode where applicable, and a random identifier that changes each time the server starts.
+**Audio tracks.** When French is your preferred language, Remix prioritises the main French dub. You can still select audio description and commentary in the player. Enable [RemuxDB](docs/user-guide.md#track-details-from-remuxdb) to prioritise tracks in your preferred languages. Requests send the IMDb ID, season and episode where applicable, and a random identifier that changes each time the server starts.
 
 <a id="nav-compatible-apps"></a>
 <a id="apps"></a>
@@ -125,7 +125,7 @@ Enable access under **Console → Apps**. Each viewer can find their links under
 | --- | --- |
 | Plex | Plex apps, Plexamp and Kodi with PM4K |
 | Jellyfin and Emby | Infuse, Swiftfin, Findroid, Streamyfin and TV clients depending on the protocol. Emby for TV 2.x on Apple TV is unsupported. |
-| Vela and Silo | Vela web player and Silo desktop, mobile and TV clients. [Household profiles, history, audio languages and live TV in Silo](docs/pse/SILO.fr.md) (in French) |
+| Vela and Silo | Vela web player and Silo desktop, mobile and TV clients. Stopping an episode during its final credits in Silo can mark it as watched before the 90% threshold. [Household profiles, history, audio languages and live TV in Silo](docs/pse/SILO.fr.md) (in French) |
 | Stremio and Nuvio | Personal HTTPS addon, version selection and two-way history and resume sync with Nuvio |
 | Subsonic and OpenSubsonic | Feishin, Symfonium, Supersonic, Naviamp and DSub |
 | WebDAV | Infuse, VLC, Kodi and rclone |

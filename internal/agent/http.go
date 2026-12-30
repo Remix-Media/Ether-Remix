@@ -117,7 +117,7 @@ func (s *Service) handleTurn(w http.ResponseWriter, r *http.Request) {
 		if req.Context.Route == CatalogSearchRoute {
 			ctx = collections.WithSearchPreview(ctx)
 			switch req.Context.MediaType {
-			case collections.MediaMovie, collections.MediaShow:
+			case collections.MediaMovie, collections.MediaShow, collections.MediaMixed:
 				ctx = collections.WithDescribeScope(ctx, req.Context.MediaType, nil)
 			}
 			ctx = core.WithDescribeProgress(ctx, func(spec *core.CollectionSpec, items []core.Title) {

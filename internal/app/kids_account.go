@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"time"
 
+	"github.com/braedonsaunders/ether/internal/contentrating"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/safety"
 )
@@ -39,10 +41,6 @@ func (a *App) kidsStatusOf(ctx context.Context, id int64) (*core.User, safety.Po
 }
 
 func (a *App) enableKids(ctx context.Context, id int64, age, timezone string) ([]string, error) {
-	return a.setKidsAge(ctx, id, age, timezone, false)
-}
-
-func (a *App) setKidsAge(ctx context.Context, id int64, age, timezone string, requireKid bool) ([]string, error) {
 	u, err := a.users.ActiveUser(ctx, id)
 	if err != nil {
 		return nil, err
@@ -53,43 +51,57 @@ func (a *App) setKidsAge(ctx context.Context, id int64, age, timezone string, re
 	if u.IsOwner {
 		return nil, errKidsOwner
 	}
-	current, err := a.safety.FreshPolicy(ctx, id)
+	return a.editKids(ctx, u, age, timezone, "owner", nil)
+}
+
+// The profile flag, age defaults and rating must move together. A parent
+// cannot change the rating if another node has turned Kids off.
+func (a *App) editKids(ctx context.Context, u *core.User, age, timezone, actor string, parent *parentEdit) ([]string, error) {
+	var changes []string
+	var publish func() error
+	err := a.safety.PatchTx(ctx, u.ID, func(tx *sql.Tx, p *safety.Policy) error {
+		if parent != nil && !p.KidProfile {
+			return core.ErrNotFound
+		}
+		rating := u.MaxContentRating
+		if parent == nil || parent.fields["kidsAge"] && age != safety.NormalizeKidsAge(p.KidsAge) {
+			if age == "" {
+				age = p.KidsAge
+			}
+			age = safety.NormalizeKidsAge(age)
+			rating = safety.KidsRating(rating, p.KidsAge, age)
+			previous, warnings := p.KidsAge, p.LimitWarnings
+			changes = safety.ApplyKidsDefaults(p, previous, age)
+			p.LimitWarnings = warnings
+			p.KidProfile = true
+			if p.Timezone == "" && strings.TrimSpace(timezone) != "" {
+				if _, err := time.LoadLocation(timezone); err == nil {
+					p.Timezone = timezone
+				}
+			}
+		}
+		if parent != nil {
+			if err := parent.apply(p); err != nil {
+				return err
+			}
+			if parent.rating != "" && contentrating.LevelOf(rating) != contentrating.LevelOf(parent.rating) {
+				rating = parent.rating
+			}
+		}
+		if rating != u.MaxContentRating {
+			var err error
+			publish, err = a.users.StageManagedViewerRating(ctx, tx, u.ID, u.MaxContentRating, rating, actor)
+			return err
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	if requireKid && !current.KidProfile {
-		return nil, core.ErrNotFound
-	}
-	if age == "" {
-		age = current.KidsAge
-	}
-	age = safety.NormalizeKidsAge(age)
-	ratingChanged := false
-	if rating := safety.KidsRating(u.MaxContentRating, current.KidsAge, age); rating != u.MaxContentRating {
-		if err := a.users.SetManagedViewerMaxRating(ctx, id, u.MaxContentRating, rating); err != nil {
+	if publish != nil {
+		if err := publish(); err != nil {
 			return nil, err
 		}
-		ratingChanged = true
-	}
-	var changes []string
-	if err := a.safety.Patch(ctx, id, func(p *safety.Policy) error {
-		if requireKid && !p.KidProfile {
-			return core.ErrNotFound
-		}
-		previous, warnings := p.KidsAge, p.LimitWarnings
-		changes = safety.ApplyKidsDefaults(p, previous, age)
-		p.LimitWarnings = warnings
-		p.KidProfile = true
-		if p.Timezone == "" && strings.TrimSpace(timezone) != "" {
-			if _, err := time.LoadLocation(timezone); err == nil {
-				p.Timezone = timezone
-			}
-		}
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	if ratingChanged {
 		changes = append(changes, "rating")
 	}
 	return changes, nil

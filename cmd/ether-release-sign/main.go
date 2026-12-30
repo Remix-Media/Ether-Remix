@@ -31,7 +31,7 @@
 //
 //	ether-release-sign newest -version 0.4.2 [manifest.json ...]
 //	    Print whether none of the manifests offers a higher version (true or
-//	    false). The release workflow moves the image tag "beta" only then.
+//	    false). The command only reports the comparison and leaves tags unchanged.
 package main
 
 import (

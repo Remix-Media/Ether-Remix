@@ -122,7 +122,7 @@ func (a *App) runBadReleaseCleanups(ctx context.Context) {
 			timer.Stop()
 		case <-timer.C:
 		}
-		a.runTitleBlockSwitches(ctx, node, parallel)
+		retrySwitches := a.runTitleBlockSwitches(ctx, node, parallel)
 		jobs, err := a.resolver.DueBadReleaseCleanups(ctx, node, time.Now(), parallel)
 		if err != nil {
 			if ctx.Err() == nil {
@@ -138,7 +138,7 @@ func (a *App) runBadReleaseCleanups(ctx context.Context) {
 		batch.Wait()
 		next, err := a.resolver.NextBadReleaseCleanup(ctx, node)
 		switch {
-		case err != nil:
+		case err != nil || (retrySwitches && (next.IsZero() || time.Until(next) > idlePoll)):
 			timer.Reset(idlePoll)
 		case !next.IsZero():
 			timer.Reset(max(time.Second, time.Until(next)))
@@ -148,16 +148,16 @@ func (a *App) runBadReleaseCleanups(ctx context.Context) {
 	}
 }
 
-func (a *App) runTitleBlockSwitches(ctx context.Context, node string, limit int) {
+func (a *App) runTitleBlockSwitches(ctx context.Context, node string, limit int) (retry bool) {
 	if a.playback == nil {
-		return
+		return false
 	}
 	jobs, err := a.resolver.TakeTitleBlockSwitches(ctx, node, limit)
 	if err != nil {
 		if ctx.Err() == nil {
 			a.log.Warn("read pending title block switches", "err", err)
 		}
-		return
+		return ctx.Err() == nil
 	}
 	var batch sync.WaitGroup
 	for _, job := range jobs {
@@ -167,6 +167,7 @@ func (a *App) runTitleBlockSwitches(ctx context.Context, node string, limit int)
 	if len(jobs) == limit {
 		a.wakeBadReleaseWorker()
 	}
+	return false
 }
 
 func (a *App) switchOffBlockedRelease(ctx context.Context, key core.RatingKey, releaseID string) {

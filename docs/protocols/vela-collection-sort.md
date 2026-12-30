@@ -1,7 +1,8 @@
 # Vela collection item sorting
 
-`GET /vela/v0/collections/{id}` accepts `sort` and `direction`, using the
-same sort IDs as `GET /vela/v0/libraries/{id}/items`. The first response
+`GET /vela/v0/collections/{id}` accepts `sort` and `direction`. Use the
+IDs advertised in `browse.sorts` for this collection. A plugin library's
+custom sort ID is invalid here unless the collection also lists it. The first response
 page has a top-level `browse` object alongside `collection` and `items`.
 It supplies the library browse options shape for choosing a sort.
 

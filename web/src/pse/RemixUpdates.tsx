@@ -26,8 +26,76 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-29-ether-042",
+    id: "2026-12-30-transfert-postgresql",
     version: "current",
+    date: "2026-12-30",
+    title: ["Transfert vers PostgreSQL", "Moving to PostgreSQL"],
+    items: [
+      [
+        "Le transfert de SQLite vers PostgreSQL inclut les réglages et historiques de Remix, y compris les demandes, les suppressions Libnup et les éléments en quarantaine. Si un transfert a échoué à cause de tables manquantes, mettez Remix à jour et réessayez avec une destination vide.",
+        "Moving from SQLite to PostgreSQL now includes Remix settings and history, including requests, Libnup deletions and quarantined items. If a move failed because tables were missing, update Remix and retry with an empty destination.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-graphiques-activite",
+    version: "0.2.37-remix.280.1",
+    date: "2026-12-30",
+    title: ["Graphiques d’activité", "Activity charts"],
+    items: [
+      [
+        "Dans la vue d’ensemble, le graphique des écoutes musicales s’affiche sous la grille principale. Il ne se superpose plus à celui des lectures vidéo.",
+        "On the overview page, the music chart now appears below the main grid. It no longer overlaps the video playback chart.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-correctifs-042",
+    version: "0.2.37-remix.279.1",
+    date: "2026-12-30",
+    title: ["Calendrier, affiches et profils enfants", "Calendar, artwork and kids profiles"],
+    items: [
+      [
+        "Le calendrier personnel suit aussi une série quand vous ajoutez une seule saison ou un épisode à votre liste.",
+        "Your personal calendar now follows a series when you add a single season or episode to your watchlist.",
+      ],
+      [
+        "Après une mise à jour MediUX, vous pouvez toujours restaurer l’affiche qui précédait le premier import.",
+        "After a MediUX update, you can still restore the poster you had before the first import.",
+      ],
+      [
+        "Les changements de tranche d’âge et de limite de classification sont enregistrés ensemble. Le journal indique le parent qui a modifié la limite.",
+        "Age group and rating limit changes are saved together. The log shows which parent changed the limit.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-silo-generique",
+    version: "0.2.37-remix.278.1",
+    date: "2026-12-30",
+    title: ["Fin des épisodes dans Silo", "Episode completion in Silo"],
+    items: [
+      [
+        "Si Silo envoie votre position à l’arrêt pendant le générique final, Remix marque l’épisode comme vu. Sans repère fiable, le seuil reste à 90 %. Merci à foXaCe pour cette correction.",
+        "When Silo reports a stop position during the final credits, Remix marks the episode as watched. Without a reliable marker, the threshold stays at 90%. Thanks to foXaCe for this fix.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-piste-audio-francaise",
+    version: "0.2.37-remix.277.1",
+    date: "2026-12-30",
+    title: ["Choix de la piste audio française", "French audio track selection"],
+    items: [
+      [
+        "La VF principale reste prioritaire sur les pistes d’audiodescription et de commentaires, même si elles apparaissent en premier. Vous pouvez toujours les choisir dans le lecteur. Merci à foXaCe pour cette correction.",
+        "The main French dub takes priority over audio description and commentary, even if they appear first. You can still select those tracks in the player. Thanks to foXaCe for this fix.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-29-ether-042",
+    version: "0.2.37-remix.276.1",
     date: "2026-12-29",
     title: ["Remix passe à Ether 0.4.2", "Remix moves to Ether 0.4.2"],
     items: [

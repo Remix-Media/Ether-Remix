@@ -82,9 +82,6 @@ func (a *App) connectClusterHooks() {
 			a.transcoder.OnChange(notify)
 			a.transcoder.OnSlotChange(notify)
 		}
-		if a.deployment != nil && a.deployment.encoder != nil {
-			a.deployment.encoder.OnChange(notify)
-		}
 	}
 	// In-memory caches follow writes made by other nodes.
 	bus := a.clusterNode()

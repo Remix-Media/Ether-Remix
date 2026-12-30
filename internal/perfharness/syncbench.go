@@ -50,6 +50,8 @@ type SyncBenchConfig struct {
 	// ListOnly runs the list phases only: a catalogue sync beside a
 	// server's requests (etherperf real -background-sync).
 	ListOnly bool
+	// ExternalCheckpointer leaves WAL maintenance to the running server.
+	ExternalCheckpointer bool
 }
 
 // SyncBenchPhase is one phase's measurement.
@@ -112,16 +114,18 @@ func RunSyncBench(ctx context.Context, db *sql.DB, cfg SyncBenchConfig) ([]SyncB
 	if err != nil {
 		return nil, err
 	}
-	cpCtx, stopCheckpointer := context.WithCancel(ctx)
-	defer stopCheckpointer()
-	go store.RunCheckpointer(cpCtx, db, func() bool { return true }, nil)
+	if !cfg.ExternalCheckpointer {
+		cpCtx, stopCheckpointer := context.WithCancel(ctx)
+		defer stopCheckpointer()
+		go store.RunCheckpointer(cpCtx, db, func() bool { return true }, nil)
+	}
 
 	pg := store.DialectOf(db) == store.Postgres
 	measure := func(name string, titles int, tmdb *LongTailTMDB, run func(context.Context) (*SyncBenchOperations, error)) (SyncBenchPhase, error) {
 		if cfg.Progress != nil {
 			cfg.Progress(name)
 		}
-		if !pg {
+		if !pg && !cfg.ExternalCheckpointer {
 			_ = store.Checkpoint(ctx, db, true)
 		}
 		p := SyncBenchPhase{Name: name, Titles: titles}

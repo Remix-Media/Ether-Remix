@@ -275,6 +275,7 @@ func (a *App) newSessionBroker(events *sessions.EventBus) (*sessions.Broker, err
 				p.Stop(s.ViewerID, s.Item, origin)
 			}
 		},
+		CreditsMarkers:      a.newCreditsReader(), // PSE-HOOK: épisode quitté au générique - voir docs/pse/FORK.fr.md
 		Events:              events,
 		DomainEvents:        a.eventBus,
 		OpenSubtitle:        a.subtitles.OpenFormat,

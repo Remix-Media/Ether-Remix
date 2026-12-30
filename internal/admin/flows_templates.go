@@ -44,7 +44,7 @@ var legacyNotifyToCanonical = map[string]string{
 // DefaultFlowTemplates returns Ether's curated starter flow templates, covering
 // the one-click notification presets and common operational automation recipes.
 func DefaultFlowTemplates() []flows.Template {
-	const playbackIssueKey = "{{ payload.titleKey | default payload.sessionId | default event.id }}"
+	const playbackIssueKey = "{{#if payload.titleKey}}{{ payload.titleKey }}{{#else}}{{#if payload.sessionId}}{{ payload.sessionId }}{{#else}}{{ event.id }}{{/if}}{{/if}}"
 	channelParam := flows.ParamSchema{
 		Key:     "channelIds",
 		Type:    events.FieldStringList,

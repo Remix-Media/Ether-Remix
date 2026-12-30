@@ -2,15 +2,15 @@ package app
 
 import (
 	"context"
+	"sync"
 	"time"
-
-	"github.com/braedonsaunders/ether/internal/config"
-	"github.com/braedonsaunders/ether/internal/state"
 
 	"github.com/braedonsaunders/ether/internal/admin"
 	"github.com/braedonsaunders/ether/internal/calendar"
+	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
+	"github.com/braedonsaunders/ether/internal/state"
 )
 
 // buildCalendar wires the owner's release calendar to watch state,
@@ -66,7 +66,7 @@ func (a *App) buildCalendar() {
 			}
 		}
 	}))
-	a.cfg.Subscribe(func(config.Config) { a.calendar.SourcesChanged() })
+	a.cfg.Subscribe(calendarSourceListener(a.cfg.Read().Catalog, a.calendar.SourcesChanged))
 }
 
 func (a *App) viewerReleaseCalendar(exp frontend.Experience) frontend.ReleaseCalendar {
@@ -108,5 +108,27 @@ func (a *App) viewerReleaseCalendar(exp frontend.Experience) frontend.ReleaseCal
 		}, func(keys []core.RatingKey) (map[core.RatingKey]core.WatchStatus, error) {
 			return a.state.PageUserData(ctx, viewer.ID, keys)
 		})
+	}
+}
+
+func calendarSourceListener(initial config.Catalog, wake func()) func(config.Config) {
+	type sources struct {
+		tmdb, tvdb, language, region            string
+		tmdbDisabled, tvdbDisabled, tvdbBuiltIn bool
+	}
+	key := func(c config.Catalog) sources {
+		return sources{c.TMDBKey, c.TVDBKey, c.Language, c.Region, c.TMDBDisabled, c.TVDBDisabled, c.TVDBBuiltIn}
+	}
+	var mu sync.Mutex
+	last := key(initial)
+	return func(c config.Config) {
+		next := key(c.Catalog)
+		mu.Lock()
+		changed := next != last
+		last = next
+		mu.Unlock()
+		if changed {
+			wake()
+		}
 	}
 }

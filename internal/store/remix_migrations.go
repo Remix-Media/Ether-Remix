@@ -29,3 +29,20 @@ func TableHasColumn(ctx context.Context, tx *sql.Tx, dialect Dialect, table, col
 	}
 	return n > 0, nil
 }
+
+const moveRowIDColumn = "remix_sqlite_rowid"
+
+// Populated during package initialization, alongside the table migrations.
+var moveRowIDTables = make(map[string]bool)
+
+// RegisterMoveRowID lets a keyless history table retain duplicate rows during
+// live copy and journal replay. Native PostgreSQL inserts leave the copy key
+// NULL. SQLite keeps its original schema, including the implicit rowid.
+func RegisterMoveRowID(table, component string, createdAt int) {
+	migration := "remix_move_" + table
+	RegisterAfterVersion(migration, 1, component, createdAt)
+	Register(migration, 1, "SELECT 1;")
+	RegisterDialect(migration, 1, Postgres, "ALTER TABLE "+quoteIdent(table)+" ADD COLUMN "+moveRowIDColumn+" BIGINT;")
+	RegisterLocalColumn(table, moveRowIDColumn)
+	moveRowIDTables[table] = true
+}

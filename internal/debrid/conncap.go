@@ -242,10 +242,13 @@ func (c *connCap) acquire(ctx context.Context, addr string) error {
 					c.nextDial[addr] = c.now().Add(c.dialGap)
 				}
 				c.signalLocked()
+				c.mu.Unlock()
 				if chosen == w {
-					c.mu.Unlock()
 					return nil
 				}
+				// Le signal vient de partir. Si une autre place est libre
+				// sans délai, personne ne nous réveillera pour la prendre.
+				continue
 			}
 		}
 		// A spare slot gets a timer even when another waiter is currently
