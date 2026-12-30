@@ -1307,11 +1307,11 @@ func decodeValue(raw json.RawMessage, kind string) (any, error) {
 // resetIdentities moves identity sequences past restored IDs without ever
 // rewinding a sequence whose higher values have already been issued.
 func resetIdentities(ctx context.Context, tx *sql.Tx) error {
-	return advanceIdentities(ctx, tx, nil)
+	return advanceIdentities(ctx, tx, postgresTransferTables)
 }
 
-// advanceIdentities handles every identity column, or only the named tables
-// when selected is non-nil. Table locks serialize ordinary inserts with the
+// advanceIdentities only handles the named tables. Never advance sequences
+// belonging to another application. Table locks serialize inserts with the
 // MAX/MIN check; sequences themselves are only moved forward. This matters
 // because setval is not rolled back with the surrounding transaction.
 func advanceIdentities(ctx context.Context, tx queryer, selected map[string]bool) error {
@@ -1328,7 +1328,7 @@ func advanceIdentities(ctx context.Context, tx queryer, selected map[string]bool
 			rows.Close()
 			return err
 		}
-		if selected == nil || selected[c.table] {
+		if selected[c.table] {
 			cols = append(cols, c)
 		}
 	}
