@@ -241,11 +241,21 @@ func (s *Server) serveHome(w http.ResponseWriter, r *http.Request, route string,
 		}
 		s.writeHomeBuild(w, r, s.buildHomeScreen(r, build))
 	}
+	section := isSectionHome(route)
+	if section {
+		// A section may have been reassigned to a private watchlist. Never
+		// reuse an earlier screen or persist the viewer's watchlist here.
+		id := int(frontend.SectionHubScopeFrom(ctx).Library)
+		if th, _, found := s.pseTheme(id); found && th.Watchlist {
+			w.Header().Set("Cache-Control", "no-store")
+			uncached()
+			return
+		}
+	}
 	if s.homeCache() == nil || pr == nil || pr.User == nil {
 		uncached()
 		return
 	}
-	section := isSectionHome(route)
 	if section {
 		traceSectionHubPhase(ctx, "section_hubs_revision")
 	}
@@ -599,6 +609,9 @@ func (s *Server) homeKey(route string, r *http.Request, pr *Request) string {
 	}
 	if pr.RowLocale != "" && pr.RowLocale != "en" {
 		h.Write([]byte(pr.RowLocale))
+	}
+	if isSectionHome(route) && frontend.IsThemeSection(int(frontend.SectionHubScopeFrom(r.Context()).Library)) {
+		fmt.Fprintf(h, "\x00theme:%d", frontend.PSEThemesGeneration())
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

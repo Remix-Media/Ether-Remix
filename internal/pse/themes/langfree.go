@@ -96,9 +96,13 @@ func (s *Service) SetExceptions(ctx context.Context, ids []string) error {
 // ExemptKeys renvoie les titres qui échappent au filtre de langue : ceux
 // des bibliothèques « toutes langues » et des collections d'exception.
 func (s *Service) ExemptKeys(ctx context.Context) []core.RatingKey {
-	if s.cols == nil {
-		return nil
-	}
+	keys, _ := s.ReadExemptKeys(ctx)
+	return keys
+}
+
+// ReadExemptKeys distingue une sélection vide d'une lecture incomplète
+// avant de remplacer les exemptions enregistrées.
+func (s *Service) ReadExemptKeys(ctx context.Context) ([]core.RatingKey, error) {
 	seen := map[string]bool{}
 	var cols []string
 	add := func(id string) {
@@ -110,8 +114,9 @@ func (s *Service) ExemptKeys(ctx context.Context) []core.RatingKey {
 	for _, id := range s.Exceptions() {
 		add(id)
 	}
-	for _, l := range s.Libraries() {
-		if l.AllLanguages {
+	libs := s.Libraries()
+	for _, l := range libs {
+		if l.AllLanguages && !l.watchlistBound() {
 			for _, id := range l.Collections {
 				add(id)
 			}
@@ -120,25 +125,39 @@ func (s *Service) ExemptKeys(ctx context.Context) []core.RatingKey {
 	keys := map[core.RatingKey]bool{}
 	out := []core.RatingKey{}
 	for _, id := range cols {
-		for _, k := range s.cols.PSEKeys(ctx, id, nil) {
+		for _, k := range s.RowKeys(ctx, id, nil) {
 			if !keys[k] {
 				keys[k] = true
 				out = append(out, k)
 			}
 		}
 	}
-	for _, l := range s.Libraries() {
-		if l.AllLanguages && l.ContentMode == ContentAlko {
-			all, _ := s.AlkoKeys(ctx, l.Type)
-			for _, k := range all {
-				if !keys[k] {
-					keys[k] = true
-					out = append(out, k)
-				}
+	for _, l := range libs {
+		if !l.AllLanguages {
+			continue
+		}
+		var all []core.RatingKey
+		var err error
+		switch {
+		case l.watchlistBound():
+			all, err = s.WatchlistKeys(ctx, l)
+		case l.ContentMode == ContentAlko:
+			all, err = s.AlkoKeys(ctx, l.Type)
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range all {
+			if !keys[k] {
+				keys[k] = true
+				out = append(out, k)
 			}
 		}
 	}
-	return out
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // isFree indique si la collection est une exception de langue (s.mu tenu).
@@ -165,7 +184,7 @@ func (s *Service) LangFreeCollection(id string) bool {
 		return true
 	}
 	for _, l := range s.libs {
-		if !l.AllLanguages {
+		if !l.AllLanguages || l.watchlistBound() {
 			continue
 		}
 		for _, c := range l.Collections {

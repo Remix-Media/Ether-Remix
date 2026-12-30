@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	ContentCollections = "collections"
-	ContentAlko        = "alko"
+	ContentCollections    = "collections"
+	ContentAlko           = "alko"
+	ContentSeerrWatchlist = "seerrWatchlist"
 )
 
 func init() {
@@ -18,7 +19,7 @@ func init() {
 }
 
 func validContentMode(mode string) bool {
-	return mode == "" || mode == ContentCollections || mode == ContentAlko
+	return mode == "" || mode == ContentCollections || mode == ContentAlko || mode == ContentSeerrWatchlist
 }
 
 func alkoVisibility(p *VisibilityPolicy) *VisibilityPolicy {

@@ -55,6 +55,9 @@ func (a *App) localDestinations(ctx context.Context, id string) ([]localDestinat
 			return errors.New("analyse initiale du dossier requise")
 		}
 		for _, lib := range a.pseThemes().Libraries() {
+			if lib.ContentMode == themes.ContentSeerrWatchlist {
+				continue
+			}
 			out = append(out, localDestination{strconv.FormatInt(lib.ID, 10), lib.Name, "library", lib.Type, slices.Contains(lib.Collections, own)})
 		}
 		return nil
@@ -103,7 +106,7 @@ func (a *App) editLocalDestination(ctx context.Context, root localmedia.Root, ed
 			return errors.New("analyse initiale du dossier requise")
 		}
 		for _, lib := range a.pseThemes().Libraries() {
-			if strconv.FormatInt(lib.ID, 10) != edit.ID {
+			if lib.ContentMode == themes.ContentSeerrWatchlist || strconv.FormatInt(lib.ID, 10) != edit.ID {
 				continue
 			}
 			if slices.Contains(lib.Collections, own) != edit.Linked {

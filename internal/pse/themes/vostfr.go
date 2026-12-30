@@ -155,7 +155,7 @@ func (s *Service) vostfrWire(ctx context.Context, col string) error {
 		}
 	}
 	for _, l := range s.Libraries() {
-		if !strings.EqualFold(l.Name, VostfrName) {
+		if l.watchlistBound() || !strings.EqualFold(l.Name, VostfrName) {
 			continue
 		}
 		for _, c := range l.Collections {

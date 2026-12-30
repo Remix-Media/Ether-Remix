@@ -21,6 +21,7 @@ func init() {
 // the source collections, another library, or the viewer's parental controls.
 type VisibilityPolicy struct {
 	Requester    *requests.Requester     `json:"requester,omitempty"`
+	Watchlist    *requests.Requester     `json:"watchlist,omitempty"`
 	Availability string                  `json:"availability,omitempty"`
 	Rules        []core.LibraryExclusion `json:"rules"`
 	Default      string                  `json:"default"`
@@ -33,6 +34,9 @@ func cloneVisibility(p *VisibilityPolicy) *VisibilityPolicy {
 	}
 	var out VisibilityPolicy
 	_ = json.Unmarshal([]byte(visibilityJSON(p)), &out)
+	if out.Watchlist != nil && out.Rules == nil {
+		out.Rules = []core.LibraryExclusion{}
+	}
 	return &out
 }
 func compileVisibility(p *VisibilityPolicy) (*libraryfilter.Filter, error) {
@@ -41,6 +45,9 @@ func compileVisibility(p *VisibilityPolicy) (*libraryfilter.Filter, error) {
 	}
 	if r := p.Requester; r != nil && (r.ID < 1 || len(r.Server) != 64) {
 		return nil, fmt.Errorf("demandeur Seerr invalide")
+	}
+	if r := p.Watchlist; r != nil && (r.ID < 1 || r.ID > 1_000_000_000 || len(r.Server) != 64 || p.Requester != nil) {
+		return nil, fmt.Errorf("compte de liste de suivi SeerrNG invalide")
 	}
 	if p.Availability != "" && p.Availability != "alko" {
 		return nil, fmt.Errorf("disponibilité inconnue")
@@ -130,24 +137,36 @@ func (s *Service) visibilityPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Preview must never attach/create sources or write a draft library.
-	if !validContentMode(l.ContentMode) || len(l.Collections) > maxLibraryCollections || (l.Type != TypeMovie && l.Type != TypeShow && l.Type != TypeMixed) {
+	if len(l.Collections) > maxLibraryCollections || (l.Type != TypeMovie && l.Type != TypeShow && l.Type != TypeMixed) {
 		apiJSON(w, http.StatusBadRequest, map[string]string{"error": "bibliothèque invalide"})
 		return
 	}
-	if _, err := compileVisibility(l.Visibility); err != nil {
+	if err := l.validateContent(); err != nil {
 		apiJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	seen := map[core.RatingKey]bool{}
 	keys := []core.RatingKey{}
-	if l.ContentMode == ContentAlko {
+	switch l.ContentMode {
+	case ContentSeerrWatchlist:
+		if s.watchlistPreview == nil {
+			apiJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "aperçu SeerrNG indisponible"})
+			return
+		}
+		var err error
+		keys, err = s.watchlistPreview(r.Context(), *l.Visibility.Watchlist, l.Type)
+		if err != nil {
+			apiJSON(w, http.StatusBadGateway, map[string]string{"error": "aperçu SeerrNG indisponible"})
+			return
+		}
+	case ContentAlko:
 		var err error
 		keys, err = s.AlkoKeys(r.Context(), l.Type)
 		if err != nil {
 			apiJSON(w, http.StatusInternalServerError, map[string]string{"error": "aperçu indisponible"})
 			return
 		}
-	} else {
+	default:
 		for _, id := range l.Collections {
 			for _, k := range s.RowKeys(r.Context(), id, nil) {
 				if l.Type == TypeMovie && k.Kind() != core.KindMovie && (k.Kind() != core.KindLocal || k.IsPluginKey()) || l.Type == TypeShow && k.Kind() != core.KindShow {

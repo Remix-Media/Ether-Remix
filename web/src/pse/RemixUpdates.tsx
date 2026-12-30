@@ -50,6 +50,22 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-30-seerrng-watchlists",
+    version: "0.2.37-remix.284.1",
+    date: "2026-12-30",
+    title: ["Vos listes de suivi SeerrNG dans Remix", "Your SeerrNG watchlists in Remix"],
+    items: [
+      [
+        "Dans une bibliothèque personnalisée, choisissez Liste de suivi SeerrNG, puis le compte et les spectateurs. Vous pouvez séparer plusieurs listes sur un profil partagé.",
+        "In a custom library, choose SeerrNG watchlist, then pick the account and viewers. You can keep several lists separate on a shared profile.",
+      ],
+      [
+        "Ajoutez ou retirez un film ou une série dans SeerrNG, même si le titre est déjà disponible. Remix actualise la bibliothèque sans créer de demande.",
+        "Add or remove movies and shows in SeerrNG, even when they are already available. Remix updates the library without creating a request.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-30-transfert-postgresql",
     version: "0.2.37-remix.281.1",
     date: "2026-12-30",

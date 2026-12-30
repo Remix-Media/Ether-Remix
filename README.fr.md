@@ -1,4 +1,4 @@
-# Ether-Remix — Documentation française
+# Ether-Remix - Documentation française
 
 Le [README principal](README.md) présente Ether-Remix, ses fonctionnalités et ses différences avec [Ether](https://github.com/braedonsaunders/ether).
 
@@ -12,6 +12,7 @@ Le [README principal](README.md) présente Ether-Remix, ses fonctionnalités et 
 ## Utiliser le serveur
 
 - [Configurer Seerr et SeerrNG avec ou sans Plex, et partager la bibliothèque Demandes avec SeerrCatalog](docs/pse/REQUESTS.fr.md)
+- [Afficher une liste de suivi SeerrNG dans une bibliothèque personnalisée](docs/pse/REQUESTS.fr.md#afficher-une-liste-de-suivi-seerrng)
 - [Envoyer les albums et livres de SeerrNG à Remix et convertir les EPUB avec Piper](docs/pse/REQUESTS.fr.md#albums-et-livres-dans-seerrng)
 
 - [Bibliothèques locales, collections, profils et reprise de lecture](README.md#fonctionnalites)

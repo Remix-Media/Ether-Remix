@@ -3,7 +3,6 @@ package themes
 import (
 	"context"
 	"database/sql"
-	"strconv"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/store"
@@ -67,39 +66,6 @@ type memberReader interface {
 	PSEMembers(ctx context.Context, id string) ([]core.RatingKey, error)
 }
 
-// memberKeys est targetKeys avec ses erreurs, pour une collection ou une
-// bibliothèque Remix.
-func (s *Service) memberKeys(ctx context.Context, t Target) ([]core.RatingKey, error) {
-	reader, ok := s.cols.(memberReader)
-	if !ok {
-		return s.targetKeys(ctx, t.Kind, t.ID), nil
-	}
-	if t.Kind == PriorityCollection {
-		return reader.PSEMembers(ctx, t.ID)
-	}
-	var out []core.RatingKey
-	for _, l := range s.Libraries() {
-		if strconv.FormatInt(l.ID, 10) != t.ID {
-			continue
-		}
-		if l.ContentMode == ContentAlko {
-			keys, err := s.AlkoKeys(ctx, l.Type)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, keys...)
-		}
-		for _, c := range l.Collections {
-			keys, err := reader.PSEMembers(ctx, c)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, keys...)
-		}
-	}
-	return out, nil
-}
-
 // ExcludedKeys renvoie les titres à ne pas chercher.
 func (s *Service) ExcludedKeys(ctx context.Context) (map[core.RatingKey]bool, error) {
 	off, err := s.SearchOff(ctx)
@@ -107,6 +73,7 @@ func (s *Service) ExcludedKeys(ctx context.Context) (map[core.RatingKey]bool, er
 		return nil, err
 	}
 	out := map[core.RatingKey]bool{}
+	reader, _ := s.cols.(memberReader)
 	for _, t := range off {
 		var keys []core.RatingKey
 		if t.Kind == PriorityEther {
@@ -116,7 +83,7 @@ func (s *Service) ExcludedKeys(ctx context.Context) (map[core.RatingKey]bool, er
 					return nil, err
 				}
 			}
-		} else if keys, err = s.memberKeys(ctx, t); err != nil {
+		} else if keys, err = s.targetKeys(ctx, t, reader); err != nil {
 			return nil, err
 		}
 		for _, k := range keys {

@@ -43,32 +43,46 @@ type Priority struct {
 	Titles int    `json:"titles"`
 }
 
-// targetKeys renvoie les titres d'une cible.
-func (s *Service) targetKeys(ctx context.Context, kind, id string) []core.RatingKey {
-	if kind == PriorityEther {
-		keys, _ := s.etherKeys(ctx, id)
-		return keys
+// targetKeys utilise les mêmes membres pour les priorités, la recherche
+// immédiate et les exclusions. Ces dernières lisent les collections entières.
+func (s *Service) targetKeys(ctx context.Context, t Target, reader memberReader) ([]core.RatingKey, error) {
+	if t.Kind == PriorityEther {
+		keys, _ := s.etherKeys(ctx, t.ID)
+		return keys, nil
 	}
-	if s.cols == nil {
-		return nil
+	collection := func(id string) ([]core.RatingKey, error) {
+		if reader != nil {
+			return reader.PSEMembers(ctx, id)
+		}
+		return s.RowKeys(ctx, id, nil), nil
 	}
-	if kind == PriorityCollection {
-		return s.cols.PSEKeys(ctx, id, nil)
+	if t.Kind == PriorityCollection {
+		return collection(t.ID)
 	}
 	var out []core.RatingKey
 	for _, l := range s.Libraries() {
-		if strconv.FormatInt(l.ID, 10) != id {
+		if strconv.FormatInt(l.ID, 10) != t.ID {
 			continue
 		}
+		if l.watchlistBound() {
+			return s.WatchlistKeys(ctx, l)
+		}
 		if l.ContentMode == ContentAlko {
-			keys, _ := s.AlkoKeys(ctx, l.Type)
+			keys, err := s.AlkoKeys(ctx, l.Type)
+			if err != nil {
+				return nil, err
+			}
 			out = append(out, keys...)
 		}
 		for _, c := range l.Collections {
-			out = append(out, s.cols.PSEKeys(ctx, c, nil)...)
+			keys, err := collection(c)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, keys...)
 		}
 	}
-	return out
+	return out, nil
 }
 
 func (s *Service) etherKeys(ctx context.Context, id string) ([]core.RatingKey, bool) {
@@ -132,7 +146,10 @@ func (s *Service) Priorities(ctx context.Context) ([]Priority, int, error) {
 	}
 	seen := map[core.RatingKey]bool{}
 	for i := range ps {
-		keys := s.targetKeys(ctx, ps[i].Kind, ps[i].ID)
+		keys, err := s.targetKeys(ctx, Target{Kind: ps[i].Kind, ID: ps[i].ID}, nil)
+		if err != nil {
+			return nil, 0, err
+		}
 		ps[i].Titles = len(keys)
 		for _, k := range keys {
 			seen[k] = true
@@ -153,7 +170,8 @@ func (s *Service) PriorityLevels(ctx context.Context, typ core.MediaType) map[co
 	}
 	out := map[core.RatingKey]int{}
 	for _, p := range ps {
-		for _, k := range s.targetKeys(ctx, p.Kind, p.ID) {
+		keys, _ := s.targetKeys(ctx, Target{Kind: p.Kind, ID: p.ID}, nil)
+		for _, k := range keys {
 			if k.Kind() == want && p.Level > out[k] {
 				out[k] = p.Level
 			}
@@ -278,7 +296,11 @@ func (s *Service) SearchKeys(ctx context.Context, targets ...Target) ([]core.Rat
 	var out []core.RatingKey
 	seen := map[core.RatingKey]bool{}
 	for _, t := range targets {
-		for _, k := range s.targetKeys(ctx, t.Kind, t.ID) {
+		keys, err := s.targetKeys(ctx, t, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range keys {
 			if !seen[k] {
 				seen[k] = true
 				out = append(out, k)

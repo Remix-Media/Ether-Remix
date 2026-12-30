@@ -18,6 +18,23 @@ Music uses playlists. When confirming an album, Remix compares its MusicBrainz I
 
 Sync leaves libraries with 60 collections untouched. Free a slot to add the second request collection. Before reverting to a version without requester filtering, remove the filtered libraries from affected profiles. Older versions display the shared collection. Restart any pending album confirmation after a version change.
 
+## Display a SeerrNG watchlist
+
+Create a library for each SeerrNG account. Remix reads its watchlist without changing it or creating requests. Only movies and shows in the local catalogue can appear. Visibility rules, availability filters and parental controls still apply.
+
+1. Under **Sources > Request management**, [set up SeerrNG](#setup) and enable **Import requests**. The sync API key needs read access to accounts and their watchlists.
+2. Under **Libraries > Remix libraries**, open **Custom library**. Set **Library content** to **SeerrNG watchlist**. Click **Load accounts** and choose the **SeerrNG account**. The watchlist replaces any rows and sources in this library.
+3. Name the library and choose **Movies**, **Shows** or **Movies & shows**. Select **Any language** to include original audio and subtitled titles in this library. Under **Visible content**, click **Preview** to check how many titles Remix recognizes.
+4. Under **Library access**, select the viewers and click **Create library**. Everyone sharing a Remix profile sees the same watchlists. To keep a list private, share it only with an individual profile.
+
+In Plex, the **Recommended** tab shows watchlist titles in a dedicated row. Open **Library** to browse the full list. The **Collections** tab stays empty. Plex splits a mixed library into separate movie and show sections. Jellyfin groups them together and Stremio offers a catalogue for each visible media type.
+
+Remix syncs the watchlist when you save the library and then at the configured import interval, every five minutes by default. To refresh it, click **Sync** under **Request management**. The library shows the date of the last successful sync. Disabling import hides the watchlists.
+
+During a temporary outage, Remix keeps the last complete watchlist. If SeerrNG denies access or returns fewer items than reported, for example after applying an age filter, Remix hides the titles until the next complete sync. A confirmed empty list clears the linked libraries and leaves the titles in the catalogue.
+
+SeerrNG can combine its watchlist with the linked Plex account’s list. During a Plex outage, SeerrNG may return a valid list without the Plex titles. They disappear from the library until they reappear in the list.
+
 ## Without a Plex account, using emulated Jellyfin
 
 Start here when setting up Seerr or SeerrNG without Plex. No additional Jellyfin server is required. You can prepare the index before you have a Seerr API key.

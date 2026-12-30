@@ -185,6 +185,7 @@ jobs:
           # Le délai de Go couvre le paquet entier, y compris les pannes réseau simulées.
           go test -count=1 -timeout 25m ./internal/store
           go test -count=1 -p 1 -timeout 10m ./internal/pse/releasedb ./internal/pse/mediaaccess
+          go test -count=1 -run '^TestWatchlist(ConcurrentDenial|StaleSuccessAfterDenial|MirrorAndPreview)$' ./internal/pse/requests
           go test -count=1 -p 1 -timeout 10m \
             -run '^Test(MigrationsApply|KnownSQLVideoAccess|LocalOriginsVisibility|.*PluginUpgradePreservesSettings|Schedule.*|PMSUpgradeFromBothV6Layouts|RepairBackupFailureAndNewPlayback|SearchRecordsUsesCollectionIndexForFranchises|SearchFranchiseNameFindsItsFilms|PrepareSearchPublishesLocalAndTailIndexes|RemixCollectionOrigins.*|TitleRefsMigrationsTolerateExistingObjects|MixedMembershipChecksEachOriginAndRevocation|Collection.*Local.*)$' \
             ./internal/plugins ./internal/plexwatch ./internal/catalog ./internal/collections ./internal/pse/localmedia

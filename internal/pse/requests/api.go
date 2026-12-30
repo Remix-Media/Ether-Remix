@@ -113,6 +113,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cmd.Action == "sync" {
+		s.WakeWatchlists()
 		s.Wake()
 		reply(w, 202, true)
 		return

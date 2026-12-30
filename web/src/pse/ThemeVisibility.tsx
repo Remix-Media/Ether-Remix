@@ -9,8 +9,11 @@ import type { VisibilityRule } from "../pages/libraries/browser/LibraryVisibilit
 
 import { RequesterSelect, type Requester } from "./RequesterSelect";
 
+export type ThemeContentMode = "collections" | "alko" | "seerrWatchlist";
+
 export interface ThemeVisibilityPolicy {
   requester?: Requester;
+  watchlist?: Requester;
   availability?: "" | "alko";
   rules: VisibilityRule[];
   default: string;
@@ -38,8 +41,22 @@ function visibilityMeta(field: RuleField): FieldMeta | undefined {
   return meta;
 }
 export const emptyThemeVisibility = (): ThemeVisibilityPolicy => ({ rules: [], default: "show" });
-export const validThemeVisibility = (p?: ThemeVisibilityPolicy) =>
+const validRules = (p?: ThemeVisibilityPolicy) =>
   !p || p.rules.every((r) => r.rules.length > 0 && r.rules.every(isRuleComplete));
+
+export function validThemeVisibility(p?: ThemeVisibilityPolicy, mode?: ThemeContentMode) {
+  if (!validRules(p)) return false;
+  if (mode !== "seerrWatchlist") return !p?.watchlist;
+  const account = p?.watchlist;
+  return (
+    !!account &&
+    !p?.requester &&
+    Number.isSafeInteger(account.id) &&
+    account.id > 0 &&
+    account.id <= 1_000_000_000 &&
+    /^[a-f0-9]{64}$/.test(account.server)
+  );
+}
 
 export function ThemeVisibility({
   policy,
@@ -49,7 +66,7 @@ export function ThemeVisibility({
   collections,
   type,
 }: {
-  contentMode?: "collections" | "alko";
+  contentMode?: ThemeContentMode;
   alkoEnabled?: boolean;
   policy?: ThemeVisibilityPolicy;
   onChange: (p: ThemeVisibilityPolicy) => void;
@@ -57,13 +74,14 @@ export function ThemeVisibility({
   type: string;
 }) {
   const p = policy ?? emptyThemeVisibility();
+  const watchlist = contentMode === "seerrWatchlist";
   const [preview, setPreview] = useState<{
     signature: string;
     total: number;
     visible: number;
     hidden: number;
   } | null>(null);
-  const [error, setError] = useState(false);
+  const [failedPreview, setFailedPreview] = useState<string>();
   const [busy, setBusy] = useState(false);
   const signature = JSON.stringify({
     collections,
@@ -92,10 +110,12 @@ export function ThemeVisibility({
             "These rules filter only this library and its rows. The first matching rule applies. Source collections, other libraries and parental controls are preserved.",
           )}
         </p>
-        <RequesterSelect
-          value={p.requester}
-          onChange={(requester) => onChange({ ...p, requester })}
-        />
+        {!watchlist && (
+          <RequesterSelect
+            value={p.requester}
+            onChange={(requester) => onChange({ ...p, requester })}
+          />
+        )}
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -239,10 +259,15 @@ export function ThemeVisibility({
           <Button
             size="sm"
             variant="outline"
-            disabled={busy || !validThemeVisibility(p) || collections.length === 0}
+            disabled={
+              busy ||
+              !validThemeVisibility(p, contentMode) ||
+              (watchlist ? collections.length !== 0 : collections.length === 0)
+            }
             onClick={async () => {
               setBusy(true);
-              setError(false);
+              setPreview(null);
+              setFailedPreview(undefined);
               try {
                 const result = await apiFetch<{ total: number; visible: number; hidden: number }>(
                   "/pse/themes/visibility/preview",
@@ -250,7 +275,7 @@ export function ThemeVisibility({
                 );
                 setPreview({ ...result, signature });
               } catch {
-                setError(true);
+                setFailedPreview(signature);
               } finally {
                 setBusy(false);
               }
@@ -258,11 +283,23 @@ export function ThemeVisibility({
           >
             {L("Prévisualiser", "Preview")}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => onChange(emptyThemeVisibility())}>
-            {L("Tout afficher", "Show all")}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              onChange(
+                watchlist
+                  ? { ...emptyThemeVisibility(), watchlist: p.watchlist }
+                  : emptyThemeVisibility(),
+              )
+            }
+          >
+            {watchlist
+              ? L("Réinitialiser les filtres", "Reset filters")
+              : L("Tout afficher", "Show all")}
           </Button>
         </div>
-        {!validThemeVisibility(p) && (
+        {!validRules(p) && (
           <p className="text-xs text-fg-muted">
             {L(
               "Complétez les conditions avant d’enregistrer.",
@@ -270,13 +307,20 @@ export function ThemeVisibility({
             )}
           </p>
         )}
-        {error && <p role="alert">{L("Aperçu indisponible", "Preview unavailable")}</p>}
+        {failedPreview === signature && (
+          <p role="alert">{L("Aperçu indisponible", "Preview unavailable")}</p>
+        )}
         {preview?.signature === signature && (
           <p role="status" className="text-sm">
-            {L(
-              `${preview.visible} visibles · ${preview.hidden} masqués · ${preview.total} titres dans les collections construites`,
-              `${preview.visible} visible · ${preview.hidden} hidden · ${preview.total} titles in built collections`,
-            )}
+            {watchlist
+              ? L(
+                  `${preview.visible} visibles · ${preview.hidden} masqués · ${preview.total} titres de la liste de suivi reconnus par Remix`,
+                  `${preview.visible} visible · ${preview.hidden} hidden · ${preview.total} watchlist titles recognized by Remix`,
+                )
+              : L(
+                  `${preview.visible} visibles · ${preview.hidden} masqués · ${preview.total} titres dans les collections construites`,
+                  `${preview.visible} visible · ${preview.hidden} hidden · ${preview.total} titles in built collections`,
+                )}
           </p>
         )}
       </div>

@@ -106,6 +106,7 @@ func (a *App) startSeerrCatalog() {
 		return err
 	})
 	a.closers = append(a.closers, rt.requests.Close)
+	a.startSeerrWatchlists(rt.requests, rt.themes)
 	// Keep the existing EbookRequest poll independent of slow book transfers.
 	a.workers.Start(a.seerrAudioLoop(a.pollSeerrConversions))
 	a.workers.Start(a.seerrAudioLoop(a.receiveSeerrFile))
