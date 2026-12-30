@@ -42,6 +42,18 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-30-piste-audio-francaise",
+    version: "0.2.37-remix.277.1",
+    date: "2026-12-30",
+    title: ["Choix de la piste audio française", "French audio track selection"],
+    items: [
+      [
+        "La VF principale reste prioritaire sur les pistes d’audiodescription et de commentaires, même si elles apparaissent en premier. Vous pouvez toujours les choisir dans le lecteur. Merci à foXaCe pour cette correction.",
+        "The main French dub takes priority over audio description and commentary, even if they appear first. You can still select those tracks in the player. Thanks to foXaCe for this fix.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-29-ether-042",
     version: "0.2.37-remix.276.1",
     date: "2026-12-29",
