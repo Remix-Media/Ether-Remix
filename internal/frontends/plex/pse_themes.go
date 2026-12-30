@@ -13,12 +13,9 @@ import (
 	"github.com/braedonsaunders/ether/internal/frontends/plex/model"
 )
 
-// Bibliothèques à thème de PSE (internal/pse/themes) — voir
-// docs/pse/FORK.fr.md. Chacune est une section Plex de films ou de séries
-// (5101 à 5199) restreinte aux titres de ses collections : la navigation,
-// les tris et les filtres d'Ether s'appliquent tels quels, l'onglet
-// Recommandé montre une rangée par collection. Les titres gardent leur
-// section d'origine (Films ou Séries) pour la lecture et les fiches.
+// Les bibliothèques à thème de PSE (internal/pse/themes) utilisent les
+// sections Plex 5101 à 5299. Les titres gardent leur section d'origine
+// (Films ou Séries) pour la lecture et les fiches. Voir docs/pse/FORK.fr.md.
 
 // pseRowParam restreint /library/sections/{thème}/all à une rangée.
 const pseRowParam = "pseRow"
@@ -98,6 +95,15 @@ func (s *Server) pseWithThemes(u *frontend.User, secs []Section) []Section {
 	return out
 }
 
+// Seule la liste de suivi sert elle-même de rangée dans Recommandé.
+// Les recommandations Alkodiques restent indépendantes du catalogue.
+func pseThemeHubRows(th frontend.PSETheme) []frontend.PSEThemeRow {
+	if th.Watchlist {
+		return frontend.PSEThemeLibraryRows(th)
+	}
+	return th.Rows
+}
+
 // pseThemeFilter restreint une navigation dans une bibliothèque à thème à
 // ses titres (ou à une rangée, avec ?pseRow=).
 func (s *Server) pseThemeFilter(ctx context.Context, sec Section, u *frontend.User, q url.Values, f *frontend.Filter) {
@@ -109,7 +115,7 @@ func (s *Server) pseThemeFilter(ctx context.Context, sec Section, u *frontend.Us
 	u = frontend.ThemeKeyViewer(u) // sans les sections de base, qui viderait les rangées
 	langFree := th.AllLanguages
 	if row := q.Get(pseRowParam); row != "" {
-		for _, r := range th.Rows {
+		for _, r := range pseThemeHubRows(th) {
 			if r.ID == row {
 				keys = frontend.PSEThemeRowKeys(ctx, t, th, row, u)
 				langFree = langFree || r.LangFree
@@ -131,8 +137,7 @@ func (s *Server) pseThemeFilter(ctx context.Context, sec Section, u *frontend.Us
 // pseThemeSort : les rangées montrent d'abord les sorties les plus récentes.
 const pseThemeSort = "originallyAvailableAt:desc"
 
-// pseThemeHubs remplace l'onglet Recommandé d'une bibliothèque à thème :
-// une rangée par collection.
+// pseThemeHubs alimente l'onglet Recommandé et ses liens "Tout voir".
 func (s *Server) pseThemeHubs(r *http.Request, sec Section) (homeBuild, bool) {
 	th, _, ok := s.pseTheme(sec.ID)
 	if !ok {
@@ -149,7 +154,7 @@ func (s *Server) pseThemeHubs(r *http.Request, sec Section) (homeBuild, bool) {
 	page := *pr
 	page.HasPage, page.Start, page.Size = true, 0, count
 	id := strconv.Itoa(sec.ID)
-	for _, row := range th.Rows {
+	for _, row := range pseThemeHubRows(th) {
 		v := url.Values{pseRowParam: {row.ID}, "sort": {pseThemeSort}}
 		br := s.parseBrowse(ctx, sec, sec.Type, pr.User, v)
 		items, total, _, err := s.browse(ctx, &page, br)

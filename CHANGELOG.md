@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix - 2026-12-30
+
+- [Listes de suivi SeerrNG](docs/pse/REQUESTS.fr.md#afficher-une-liste-de-suivi-seerrng). Dans une bibliothèque personnalisée, choisissez la liste d’un compte et les spectateurs qui y auront accès. Remix suit les ajouts et les retraits de films et séries sans créer de demande. Vous pouvez ainsi retrouver les titres déjà disponibles dans une bibliothèque "À voir" par personne, même sur un profil partagé.
+
 ## Ether-Remix - 2026-12-29
 
 - Synchronisation avec [Ether 0.4.2](https://github.com/braedonsaunders/ether/releases/tag/v0.4.2). Les bibliothèques peuvent réunir dossiers et catalogue. La mise à niveau se poursuit en arrière-plan et la lecture peut reprendre avant la fin des traitements. Consultez les [précautions de sauvegarde](README.md#ether-042) avant la mise à jour.

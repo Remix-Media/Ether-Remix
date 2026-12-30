@@ -47,6 +47,14 @@ func (a *App) refreshPSEQuality(ctx context.Context, th *themes.Service) error {
 		}
 		if p.Scope == "library" {
 			lib := libs[p.Target]
+			if lib.ContentMode == themes.ContentSeerrWatchlist {
+				keys, err := th.WatchlistKeys(ctx, lib)
+				if err != nil {
+					return err
+				}
+				m["library:"+p.Target] = keys
+				continue
+			}
 			if lib.ContentMode == themes.ContentAlko {
 				keys, err := th.AlkoKeys(ctx, lib.Type)
 				if err != nil {

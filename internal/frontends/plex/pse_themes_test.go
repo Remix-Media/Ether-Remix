@@ -361,3 +361,97 @@ func TestPSEThemeRequesterHasNoGlobalCollectionLinks(t *testing.T) {
 		t.Fatal("ordinary library lost collections")
 	}
 }
+
+type pseWatchlistThemes struct {
+	pseIndependentThemes
+	keys []core.RatingKey
+}
+
+func (w pseWatchlistThemes) Themes() []frontend.PSETheme {
+	return []frontend.PSETheme{{
+		Section: 5101, Title: "Ma liste", Type: core.TypeMovie, AllLanguages: true, Watchlist: true,
+		DynamicGrants: true, HideSourceCollections: true,
+		VisibleTo:   func(u *core.User) bool { return u != nil && u.ID == 41 },
+		LibraryKeys: func(context.Context) []core.RatingKey { return w.keys },
+	}}
+}
+
+func TestPSEThemeWatchlistRecommended(t *testing.T) {
+	themes := pseWatchlistThemes{keys: []core.RatingKey{alien.Key}}
+	frontend.SetPSEThemes(themes)
+	t.Cleanup(func() { frontend.SetPSEThemes(nil) })
+	f := newFixture()
+	defer f.srv.Close()
+	users := f.srv.testAuth().users
+	users["viewer"] = core.User{ID: 41, Username: "viewer", AllowedLibraries: []core.LibraryID{5100, 5101}}
+	users["other"] = core.User{ID: 42, Username: "other", AllowedLibraries: []core.LibraryID{1, 5101}}
+	get := func(token, path string) *httptest.ResponseRecorder {
+		return f.get(t, path, "X-Plex-Token", token, "Accept", "application/json")
+	}
+	const hubs = "/hubs/sections/5101"
+	mc := decodeJSON(t, get("viewer", hubs))
+	rows, _ := mc["Hub"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("expected one watchlist row, got %v", mc)
+	}
+	row := rows[0].(map[string]any)
+	path, _ := row["key"].(string)
+	if row["title"] != "Ma liste" || !strings.HasPrefix(path, "/library/sections/5101/all?") ||
+		!strings.Contains(path, "pseRow="+themes.Themes()[0].CatalogRowID()) {
+		t.Fatalf("unexpected watchlist link %v", row)
+	}
+	for _, page := range []map[string]any{row, decodeJSON(t, get("viewer", path))} {
+		items, _ := page["Metadata"].([]any)
+		if len(items) != 1 || items[0].(map[string]any)["ratingKey"] != alien.Key.String() {
+			t.Fatalf("expected only the watchlist title, got %v", page)
+		}
+	}
+	if !f.catalog.lastQ.Filter.PSELangFree {
+		t.Fatal("watchlist row lost its language setting")
+	}
+	for _, target := range []string{"/library/sections/5101/collections", "/library/sections/5101/all?pseRow=11"} {
+		if got := decodeJSON(t, get("viewer", target)); got["size"] != float64(0) {
+			t.Fatalf("unexpected collection access via %s: %v", target, got)
+		}
+	}
+	for _, target := range []string{hubs, path} {
+		if code := get("other", target).Code; code != http.StatusNotFound {
+			t.Fatalf("private watchlist exposed via %s, status %d", target, code)
+		}
+	}
+}
+
+func TestPSEThemeWatchlistReplacesCachedRecommendations(t *testing.T) {
+	t.Cleanup(func() { frontend.SetPSEThemes(nil) })
+	f := newFixture(func(d *testServerDeps) {
+		d.HomeCache = &testHomeCache{Revision: func(context.Context, *core.User) (frontend.HomeRevision, error) {
+			return frontend.HomeRevision{Viewer: "same"}, nil
+		}}
+	})
+	defer f.srv.Close()
+	f.srv.testAuth().users["viewer"] = core.User{ID: 41, Username: "viewer"}
+	check := func(themes frontend.PSEThemes, title string, private bool) {
+		t.Helper()
+		frontend.SetPSEThemes(themes)
+		rec := f.get(t, "/hubs/sections/5101", "X-Plex-Token", "viewer", "Accept", "application/json")
+		homeQuiet(f.srv)
+		if private && rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("watchlist response may be cached")
+		}
+		mc := decodeJSON(t, rec)
+		rows, _ := mc["Hub"].([]any)
+		if title == "" {
+			if len(rows) != 0 {
+				t.Fatalf("unexpected recommendations %v", rows)
+			}
+			return
+		}
+		if len(rows) != 1 || rows[0].(map[string]any)["title"] != title {
+			t.Fatalf("expected only %q, got %v", title, rows)
+		}
+	}
+	check(pseIndependentThemes{rows: []frontend.PSEThemeRow{{ID: "pick", Title: "Sélection"}}}, "Sélection", false)
+	check(pseWatchlistThemes{keys: []core.RatingKey{alien.Key}}, "Ma liste", true)
+	check(pseWatchlistThemes{}, "", true)
+	check(pseIndependentThemes{}, "", false)
+}

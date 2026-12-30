@@ -18,6 +18,23 @@ La musique reste dans les playlists. À la confirmation d’un album, Remix rapp
 
 La synchronisation laisse intacte une bibliothèque qui a déjà 60 collections. Libérez une place pour y ajouter la seconde collection de demandes. Avant de revenir à une version sans filtre par demandeur, retirez les bibliothèques filtrées des profils concernés. Les anciennes versions affichent la collection commune. Recommencez aussi toute confirmation d’album en cours après un changement de version.
 
+## Afficher une liste de suivi SeerrNG
+
+Créez une bibliothèque par compte SeerrNG. Remix lit sa liste sans la modifier ni créer de demande. Seuls les films et séries connus du catalogue local peuvent apparaître. Les règles de visibilité, de disponibilité et de contrôle parental restent actives.
+
+1. Dans **Sources > Gestion des demandes**, [configurez SeerrNG](#démarrage) et activez **Importer les demandes**. La clé de synchronisation doit pouvoir lire les comptes et leurs listes de suivi.
+2. Dans **Bibliothèques > Bibliothèques Remix**, ouvrez **Bibliothèque personnalisée**. Choisissez **Liste de suivi SeerrNG** dans **Contenu de la bibliothèque**. Cliquez sur **Charger les comptes** et sélectionnez le **Compte SeerrNG** voulu. La liste remplace les rangées et les sources de cette bibliothèque.
+3. Nommez la bibliothèque et choisissez **Films**, **Séries** ou **Films & séries**. Cochez **Toutes langues** pour inclure la VO et la VOSTFR dans cette bibliothèque. Dans **Contenus visibles**, cliquez sur **Prévisualiser** pour vérifier le nombre de titres reconnus.
+4. Dans **Accès à la bibliothèque**, sélectionnez les spectateurs autorisés puis cliquez sur **Créer la bibliothèque**. Toutes les personnes qui utilisent un même profil Remix voient les mêmes listes. Pour garder une liste privée, réservez-la à un profil individuel.
+
+Dans Plex, l’onglet **Recommandé** présente les titres de la liste dans une rangée dédiée. Ouvrez **Bibliothèque** pour les parcourir tous. L’onglet **Collections** reste vide. Plex sépare les films et les séries d’une bibliothèque mixte. Jellyfin les regroupe et Stremio propose un catalogue par type visible.
+
+Remix synchronise la liste à l’enregistrement puis au rythme de l’import, toutes les cinq minutes par défaut. Pour la mettre à jour, cliquez sur **Synchroniser** dans **Gestion des demandes**. La bibliothèque indique la date de la dernière synchronisation réussie. Désactiver l’import masque les listes.
+
+En cas de panne passagère, Remix conserve la dernière liste complète. Si SeerrNG refuse l’accès ou renvoie moins de titres qu’annoncé, par exemple après un filtre d’âge, Remix masque les titres jusqu’à la prochaine lecture complète. Si SeerrNG confirme une liste vide, Remix retire les titres des bibliothèques liées à cette liste et les conserve dans le catalogue.
+
+SeerrNG peut combiner sa liste avec celle du compte Plex associé. En cas de panne de Plex, cette liste peut rester valide mais omettre les titres Plex. Ils disparaissent alors de la bibliothèque jusqu’à leur retour dans la liste.
+
 ## Sans compte Plex, avec le mode Jellyfin émulé
 
 Utilisez ce parcours en premier pour installer Seerr ou SeerrNG sans compte Plex. Aucun serveur Jellyfin supplémentaire n'est nécessaire. Vous pouvez préparer l'index avant de connaître la clé API de Seerr.

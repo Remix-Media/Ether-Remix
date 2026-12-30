@@ -1,0 +1,214 @@
+package requests
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+)
+
+func watchlistFixture(t *testing.T) (*Service, Config, Requester, Requester) {
+	t.Helper()
+	s, c := fixture(t)
+	ctx := t.Context()
+	if _, err := s.db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS catalog_titles(key BIGINT PRIMARY KEY,type TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, "INSERT INTO catalog_titles(key,type) VALUES(?,'movie'),(?,'movie'),(?,'show')", core.MovieKey(1), core.MovieKey(2), core.ShowKey(1)); err != nil {
+		t.Fatal(err)
+	}
+	return s, c, Requester{ID: 1, Server: c.dispatchScope()}, Requester{ID: 2, Server: c.dispatchScope()}
+}
+
+func TestWatchlistMirrorAndPreview(t *testing.T) {
+	s, c, a, b := watchlistFixture(t)
+	ctx := t.Context()
+	mode := 200
+	var read []int
+	s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+		if req.Method != "GET" || req.Header.Get("X-Api-Key") != c.Key {
+			t.Fatal("unexpected write or credentials")
+		}
+		path := strings.TrimPrefix(req.URL.Path, "/api/v1/user/")
+		id, err := strconv.Atoi(strings.TrimSuffix(path, "/watchlist"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(path, "/watchlist") {
+			return response(200, Account{ID: int64(id), Disabled: id == 1 && mode == 403}), nil
+		}
+		read = append(read, id)
+		results := []any{map[string]any{"tmdbId": 1, "mediaType": "movie"}}
+		if id == 1 {
+			if mode >= 400 {
+				return response(mode, nil), nil
+			}
+			results = append(results, map[string]any{"tmdbId": 2, "mediaType": "movie"}, map[string]any{"tmdbId": 1, "mediaType": "tv"}, map[string]any{"tmdbId": 8, "mediaType": "movie"})
+			if mode == 204 {
+				results = []any{}
+			}
+		}
+		total := len(results)
+		if id == 1 && mode == 206 {
+			total++
+		}
+		return response(200, map[string]any{"totalPages": 1, "page": 1, "totalResults": total, "results": results}), nil
+	})}
+	want := []core.RatingKey{core.MovieKey(1), core.MovieKey(2), core.ShowKey(1)}
+	check := func(r Requester, expected []core.RatingKey) {
+		t.Helper()
+		got, err := r.WatchlistKeys(ctx, s.db, "mixed")
+		if err != nil || !slices.Equal(got, expected) {
+			t.Fatalf("owner %d got %v want %v err %v", r.ID, got, expected, err)
+		}
+	}
+	preview, err := s.PreviewWatchlist(ctx, a, "movie")
+	if err != nil || len(preview) != 2 {
+		t.Fatal(preview, err)
+	}
+	check(a, nil)
+	if a.WatchlistStatus(ctx, s.db).LastSync != 0 {
+		t.Fatal("preview was persisted")
+	}
+	sources := []Requester{a, b, a, {ID: 2, Server: strings.Repeat("a", 64)}}
+	changes := 0
+	sync := func(failure bool) {
+		t.Helper()
+		read = nil
+		delay, err := s.syncWatchlists(ctx, c, func() []Requester { return sources }, func() { changes++ })
+		if (err != nil) != failure || (delay > 0) != (mode == 429) {
+			t.Fatalf("mode %d: %s %v", mode, delay, err)
+		}
+	}
+	sync(false)
+	if !slices.Equal(read, []int{1, 2}) || changes != 2 {
+		t.Fatal(read, changes)
+	}
+	check(a, want)
+	check(b, want[:1])
+	sync(false)
+	if changes != 2 {
+		t.Fatal("unchanged list invalidated grants")
+	}
+	if status := a.WatchlistStatus(ctx, s.db); status.Error != "" || status.LastSync == 0 {
+		t.Fatal(status)
+	}
+	if _, err := s.db.ExecContext(ctx, "INSERT INTO catalog_titles(key,type) VALUES(?,'movie')", core.MovieKey(8)); err != nil {
+		t.Fatal(err)
+	}
+	want = append(want, core.MovieKey(8))
+	check(a, want)
+	for _, code := range []int{503, 429, 206, 503, 403, 404} {
+		mode = code
+		sync(true)
+		if a.WatchlistStatus(ctx, s.db).Error == "" {
+			t.Fatal("missing failure status")
+		}
+		if code == 429 && len(read) != 1 {
+			t.Fatal("continued after rate limit")
+		}
+		if changes == 2 {
+			check(a, want)
+		} else {
+			check(a, nil)
+		}
+		check(b, want[:1])
+	}
+	if changes != 3 {
+		t.Fatal("restricted list not hidden", changes)
+	}
+	mode = 200
+	sync(false)
+	check(a, want)
+	mode = 204
+	sync(false)
+	check(a, nil)
+	check(b, want[:1])
+	sources = nil
+	sync(false)
+	check(b, nil)
+	if len(read) > 0 || b.WatchlistStatus(ctx, s.db).LastSync != 0 {
+		t.Fatal("orphaned watchlist")
+	}
+}
+
+func TestWatchlistScopeAndConcurrentEdit(t *testing.T) {
+	s, c, a, _ := watchlistFixture(t)
+	ctx := t.Context()
+	keys := []core.RatingKey{core.MovieKey(1)}
+	for i := int64(10); i <= 416; i++ {
+		keys = append(keys, core.MovieKey(i))
+	}
+	if changed, err := s.saveWatchlist(ctx, c, a, keys, nil); err != nil || !changed {
+		t.Fatal(changed, err)
+	}
+	for _, env := range []map[string]string{
+		{"PSE_REQUESTS_ON": "off", "PSE_REQUESTS_KEY": c.Key, "PSE_REQUESTS_URL": c.Base},
+		{"PSE_REQUESTS_ON": "on", "PSE_REQUESTS_KEY": "other", "PSE_REQUESTS_URL": c.Base},
+		{"PSE_REQUESTS_ON": "on", "PSE_REQUESTS_KEY": c.Key, "PSE_REQUESTS_URL": c.Base + "/other"},
+	} {
+		restore := pseenv.Replace(env)
+		got, err := a.WatchlistKeys(ctx, s.db, "movie")
+		restore()
+		if err != nil || len(got) > 0 {
+			t.Fatal(got, err)
+		}
+	}
+	// A removed binding must not publish the stale response.
+	active := []Requester{a}
+	s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "/watchlist") {
+			active = nil
+			return response(200, map[string]any{"page": 1, "totalPages": 1, "totalResults": 0, "results": []any{}}), nil
+		}
+		return response(200, Account{ID: 1}), nil
+	})}
+	_, err := s.syncWatchlists(ctx, c, func() []Requester { return active }, func() { t.Fatal("stale response committed") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err = s.db.QueryRow("SELECT COUNT(*) FROM pse_seerr_watchlist_items").Scan(&count); err != nil || count != len(keys) {
+		t.Fatal(count, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err = s.saveWatchlist(canceled, c, a, nil, nil); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
+func TestWatchlistWorkerStartup(t *testing.T) {
+	s, _, a, _ := watchlistFixture(t)
+	s.watchWake = make(chan struct{}, 1)
+	s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "/watchlist") {
+			return response(200, map[string]any{"page": 1, "totalPages": 1, "totalResults": 1, "results": []any{map[string]any{"mediaType": "movie", "tmdbId": 1}}}), nil
+		}
+		return response(200, Account{ID: 1}), nil
+	})}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	defer func() { cancel(); <-done }()
+	signal := make(chan string, 2)
+	go func() {
+		defer close(done)
+		s.RunWatchlists(ctx, func() []Requester { return []Requester{a} }, func() { signal <- "changed" }, func(err error) { signal <- fmt.Sprint(err) })
+	}()
+	select {
+	case msg := <-signal:
+		if msg != "changed" {
+			t.Fatal(msg)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no initial sync")
+	}
+}
