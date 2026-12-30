@@ -278,7 +278,7 @@ func TestSiloPeopleHTTPCurrentMembershipAndArtwork(t *testing.T) {
 	}{
 		{"/api/v2/catalog/people", "", "1", 401}, {"/api/v2/catalog/people", credential, "2", 401}, {"/api/v2/catalog/people", credential, "", 422},
 		{"/api/v2/catalog/people?limit=0", credential, "1", 400}, {"/api/v2/catalog/people?limit=101", credential, "1", 400}, {"/api/v2/catalog/people?media_scope=manga", credential, "1", 400}, {"/api/v2/catalog/people?media_scope=", credential, "1", 400},
-		{"/api/v2/catalog/people/" + personID + "?prefetch=1", credential, "1", 400}, {"/api/v2/catalog/people/30", credential, "1", 200}, {"/api/v2/catalog/people/9999", credential, "1", 404}, {"/api/v2/favorites/" + personID, credential, "1", 404},
+		{"/api/v2/catalog/people/" + personID + "?prefetch=1", credential, "1", 400}, {"/api/v2/catalog/people/30", credential, "1", 200}, {"/api/v2/catalog/people/31", credential, "1", 404}, {"/api/v2/favorites/" + personID, credential, "1", 404},
 	} {
 		if got := call(tc.path, tc.token, tc.profile); got.Code != tc.status {
 			t.Errorf("%s got%d want%d: %s", tc.path, got.Code, tc.status, got.Body.String())
