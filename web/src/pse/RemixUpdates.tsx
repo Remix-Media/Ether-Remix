@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-29-ether-042",
+    id: "2026-12-30-piste-audio-francaise",
     version: "current",
+    date: "2026-12-30",
+    title: ["Choix de la piste audio française", "French audio track selection"],
+    items: [
+      [
+        "La VF principale reste prioritaire sur les pistes d’audiodescription et de commentaires, même si elles apparaissent en premier. Vous pouvez toujours les choisir dans le lecteur. Merci à foXaCe pour cette correction.",
+        "The main French dub takes priority over audio description and commentary, even if they appear first. You can still select those tracks in the player. Thanks to foXaCe for this fix.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-29-ether-042",
+    version: "0.2.37-remix.276.1",
     date: "2026-12-29",
     title: ["Remix passe à Ether 0.4.2", "Remix moves to Ether 0.4.2"],
     items: [
@@ -42,10 +54,6 @@ export const REMIX_UPDATES = [
       [
         "Les profils Silo avec PIN, les chaînes récentes et les préférences audio et de sous-titres de Remix restent disponibles.",
         "Remix keeps PIN-protected Silo profiles, recent channels and your audio and subtitle preferences.",
-      ],
-      [
-        "Une piste nommée « AD (French) », « audiodescription » ou « commentaires » ne passe plus devant la VF principale. Vous pouvez toujours la choisir dans le lecteur.",
-        "A track named “AD (French)”, “audiodescription” or “commentaires” no longer comes before the main French dub. You can still pick it in the player.",
       ],
     ],
   },

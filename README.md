@@ -112,7 +112,7 @@ Dans **Sources**, choisissez où chercher les fichiers et quel service peut les 
 
 **Indexation facultative.** Remix peut rechercher les versions à l’avance sans télécharger les fichiers ni débloquer de liens. Vous pouvez suspendre ces recherches et continuer à utiliser l’index existant. Le filtre "lisible uniquement" s’appuie sur les sources connues.
 
-**Pistes audio.** Si vous activez [RemuxDB](docs/user-guide.md#track-details-from-remuxdb), Remix peut privilégier les pistes dans vos langues préférées. Les requêtes transmettent à l’instance l’identifiant IMDb, la saison et l’épisode éventuels ainsi qu’un identifiant aléatoire renouvelé à chaque démarrage.
+**Pistes audio.** Avec le français en langue préférée, Remix privilégie la VF principale. Les pistes d’audiodescription et de commentaires restent sélectionnables dans le lecteur. Si vous activez [RemuxDB](docs/user-guide.md#track-details-from-remuxdb), Remix peut privilégier les pistes dans vos langues préférées. Les requêtes transmettent à l’instance l’identifiant IMDb, la saison et l’épisode éventuels ainsi qu’un identifiant aléatoire renouvelé à chaque démarrage.
 
 <a id="nav-applications-compatibles"></a>
 <a id="applications"></a>
