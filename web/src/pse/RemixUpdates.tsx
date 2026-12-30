@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-30-postgresql-backup-refresh",
+    id: "2026-12-30-plex-networks",
     version: "current",
+    date: "2026-12-30",
+    title: ["Logos des chaînes dans Plex", "Network logos in Plex"],
+    items: [
+      [
+        "Dans Plex, les vignettes de la rangée \"Networks\" et des collections consacrées à une seule chaîne s’affichent à nouveau. Un fond contrasté rend les logos transparents lisibles. Aucune action requise.",
+        "Plex displays thumbnails again in the \"Networks\" row and in single-network collections. A contrasting background keeps transparent logos legible. No action needed.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-postgresql-backup-refresh",
+    version: "0.2.37-remix.286.1",
     date: "2026-12-30",
     title: ["Sauvegardes PostgreSQL", "PostgreSQL backups"],
     items: [
