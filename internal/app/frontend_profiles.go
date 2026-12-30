@@ -89,14 +89,10 @@ func (s surfaceIdentity) RenameHouseholdProfile(ctx context.Context, actor *core
 	if err != nil {
 		return err
 	}
-	at := slices.IndexFunc(members, func(m frontend.HouseholdMember) bool { return m.Viewer.ID == target })
-	if at < 0 {
+	if !slices.ContainsFunc(members, func(m frontend.HouseholdMember) bool { return m.Viewer.ID == target }) {
 		return core.ErrNotFound
 	}
-	viewer := members[at].Viewer
-	// Write the name that is shown: one chosen in the console hides the other.
-	if viewer.CustomName != "" {
-		return s.app.users.SetDisplayName(ctx, target, name)
-	}
+	// ViewerDisplayName prefers the profile name. The owner's separate
+	// display name labels activity and must survive a profile edit.
 	return s.app.users.SetProfileDetails(ctx, target, &name, nil)
 }

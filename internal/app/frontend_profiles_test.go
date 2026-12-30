@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,5 +77,19 @@ func TestRenameHouseholdProfile(t *testing.T) {
 	}
 	if name(ids["alice"]) != "Alice" || name(ids["friend"]) != "friend" {
 		t.Fatalf("refused renames changed a name")
+	}
+	if err := a.users.SetDisplayName(ctx, bruno.ID, "Console alias"); err != nil {
+		t.Fatal(err)
+	}
+	newName := strings.Repeat("é", 80)
+	if err := s.RenameHouseholdProfile(ctx, bruno, bruno.ID, newName); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := a.users.ActiveUser(ctx, bruno.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frontend.ViewerDisplayName(updated) != newName || updated.CustomName != "Console alias" {
+		t.Fatalf("profile name %q, console alias %q", frontend.ViewerDisplayName(updated), updated.CustomName)
 	}
 }

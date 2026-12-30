@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -97,20 +98,9 @@ func (i *instance) profileData(r *http.Request, v *frontend.Viewer) (map[string]
 	if mode == "" {
 		return nil, errors.New("unknown subtitle mode")
 	}
-	views := []string{}
-	if i.host.Experience == nil {
-		return nil, errors.New("libraries unavailable")
-	}
-	available, err := i.host.Experience.Views(r.Context(), v)
+	views, err := i.profileLibraryIDs(r, v)
 	if err != nil {
 		return nil, err
-	}
-	for _, view := range available {
-		wire, err := i.wireID(r.Context(), "library", view.ID)
-		if err != nil {
-			return nil, err
-		}
-		views = append(views, wire)
 	}
 	if stamp, ok := p["_updated_at"].(string); ok {
 		advance(stamp)
@@ -121,15 +111,7 @@ func (i *instance) profileData(r *http.Request, v *frontend.Viewer) (map[string]
 	p["has_pin"] = false
 	p["is_child"] = false
 	p["is_primary"] = true
-	rating := v.MaxContentRating
-	if i.host.ViewerCapabilities != nil && i.host.ClientIP != nil {
-		if ip, ok := i.host.ClientIP(r); ok {
-			if info, e := i.host.ViewerCapabilities(r.Context(), v, device(r), ip); e == nil && info.MaxRating != nil {
-				rating = *info.MaxRating
-			}
-		}
-	}
-	p["max_content_rating"] = rating
+	p["max_content_rating"] = i.profileRating(r, v)
 	p["max_advisory_age"] = nil
 	p["require_advisory_age"] = false
 	p["subtitle_language"] = subtitle
@@ -140,6 +122,37 @@ func (i *instance) profileData(r *http.Request, v *frontend.Viewer) (map[string]
 	p["updated_at"] = updated.UTC().Format("2006-01-02T15:04:05.000Z")
 	return p, nil
 }
+
+func (i *instance) profileRating(r *http.Request, v *frontend.Viewer) string {
+	if i.host.ViewerCapabilities != nil && i.host.ClientIP != nil {
+		if ip, ok := i.host.ClientIP(r); ok {
+			if info, err := i.host.ViewerCapabilities(r.Context(), v, device(r), ip); err == nil && info.MaxRating != nil {
+				return *info.MaxRating
+			}
+		}
+	}
+	return v.MaxContentRating
+}
+
+func (i *instance) profileLibraryIDs(r *http.Request, v *frontend.Viewer) ([]string, error) {
+	if i.host.Experience == nil {
+		return nil, errors.New("libraries unavailable")
+	}
+	available, err := i.host.Experience.Views(r.Context(), v)
+	if err != nil {
+		return nil, err
+	}
+	views := make([]string, 0, len(available))
+	for _, view := range available {
+		wire, err := i.wireID(r.Context(), "library", view.ID)
+		if err != nil {
+			return nil, err
+		}
+		views = append(views, wire)
+	}
+	return views, nil
+}
+
 func (i *instance) profiles(w http.ResponseWriter, r *http.Request) {
 	anchor, err := i.anchorViewer(r)
 	if err != nil {
@@ -167,38 +180,35 @@ func (i *instance) profiles(w http.ResponseWriter, r *http.Request) {
 			selected, e := i.profileViewer(r.Clone(r.Context()), anchor)
 			unlocked = e == nil && selected != nil && selected.ID == m.Viewer.ID
 		}
-		p := map[string]any{"id": id, "name": frontend.ViewerDisplayName(m.Viewer)}
-		if unlocked {
-			p, err = i.memberData(r, anchor, m.Viewer, m.PINRequired)
-			if err != nil {
-				http.Error(w, "Unavailable", 503)
-				return
-			}
+		p, err := i.memberData(r, anchor, m.Viewer, m.PINRequired, unlocked)
+		if err != nil {
+			http.Error(w, "Unavailable", 503)
+			return
 		}
-		paintMember(p, anchor, m.Viewer, m.PINRequired)
 		items = append(items, p)
 	}
 	reply(w, 200, map[string]any{"items": items, "max_profiles": len(items), "requests_allowed_supported": false, "avatar_upload_enabled": false, "max_advisory_age_supported": false, "require_advisory_age_supported": false})
 }
 
 // memberData is one profile of anchor's household, as listed and as edited.
-func (i *instance) memberData(r *http.Request, anchor, member *frontend.Viewer, pin bool) (map[string]any, error) {
-	p, err := i.profileData(r, member)
-	if err != nil {
-		return nil, err
+func (i *instance) memberData(r *http.Request, anchor, member *frontend.Viewer, pin, unlocked bool) (map[string]any, error) {
+	var p map[string]any
+	if unlocked {
+		var err error
+		p, err = i.profileData(r, member)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		p = map[string]any{"id": i.viewerWireID(r.Context(), member.ID), "name": frontend.ViewerDisplayName(member)}
 	}
-	paintMember(p, anchor, member, pin)
-	return p, nil
-}
-
-// paintMember adds what the picker shows of a member, PIN given or not.
-func paintMember(p map[string]any, anchor, member *frontend.Viewer, pin bool) {
 	p["has_pin"] = pin
 	p["is_primary"] = member.ID == anchor.ID
 	if photo := profilePhotoURL(member); photo != "" {
-		p["avatar_url"] = photo
+		p["avatar_url"] = i.pathPrefix(r) + photo
 		p["avatar_source"] = "upload"
 	}
+	return p, nil
 }
 
 // profilePhotoURL is where Silo reads a member's Ether photo, empty without one.
@@ -216,7 +226,8 @@ func profilePhotoURL(member *frontend.Viewer) string {
 func (i *instance) editedProfile(r *http.Request, actor, anchor *frontend.Viewer) (*frontend.Viewer, bool, error) {
 	id := r.PathValue("id")
 	self := id == i.viewerWireID(r.Context(), actor.ID)
-	if _, ok := i.householdIdentity(); !ok {
+	h, ok := i.householdIdentity()
+	if !ok {
 		if self {
 			return actor, false, nil
 		}
@@ -235,6 +246,15 @@ func (i *instance) editedProfile(r *http.Request, actor, anchor *frontend.Viewer
 		}
 		if !frontend.MaySetViewerRating(actor, actor) {
 			return nil, false, frontend.ErrForbidden
+		}
+		// PATCH returns the same preferences as the unlocked picker. Verify
+		// the target's approval even when the owner edits it from the picker.
+		if m.PINRequired && m.Viewer.ID != anchor.ID {
+			approved, err := h.HouseholdViewer(r.Context(), anchor.ID, m.Viewer.ID, r.Header.Get("X-Profile-Token"))
+			if err != nil || approved == nil || approved.ID != m.Viewer.ID {
+				return nil, false, frontend.ErrForbidden
+			}
+			return approved, true, nil
 		}
 		return m.Viewer, m.PINRequired, nil
 	}
@@ -328,8 +348,19 @@ func (i *instance) patchProfile(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Bad Request", 400)
 				return
 			}
-			// An empty list is how the form says every library.
-			if len(value) != 0 || len(v.AllowedLibraries) > 0 {
+			// Accept a form echo of the visible libraries, in any order.
+			// An empty list is also how the form says every library.
+			if len(value) == 0 && len(v.AllowedLibraries) == 0 {
+				continue
+			}
+			views, err := i.profileLibraryIDs(r, v)
+			if err != nil {
+				http.Error(w, "Unavailable", 503)
+				return
+			}
+			slices.Sort(views)
+			slices.Sort(value)
+			if len(value) == 0 || !slices.Equal(value, views) {
 				consoleLimit(w)
 				return
 			}
@@ -339,7 +370,7 @@ func (i *instance) patchProfile(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Bad Request", 400)
 				return
 			}
-			if !strings.EqualFold(strings.TrimSpace(value), v.MaxContentRating) {
+			if !strings.EqualFold(strings.TrimSpace(value), i.profileRating(r, v)) {
 				maturity = &value
 			}
 		case "subtitle_language", "language":
@@ -492,7 +523,7 @@ func (i *instance) patchProfile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p, err := i.memberData(r, anchor, v, pin)
+	p, err := i.memberData(r, anchor, v, pin, true)
 	if err != nil {
 		http.Error(w, "Unavailable", 503)
 		return
