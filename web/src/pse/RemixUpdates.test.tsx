@@ -230,6 +230,20 @@ it("présente Ether 0.4.2 sans répéter la note sur les collections déjà lue"
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+it("réunit les quatre changements sans répéter la note sur les listes SeerrNG", async () => {
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.284.1", ids: ["2026-12-30-seerrng-watchlists"] }),
+  );
+  render(<RemixUpdates version={version} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent(/logos/i);
+  expect(dialog).toHaveTextContent(/filmograph/i);
+  expect(dialog).toHaveTextContent(/photo/i);
+  expect(dialog).toHaveTextContent("VOSTFR");
+  expect(dialog).not.toHaveTextContent(/listes de suivi SeerrNG|SeerrNG watchlists/i);
+});
+
 it("présente les listes de suivi une seule fois après la mise à jour Ether 0.4.2", async () => {
   localStorage.setItem(
     readKey,

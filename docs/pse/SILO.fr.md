@@ -2,7 +2,7 @@
 
 ## Partager un téléviseur
 
-Dans la console Remix, réunissez les spectateurs dans un groupe de profils. Sur un client Silo qui propose le choix du profil, connectez un des comptes du groupe puis sélectionnez la personne qui regarde. La création de comptes et la gestion du groupe se font dans la console. Chacun peut renommer son profil depuis Silo, et le propriétaire ceux de son groupe. La photo du profil s’affiche dans l’application.
+Dans la console Remix, réunissez les spectateurs dans un groupe de profils. Sur un client Silo qui propose le choix du profil, connectez un des comptes du groupe puis sélectionnez la personne qui regarde. La création de comptes et la gestion du groupe se font dans la console. Chacun peut renommer son profil depuis Silo, et le propriétaire ceux de son groupe. La photo du profil s’affiche dans l’application. Pour modifier un autre profil protégé, déverrouillez-le avec son PIN. Le nom du profil reste distinct du libellé administratif du compte.
 
 Un profil protégé demande son PIN pour le rejoindre depuis un autre compte. L’autorisation dure au maximum 30 jours. Modifier le PIN ou retirer le membre du groupe invalide cette autorisation. Un membre auquel Remix impose un PIN doit le configurer avant de pouvoir être choisi par les autres. Sans groupe, ou si un service externe gère lui-même les identités, seul le compte connecté est proposé.
 
@@ -24,7 +24,7 @@ Dans les collections, filtrez les films et séries ou triez par titre, année, d
 
 ## Langues et images
 
-Avant la première analyse du fichier, Silo peut proposer les langues annoncées par la source. À l’ouverture, Remix retrouve la langue choisie parmi les pistes réelles. Si elle manque, les préférences habituelles s’appliquent. Une préférence régionale comme `fr-FR` ou `fr-CA` permet de départager les pistes portant des mentions comme VFF, VFI et VFQ.
+Avant la première analyse du fichier, Silo peut proposer les langues annoncées par la source. Une mention VOSTFR ou SUBFRENCH indique des sous-titres en français. Remix conserve la VF quand une piste française est aussi indiquée ou détectée. À l’ouverture, Remix retrouve la langue choisie parmi les pistes réelles. Si elle manque, les préférences habituelles s’appliquent. Une préférence régionale comme `fr-FR` ou `fr-CA` permet de départager les pistes portant des mentions comme VFF, VFI et VFQ.
 
 Pour les logos des titres, Remix prend la langue et le pays du profil, puis la langue originale, puis un logo sans texte. Un logo de la même langue prévu pour un autre pays n’est pas utilisé. Les affiches qui portent le titre passent avant celles sans texte, et les fonds sans texte sont préférés. Le cache des traductions et images localisées s’adapte à la mémoire disponible, avec un plafond de 16 Mio pour les entrées de localisation.
 

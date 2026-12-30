@@ -37,7 +37,7 @@ Remix is a fork of Braedon Saunders’ [Ether](https://github.com/braedonsaunder
 
 ### Choose the version you want to watch
 
-Prefer French dubbing for movies and original audio with French subtitles for anime? Set language and quality preferences for each library or collection. Remix compares available versions and tries sources in your preferred order.
+Prefer French dubbing for movies and original audio with French subtitles for anime? Set language and quality preferences for each library or collection. Remix compares available versions and tries sources in your preferred order. VOSTFR and SUBFRENCH indicate French subtitles. These labels alone do not count as French audio.
 
 - **Movies, TV shows and anime**. Bring local files and online catalogues together in one library. For anime, check how episode numbers match across sources.
 - **Subtitles**. Find subtitles with SubSense or Addic7ed and translate them with SubMaker. If there is no suitable French track, [whisper.cpp](docs/pse/REQUESTS.en.md#fallback-subtitles-with-whisper) can transcribe the first audio track on your server. OpenRouter receives the dialogue text for French translation. If decoding or translation fails, retry six hours after the attempt started for that file. If Whisper detects an interrupted stream, you can restart playback immediately. If you also ran out of quota, wait for it to reset. Play the same file again to resume translation.
@@ -126,7 +126,7 @@ Enable access under **Console → Apps**. Each viewer can find their links under
 | --- | --- |
 | Plex | Plex apps, Plexamp and Kodi with PM4K |
 | Jellyfin and Emby | Infuse, Swiftfin, Findroid, Streamyfin and TV clients depending on the protocol. Emby for TV 2.x on Apple TV is unsupported. |
-| Vela and Silo | Vela web player and Silo desktop, mobile and TV clients. Stopping an episode during its final credits in Silo can mark it as watched before the 90% threshold. [Household profiles, history, audio languages and live TV in Silo](docs/pse/SILO.fr.md) (in French) |
+| Vela and Silo | Vela web player and Silo desktop, mobile and TV clients. In Silo, you can rename your profile, see its photo and browse an actor's filmography. Stopping an episode during its final credits can mark it as watched before the 90% threshold. [Household profiles, history, audio languages and live TV in Silo](docs/pse/SILO.fr.md) (in French) |
 | Stremio and Nuvio | Personal HTTPS addon, version selection and two-way history and resume sync with Nuvio |
 | Subsonic and OpenSubsonic | Feishin, Symfonium, Supersonic, Naviamp and DSub |
 | WebDAV | Infuse, VLC, Kodi and rclone |
