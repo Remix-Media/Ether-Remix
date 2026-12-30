@@ -38,6 +38,18 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-30-graphiques-activite",
+    version: "0.2.37-remix.280.1",
+    date: "2026-12-30",
+    title: ["Graphiques d’activité", "Activity charts"],
+    items: [
+      [
+        "Dans la vue d’ensemble, le graphique des écoutes musicales s’affiche sous la grille principale. Il ne se superpose plus à celui des lectures vidéo.",
+        "On the overview page, the music chart now appears below the main grid. It no longer overlaps the video playback chart.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-30-correctifs-042",
     version: "0.2.37-remix.279.1",
     date: "2026-12-30",

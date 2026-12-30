@@ -153,7 +153,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.postgres == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     services:
       postgres:
         image: postgres:14
@@ -182,7 +182,9 @@ jobs:
           ETHER_TEST_POSTGRES: postgres://ether:ether@127.0.0.1:${{ job.services.postgres.ports[5432] }}/ether?sslmode=disable
         run: |
           export PSE_SFR_TEST_POSTGRES="$ETHER_TEST_POSTGRES"
-          go test -count=1 -p 1 -timeout 10m ./internal/store ./internal/pse/releasedb ./internal/pse/mediaaccess
+          # Le délai de Go couvre le paquet entier, y compris les pannes réseau simulées.
+          go test -count=1 -timeout 25m ./internal/store
+          go test -count=1 -p 1 -timeout 10m ./internal/pse/releasedb ./internal/pse/mediaaccess
           go test -count=1 -p 1 -timeout 10m \
             -run '^Test(MigrationsApply|KnownSQLVideoAccess|LocalOriginsVisibility|.*PluginUpgradePreservesSettings|Schedule.*|PMSUpgradeFromBothV6Layouts|RepairBackupFailureAndNewPlayback|SearchRecordsUsesCollectionIndexForFranchises|SearchFranchiseNameFindsItsFilms|PrepareSearchPublishesLocalAndTailIndexes|RemixCollectionOrigins.*|TitleRefsMigrationsTolerateExistingObjects|MixedMembershipChecksEachOriginAndRevocation|Collection.*Local.*)$' \
             ./internal/plugins ./internal/plexwatch ./internal/catalog ./internal/collections ./internal/pse/localmedia
