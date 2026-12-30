@@ -70,6 +70,9 @@ func (s *Service) membersOf(ctx context.Context, w *beginning, user *core.User, 
 			}
 		}
 		theirs := s.filterForUserWithStatuses(ctx, present, w.set.personalRules(), user, snap, nil, false)
+		if theirs, err = s.pseRowKeys(ctx, w.row, theirs); err != nil { // PSE-HOOK: filtre Remix des rangées — voir docs/pse/FORK.fr.md
+			return nil, false, err
+		}
 		if most > 0 && served+len(theirs) >= most {
 			theirs, whole = theirs[:most-served], true
 		}

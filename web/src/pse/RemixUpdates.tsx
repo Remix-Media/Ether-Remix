@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-30-plex-networks",
+    id: "2026-12-30-rows-catalog-filters",
     version: "current",
+    date: "2026-12-30",
+    title: ["Rangées et filtres du catalogue", "Rows and catalog filters"],
+    items: [
+      [
+        "Les rangées issues d’une collection (tendances, genres, studios) appliquent de nouveau les filtres du catalogue (VF, \"Alkodiques uniquement\", \"lisible uniquement\"). Elles pouvaient proposer des titres masqués ailleurs, sans fichier à lire. Aucune action requise.",
+        "Rows built from a collection (trending, genres, studios) apply the catalog filters again (French audio, \"Alkodiques only\", \"playable only\"). They could offer titles hidden elsewhere, with no file to play. No action needed.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-plex-networks",
+    version: "0.2.37-remix.287.1",
     date: "2026-12-30",
     title: ["Logos des chaînes dans Plex", "Network logos in Plex"],
     items: [
