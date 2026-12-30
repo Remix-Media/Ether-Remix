@@ -2,6 +2,7 @@
 
 ## Ether-Remix - 2026-12-30
 
+- Dans [Silo](docs/pse/SILO.fr.md), la page d’un acteur ou d’un réalisateur affiche sa biographie, ses dates et toute sa filmographie connue de TMDB. Aucune action requise.
 - Le transfert de SQLite vers PostgreSQL inclut les réglages et historiques de Remix, y compris les demandes, les suppressions Libnup et les éléments en quarantaine. Si un transfert a échoué à cause de tables manquantes, mettez Remix à jour et réessayez avec une destination vide.
 - Dans la vue d’ensemble, le graphique des écoutes musicales apparaît sous la grille principale et ne recouvre plus celui des lectures vidéo. Aucune action requise.
 - Le calendrier personnel inclut les séries dont une saison ou un épisode figure dans votre liste. Les changements de réglages sans rapport avec les sources de métadonnées ne relancent plus les vérifications.

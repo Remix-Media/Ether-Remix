@@ -178,6 +178,8 @@ func (s *Service) enrichPersonDetail(ctx context.Context, viewer *core.Viewer, d
 		meta := s.d.PersonMetadata(ctx, detail.TMDB, prefetch)
 		detail.Biography = meta.Biography
 		detail.Birthday = meta.Birthday
+		detail.Deathday = meta.Deathday
+		detail.Birthplace = meta.Birthplace
 		if meta.KnownFor != "" {
 			detail.KnownFor = meta.KnownFor
 		}

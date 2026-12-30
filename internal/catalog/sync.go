@@ -1113,6 +1113,10 @@ feed:
 	return int(warmed.Load()), ctx.Err()
 }
 
+// sparsePersonCredits is how many stored titles make a browse by person
+// presentable without the provider's filmography.
+const sparsePersonCredits = 8
+
 type personCreditsTMDB interface {
 	PersonCombinedCredits(ctx context.Context, id int64) (*tmdb.PersonCombinedCredits, error)
 }
@@ -1140,12 +1144,12 @@ func (c *Catalog) ensurePersonCredits(ctx context.Context, personID int64) {
 	}
 	c.personMu.Unlock()
 	_ = c.hydrate(ctx, "person:"+strconv.FormatInt(personID, 10), 0, func(ctx context.Context) error {
-		c.hydratePersonCredits(ctx, client, pc, personID)
+		c.hydratePersonCredits(ctx, client, pc, personID, sparsePersonCredits)
 		return nil
 	})
 }
 
-func (c *Catalog) hydratePersonCredits(ctx context.Context, client TMDB, pc personCreditsTMDB, personID int64) {
+func (c *Catalog) hydratePersonCredits(ctx context.Context, client TMDB, pc personCreditsTMDB, personID int64, enough int) {
 	now := c.now()
 	// Stamp only after a successful hydration: stamping before the
 	// work would suppress retries for 24h when the credit insert
@@ -1156,11 +1160,19 @@ func (c *Catalog) hydratePersonCredits(ctx context.Context, client TMDB, pc pers
 			c.personHydrated = map[int64]time.Time{}
 		}
 		c.personHydrated[personID] = now
+		if enough == 0 {
+			if c.personWhole == nil || len(c.personWhole) >= 2048 {
+				c.personWhole = map[int64]time.Time{}
+			}
+			c.personWhole[personID] = now
+		}
 		c.personMu.Unlock()
 	}
 
+	// enough is how many stored titles make the fetch unnecessary; 0 always
+	// fetches, for a page that shows the whole filmography.
 	var have int
-	if err := store.WorkDB(ctx, c.db).QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT DISTINCT key FROM catalog_credits WHERE person_tmdb=? LIMIT 8) AS credited_titles`, personID).Scan(&have); err == nil && have >= 8 {
+	if err := store.WorkDB(ctx, c.db).QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT DISTINCT key FROM catalog_credits WHERE person_tmdb=? LIMIT 8) AS credited_titles`, personID).Scan(&have); err == nil && enough > 0 && have >= enough {
 		stampHydrated()
 		return
 	}

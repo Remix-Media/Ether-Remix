@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-30-transfert-postgresql",
+    id: "2026-12-30-pages-personnes",
     version: "current",
+    date: "2026-12-30",
+    title: ["Pages des acteurs dans Silo", "Cast pages in Silo"],
+    items: [
+      [
+        "Dans Silo, la page d’un acteur ou d’un réalisateur affiche sa biographie, ses dates et toute sa filmographie connue de TMDB. Aucune action requise.",
+        "In Silo, the page of an actor or director shows their biography, dates and the full filmography known to TMDB. No action needed.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-transfert-postgresql",
+    version: "0.2.37-remix.281.1",
     date: "2026-12-30",
     title: ["Transfert vers PostgreSQL", "Moving to PostgreSQL"],
     items: [

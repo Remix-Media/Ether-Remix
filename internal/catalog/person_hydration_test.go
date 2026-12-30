@@ -33,13 +33,13 @@ func TestPersonHydrationUsesEightStoredTitles(t *testing.T) {
 			t.Fatal(err)
 		}
 		if i == 7 {
-			c.hydratePersonCredits(ctx, probe, probe, personID)
+			c.hydratePersonCredits(ctx, probe, probe, personID, sparsePersonCredits)
 			if probe.requests != 1 {
 				t.Fatalf("seven distinct credits: %d TMDB requests, want 1", probe.requests)
 			}
 		}
 	}
-	c.hydratePersonCredits(ctx, probe, probe, personID)
+	c.hydratePersonCredits(ctx, probe, probe, personID, sparsePersonCredits)
 	if probe.requests != 1 {
 		t.Fatalf("eight distinct credits: %d cumulative TMDB requests, want 1", probe.requests)
 	}
