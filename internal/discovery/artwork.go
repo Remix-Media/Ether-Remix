@@ -64,6 +64,23 @@ func (d *Features) SelectArtwork(ctx context.Context, viewer *core.User, t *core
 	return out
 }
 
+// LocalizedLogo returns the logo t shows in lang. An episode borrows its
+// series' logo through it. Like SelectArtwork it never waits: known is false
+// until the queued localization has answered.
+func (d *Features) LocalizedLogo(ctx context.Context, t *core.Title, lang string) (path string, known bool) {
+	if d == nil || d.Overlays == nil || d.Localize == nil || t == nil || lang == "" {
+		return "", false
+	}
+	if cfg, _ := d.Overlays.Settings(ctx); !cfg.Enabled || !cfg.Localize {
+		return "", false
+	}
+	localized := d.CachedLocalized(t, lang)
+	if localized == nil {
+		return "", false
+	}
+	return localized.LogoPath, true
+}
+
 func (d *Features) localizesArtwork(cfg overlays.Settings, t *core.Title) bool {
 	return cfg.Enabled && cfg.Localize && d.Localize != nil && (t.Type != core.TypeEpisode || cfg.BadgesOnEpisodes())
 }

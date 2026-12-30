@@ -77,9 +77,11 @@ func (c *Client) Localized(ctx context.Context, t *core.Title, language string) 
 			}
 			return img.FilePath, img.ISO639, 0
 		}
-		out.PosterPath, _ = selection.Pick(pref, data.Images.Posters, "", out.PosterPath, candidate)
-		out.BackdropPath, _ = selection.Pick(pref, data.Images.Backdrops, "", out.BackdropPath, candidate)
-		out.LogoPath, _ = selection.Pick(pref, data.Images.Logos, "", out.LogoPath, candidate)
+		out.PosterPath = selection.PickPoster(pref, data.Images.Posters, out.PosterPath, candidate)
+		out.BackdropPath = selection.PickBackdrop(pref, data.Images.Backdrops, out.BackdropPath, candidate)
+		out.LogoPath = selection.PickLogo(pref, data.Images.Logos, out.LogoPath, func(img ImageFile) (string, string, string) {
+			return img.FilePath, img.ISO639, img.ISO3166
+		})
 		if tp, tl := selection.PickTitledLandscape(pref.Locale, data.Images, core.ValidArtworkPath); tp != "" {
 			out.TitledBackdropPath, out.TitledBackdropLanguage = tp, tl
 		}
@@ -153,8 +155,10 @@ func imageLanguages(pref selection.Preference) string {
 	return lang + ",null"
 }
 
+// defaultImageLanguages also asks for English images: most titles have a logo
+// in English only, and a catalogue in another language stored none for them.
 func (c *Client) defaultImageLanguages() string {
-	pref := selection.New(c.settings().language, "")
+	pref := selection.New(c.settings().language, "en")
 	return imageLanguages(pref)
 }
 

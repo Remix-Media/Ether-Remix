@@ -32,3 +32,17 @@ func TestLocalizedMetadataPreservesCanonicalSafetyAndLanguage(t *testing.T) {
 		t.Fatal("invalid language triggered request")
 	}
 }
+
+// The poster carries the title in the viewer's language; the backdrop, which
+// apps cover with the logo, does not.
+func TestLocalizedPosterKeepsTitleAndBackdropIsTextless(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"title":"Le film","poster_path":"/affiche.jpg","backdrop_path":"/fond.jpg","images":{"posters":[{"file_path":"/neutre.jpg","iso_639_1":null},{"file_path":"/affiche-fr.jpg","iso_639_1":"fr","iso_3166_1":"FR"}],"backdrops":[{"file_path":"/fond-titre.jpg","iso_639_1":"fr","iso_3166_1":"FR"},{"file_path":"/fond.jpg","iso_639_1":null}]}}`)
+	}))
+	defer srv.Close()
+	c := testClient(t, srv, "key")
+	v, err := c.Localized(context.Background(), &core.Title{Key: core.MovieKey(1), Type: core.TypeMovie, IDs: core.IDs{TMDB: 1}, Title: "Movie", BackdropPath: "/fond-titre.jpg"}, "fr-FR")
+	if err != nil || v.PosterPath != "/affiche-fr.jpg" || v.BackdropPath != "/fond.jpg" {
+		t.Fatalf("poster %q, backdrop %q, err %v", v.PosterPath, v.BackdropPath, err)
+	}
+}
