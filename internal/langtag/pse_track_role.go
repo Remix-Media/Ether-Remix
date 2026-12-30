@@ -15,7 +15,11 @@ const (
 var (
 	descriptionTitle = regexp.MustCompile(`(?:^|` + roleBoundary + `)(?:AD|(?i:` + descriptionLabel + `))(?:$|` + roleBoundary + `)`)
 	commentaryTitle  = regexp.MustCompile(`(?i)(?:^|` + roleBoundary + `)commentaires?(?:$|` + roleBoundary + `)`)
-	negatedRole      = regexp.MustCompile(`(?i)(?:^|` + roleBoundary + `)(?:sans|ni)` + roleBoundary + `+(?:commentaires?|ad|` + descriptionLabel + `)\b(?:\s*(?:\(ad\)|\[ad\]))?`)
+
+	// An AD suffix can repeat a negated description, but it is a separate
+	// positive cue after "sans commentaires".
+	negatedRole = regexp.MustCompile(`(?i)(?:^|` + roleBoundary + `)(?:sans|ni)` + roleBoundary +
+		`+(?:commentaires?\b|(?:ad|` + descriptionLabel + `)\b(?:\s*(?:\(ad\)|\[ad\]))?)`)
 )
 
 // Remove only the negated cue before checking both French and English
