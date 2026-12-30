@@ -440,7 +440,7 @@ func TrackRole(title string, commentary, visualImpaired *bool) string {
 	if visualImpaired != nil && *visualImpaired {
 		return RoleDescription
 	}
-	lower := strings.ToLower(strings.TrimSpace(title))
+	title, lower := audioRoleTitles(strings.TrimSpace(title)) // PSE-HOOK: libellés audio français, voir docs/pse/FORK.fr.md
 	if lower == "" {
 		return RoleMain
 	}
@@ -448,7 +448,8 @@ func TrackRole(title string, commentary, visualImpaired *bool) string {
 		strings.Contains(lower, "director's comment") ||
 		strings.Contains(lower, "directors comment") ||
 		strings.Contains(lower, "cast comment") ||
-		strings.Contains(lower, "audio comment") {
+		strings.Contains(lower, "audio comment") ||
+		commentaryTitle.MatchString(title) {
 		return RoleCommentary
 	}
 	if strings.Contains(lower, "audio description") ||
@@ -456,7 +457,8 @@ func TrackRole(title string, commentary, visualImpaired *bool) string {
 		strings.Contains(lower, "visually impaired") ||
 		strings.Contains(lower, "visual impaired") ||
 		strings.Contains(lower, "[ad]") ||
-		strings.Contains(lower, "(ad)") {
+		strings.Contains(lower, "(ad)") ||
+		descriptionTitle.MatchString(title) {
 		return RoleDescription
 	}
 	return RoleMain

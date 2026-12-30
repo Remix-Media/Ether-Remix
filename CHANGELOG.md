@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix - 2026-12-30
+
+- La VF principale garde la priorité sur les pistes "AD", d’audiodescription et de commentaires. Les mentions "sans commentaires" et "sans audiodescription" préservent la VF. Aucune action requise. Merci à [foXaCe](https://github.com/foXaCe) pour cette [correction](https://github.com/Remix-Media/Ether-Remix/pull/400).
+
 ## Ether-Remix - 2026-12-29
 
 - Synchronisation avec [Ether 0.4.2](https://github.com/braedonsaunders/ether/releases/tag/v0.4.2). Les bibliothèques peuvent réunir dossiers et catalogue. La mise à niveau se poursuit en arrière-plan et la lecture peut reprendre avant la fin des traitements. Consultez les [précautions de sauvegarde](README.md#ether-042) avant la mise à jour.
