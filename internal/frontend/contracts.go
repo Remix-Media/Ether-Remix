@@ -756,6 +756,9 @@ type Image struct {
 	// ThumbHash is padded base64 of the cached source's standard ThumbHash;
 	// empty means the background computation has not completed.
 	ThumbHash string
+	// NetworkWordmark marks a selected network logo used as a card poster.
+	// Presentation metadata only, never inferred from a client URL.
+	NetworkWordmark bool `json:"-"`
 }
 
 // SameImage compares stable authorization identity, excluding optional metadata.

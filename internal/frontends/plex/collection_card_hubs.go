@@ -81,7 +81,7 @@ func (s *Server) writeCollectionCardPage(w http.ResponseWriter, r *http.Request,
 
 // A card image follows the viewer-scoped artwork authorization without opening
 // the collection or invoking its full poster renderer.
-func (s *Server) serveCardArtwork(w http.ResponseWriter, r *http.Request, key frontend.RatingKey, element string, width int, wordmark bool) {
+func (s *Server) serveCardArtwork(w http.ResponseWriter, r *http.Request, key frontend.RatingKey, element string, width int) {
 	art := s.getHost().Artwork
 	if art == nil {
 		writeHTTPError(w, http.StatusNotFound)
@@ -110,7 +110,7 @@ func (s *Server) serveCardArtwork(w http.ResponseWriter, r *http.Request, key fr
 		if err != nil {
 			break
 		}
-		data, ct, err = s.transformCollectionPhoto(r, data, ct, wordmark && kind == frontend.ImagePoster)
+		data, ct, err = s.transformCollectionPhoto(r, data, ct, img.NetworkWordmark)
 		if err != nil {
 			break
 		}

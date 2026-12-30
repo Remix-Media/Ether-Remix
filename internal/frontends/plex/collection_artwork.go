@@ -64,7 +64,7 @@ func collectionStamp(c *frontend.Collection) string {
 	if c != nil && c.LogoIsWordmark {
 		// Include the extension in the cache identity without emitting a dot
 		// or other characters outside metadataImageRe's stamp alphabet.
-		return wordmarkPrefix + base64.RawURLEncoding.EncodeToString([]byte(c.LogoPath))
+		return "wordmark-" + base64.RawURLEncoding.EncodeToString([]byte(c.LogoPath))
 	}
 	if c != nil && c.Key.IsHomeNetwork() && c.GeneratedPoster {
 		return "2"

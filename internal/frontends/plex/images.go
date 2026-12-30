@@ -194,7 +194,7 @@ func (s *Server) serveItemImage(w http.ResponseWriter, r *http.Request, key fron
 	requestedWidth, height := photoDimensions(r)
 	width := photoSourceWidth(r, element == "art" || element == "background" || (element == "thumb" && key.Kind() == frontend.KindEpisode))
 	if r.URL.Query().Get("collectionCard") == "1" && key.Kind() == frontend.KindSmart {
-		s.serveCardArtwork(w, r, key, element, width, strings.HasPrefix(stamp, wordmarkPrefix))
+		s.serveCardArtwork(w, r, key, element, width)
 		return
 	}
 	if r.URL.Query().Has("ranked") {

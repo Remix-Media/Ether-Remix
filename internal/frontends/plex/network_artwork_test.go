@@ -123,3 +123,37 @@ func TestNetworkArtworkPreservesOtherImages(t *testing.T) {
 		}
 	}
 }
+
+func TestNetworkArtworkRetainedURLPreservesOwnerPoster(t *testing.T) {
+	f := newFixture()
+	defer f.srv.Close()
+	key := core.SmartKey(12)
+	card := core.Collection{Key: key, Title: "Network", Type: core.TypeShow, Kind: "smart", ChildCount: 1,
+		LogoIsWordmark: true, LogoPath: "/logo.png", PosterPath: "/logo.png"}
+	f.cols.cols[key] = card
+	f.cols.items[key] = []core.Title{breakingBad}
+	source := artworkservice.Source{
+		ManualArtworkDB: discoveryDB(t), OwnerDir: t.TempDir(), Collections: f.cols, Visibility: f.srv.visibility(),
+		CollectionCards: func(context.Context, *core.User, []core.RatingKey) (map[core.RatingKey]*core.Collection, error) {
+			return map[core.RatingKey]*core.Collection{key: &card}, nil
+		},
+	}
+	f.srv.mutateHost(func(host *frontend.Host) { host.Artwork = &source })
+	thumb := func() string { return f.srv.collectionDirectory(t.Context(), &card).Thumb + "?collectionCard=1" }
+	old := thumb()
+	poster := roundOnePNG(t, color.NRGBA{B: 210, A: 128})
+	upload := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(poster))
+	if err := source.UploadManualArtwork(httptest.NewRecorder(), upload, &ownerUser, key, frontend.ImagePoster); err != nil {
+		t.Fatal(err)
+	}
+	current := thumb()
+	if current == old {
+		t.Fatal("owner poster did not replace wordmark stamp")
+	}
+	for _, path := range []string{current, old} {
+		rec := f.get(t, "/photo/:/transcode?url="+urlEsc(path))
+		if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), poster) {
+			t.Fatalf("owner artwork changed for %s: HTTP %d, got %d bytes, want %d", path, rec.Code, rec.Body.Len(), len(poster))
+		}
+	}
+}

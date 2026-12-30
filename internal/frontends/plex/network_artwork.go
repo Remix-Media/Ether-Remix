@@ -12,10 +12,8 @@ import (
 	kitimages "github.com/braedonsaunders/ether/internal/frontend/kit/images"
 )
 
-const wordmarkPrefix = "wordmark-"
-
 // Fit the whole wordmark inside the card before Plex applies a cover crop.
-// The stamp only selects presentation, never the source or its permissions.
+// Only the current artwork selection determines whether to add a background.
 func (s *Server) transformCollectionPhoto(r *http.Request, data []byte, ct string, wordmark bool) ([]byte, string, error) {
 	if !wordmark || ct == "image/jpeg" {
 		return s.transformPhoto(r, data, ct)
