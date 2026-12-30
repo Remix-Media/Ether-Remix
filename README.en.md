@@ -111,7 +111,7 @@ Under **Sources**, choose where to look for files and which service can play the
 
 **Optional indexing.** Remix can look for versions ahead of time without downloading files or unlocking links. You can pause searches and keep using the existing index. The playable-only filter relies on known sources.
 
-**Audio tracks.** Enable [RemuxDB](docs/user-guide.md#track-details-from-remuxdb) to prioritise tracks in your preferred languages. Requests send the IMDb ID, season and episode where applicable, and a random identifier that changes each time the server starts.
+**Audio tracks.** When French is your preferred language, Remix prioritises the main French dub. You can still select audio description and commentary in the player. Enable [RemuxDB](docs/user-guide.md#track-details-from-remuxdb) to prioritise tracks in your preferred languages. Requests send the IMDb ID, season and episode where applicable, and a random identifier that changes each time the server starts.
 
 <a id="nav-compatible-apps"></a>
 <a id="apps"></a>

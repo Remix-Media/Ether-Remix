@@ -26,8 +26,32 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-29-ether-042",
+    id: "2026-12-30-silo-generique",
     version: "current",
+    date: "2026-12-30",
+    title: ["Fin des épisodes dans Silo", "Episode completion in Silo"],
+    items: [
+      [
+        "Si Silo envoie votre position à l’arrêt pendant le générique final, Remix marque l’épisode comme vu. Sans repère fiable, le seuil reste à 90 %. Merci à foXaCe pour cette correction.",
+        "When Silo reports a stop position during the final credits, Remix marks the episode as watched. Without a reliable marker, the threshold stays at 90%. Thanks to foXaCe for this fix.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-piste-audio-francaise",
+    version: "0.2.37-remix.277.1",
+    date: "2026-12-30",
+    title: ["Choix de la piste audio française", "French audio track selection"],
+    items: [
+      [
+        "La VF principale reste prioritaire sur les pistes d’audiodescription et de commentaires, même si elles apparaissent en premier. Vous pouvez toujours les choisir dans le lecteur. Merci à foXaCe pour cette correction.",
+        "The main French dub takes priority over audio description and commentary, even if they appear first. You can still select those tracks in the player. Thanks to foXaCe for this fix.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-29-ether-042",
+    version: "0.2.37-remix.276.1",
     date: "2026-12-29",
     title: ["Remix passe à Ether 0.4.2", "Remix moves to Ether 0.4.2"],
     items: [
@@ -42,10 +66,6 @@ export const REMIX_UPDATES = [
       [
         "Les profils Silo avec PIN, les chaînes récentes et les préférences audio et de sous-titres de Remix restent disponibles.",
         "Remix keeps PIN-protected Silo profiles, recent channels and your audio and subtitle preferences.",
-      ],
-      [
-        "Dans Silo, un épisode quitté pendant son générique de fin est marqué comme vu quand le début du générique est connu. Sinon, la règle des 90 % s’applique toujours.",
-        "In Silo, an episode left during its closing credits is marked as watched when the start of the credits is known. Otherwise the 90% rule still applies.",
       ],
     ],
   },

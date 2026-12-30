@@ -39,4 +39,6 @@
 ./internal/plexwatch
 ./internal/agent
 ./internal/sessions
+./internal/langtag
+./internal/trackprefs
 ./internal/subtitles

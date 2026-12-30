@@ -1,8 +1,12 @@
 # Changelog
 
+## Ether-Remix - 2026-12-30
+
+- Dans [Silo](docs/pse/SILO.fr.md), un épisode quitté pendant le générique final est marqué comme vu si son début est connu. Sans repère fiable, le seuil reste à 90 %. Aucune action requise. Merci à [foXaCe](https://github.com/foXaCe) pour cette [correction](https://github.com/Remix-Media/Ether-Remix/pull/401).
+- La VF principale garde la priorité sur les pistes "AD", d’audiodescription et de commentaires. Les mentions "sans commentaires" et "sans audiodescription" préservent la VF. Aucune action requise. Merci à [foXaCe](https://github.com/foXaCe) pour cette [correction](https://github.com/Remix-Media/Ether-Remix/pull/400).
+
 ## Ether-Remix - 2026-12-29
 
-- Dans [Silo](docs/pse/SILO.fr.md), un épisode quitté pendant son générique de fin est marqué comme vu quand le début du générique est connu. Sinon, la règle des 90 % s’applique toujours. Aucune action requise.
 - Synchronisation avec [Ether 0.4.2](https://github.com/braedonsaunders/ether/releases/tag/v0.4.2). Les bibliothèques peuvent réunir dossiers et catalogue. La mise à niveau se poursuit en arrière-plan et la lecture peut reprendre avant la fin des traitements. Consultez les [précautions de sauvegarde](README.md#ether-042) avant la mise à jour.
 - Le serveur reprend les évolutions de lecture de Plex, Vela et Silo avec les réglages de sources de Remix et les contributions de [foXaCe](https://github.com/foXaCe).
 - Les listes de collections s’ouvrent plus vite avec le filtre "lisible uniquement", surtout avec un grand catalogue. Les titres affichés restent les mêmes. Merci à [foXaCe](https://github.com/foXaCe) pour cette [optimisation](https://github.com/Remix-Media/Ether-Remix/pull/399).
