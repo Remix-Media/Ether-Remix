@@ -25,7 +25,7 @@ func (i *instance) creditIDs(r *http.Request, viewer *frontend.Viewer, d fronten
 		}
 		for id, value := range allowed {
 			if seen[id] && value != "" {
-				result[id] = value
+				result[id] = personID(id)
 			}
 		}
 	}

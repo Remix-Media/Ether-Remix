@@ -27,7 +27,11 @@ import (
 
 func (c *Catalog) ensureBrowseCredits(ctx context.Context, f core.Filter) {
 	if !f.LocalOnly && f.Person > 0 {
-		c.ensurePersonCredits(ctx, f.Person)
+		if core.WholeFilmography(ctx) {
+			c.ensureFilmography(ctx, f.Person, personFilmographyWait)
+		} else {
+			c.ensurePersonCredits(ctx, f.Person)
+		}
 	}
 	for _, cf := range f.Credits {
 		for _, p := range cf.People {

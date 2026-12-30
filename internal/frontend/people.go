@@ -44,6 +44,8 @@ type PersonDetail struct {
 	KnownFor       string
 	Biography      string
 	Birthday       string
+	Deathday       string
+	Birthplace     string
 	Roles          []string
 }
 

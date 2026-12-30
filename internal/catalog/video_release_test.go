@@ -87,7 +87,7 @@ func TestVideoReleasesAreNotListedAsFilms(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c.hydratePersonCredits(ctx, client, client, videoTestPerson)
+	c.hydratePersonCredits(ctx, client, client, videoTestPerson, sparsePersonCredits)
 	for what, filter := range map[string]core.Filter{
 		"library":     {Type: core.TypeMovie},
 		"filmography": {Type: core.TypeMovie, Person: videoTestPerson},

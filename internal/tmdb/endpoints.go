@@ -364,10 +364,23 @@ func (c *Client) FindByExternalID(ctx context.Context, source, id string) (*Find
 	return &out, err
 }
 
-// PersonDetails fetches /person/{id}.
+// PersonDetails fetches /person/{id}. TMDB leaves the biography empty when it
+// has none in the exact locale asked for; the same language from another
+// country fills it, then English.
 func (c *Client) PersonDetails(ctx context.Context, id int64) (*Person, error) {
 	var out Person
-	err := c.getJSON(ctx, fmt.Sprintf("/person/%d", id), url.Values{}, &out)
+	err := c.getJSON(ctx, fmt.Sprintf("/person/%d", id), url.Values{"append_to_response": {"translations"}}, &out)
+	if strings.TrimSpace(out.Biography) == "" {
+		language, _, _ := strings.Cut(MetadataLanguage(c.Language()), "-")
+		for _, want := range []string{language, "en"} {
+			for _, tr := range out.Translations.Translations {
+				if tr.Language == want && strings.TrimSpace(tr.Data.Biography) != "" {
+					out.Biography = tr.Data.Biography
+					return &out, err
+				}
+			}
+		}
+	}
 	return &out, err
 }
 

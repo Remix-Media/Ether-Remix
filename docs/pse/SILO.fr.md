@@ -18,6 +18,8 @@ Remix utilise les chapitres et les repères déjà disponibles sur le serveur. S
 
 Le menu de la carte permet de retirer un film ou une série de l’accueil. La position de lecture reste disponible. Si un autre appareil a avancé depuis l’affichage de la carte, actualisez l’accueil pour retrouver la progression la plus récente.
 
+La page d’une personne affiche sa biographie dans la langue du catalogue, ou en anglais si elle manque, ses dates et sa filmographie TMDB. La première ouverture peut attendre quelques secondes, puis la filmographie est conservée un jour.
+
 Dans les collections, filtrez les films et séries ou triez par titre, année, date de sortie, date d’ajout ou durée selon les options du client. Les aperçus des rangées horizontales utilisent les images des titres accessibles au profil.
 
 ## Langues et images

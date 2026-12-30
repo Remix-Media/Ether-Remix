@@ -497,6 +497,22 @@ const (
 
 type rankingCandidatesKey struct{}
 
+type wholeFilmographyKey struct{}
+
+// WithWholeFilmography marks a browse by person whose page shows the
+// person's whole filmography. The browse then waits, for a bounded time, for
+// a filmography the catalogue has not read yet, instead of answering with
+// the few titles it happens to hold.
+func WithWholeFilmography(ctx context.Context) context.Context {
+	return context.WithValue(ctx, wholeFilmographyKey{}, true)
+}
+
+// WholeFilmography reports whether ctx carries WithWholeFilmography.
+func WholeFilmography(ctx context.Context) bool {
+	whole, _ := ctx.Value(wholeFilmographyKey{}).(bool)
+	return whole
+}
+
 // WithRankingCandidates marks titles a caller ranks and filters itself and
 // shows only a page of, in full: a related shelf. A catalogue browse read
 // with it returns its movies and shows with their rows, c.Facts, the facts

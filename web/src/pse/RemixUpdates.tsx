@@ -35,6 +35,10 @@ export const REMIX_UPDATES = [
         "Les logos suivent la langue et le pays du profil, puis la langue originale du titre. Une affiche qui porte le titre passe avant une affiche sans texte, et les fonds sans texte sont préférés. Une image choisie à la main reste en place. Aucune action requise.",
         "Logos follow the profile's language and country, then the title's original language. A poster that shows the title comes before a textless one, and textless backdrops are preferred. Artwork you chose by hand stays in place. No action needed.",
       ],
+      [
+        "Dans Silo, la page d’un acteur ou d’un réalisateur affiche sa biographie, ses dates et toute sa filmographie connue de TMDB. Aucune action requise.",
+        "In Silo, the page of an actor or director shows their biography, dates and the full filmography known to TMDB. No action needed.",
+      ],
     ],
   },
   {
