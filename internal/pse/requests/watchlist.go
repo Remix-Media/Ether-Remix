@@ -152,6 +152,10 @@ func (s *Service) PreviewWatchlist(ctx context.Context, r Requester, typ string)
 	return known, nil
 }
 
+func watchlistLockKey(scope string, owner int64) string {
+	return fmt.Sprintf("seerr/watchlist/%s/%d", scope, owner)
+}
+
 // Save one account atomically, including a confirmed empty list. A temporary
 // failure does not replace a complete snapshot. If access may have changed,
 // hide the snapshot until a subsequent complete read succeeds.
@@ -162,6 +166,11 @@ func (s *Service) saveWatchlist(ctx context.Context, c Config, r Requester, keys
 	}
 	defer tx.Rollback()
 	scope := c.watchlistScope()
+	// Serialize the read and replacement even for the first save, when no
+	// row exists to lock. A transient failure must never undo a denial.
+	if err := store.LockKey(ctx, store.DialectOf(s.db), tx, watchlistLockKey(scope, r.ID)); err != nil {
+		return false, err
+	}
 	var hidden int
 	err = tx.QueryRowContext(ctx, "SELECT hidden FROM pse_seerr_watchlists WHERE scope=? AND owner=?", scope, r.ID).Scan(&hidden)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

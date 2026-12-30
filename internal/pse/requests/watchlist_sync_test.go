@@ -13,6 +13,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
 func watchlistFixture(t *testing.T) (*Service, Config, Requester, Requester) {
@@ -351,5 +352,63 @@ func TestWatchlistRateLimitResumesWithNextAccount(t *testing.T) {
 	}
 	if keys, err := b.WatchlistKeys(ctx, s.db, "movie"); err != nil || !slices.Equal(keys, []core.RatingKey{core.MovieKey(2)}) {
 		t.Fatal(keys, err)
+	}
+}
+
+func TestWatchlistConcurrentDenial(t *testing.T) {
+	s, c, a, _ := watchlistFixture(t)
+	if store.DialectOf(s.db) != store.Postgres {
+		t.Skip("requires concurrent PostgreSQL transactions")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	keys := []core.RatingKey{core.MovieKey(1)}
+	if _, err := s.saveWatchlist(ctx, c, a, keys, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Hold a denial open until a second node tries to save a temporary error.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	scope := c.watchlistScope()
+	if err := store.LockKey(ctx, store.Postgres, tx, watchlistLockKey(scope, a.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE pse_seerr_watchlists SET hidden=1 WHERE scope=? AND owner=?", scope, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.saveWatchlist(ctx, c, a, nil, Failure{Code: http.StatusServiceUnavailable})
+		done <- err
+	}()
+	for {
+		var blocked bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted
+			AND pg_backend_pid()=ANY(pg_blocking_pids(pid)))`).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatal("save did not wait for the denial", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.WatchlistKeys(ctx, s.db, "movie"); err != nil || len(got) != 0 {
+		t.Fatal("temporary error exposed a denied watchlist", got, err)
+	}
+	if changed, err := s.saveWatchlist(ctx, c, a, keys, nil); err != nil || !changed {
+		t.Fatal("complete read did not restore the list", changed, err)
 	}
 }
