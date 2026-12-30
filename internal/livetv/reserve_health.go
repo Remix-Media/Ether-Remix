@@ -40,6 +40,8 @@ type UpstreamHealth struct {
 	Failed bool
 	// Reconnects counts spliced same-source reconnects on this input.
 	Reconnects int
+	// recentDrops is how many of them fell within inputDropWindow.
+	recentDrops int
 	// Bitrate is the measured input bitrate in bits per second (TS only).
 	Bitrate int64
 	// FormatGeneration counts program changes (a PMT change: version, PIDs

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -941,6 +942,9 @@ func (p *relayProducer) run(ctx context.Context) {
 		case p.copyFirst && healthy && h.Failed && p.hasBackup():
 			g.notifyCopyInputFailover()
 			p.recover(ctx, "input failed")
+		case healthy && !cold && p.s.keepsDropping(h) && p.hasReadyBackup():
+			g.notifyCopyInputFailover()
+			p.recover(ctx, whyInputDropping)
 		case reformat != nil && now.Sub(reopened) > 10*time.Second:
 			p.reopen(ctx, *reformat)
 			if p.churn(now) {
@@ -1407,6 +1411,17 @@ func isBenignSegmentStderrLine(lower string) bool {
 	default:
 		return false
 	}
+}
+
+// hasReadyBackup reports another input that did not just fail.
+func (p *relayProducer) hasReadyBackup() bool {
+	ss := p.sess.Load()
+	ss.mu.Lock()
+	c, cur := ss.info.Channel, ss.inputSource.ID
+	ss.mu.Unlock()
+	return slices.ContainsFunc(p.s.orderedSourceCandidates(c, cur), func(src StreamSource) bool {
+		return p.s.sourceStatus(c.ID, src).State != "cooling_down"
+	})
 }
 
 func (p *relayProducer) hasBackup() bool {

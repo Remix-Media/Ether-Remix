@@ -419,7 +419,8 @@ type upstreamTap struct {
 	burst      time.Duration
 	burstNew   bool
 	epochStart time.Time
-	epochClock int64 // splicer clock when the current connection started
+	epochClock int64       // splicer clock when the current connection started
+	drops      []time.Time // recent connections that had to be replaced (dropping_input.go)
 	stalled    bool
 	failed     bool
 	failures   int // consecutive failed reconnects
@@ -1885,6 +1886,9 @@ func (t *upstreamTap) activateSplicedLocked(fromRace bool) {
 	t.dataAt.Store(now.UnixNano())
 	t.epochClock = t.ts.clock
 	t.reconnects++
+	if !fromRace {
+		t.noteDropLocked(now)
+	}
 	t.refusals = 0
 	t.failed = false
 	t.burstDone = false
@@ -2765,6 +2769,8 @@ func (t *upstreamTap) healthForLocked(g *inputGrant, now time.Time, decision tap
 		Reconnects: t.reconnects,
 		Bitrate:    t.bitrate,
 		LiveSocket: liveSocket,
+
+		recentDrops: t.recentDropsLocked(now),
 	}
 	if t.ts != nil && t.ts.pmtSig != "" {
 		h.FormatGeneration = uint64(t.ts.format) + 1

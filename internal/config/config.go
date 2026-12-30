@@ -1286,6 +1286,10 @@ type LiveTV struct {
 	// from; no other fetch may use them. Logo fetches otherwise refuse
 	// private addresses unless the logo comes from the channel's own source.
 	LogoHosts []string `json:"logoHosts,omitempty"`
+	// InputDropLimit is how many times within ten seconds the provider may
+	// cut the input being watched before the channel's next input is tried:
+	// 0 uses the default (4), negative keeps the input.
+	InputDropLimit int `json:"inputDropLimit,omitempty"`
 	// Stability is the server-wide Live TV stability preset: how much
 	// provider stream Ether holds in reserve so blips never reach the
 	// viewer. "fastest", "balanced" or "rocksolid"; empty means balanced.

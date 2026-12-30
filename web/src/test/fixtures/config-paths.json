@@ -143,6 +143,7 @@
   "liveTV.dvr.path",
   "liveTV.dvr.postPadSeconds",
   "liveTV.dvr.prePadSeconds",
+  "liveTV.inputDropLimit",
   "liveTV.latencyProfile",
   "liveTV.logoHosts",
   "liveTV.logoIndexUrl",
