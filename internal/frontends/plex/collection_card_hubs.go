@@ -110,7 +110,7 @@ func (s *Server) serveCardArtwork(w http.ResponseWriter, r *http.Request, key fr
 		if err != nil {
 			break
 		}
-		data, ct, err = s.transformPhoto(r, data, ct)
+		data, ct, err = s.transformCollectionPhoto(r, data, ct, img.NetworkWordmark)
 		if err != nil {
 			break
 		}

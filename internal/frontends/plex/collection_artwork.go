@@ -2,9 +2,9 @@ package plex
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/braedonsaunders/ether/internal/frontend"
 	kitimages "github.com/braedonsaunders/ether/internal/frontend/kit/images"
@@ -29,7 +29,8 @@ func (s *Server) serveCollectionArtwork(w http.ResponseWriter, r *http.Request, 
 	}
 	// Same visibility as the collection itself; on failure the TMDB path
 	// below answers (404 for a collection the viewer may not see).
-	if _, err := s.collection(r.Context(), FromContext(r.Context()).User, key); err != nil {
+	card, err := s.collection(r.Context(), FromContext(r.Context()).User, key)
+	if err != nil || card == nil {
 		return false
 	}
 	if width == 0 {
@@ -44,7 +45,8 @@ func (s *Server) serveCollectionArtwork(w http.ResponseWriter, r *http.Request, 
 	if err != nil || !ok || len(data) == 0 {
 		return false
 	}
-	data, ct, err = s.transformPhoto(r, data, ct)
+	wordmark := card.LogoIsWordmark && (element == "thumb" || element == "poster")
+	data, ct, err = s.transformCollectionPhoto(r, data, ct, wordmark)
 	if err != nil {
 		writeHTTPError(w, http.StatusBadGateway)
 		return true
@@ -60,7 +62,9 @@ func (s *Server) serveCollectionArtwork(w http.ResponseWriter, r *http.Request, 
 // a poster when the collection changes.
 func collectionStamp(c *frontend.Collection) string {
 	if c != nil && c.LogoIsWordmark {
-		return "wordmark-" + strings.TrimPrefix(c.LogoPath, "/")
+		// Include the extension in the cache identity without emitting a dot
+		// or other characters outside metadataImageRe's stamp alphabet.
+		return "wordmark-" + base64.RawURLEncoding.EncodeToString([]byte(c.LogoPath))
 	}
 	if c != nil && c.Key.IsHomeNetwork() && c.GeneratedPoster {
 		return "2"

@@ -69,7 +69,10 @@ func (a Source) collectionCardImages(ctx context.Context, req frontend.ArtworkRe
 			continue
 		}
 		ref := artworkReference(req, image.kind, frontend.CollectionCardArtworkSubject+"\x00"+source+"\x00"+collectionStamp(c))
-		entry.image = frontend.Image{Kind: image.kind, Path: ref, Tag: ref, Subject: frontend.CollectionCardArtworkSubject}
+		entry.image = frontend.Image{
+			Kind: image.kind, Path: ref, Tag: ref, Subject: frontend.CollectionCardArtworkSubject,
+			NetworkWordmark: image.kind == frontend.ImagePoster && c.LogoIsWordmark && entry.ownerKind == "" && !fallback,
+		}
 		entries = append(entries, entry)
 	}
 	return entries
