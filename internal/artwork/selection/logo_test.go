@@ -6,6 +6,7 @@ func TestPickLogoPrefersTheViewersCountryThenTheOriginal(t *testing.T) {
 	type logo struct{ path, lang, country string }
 	fr, ca, ko, en := logo{"/fr", "fr", "FR"}, logo{"/ca", "fr", "CA"}, logo{"/ko", "ko", "KR"}, logo{"/en", "en", "US"}
 	bare, none := logo{"/bare", "fr", ""}, logo{"/none", "", ""}
+	mx, ar, es := logo{"/mx", "es", "MX"}, logo{"/ar", "es", "AR"}, logo{"/es", "es", "ES"}
 	for _, c := range []struct {
 		name, locale, original, canonical string
 		logos                             []logo
@@ -21,6 +22,10 @@ func TestPickLogoPrefersTheViewersCountryThenTheOriginal(t *testing.T) {
 		{"no country counts as the viewer's", "fr-FR", "en", "", []logo{ca, bare}, "/bare"},
 		{"a Quebec film keeps its own logo", "fr-FR", "fr", "", []logo{ca}, "/ca"},
 		{"a Canadian viewer gets Canada", "fr-CA", "en", "", []logo{fr, ca}, "/ca"},
+		{"explicit country before generic", "fr-CA", "en", "", []logo{bare, ca}, "/ca"},
+		{"Latin America includes Mexico", "es-419", "en", "/en", []logo{es, en, mx}, "/mx"},
+		{"Latin America includes Argentina", "es-419", "en", "/en", []logo{ar}, "/ar"},
+		{"Latin America excludes Spain", "es-419", "en", "/es", []logo{es}, ""},
 	} {
 		got := PickLogo(New(c.locale, c.original), c.logos, c.canonical, func(l logo) (string, string, string) { return l.path, l.lang, l.country })
 		if got != c.want {

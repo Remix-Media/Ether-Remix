@@ -164,20 +164,40 @@ func PickPoster[T any](p Preference, items []T, canonical string, candidate func
 	return best
 }
 
-// SameRegion reports whether an image's country is the one the locale names,
-// or the locale's usual one ("fr" means France). An unknown country passes.
+// SameRegion accepts the locale's country ("fr" means France), a country
+// within its region ("es-419" includes Mexico), or an unspecified country.
 func (p Preference) SameRegion(country string) bool {
 	if country == "" || p.Locale == "" {
 		return true
 	}
 	region, _ := language.Make(p.Locale).Region()
-	return strings.EqualFold(region.String(), country)
+	image, err := language.ParseRegion(country)
+	return err == nil && region.Contains(image)
 }
 
-// PickLogo selects a logo in the viewer's language and country, then in the
-// original language, then a textless one, then the stored path. A logo in the
-// viewer's language made for another country carries another title (fr-CA for
-// a fr-FR viewer), so it is never used unless it is the original one.
+// LogoRank gives the viewer's region priority over an unspecified country,
+// then the original language and textless artwork. Negative ranks reject a
+// different country's title in the viewer's language, unless it is the original.
+func (p Preference) LogoRank(locale, country string) int {
+	if locale == "" {
+		return 1
+	}
+	tag := Locale(locale)
+	viewer := match(p.Locale, tag)
+	switch {
+	case viewer && country == "":
+		return 3
+	case viewer && p.SameRegion(country):
+		return 4
+	case match(p.Original, tag):
+		return 2
+	case viewer:
+		return -1
+	}
+	return 0
+}
+
+// PickLogo uses the stored path as a last resort unless explicitly rejected.
 func PickLogo[T any](p Preference, items []T, canonical string, candidate func(T) (path, locale, country string)) string {
 	best, rank := canonical, 0
 	for _, item := range items {
@@ -185,15 +205,8 @@ func PickLogo[T any](p Preference, items []T, canonical string, candidate func(T
 		if path == "" {
 			continue
 		}
-		r := 0
-		switch {
-		case locale == "":
-			r = 1
-		case match(p.Locale, Locale(locale)) && p.SameRegion(country):
-			r = 3
-		case match(p.Original, Locale(locale)):
-			r = 2
-		case match(p.Locale, Locale(locale)) && path == canonical && rank == 0:
+		r := p.LogoRank(locale, country)
+		if r < 0 && path == canonical && rank == 0 {
 			best = ""
 		}
 		if r > rank {

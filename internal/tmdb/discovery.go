@@ -235,13 +235,17 @@ func (c *Client) CachedArtworkVariants(t *core.Title, language string) (*Images,
 	if out, ok := c.cachedArtworkVariantsFor(p, q, cfg); ok {
 		return out, true
 	}
-	// Detail fetches seed `<lang>,null` (without original language). When a
-	// title's original language differs from the viewer language, fall back to
-	// that seeded entry for the same viewer language to avoid an extra request.
-	if fallback := imageLanguages(selection.New(language, "")); fallback != q.Get("include_image_language") {
-		if out, ok := c.cachedArtworkVariantsFor(p, url.Values{"include_image_language": {fallback}}, cfg); ok {
+	// Details also request English, while localized entries may include only
+	// the viewer's language. Never reuse a seed from another viewer language.
+	request := q.Get("include_image_language")
+	details := imageLanguages(selection.New(language, "en"))
+	if details != request {
+		if out, ok := c.cachedArtworkVariantsFor(p, url.Values{"include_image_language": {details}}, cfg); ok {
 			return out, true
 		}
+	}
+	if base := imageLanguages(selection.New(language, "")); base != request && base != details {
+		return c.cachedArtworkVariantsFor(p, url.Values{"include_image_language": {base}}, cfg)
 	}
 	return nil, false
 }

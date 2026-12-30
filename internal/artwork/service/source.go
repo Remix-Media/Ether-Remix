@@ -474,9 +474,9 @@ func (a Source) entriesForPageViewer(ctx context.Context, req frontend.ArtworkRe
 		add(kind, stamp, frontendArtworkEntry{ownerKind: slot, discovery: styled})
 		return true
 	}
-	// The localized title found no logo that suits the viewer. Falling back to
-	// the stored one or to any variant would bring the refused one back.
-	noLogo := selected.Title != nil && selected.Title != title && selected.Title.LogoPath == "" &&
+	// A localized copy with no logo may be unchanged (plugin artwork only).
+	// Only a previously stored logo can have been explicitly dropped.
+	emptyLocalizedLogo := selected.Title != nil && selected.Title != title && selected.Title.LogoPath == "" &&
 		(title.Type == core.TypeMovie || title.Type == core.TypeShow)
 	for _, item := range []struct{ kind, element string }{{frontend.ImagePoster, "poster"}, {frontend.ImageThumb, "thumb"}, {frontend.ImageBackdrop, "art"}, {frontend.ImageLogo, "logo"}, {frontend.ImageBanner, "banner"}} {
 		if !frontend.ArtworkKindWanted(ctx, item.kind) {
@@ -574,7 +574,7 @@ func (a Source) entriesForPageViewer(ctx context.Context, req frontend.ArtworkRe
 			}
 		}
 
-		if item.kind == frontend.ImageLogo && noLogo {
+		if item.kind == frontend.ImageLogo && emptyLocalizedLogo && title.LogoPath != "" {
 			continue
 		}
 
@@ -641,10 +641,18 @@ func (a Source) entriesForPageViewer(ctx context.Context, req frontend.ArtworkRe
 						kind  string
 						files []frontend.ArtworkImageFile
 					}{{frontend.ImagePoster, variants.Posters}, {frontend.ImageBackdrop, variants.Backdrops}, {frontend.ImageLogo, variants.Logos}, {frontend.ImageStill, variants.Still}} {
-						if !frontend.ArtworkKindWanted(ctx, group.kind) || (primaryOnly && haveKind[group.kind]) || (group.kind == frontend.ImageLogo && noLogo) {
+						if !frontend.ArtworkKindWanted(ctx, group.kind) || (primaryOnly && haveKind[group.kind]) {
 							continue
 						}
+						filterLogos := group.kind == frontend.ImageLogo && emptyLocalizedLogo
+						var pref selection.Preference
+						if filterLogos {
+							pref = selection.New(req.Device.Language, title.Language)
+						}
 						for _, file := range group.files {
+							if filterLogos && (file.FilePath == title.LogoPath || pref.LogoRank(file.ISO639, file.ISO3166) < 0) {
+								continue
+							}
 							if validRemoteArtwork(file.FilePath) {
 								add(group.kind, "variant\x00"+file.FilePath, frontendArtworkEntry{remotePath: file.FilePath, image: frontend.Image{Width: file.Width, Height: file.Height}})
 								if primaryOnly {
@@ -1379,11 +1387,21 @@ func (a Source) undatedSearchHit(ctx context.Context, key core.RatingKey) bool {
 // one still decides: a logo of the title's own, one chosen by hand, or a series
 // not localized yet.
 func (a Source) seriesLogo(ctx context.Context, t *core.Title, lang string) (path string, known bool) {
-	if a.Discovery == nil || t == nil || t.LogoPath != "" || (t.Type != core.TypeEpisode && t.Type != core.TypeSeason) {
+	if a.Discovery == nil || a.Discovery.LocalizedLogoFn == nil || lang == "" || t == nil || t.LogoPath != "" || (t.Type != core.TypeEpisode && t.Type != core.TypeSeason) {
 		return "", false
 	}
-	show, err := a.title(ctx, seriesKey(t))
-	if err != nil || show == nil || show.ManualArtwork&core.ManualLogo != 0 {
+	key := seriesKey(t)
+	parents, _ := ctx.Value(artworkParentPageKey{}).(map[core.RatingKey]core.Title)
+	parent, loaded := parents[key]
+	show := &parent
+	if !loaded {
+		var err error
+		show, err = a.title(ctx, key)
+		if err != nil {
+			return "", false
+		}
+	}
+	if show == nil || show.Key == 0 || show.ManualArtwork&core.ManualLogo != 0 {
 		return "", false
 	}
 	return a.Discovery.LocalizedLogo(ctx, show, lang)
