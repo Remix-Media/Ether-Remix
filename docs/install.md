@@ -998,11 +998,16 @@ snapshot and scheduling enabled takes one fresh snapshot in the next available
 maintenance window. It uses the configured destination and exclusions, retries
 failures, and keeps the previous snapshots for this run. Normal retention
 resumes with the following backup. A successful manual snapshot also satisfies
-the request. Disabled schedules stay disabled. SQLite backups are unchanged.
+the request. Active playback may postpone the refresh. If you turned off
+automatic backups, they stay off. Create a manual snapshot after updating
+to replace any incomplete copy. SQLite backups are unchanged.
 
-Remix warns before restoring an affected archive. Use a newer snapshot if
-available. An older archive can still restore the data it contains. It cannot
-recover omitted rows. Keep an independent pre-upgrade backup for rollback.
+Before a restore, Remix checks whether the archive contains `pse_settings`,
+`pse_requests` and `pse_request_events` when its migrations declare them.
+The warning identifies missing table sections. A table may be present but
+empty, so this check cannot establish whether all original rows survived an
+earlier restore. Use a newer snapshot if available. An older archive can still
+restore the data it contains. Keep an independent pre-upgrade backup for rollback.
 
 **The way back.** The move leaves your SQLite database in the data folder
 (`ether.db`), complete up to the switch, and Ether doesn't touch it again. To

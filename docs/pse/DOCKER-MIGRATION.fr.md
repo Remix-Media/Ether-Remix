@@ -10,10 +10,10 @@ Le transfert GitHub conserve les redirections des anciennes URL du code, mais GH
 
 Sur les anciennes versions de Remix, une sauvegarde PostgreSQL pouvait omettre les réglages, les demandes et d’autres données propres à Remix. Cette omission concernait les exports. Les données présentes dans la base active restent disponibles.
 
-Après la mise à jour, si le serveur PostgreSQL a déjà produit une sauvegarde et que la planification est active, Remix avance une seule sauvegarde au prochain créneau de maintenance disponible. Aucune intervention n’est nécessaire. Remix réutilise la destination et les options configurées. Il garde les anciennes copies pendant cette opération et réessaie en cas d’échec. La limite de conservation habituelle s’applique de nouveau à la sauvegarde suivante.
+Après la mise à jour, si le serveur PostgreSQL a déjà produit une sauvegarde et que la planification est active, Remix prévoit une nouvelle sauvegarde au prochain créneau de maintenance. Une lecture en cours peut la reporter. Aucune intervention n’est nécessaire. Remix réutilise la destination et les options configurées. Il garde les anciennes copies pendant cette opération et réessaie en cas d’échec. La limite de conservation habituelle s’applique de nouveau à la sauvegarde suivante.
 
-- Si la planification est désactivée, elle le reste. La page des sauvegardes permet de créer une copie à la demande. Une copie réussie avant le créneau de maintenance satisfait aussi cette demande.
-- Si une ancienne archive est incomplète, Remix le signale avant de la restaurer. Privilégiez une archive plus récente si vous en disposez. Vous pouvez toujours récupérer les données présentes dans l’ancienne archive.
+- Si la planification est désactivée, elle le reste. Pour disposer d’une copie à jour, créez une sauvegarde à la demande depuis la page des sauvegardes. Une copie réussie avant le créneau de maintenance satisfait aussi cette demande.
+- Avant une restauration, Remix signale l’absence des tables `pse_settings`, `pse_requests` ou `pse_request_events` si les migrations de l’archive indiquent qu’elles devraient y figurer. Une table présente peut être vide. Ce contrôle ne peut donc pas détecter les lignes déjà perdues avant la sauvegarde. Privilégiez une archive plus récente si vous en disposez. Vous pouvez toujours récupérer les données présentes dans l’ancienne archive.
 - Les sauvegardes SQLite conservent leur fonctionnement habituel. Gardez une copie indépendante de la base et de la configuration avant une mise à niveau pour pouvoir revenir à l’ancienne version.
 
 ## Migrer depuis Ether

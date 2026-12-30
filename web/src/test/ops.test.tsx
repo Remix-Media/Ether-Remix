@@ -227,7 +227,8 @@ describe("guided restore", () => {
       );
       const drawer = await startSnapshotRestore();
       const warning = await within(drawer).findByText(/This older PostgreSQL backup/);
-      expect(warning).toHaveTextContent("You cannot recover that data from this archive.");
+      expect(warning).toHaveTextContent("This older PostgreSQL backup is missing some Remix data.");
+      expect(warning).toHaveTextContent("You cannot recover the missing data from this archive.");
       expect(warning).toHaveTextContent("Choose a newer backup if available.");
       if (mode === "standalone") {
         expect(within(drawer).getByText("Choose where to restore")).toBeInTheDocument();
@@ -494,7 +495,9 @@ describe("startup page", () => {
       within(backups).getAllByRole("button", { name: /Restore the backup from/ })[0]!,
     );
     const confirm = await screen.findByRole("dialog", { name: "Restore this backup?" });
-    expect(within(confirm).getByText(/This older PostgreSQL backup/)).toBeInTheDocument();
+    expect(within(confirm).getByText(/This older PostgreSQL backup/)).toHaveTextContent(
+      "You cannot recover the missing data from this archive.",
+    );
     expect(calls(fake, "POST", "/startup/recovery/restore/staged/")).toHaveLength(0);
     fireEvent.click(within(confirm).getByRole("button", { name: "Restore and start" }));
     await waitFor(() => {

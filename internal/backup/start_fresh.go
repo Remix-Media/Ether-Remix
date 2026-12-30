@@ -108,7 +108,7 @@ func (s *Service) createFreshSnapshot(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	settings.SharedDir, settings.SkipVault = "", false
-	snap, _, _, err := s.createDetailedLocked(ctx, true, settings)
+	snap, _, _, err := s.createDetailedLocked(ctx, beforeResetSnapshot, settings)
 	if err == nil {
 		err = s.shutdownChanges.Err()
 	}

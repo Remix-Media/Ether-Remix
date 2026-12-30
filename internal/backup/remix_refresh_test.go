@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"sync"
 	"testing"
@@ -119,5 +120,80 @@ func TestRemixBackupRefreshShared(t *testing.T) {
 	list, err = a.Snapshots(ctx)
 	if err != nil || len(list) != 2 || list[0].NodeID != b.clusterNode().ID || !list[0].Shared {
 		t.Fatalf("after handover: %+v, err=%v", list, err)
+	}
+}
+
+// A manual snapshot includes On Air assets even if scheduled copies omit
+// them. A competing leader completing the refresh cannot replace that request.
+func TestRemixBackupManualDuringRefresh(t *testing.T) {
+	if os.Getenv(store.TestPostgresEnv) == "" {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	a, b := clusterNodes(t)
+	dir := t.TempDir()
+	if err := a.Configure(ctx, Settings{IntervalHours: 24, Retain: 2, SharedDir: dir, SkipOnAirMedia: true, SkipVault: true}); err != nil {
+		t.Fatal(err)
+	}
+	markRemixRefresh(t, a, time.Now())
+	started, release := make(chan struct{}), make(chan struct{})
+	a.SetOnAirMedia(OnAirMedia{List: func(ctx context.Context, _ *sql.DB) ([]string, error) {
+		close(started)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-release:
+			return nil, nil
+		}
+	}})
+	b.SetOnAirMedia(OnAirMedia{})
+	result := make(chan error, 1)
+	go func() { _, err := a.Create(ctx); result <- err }()
+	select {
+	case <-started:
+	case err := <-result:
+		t.Fatalf("manual request never reached media capture: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	ran, err := b.runScheduled(ctx, time.Now(), &retryState{})
+	close(release)
+	if manual := <-result; manual != nil || err != nil || !ran {
+		t.Fatalf("manual=%v scheduled=%v ran=%v", manual, err, ran)
+	}
+	snaps, err := a.Snapshots(ctx)
+	if err != nil || len(snaps) != 2 {
+		t.Fatalf("snapshots=%+v err=%v", snaps, err)
+	}
+	for _, snap := range snaps {
+		staged, err := a.StageSnapshot(ctx, snap.Name)
+		if err != nil || staged.OnAirSkipped != (snap.NodeID == b.clusterNode().ID) {
+			t.Fatalf("wrong media policy: %+v %v", staged, err)
+		}
+	}
+}
+
+func TestRemixBackupBeforeResetStaysLocal(t *testing.T) {
+	if os.Getenv(store.TestPostgresEnv) == "" {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx := t.Context()
+	a, _ := clusterNodes(t)
+	shared := t.TempDir()
+	if err := a.Configure(ctx, Settings{IntervalHours: 24, Retain: 1, SharedDir: shared}); err != nil {
+		t.Fatal(err)
+	}
+	markRemixRefresh(t, a, time.Now())
+	snap, err := a.createFreshSnapshot(ctx)
+	if err != nil || snap.Shared {
+		t.Fatalf("reset snapshot=%+v %v", snap, err)
+	}
+	local, err := a.List()
+	if err != nil || len(local) != 1 || local[0].Name != snap.Name {
+		t.Fatalf("local snapshots=%+v %v", local, err)
+	}
+	if files, err := listArchives(shared); err != nil || len(files) != 0 {
+		t.Fatalf("shared snapshots=%+v %v", files, err)
 	}
 }

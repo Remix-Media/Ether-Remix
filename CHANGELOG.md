@@ -2,7 +2,7 @@
 
 ## Ether-Remix - 2026-12-30
 
-- Si votre serveur a déjà produit une [sauvegarde PostgreSQL](docs/pse/DOCKER-MIGRATION.fr.md#sauvegardes-postgresql) et que la planification est active, Remix en recrée une au prochain créneau de maintenance et garde les anciennes copies. La restauration signale les archives auxquelles il manque des données Remix. SQLite et les planifications désactivées restent inchangés.
+- Si votre serveur a déjà produit une [sauvegarde PostgreSQL](docs/pse/DOCKER-MIGRATION.fr.md#sauvegardes-postgresql) et que la planification est active, Remix en prévoit une au prochain créneau de maintenance et garde les anciennes copies. Une lecture en cours peut la reporter. La restauration signale les archives auxquelles il manque des données Remix. SQLite et les planifications désactivées restent inchangés.
 
 - Les logos suivent la langue et le pays du profil, puis la langue originale du titre. Une affiche qui porte le titre passe avant une affiche sans texte, et les fonds sans texte sont préférés. Une image choisie à la main reste en place. Aucune action requise.
 - Dans [Silo](docs/pse/SILO.fr.md), la page d’un acteur ou d’un réalisateur affiche sa biographie, ses dates et toute sa filmographie connue de TMDB. Aucune action requise.

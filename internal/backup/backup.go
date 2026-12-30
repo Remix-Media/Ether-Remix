@@ -596,14 +596,22 @@ func (s *Service) createDetailed(ctx context.Context, forChange bool, accept fun
 	if forChange {
 		settings.SkipVault = false
 	}
-	snap, dir, encrypted, err := s.createDetailedLocked(ctx, true, settings)
+	snap, dir, encrypted, err := s.createDetailedLocked(ctx, manualSnapshot, settings)
 	if err == nil && forChange && !s.acceptDatabaseChange(accept) {
 		err = context.Canceled
 	}
 	return snap, dir, encrypted, false, err
 }
 
-func (s *Service) createDetailedLocked(ctx context.Context, withMedia bool, settings Settings) (Snapshot, string, bool, error) {
+type snapshotMode uint8
+
+const (
+	manualSnapshot snapshotMode = iota
+	scheduledSnapshot
+	beforeResetSnapshot
+)
+
+func (s *Service) createDetailedLocked(ctx context.Context, mode snapshotMode, settings Settings) (Snapshot, string, bool, error) {
 	dir, shared := s.dir, false
 	node := s.clusterNode()
 	if node != nil && settings.SharedDir != "" {
@@ -613,7 +621,7 @@ func (s *Service) createDetailedLocked(ctx context.Context, withMedia bool, sett
 	if _, keyErr := os.Stat(filepath.Join(filepath.Dir(s.configPath), config.CredentialKeyFile)); keyErr == nil {
 		encrypted = true
 	}
-	snap, err := s.createLocked(ctx, withMedia, settings, dir, shared, node)
+	snap, err := s.createLocked(ctx, mode, settings, dir, shared, node)
 	dest := dir
 	if err == nil && snap.Name != "" {
 		dest = filepath.Join(dir, snap.Name)
@@ -621,7 +629,8 @@ func (s *Service) createDetailedLocked(ctx context.Context, withMedia bool, sett
 	return snap, dest, encrypted, err
 }
 
-func (s *Service) createLocked(ctx context.Context, withMedia bool, settings Settings, dir string, shared bool, node *Node) (Snapshot, error) {
+func (s *Service) createLocked(ctx context.Context, mode snapshotMode, settings Settings, dir string, shared bool, node *Node) (Snapshot, error) {
+	withMedia := mode != scheduledSnapshot || !settings.SkipOnAirMedia
 	var out Snapshot
 	observation := s.observeDatabaseBackup(ctx, withMedia && !settings.SkipVault, node == nil)
 	if observation != nil {
@@ -875,9 +884,17 @@ func (s *Service) createLocked(ctx context.Context, withMedia bool, settings Set
 			if err != nil {
 				return out, err
 			}
-			if current.RemixRefreshAt == 0 || current.SharedDir != settings.SharedDir {
+			// A pre-reset snapshot always goes to this computer. Only a
+			// scheduled job may yield to another node's successful copy.
+			if mode != beforeResetSnapshot && current.SharedDir != settings.SharedDir {
 				return out, errRefreshSuperseded
 			}
+			if mode == scheduledSnapshot && (current.RemixRefreshAt == 0 || current.IntervalHours == 0) {
+				return out, errRefreshSuperseded
+			}
+			// A manual snapshot can include media that the scheduled one
+			// omitted. When it finishes second, apply ordinary retention.
+			settings.RemixRefreshAt = current.RemixRefreshAt
 		}
 	}
 	target := filepath.Join(dir, name)
@@ -1491,7 +1508,7 @@ func (s *Service) tryScheduled(ctx context.Context, now time.Time) (Snapshot, st
 	if s.ScheduledDeferred(ctx) {
 		return Snapshot{}, "", false, 0, ErrScheduledDeferred
 	}
-	snap, dest, encrypted, err := s.createDetailedLocked(ctx, !v.SkipOnAirMedia, v)
+	snap, dest, encrypted, err := s.createDetailedLocked(ctx, scheduledSnapshot, v)
 	if errors.Is(err, errRefreshSuperseded) {
 		return Snapshot{}, "", false, 0, nil
 	}

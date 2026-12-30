@@ -117,7 +117,9 @@ describe("Backups & import", () => {
     render(<Backups />);
     expect(await screen.findByText(/Older PostgreSQL backups/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Back up every"), { target: { value: "0" } });
-    expect(screen.getByText(/next maintenance window. No action is needed/)).toBeInTheDocument();
+    const notice = screen.getByText(/next available maintenance window/);
+    expect(notice).toHaveTextContent("Active playback may delay it.");
+    expect(notice).toHaveTextContent("No action is needed.");
     expect(screen.queryByText(/Automatic backups are off/)).toBeNull();
     expect(calls.some((c) => c.init?.method === "POST")).toBe(false);
   });
@@ -128,7 +130,7 @@ describe("Backups & import", () => {
     render(<Backups />);
     const notice = await screen.findByText(/Automatic backups are off/);
     expect(notice).toHaveTextContent("Select Create snapshot to create a new backup.");
-    expect(screen.queryByText(/next maintenance window/)).toBeNull();
+    expect(screen.queryByText(/maintenance window/)).toBeNull();
     expect(screen.getByLabelText("Back up every")).toHaveValue(0);
     expect(calls.some((c) => c.init?.method === "POST")).toBe(false);
     schedule.remixRefreshAt = 0; // The following refresh sees the completed manual backup.

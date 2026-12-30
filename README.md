@@ -86,7 +86,7 @@ Avant le premier démarrage, prévoyez environ deux fois la taille de la base en
 
 Arrêtez le serveur et sauvegardez **tout le volume `/config`**, y compris la base de données et la clé qui protège les identifiants. Récupérez l’image de Remix, recréez le conteneur avec les mêmes volumes, chemins, ports et variables, puis laissez les migrations se terminer.
 
-Après la mise à jour, les serveurs PostgreSQL qui ont déjà créé une sauvegarde et dont la planification est active en créent une nouvelle au prochain créneau de maintenance. [Sauvegardes et récupération des anciennes archives](docs/pse/DOCKER-MIGRATION.fr.md#sauvegardes-postgresql).
+Après la mise à jour, les serveurs PostgreSQL qui ont déjà créé une sauvegarde et dont la planification est active prévoient une nouvelle copie au prochain créneau de maintenance. Une lecture en cours peut la reporter. [Sauvegardes et récupération des anciennes archives](docs/pse/DOCKER-MIGRATION.fr.md#sauvegardes-postgresql).
 
 Pour revenir en arrière, restaurez la sauvegarde avec l’image correspondante. Si vous utilisez encore `ghcr.io/aerya/ether-remix:latest`, le miroir reste disponible.
 

@@ -307,7 +307,7 @@ export function Backups() {
                     <AlertDescription>
                       {data.settings.intervalHours > 0
                         ? t(
-                            "Remix will automatically create a new backup during the next maintenance window. No action is needed.",
+                            "An automatic backup is scheduled for the next available maintenance window. Active playback may delay it. No action is needed.",
                           )
                         : tx("Automatic backups are off. Select {action} to create a new backup.", {
                             action: <strong>{t("Create snapshot")}</strong>,

@@ -245,7 +245,7 @@ export function backupCompatibilityWarning(backup: StagedBackup): string | undef
   if (backup.remixIncomplete) {
     warnings.push(
       t(
-        "This older PostgreSQL backup does not include Remix-specific data. You cannot recover that data from this archive. Choose a newer backup if available.",
+        "This older PostgreSQL backup is missing some Remix data. You cannot recover the missing data from this archive. Choose a newer backup if available.",
       ),
     );
   }
