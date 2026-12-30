@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-30-transfert-postgresql",
+    id: "2026-12-30-vostfr",
     version: "current",
+    date: "2026-12-30",
+    title: ["VOSTFR et versions françaises", "French subtitles and French audio"],
+    items: [
+      [
+        "Une version VOSTFR ou SUBFRENCH n’est plus prise pour une VF, même si une extension l’annonce en français. Les sigles VF, VFI, VOF et VOQ sont reconnus comme du français. Aucune action requise.",
+        "A VOSTFR or SUBFRENCH release is no longer treated as French audio, even when an add-on lists it as French. The VF, VFI, VOF and VOQ tags are now read as French. No action needed.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-transfert-postgresql",
+    version: "0.2.37-remix.281.1",
     date: "2026-12-30",
     title: ["Transfert vers PostgreSQL", "Moving to PostgreSQL"],
     items: [

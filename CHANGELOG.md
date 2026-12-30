@@ -2,6 +2,7 @@
 
 ## Ether-Remix - 2026-12-30
 
+- Une version VOSTFR ou SUBFRENCH n’est plus prise pour une VF, même si une extension l’annonce en français. Les sigles VF, VFI, VOF et VOQ sont reconnus comme du français. Aucune action requise.
 - Le transfert de SQLite vers PostgreSQL inclut les réglages et historiques de Remix, y compris les demandes, les suppressions Libnup et les éléments en quarantaine. Si un transfert a échoué à cause de tables manquantes, mettez Remix à jour et réessayez avec une destination vide.
 - Dans la vue d’ensemble, le graphique des écoutes musicales apparaît sous la grille principale et ne recouvre plus celui des lectures vidéo. Aucune action requise.
 - Le calendrier personnel inclut les séries dont une saison ou un épisode figure dans votre liste. Les changements de réglages sans rapport avec les sources de métadonnées ne relancent plus les vérifications.
