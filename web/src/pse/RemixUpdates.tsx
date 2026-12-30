@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-30-graphiques-activite",
+    id: "2026-12-30-transfert-postgresql",
     version: "current",
+    date: "2026-12-30",
+    title: ["Transfert vers PostgreSQL", "Moving to PostgreSQL"],
+    items: [
+      [
+        "Le transfert de SQLite vers PostgreSQL inclut les réglages et historiques de Remix, y compris les demandes, les suppressions Libnup et les éléments en quarantaine. Si un transfert a échoué à cause de tables manquantes, mettez Remix à jour et réessayez avec une destination vide.",
+        "Moving from SQLite to PostgreSQL now includes Remix settings and history, including requests, Libnup deletions and quarantined items. If a move failed because tables were missing, update Remix and retry with an empty destination.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-graphiques-activite",
+    version: "0.2.37-remix.280.1",
     date: "2026-12-30",
     title: ["Graphiques d’activité", "Activity charts"],
     items: [

@@ -82,6 +82,9 @@ CREATE TABLE cap_b(k TEXT PRIMARY KEY, name TEXT UNIQUE, n INTEGER)`); err != ni
 	if _, err := installCapture(ctx, db, captureTestTables(), nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := vacuumIncremental(ctx, db, time.Now().Add(time.Minute), false); !errors.Is(err, ErrCompactBlocked) {
+		t.Fatalf("full rewrite during move capture: %v", err)
+	}
 	if after := schemaVersion(t, db); after != before {
 		t.Fatalf("installing the capture changed the schema version %d -> %d", before, after)
 	}
