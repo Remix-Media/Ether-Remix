@@ -36,6 +36,7 @@ CREATE TABLE libnup_submissions(account TEXT NOT NULL,source_key TEXT NOT NULL,r
 CREATE TABLE libnup_watched(account TEXT NOT NULL,remote_id TEXT NOT NULL,file_id TEXT NOT NULL,PRIMARY KEY(account,remote_id,file_id));
 CREATE TABLE libnup_deletions(account TEXT NOT NULL,remote_id TEXT NOT NULL,reason TEXT NOT NULL,protocol TEXT NOT NULL,media TEXT NOT NULL,bytes INTEGER NOT NULL,deleted_at INTEGER NOT NULL);
 `)
+	store.RegisterMoveRowID("libnup_deletions", "debrid", 8)
 	store.Register("debrid", 9, `ALTER TABLE libnup_jobs ADD COLUMN file_id TEXT NOT NULL DEFAULT ''; ALTER TABLE libnup_jobs ADD COLUMN source_key TEXT NOT NULL DEFAULT '';`)
 	store.Register("debrid", 10, `ALTER TABLE libnup_jobs ADD COLUMN owned INTEGER NOT NULL DEFAULT 0;`)
 	store.Register("debrid", 13, `

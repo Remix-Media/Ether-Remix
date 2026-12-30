@@ -25,6 +25,7 @@ CREATE INDEX pse_requests_owner ON pse_requests(scope,owner,missing);
 CREATE INDEX pse_requests_title ON pse_requests(scope,state,missing,title_key);
 CREATE TABLE pse_request_events(scope TEXT,at INTEGER,id INTEGER,event TEXT);
 `)
+	store.RegisterMoveRowID("pse_request_events", "pse_requests", 1)
 }
 
 type Service struct {

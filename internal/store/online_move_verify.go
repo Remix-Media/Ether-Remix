@@ -471,7 +471,7 @@ func (m *OnlineMove) Cutover(ctx context.Context) (*OnlineMoveReport, error) {
 		return nil, err
 	}
 	tx := m.tx()
-	if err := advanceIdentities(ctx, countingQueryer{q: tx, n: &stmts}, nil); err != nil {
+	if err := advanceIdentities(ctx, countingQueryer{q: tx, n: &stmts}, postgresTransferTables); err != nil {
 		return nil, err
 	}
 	// The restore's record stays with the move until the server confirms

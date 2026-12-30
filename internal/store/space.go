@@ -530,6 +530,11 @@ func vacuumIncremental(ctx context.Context, db *sql.DB, until time.Time, idle bo
 	}
 	defer conn.Close()
 	gate := connGate(conn)
+	// A full rewrite can renumber the implicit rowids used by a live move.
+	// Recheck under the write gate in case capture starts while we wait.
+	if gate.currentCapture() != nil {
+		return fmt.Errorf("%w: database move in progress", ErrCompactBlocked)
+	}
 	// VACUUM builds its copy in a temp database; on this connection that is
 	// RAM (temp_store=MEMORY) unless switched to a file first.
 	if _, err := conn.ExecContext(ctx, `PRAGMA temp_store=FILE`); err != nil {
@@ -573,6 +578,10 @@ func vacuumIncremental(ctx context.Context, db *sql.DB, until time.Time, idle bo
 		if resume, err = gate.pause(ctx, until, foreground); err != nil {
 			return err
 		}
+	}
+	if gate.currentCapture() != nil {
+		resume()
+		return fmt.Errorf("%w: database move in progress", ErrCompactBlocked)
 	}
 	start := time.Now()
 	_, err = conn.ExecContext(vacuumCtx, `VACUUM`)

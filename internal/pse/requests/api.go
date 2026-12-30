@@ -257,7 +257,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if _, e = tx.ExecContext(ctx, "INSERT INTO pse_request_events VALUES(?,?,?,?)", c.scope(), time.Now().Unix(), cmd.ID, cmd.Action); e != nil || Load() != c || migration && source != seerrcatalog.Load() || tx.Commit() != nil {
+	if _, e = tx.ExecContext(ctx, "INSERT INTO pse_request_events(scope,at,id,event) VALUES(?,?,?,?)", c.scope(), time.Now().Unix(), cmd.ID, cmd.Action); e != nil || Load() != c || migration && source != seerrcatalog.Load() || tx.Commit() != nil {
 		reply(w, 500, nil)
 		return
 	}
