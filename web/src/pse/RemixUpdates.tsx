@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-30-transfert-postgresql",
+    id: "2026-12-30-profils-silo",
     version: "current",
+    date: "2026-12-30",
+    title: ["Profils modifiables dans Silo", "Edit profiles in Silo"],
+    items: [
+      [
+        "Dans Silo, chacun peut renommer son profil et le propriétaire ceux de son groupe. L’application affiche aussi la photo du profil. Pour une image plus nette sur une télé 4K, envoyez de nouveau la photo depuis la console.",
+        "In Silo, viewers can rename their own profile and the owner can rename those in their group. The app also shows the profile photo. For a sharper picture on a 4K TV, upload the photo again from the console.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-transfert-postgresql",
+    version: "0.2.37-remix.281.1",
     date: "2026-12-30",
     title: ["Transfert vers PostgreSQL", "Moving to PostgreSQL"],
     items: [

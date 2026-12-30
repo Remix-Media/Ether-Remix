@@ -209,6 +209,9 @@ func (i *instance) publicRoutes() error {
 	if err := i.router.Handle("PATCH", "/api/v2/profiles/{id}", http.HandlerFunc(i.patchProfile)); err != nil {
 		return err
 	}
+	if err := i.router.Handle("GET", "/api/v2/profile-avatars/{id}/{tag}", http.HandlerFunc(i.profileAvatar)); err != nil {
+		return err
+	}
 	for _, path := range []string{"/api/v2/capabilities/metadata-ai", "/api/v2/subtitles/ai/status"} {
 		if err := i.router.Handle("GET", path, http.HandlerFunc(i.aiCapability)); err != nil {
 			return err

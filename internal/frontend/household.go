@@ -27,6 +27,11 @@ type HouseholdIdentity interface {
 	// budget and returns an approval that every server of a cluster accepts
 	// until expires, the PIN changes or anchor may no longer open target.
 	OpenHouseholdProfile(ctx context.Context, anchor, target int64, pin, device string) (approval string, expires time.Time, err error)
+	// HouseholdPhoto returns a member's profile photo when tag is its current tag.
+	HouseholdPhoto(ctx context.Context, target int64, tag string) ([]byte, error)
+	// RenameHouseholdProfile sets target's display name. A viewer renames
+	// itself; only the owner renames another member.
+	RenameHouseholdProfile(ctx context.Context, actor *Viewer, target int64, name string) error
 }
 
 // A Silo image request carries the account credential even when a different

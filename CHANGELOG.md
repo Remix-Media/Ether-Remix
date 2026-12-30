@@ -2,6 +2,7 @@
 
 ## Ether-Remix - 2026-12-30
 
+- Dans [Silo](docs/pse/SILO.fr.md), chacun peut renommer son profil et le propriétaire ceux de son groupe. L’application affiche aussi la photo du profil. Pour une image plus nette sur une télé 4K, envoyez de nouveau la photo depuis la console.
 - Le transfert de SQLite vers PostgreSQL inclut les réglages et historiques de Remix, y compris les demandes, les suppressions Libnup et les éléments en quarantaine. Si un transfert a échoué à cause de tables manquantes, mettez Remix à jour et réessayez avec une destination vide.
 - Dans la vue d’ensemble, le graphique des écoutes musicales apparaît sous la grille principale et ne recouvre plus celui des lectures vidéo. Aucune action requise.
 - Le calendrier personnel inclut les séries dont une saison ou un épisode figure dans votre liste. Les changements de réglages sans rapport avec les sources de métadonnées ne relancent plus les vérifications.

@@ -3,6 +3,8 @@ package frontend
 import (
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ViewerDisplayName labels authenticated viewers, including invite and code
@@ -18,4 +20,9 @@ func ViewerDisplayName(v *Viewer) string {
 		return title
 	}
 	return strconv.FormatInt(v.ID, 10)
+}
+
+// ValidProfileName reports whether a trimmed name may label a profile.
+func ValidProfileName(name string) bool {
+	return name != "" && utf8.RuneCountInString(name) <= 80 && strings.IndexFunc(name, unicode.IsControl) < 0
 }

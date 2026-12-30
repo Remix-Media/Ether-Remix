@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/frontend"
@@ -168,26 +169,107 @@ func (i *instance) profiles(w http.ResponseWriter, r *http.Request) {
 		}
 		p := map[string]any{"id": id, "name": frontend.ViewerDisplayName(m.Viewer)}
 		if unlocked {
-			p, err = i.profileData(r, m.Viewer)
+			p, err = i.memberData(r, anchor, m.Viewer, m.PINRequired)
 			if err != nil {
 				http.Error(w, "Unavailable", 503)
 				return
 			}
 		}
-		p["has_pin"] = m.PINRequired
-		p["is_primary"] = m.Viewer.ID == anchor.ID
+		paintMember(p, anchor, m.Viewer, m.PINRequired)
 		items = append(items, p)
 	}
 	reply(w, 200, map[string]any{"items": items, "max_profiles": len(items), "requests_allowed_supported": false, "avatar_upload_enabled": false, "max_advisory_age_supported": false, "require_advisory_age_supported": false})
 }
+
+// memberData is one profile of anchor's household, as listed and as edited.
+func (i *instance) memberData(r *http.Request, anchor, member *frontend.Viewer, pin bool) (map[string]any, error) {
+	p, err := i.profileData(r, member)
+	if err != nil {
+		return nil, err
+	}
+	paintMember(p, anchor, member, pin)
+	return p, nil
+}
+
+// paintMember adds what the picker shows of a member, PIN given or not.
+func paintMember(p map[string]any, anchor, member *frontend.Viewer, pin bool) {
+	p["has_pin"] = pin
+	p["is_primary"] = member.ID == anchor.ID
+	if photo := profilePhotoURL(member); photo != "" {
+		p["avatar_url"] = photo
+		p["avatar_source"] = "upload"
+	}
+}
+
+// profilePhotoURL is where Silo reads a member's Ether photo, empty without one.
+func profilePhotoURL(member *frontend.Viewer) string {
+	if photo, ok := strings.CutPrefix(member.Thumb, "/ether/api/profile-photo/"); ok {
+		if id, tag, ok := strings.Cut(photo, "/"); ok && tag != "" {
+			return "/api/v2/profile-avatars/" + id + "/" + tag
+		}
+	}
+	return ""
+}
+
+// editedProfile resolves the household member named by the path, with whether
+// it has a PIN. The active profile edits itself; only the owner edits another.
+func (i *instance) editedProfile(r *http.Request, actor, anchor *frontend.Viewer) (*frontend.Viewer, bool, error) {
+	id := r.PathValue("id")
+	self := id == i.viewerWireID(r.Context(), actor.ID)
+	if _, ok := i.householdIdentity(); !ok {
+		if self {
+			return actor, false, nil
+		}
+		return nil, false, frontend.ErrNotFound
+	}
+	members, err := i.householdMembers(r.Context(), anchor.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, m := range members {
+		if id != i.viewerWireID(r.Context(), m.Viewer.ID) {
+			continue
+		}
+		if self {
+			return actor, m.PINRequired, nil
+		}
+		if !frontend.MaySetViewerRating(actor, actor) {
+			return nil, false, frontend.ErrForbidden
+		}
+		return m.Viewer, m.PINRequired, nil
+	}
+	if self {
+		return actor, false, nil
+	}
+	return nil, false, frontend.ErrNotFound
+}
+
+// consoleLimit refuses a household limit that only the console sets.
+func consoleLimit(w http.ResponseWriter) {
+	problem(w, http.StatusUnprocessableEntity, siloProblemPrefix+"validation_failed", "Unsupported", "Set this limit for the profile in the Ether console.")
+}
+
 func (i *instance) patchProfile(w http.ResponseWriter, r *http.Request) {
-	v, credential, err := i.viewer(r)
-	if err != nil || v == nil {
+	actor, _, err := i.viewer(r)
+	if err != nil || actor == nil {
 		http.Error(w, "Unauthorized", 401)
 		return
 	}
-	if r.PathValue("id") != i.viewerWireID(r.Context(), v.ID) {
+	anchor, err := i.anchorViewer(r)
+	if err != nil {
+		http.Error(w, "Unauthorized", 401)
+		return
+	}
+	v, pin, err := i.editedProfile(r, actor, anchor)
+	switch {
+	case errors.Is(err, frontend.ErrNotFound):
 		notFound(w)
+		return
+	case errors.Is(err, frontend.ErrForbidden):
+		http.Error(w, "Forbidden", 403)
+		return
+	case err != nil:
+		http.Error(w, "Unavailable", 503)
 		return
 	}
 	var patch map[string]json.RawMessage
@@ -203,19 +285,63 @@ func (i *instance) patchProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unavailable", 503)
 		return
 	}
-	var maturity *string
+	var maturity, rename *string
 	edit := frontend.TrackPreferenceEdit{PreserveLanguages: true}
 	profileUpdates := map[string]json.RawMessage{}
 	blobUpdates := map[string]json.RawMessage{}
 	for k, raw := range patch {
 		switch k {
+		case "name":
+			var value string
+			if json.Unmarshal(raw, &value) != nil {
+				http.Error(w, "Bad Request", 400)
+				return
+			}
+			value = strings.TrimSpace(value)
+			// Clients send the whole form: a name left alone is not an edit.
+			if value == frontend.ViewerDisplayName(v) {
+				continue
+			}
+			if !frontend.ValidProfileName(value) {
+				http.Error(w, "Bad Request", 400)
+				return
+			}
+			if _, ok := i.householdIdentity(); !ok {
+				unsupported(w, "Profile names are managed in the Ether console.")
+				return
+			}
+			rename = &value
+		case "is_child", "library_restrictions_enabled":
+			// Silo sends the Child switch on every save, on or off.
+			var value *bool
+			if json.Unmarshal(raw, &value) != nil || value == nil {
+				http.Error(w, "Bad Request", 400)
+				return
+			}
+			if *value != (k == "library_restrictions_enabled" && len(v.AllowedLibraries) > 0) {
+				consoleLimit(w)
+				return
+			}
+		case "allowed_library_ids":
+			var value []string
+			if json.Unmarshal(raw, &value) != nil {
+				http.Error(w, "Bad Request", 400)
+				return
+			}
+			// An empty list is how the form says every library.
+			if len(value) != 0 || len(v.AllowedLibraries) > 0 {
+				consoleLimit(w)
+				return
+			}
 		case "max_content_rating":
 			var value string
 			if json.Unmarshal(raw, &value) != nil {
 				http.Error(w, "Bad Request", 400)
 				return
 			}
-			maturity = &value
+			if !strings.EqualFold(strings.TrimSpace(value), v.MaxContentRating) {
+				maturity = &value
+			}
 		case "subtitle_language", "language":
 			var value string
 			if json.Unmarshal(raw, &value) != nil {
@@ -304,11 +430,7 @@ func (i *instance) patchProfile(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Forbidden", 403)
 			return
 		}
-		v, err = i.host.Identity.Resolve(r.Context(), credential)
-		if err == nil && v != nil {
-			v, err = i.profileViewer(r, v)
-		}
-		if err != nil || v == nil {
+		if v, err = i.reloadProfile(r, anchor, v); err != nil {
 			http.Error(w, "Unauthorized", 401)
 			return
 		}
@@ -355,12 +477,36 @@ func (i *instance) patchProfile(w http.ResponseWriter, r *http.Request) {
 	if afterCommit != nil {
 		afterCommit()
 	}
-	p, err := i.profileData(r, v)
+	if rename != nil {
+		h, _ := i.householdIdentity()
+		switch err := h.RenameHouseholdProfile(ctx, actor, v.ID, *rename); {
+		case errors.Is(err, frontend.ErrForbidden):
+			http.Error(w, "Forbidden", 403)
+			return
+		case err != nil:
+			http.Error(w, "Unavailable", 503)
+			return
+		}
+		if v, err = i.reloadProfile(r, anchor, v); err != nil {
+			http.Error(w, "Unavailable", 503)
+			return
+		}
+	}
+	p, err := i.memberData(r, anchor, v, pin)
 	if err != nil {
 		http.Error(w, "Unavailable", 503)
 		return
 	}
 	reply(w, 200, p)
+}
+
+// reloadProfile reads v again after a change to its account.
+func (i *instance) reloadProfile(r *http.Request, anchor, v *frontend.Viewer) (*frontend.Viewer, error) {
+	if v.ID == anchor.ID {
+		return i.anchorViewer(r)
+	}
+	m, err := i.householdMember(r.Context(), anchor.ID, v.ID)
+	return m.Viewer, err
 }
 
 func (i *instance) createProfile(w http.ResponseWriter, r *http.Request) {
@@ -416,4 +562,23 @@ func (i *instance) verifyProfilePIN(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "Unavailable", http.StatusServiceUnavailable)
 	}
+}
+
+// profileAvatar serves a household member's Ether profile photo. The photo's
+// random tag in the path is the capability, like a signed image URL.
+func (i *instance) profileAvatar(w http.ResponseWriter, r *http.Request) {
+	h, ok := i.householdIdentity()
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if !ok || err != nil || id <= 0 {
+		notFound(w)
+		return
+	}
+	data, err := h.HouseholdPhoto(r.Context(), id, r.PathValue("tag"))
+	if err != nil || len(data) == 0 {
+		notFound(w)
+		return
+	}
+	w.Header().Set("Content-Type", http.DetectContentType(data))
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	_, _ = w.Write(data)
 }
