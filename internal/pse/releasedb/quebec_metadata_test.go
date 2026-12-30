@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/dlclark/regexp2"
 )
 
 // Sans nouvelle release, la maintenance doit suivre les corrections dans
@@ -70,7 +71,14 @@ func TestHideQuebecMetadataCorrections(t *testing.T) {
 // L'horloge simulée franchit une sortie déjà enregistrée, sans écriture
 // du catalogue ni recherche programmée.
 func TestHideQuebecWithoutIndexer(t *testing.T) {
+	// regexp2 partage son origine de temps entre les tests. Arrêter son
+	// horloge réelle puis avancer l'horloge simulée au-delà de cette origine
+	// pour que le dernier minuteur VFQ puisse s'arrêter dans synctest.
+	regexp2.StopTimeoutClock()
+	start := time.Now()
 	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(start.Sub(time.Now()))
+		t.Cleanup(regexp2.StopTimeoutClock)
 		e := newQuebecEnv(t)
 		e.now = time.Now()
 		e.s.d.Now, e.s.st.now = time.Now, time.Now
