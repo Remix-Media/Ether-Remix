@@ -233,7 +233,7 @@ export default function Home() {
 
   return (
     <Workspace title={t("Overview")} hideHeader>
-      <div className="@container-size flex min-h-0 flex-1 flex-col">
+      <div className="@container-size/overview flex min-h-0 flex-1 flex-col">
         <div className="app-scroll min-h-0 flex-1 overflow-y-auto">
           <div className="reveal mx-auto flex w-full max-w-(--breakpoint-2xl) flex-col gap-4 p-4 sm:p-6 @5xl:max-w-none">
             {!boot.setupComplete ? <SetupNotice /> : <GettingStarted sessions={sessions} />}
@@ -256,8 +256,7 @@ export default function Home() {
                   nodeName={(s) => streamNodeName(s, cluster.data)}
                   onSelect={openPlay}
                 />
-                <MusicActivity className="shrink-0" />
-              <ActivityPanel state={activity} />
+                <ActivityPanel state={activity} />
               </div>
               <ServerPanel
                 hwaccel={hw?.hwaccel?.name}
@@ -268,6 +267,8 @@ export default function Home() {
                 <RowsPanel state={rows} />
               </div>
             </div>
+            {/* La sous-grille de gauche ne dispose que de deux lignes sur grand écran. */}
+            <MusicActivity className="shrink-0" />
           </div>
           {/* Plugin panels sit below the fold so the built-in view always fits. */}
           <div className="mx-auto w-full max-w-(--breakpoint-2xl) px-4 pb-4 empty:hidden sm:px-6 sm:pb-6 @5xl:max-w-none">
@@ -651,7 +652,7 @@ function Readout({ label, value, detail }: { label: string; value: ReactNode; de
       <dt className="wrap-anywhere text-[11px] font-medium uppercase tracking-wide text-fg-subtle">
         {label}
       </dt>
-      <dd className="wrap-anywhere text-xl font-semibold text-fg">{value}</dd>
+      <dd className="wrap-anywhere text-base font-semibold text-fg @md:text-xl">{value}</dd>
       <dd className="wrap-anywhere text-xs text-fg-muted">{detail}</dd>
     </div>
   );
@@ -700,7 +701,7 @@ function ActivityPanel({ state }: { state: ReturnType<typeof useAsync<ActivityDa
         "@container [&>header>h3>span:first-child]:shrink-0",
         asTable && "overflow-clip",
       )}
-      bodyClassName="flex flex-col gap-3 @5xl:overflow-y-auto"
+      bodyClassName="flex flex-col gap-3 @5xl/overview:overflow-y-auto"
       actions={
         <div className="flex shrink-0 items-center gap-1">
           <div
@@ -767,7 +768,7 @@ function ActivityPanel({ state }: { state: ReturnType<typeof useAsync<ActivityDa
           ) : days.length === 0 ? (
             <EmptyState icon={<Activity />} title={t("No plays yet")} className="py-6" />
           ) : asTable ? (
-            <Table containerClassName="overflow-visible rounded-none border-0 shadow-none @5xl:min-h-0 @5xl:flex-1 @5xl:overflow-y-auto">
+            <Table containerClassName="overflow-visible rounded-none border-0 shadow-none @5xl/overview:min-h-0 @5xl/overview:flex-1 @5xl/overview:overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-surface">
                 <TableRow>
                   <TableHead>{t("Day")}</TableHead>
@@ -793,7 +794,7 @@ function ActivityPanel({ state }: { state: ReturnType<typeof useAsync<ActivityDa
             <TimeBars
               fill
               height={176}
-              className="h-44 @5xl:h-auto @5xl:min-h-24 @5xl:flex-1"
+              className="h-44 @5xl/overview:h-auto @5xl/overview:min-h-24 @5xl/overview:flex-1"
               data={data}
               ariaLabel={
                 metric === "plays"

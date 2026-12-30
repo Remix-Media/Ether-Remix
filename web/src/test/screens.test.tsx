@@ -89,6 +89,29 @@ describe("Overview", () => {
     expect(screen.getByRole("link", { name: /Server health/ })).toBeInTheDocument();
   });
 
+  it("keeps music outside the two rows reserved for now playing and activity", async () => {
+    renderApp("/", {}, (fake) => {
+      const original = fake.fetch;
+      fake.fetch = async (input, init) => {
+        if (!String(input).includes("/pse/music/stats")) return original(input, init);
+        return Response.json({
+          days: [{ date: "2026-12-30", plays: 2, hours: 0.1, listeners: 1 }],
+          plays: 2,
+          previous: 0,
+          hours: 0.1,
+          listeners: 1,
+          topTracks: [],
+          topArtists: [],
+        });
+      };
+    });
+    const music = await screen.findByRole("img", { name: "Music plays per day" }, WAIT);
+    const activity = await screen.findByRole("img", { name: /Plays per day over/ }, WAIT);
+    const column = activity.closest("section")!.parentElement!;
+    expect(column).toContainElement(screen.getByRole("heading", { name: "Now playing" }));
+    expect(column).not.toContainElement(music);
+  });
+
   it("shows ranked and low-sample Best rows and renders Activity table with a sticky header", async () => {
     renderApp("/", {}, (fake) => {
       const original = fake.fetch;
