@@ -122,9 +122,10 @@ var upgradeRowWorkAllowed = map[store.Dialect]map[string]string{
 		"keep/3 keep_jobs_due":                              "a job of a kept title (its index)",
 	},
 	store.Postgres: {
-		"debrid/13 libnup_jobs":            "une tâche de transfert Libnup demandée, sans parcours des titres du catalogue",
-		"auth/18 auth_removed_plex_tokens": "a Plex sign-in that was removed",
-		"keep/3 keep_jobs":                 "a job of a kept title",
+		"remix_backup_inventory/1 backup_settings": "une seule ligne de configuration (clé primaire id, CHECK(id=1)), la sauvegarde attend la maintenance",
+		"debrid/13 libnup_jobs":                    "une tâche de transfert Libnup demandée, sans parcours des titres du catalogue",
+		"auth/18 auth_removed_plex_tokens":         "a Plex sign-in that was removed",
+		"keep/3 keep_jobs":                         "a job of a kept title",
 	},
 }
 
