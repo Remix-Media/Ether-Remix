@@ -40,7 +40,19 @@ func holdBookkeeping(t *testing.T, svc *Service) func() {
 	var once sync.Once
 	release := func() { once.Do(func() { close(hold) }) }
 	t.Cleanup(release)
-	svc.persistBookkeeping(context.WithValue(context.Background(), requestBookkeepingKey{}, true), func(context.Context) { <-hold })
+	// Wait until the worker has taken the job. Otherwise a test filling
+	// the queue can evict the hold itself before the worker starts.
+	started := make(chan struct{})
+	svc.persistBookkeeping(context.WithValue(context.Background(), requestBookkeepingKey{}, true), func(context.Context) {
+		close(started)
+		<-hold
+	})
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		release()
+		t.Fatal("bookkeeping worker did not start")
+	}
 	return release
 }
 
