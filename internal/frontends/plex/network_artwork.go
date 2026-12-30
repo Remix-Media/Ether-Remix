@@ -12,6 +12,8 @@ import (
 	kitimages "github.com/braedonsaunders/ether/internal/frontend/kit/images"
 )
 
+type opacityReporter interface{ Opaque() bool }
+
 // Fit the whole wordmark inside the card before Plex applies a cover crop.
 // Only the current artwork selection determines whether to add a background.
 func (s *Server) transformCollectionPhoto(r *http.Request, data []byte, ct string, wordmark bool) ([]byte, string, error) {
@@ -28,7 +30,7 @@ func (s *Server) transformCollectionPhoto(r *http.Request, data []byte, ct strin
 		if err != nil {
 			return data, ct, nil
 		}
-		if opaque, ok := src.(interface{ Opaque() bool }); ok && opaque.Opaque() {
+		if opaque, ok := src.(opacityReporter); ok && opaque.Opaque() {
 			return data, ct, nil
 		}
 		bounds := src.Bounds()
