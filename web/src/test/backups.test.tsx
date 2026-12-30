@@ -8,7 +8,7 @@ import { formatDateTime } from "../lib/format";
 import { Backups } from "../pages/settings/Backups";
 import { ViewerImports } from "../pages/viewers/ViewerImports";
 
-function backend() {
+function backend(schedule: { intervalHours?: number; remixRefreshAt?: number } = {}) {
   const calls: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal(
     "fetch",
@@ -30,7 +30,7 @@ function backend() {
           snapshots: [
             { name: "ether-2026-10-18.tar.gz", size: 4 * 1048576, created: "2026-10-18T03:00:00Z" },
           ],
-          settings: { intervalHours: 24, retain: 7 },
+          settings: { intervalHours: 24, retain: 7, ...schedule },
           warning: "",
         };
       if (url.endsWith("/migration/preview"))
@@ -96,6 +96,7 @@ describe("Backups & import", () => {
     expect(screen.queryByRole("button", { name: /Edit backup schedule/ })).toBeNull();
     const every = await screen.findByLabelText("Back up every");
     expect(every).toHaveValue(24);
+    expect(screen.queryByText(/Older PostgreSQL backups/)).toBeNull();
     expect(await screen.findByText(/ether-2026-10-18|2026/)).toBeInTheDocument();
     fireEvent.change(every, { target: { value: "12" } });
     fireEvent.click(await screen.findByRole("button", { name: /Save changes/ }));
@@ -109,6 +110,36 @@ describe("Backups & import", () => {
       retain: 7,
       skipOnAirMedia: false,
     });
+  });
+
+  it("explains the automatic Remix refresh using the saved schedule, not an unsaved edit", async () => {
+    const calls = backend({ intervalHours: 24, remixRefreshAt: 1798560000 });
+    render(<Backups />);
+    expect(await screen.findByText(/Older PostgreSQL backups/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Back up every"), { target: { value: "0" } });
+    expect(screen.getByText(/next maintenance window. No action is needed/)).toBeInTheDocument();
+    expect(screen.queryByText(/Automatic backups are off/)).toBeNull();
+    expect(calls.some((c) => c.init?.method === "POST")).toBe(false);
+  });
+
+  it("keeps backups off and points to the existing manual snapshot button", async () => {
+    const schedule = { intervalHours: 0, remixRefreshAt: 1798560000 };
+    const calls = backend(schedule);
+    render(<Backups />);
+    const notice = await screen.findByText(/Automatic backups are off/);
+    expect(notice).toHaveTextContent("Select Create snapshot to create a new backup.");
+    expect(screen.queryByText(/next maintenance window/)).toBeNull();
+    expect(screen.getByLabelText("Back up every")).toHaveValue(0);
+    expect(calls.some((c) => c.init?.method === "POST")).toBe(false);
+    schedule.remixRefreshAt = 0; // The following refresh sees the completed manual backup.
+    fireEvent.click(screen.getByRole("button", { name: "Create snapshot" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.init?.method === "POST").map((c) => c.url)).toEqual([
+        expect.stringMatching(/\/adoption\/backups\/$/),
+      ]),
+    );
+    await waitFor(() => expect(screen.queryByText(/Older PostgreSQL backups/)).toBeNull());
+    expect(screen.getByLabelText("Back up every")).toHaveValue(0);
   });
 
   it("downloads snapshots only encrypted with a password it never stores", async () => {

@@ -1,6 +1,7 @@
 import {
   Alert,
   AlertDescription,
+  AlertTitle,
   Button,
   Input,
   SettingsSection,
@@ -21,7 +22,7 @@ import { restoreApi, restoreErrorMessage, type RestoreState } from "../../lib/op
 import { StartFreshDrawer } from "./StartFreshDrawer";
 import { PendingRestore, RestoreReportPanel } from "./RestoreReport";
 import { BackupCard, RestoreDrawer, type RestoreSource } from "./RestoreDrawer";
-import { t } from "../../i18n";
+import { t, tx } from "../../i18n";
 import { apiFetch, API_BASE, getToken, SESSION_HEADER } from "../../lib/api";
 import { formatBytes, formatDateTime } from "../../lib/format";
 import { pagedTableLabels } from "../../i18n/appkit-labels";
@@ -31,6 +32,7 @@ import { base, failure, FilePick, post, saveBlob, useBusy } from "./adoption";
 type Schedule = {
   intervalHours: number;
   retain: number;
+  remixRefreshAt?: number;
   sharedDir?: string;
   /** Scheduled backups leave out Live TV library media (uploaded reels, videos, sounds, images, fonts). */
   skipOnAirMedia?: boolean;
@@ -293,6 +295,27 @@ export function Backups() {
                 </Button>
               }
             >
+              {data && (data.settings.remixRefreshAt ?? 0) > 0 ? (
+                <div className="px-5 py-4">
+                  <Alert
+                    variant={data.settings.intervalHours > 0 ? "info" : "warning"}
+                    role="status"
+                  >
+                    <AlertTitle>
+                      {t("Older PostgreSQL backups may be missing Remix data.")}
+                    </AlertTitle>
+                    <AlertDescription>
+                      {data.settings.intervalHours > 0
+                        ? t(
+                            "Remix will automatically create a new backup during the next maintenance window. No action is needed.",
+                          )
+                        : tx("Automatic backups are off. Select {action} to create a new backup.", {
+                            action: <strong>{t("Create snapshot")}</strong>,
+                          })}
+                    </AlertDescription>
+                  </Alert>
+                </div>
+              ) : null}
               {data?.warning ? (
                 <div className="px-5 py-4">
                   <Alert variant="warning" role="status">

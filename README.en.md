@@ -85,6 +85,8 @@ Before the first start, allow about twice the database size in free space for th
 
 Stop the server and back up **the entire `/config` volume**, including the database and credential encryption key. Pull the Remix image, recreate the container with the same volumes, paths, ports and environment variables, then let the migrations finish.
 
+After this update, PostgreSQL servers with a previous snapshot and scheduled backups enabled take a fresh snapshot in the next maintenance window. See [PostgreSQL backups and older archives](docs/install.md#remix-postgresql-backups).
+
 To roll back, restore your backup with the matching image. If you still use `ghcr.io/aerya/ether-remix:latest`, the mirror remains available.
 
 [Migration and image changes](docs/pse/DOCKER-MIGRATION.en.md) · [Changelog (FR)](CHANGELOG.md)

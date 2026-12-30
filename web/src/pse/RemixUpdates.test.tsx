@@ -230,6 +230,22 @@ it("présente Ether 0.4.2 sans répéter la note sur les collections déjà lue"
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+it("annonce la protection PostgreSQL sans répéter la note sur les images et Silo", async () => {
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.285.1", ids: ["2026-12-30-images-silo-vostfr"] }),
+  );
+  const first = render(<RemixUpdates version={version} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("PostgreSQL");
+  expect(dialog).toHaveTextContent(/maintenance/i);
+  expect(dialog).not.toHaveTextContent("VOSTFR");
+  dismiss();
+  first.unmount();
+  render(<RemixUpdates version={version} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 it("réunit les quatre changements sans répéter la note sur les listes SeerrNG", async () => {
   localStorage.setItem(
     readKey,

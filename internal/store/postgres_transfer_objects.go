@@ -2,9 +2,9 @@ package store
 
 import "strings"
 
-// Only these Remix tables belong to a move or restore. Other applications
+// PostgresTransferRemixTables lists the Remix tables in a full backup. Other applications
 // can use the same schema and even the same prefixes.
-const postgresTransferRemixTables = `
+const PostgresTransferRemixTables = `
 audiobook_state debrid_storage_fallbacks libnup_deletions libnup_jobs libnup_submissions libnup_watched
 newznab_prowlarr_accounts newznab_prowlarr_events pse_alko_checked pse_alko_files pse_alko_import
 pse_alko_titles pse_association_audit pse_audiobook_metadata_cache pse_audiobook_metadata_matches
@@ -27,7 +27,7 @@ pse_xdcc_tasks remix_quality_config remix_submaker_budget remix_submaker_jobs re
 
 // Exact PostgreSQL application tables and table:trigger names, checked
 // against a fully migrated target by TestPostgresTransferInventory.
-const PostgresTransferTableCatalog = postgresTransferRemixTables + `
+const PostgresTransferTableCatalog = PostgresTransferRemixTables + `
 admin_members admin_roles agent_approvals agent_audit agent_messages agent_secret_requests agent_threads arr_download_categories arr_download_connections arr_download_jobs arr_download_streams arr_downloaded_files
 arr_downloaded_titles arr_local_roots arr_node_roots arr_reported_roots arr_scan_revisions arr_scan_title_revisions arr_titles arr_webhooks artwork_budget artwork_entries artwork_home_titles artwork_image_metadata
 artwork_image_metadata_claims artwork_image_metadata_retry artwork_mediux_application artwork_mediux_asset artwork_mediux_preview artwork_owner_write_gate artwork_packs assistant_upgrades audit_log auth_cast_signing_key

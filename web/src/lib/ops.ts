@@ -240,15 +240,27 @@ export interface BackupMediaCoverage {
   onairMissing?: number;
 }
 
-export function newerBackupWarning(backup: StagedBackup): string | undefined {
-  if (backup.newerEther || backup.newerSchema) {
-    return t(
-      "This backup needs a newer version of Ether. Update Ether before restoring it. If you continue, Ether may not start.",
+export function backupCompatibilityWarning(backup: StagedBackup): string | undefined {
+  const warnings: string[] = [];
+  if (backup.remixIncomplete) {
+    warnings.push(
+      t(
+        "This older PostgreSQL backup does not include Remix-specific data. You cannot recover that data from this archive. Choose a newer backup if available.",
+      ),
     );
   }
+  if (backup.newerEther || backup.newerSchema) {
+    warnings.push(
+      t(
+        "This backup needs a newer version of Ether. Update Ether before restoring it. If you continue, Ether may not start.",
+      ),
+    );
+  }
+  return warnings.join(" ") || undefined;
 }
 
 export interface StagedBackup extends BackupMediaCoverage {
+  remixIncomplete?: boolean;
   etherVersion?: string;
   newerEther?: boolean;
   newerSchema?: boolean;

@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-30-images-silo-vostfr",
+    id: "2026-12-30-postgresql-backup-refresh",
     version: "current",
+    date: "2026-12-30",
+    title: ["Sauvegardes PostgreSQL", "PostgreSQL backups"],
+    items: [
+      [
+        "Si votre serveur PostgreSQL a déjà produit une sauvegarde et que la planification est active, Remix en crée une nouvelle au prochain créneau de maintenance. Les anciennes copies sont conservées pendant cette opération. Aucune action requise.",
+        "If your PostgreSQL server has already made a backup and scheduling is enabled, Remix takes a fresh snapshot in the next maintenance window. It keeps older copies during this run. No action needed.",
+      ],
+      [
+        "Remix vous avertit si une ancienne archive ne contient pas les données propres à Remix. SQLite et les sauvegardes désactivées gardent leur fonctionnement habituel.",
+        "Remix warns you if an older archive lacks Remix data. SQLite backups and disabled schedules are unchanged.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-images-silo-vostfr",
+    version: "0.2.37-remix.285.1",
     date: "2026-12-30",
     title: ["Images, profils Silo et langues audio", "Artwork, Silo profiles and audio languages"],
     items: [

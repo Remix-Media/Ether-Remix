@@ -1,6 +1,7 @@
 # Paquets Go d'Ether testés à chaque synchronisation (un par ligne, ex. ./internal/notify)
 ./internal/notify
 ./internal/app
+./internal/backup
 ./internal/catalog
 ./internal/frontends/mediabrowser
 ./internal/frontend

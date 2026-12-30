@@ -33,9 +33,9 @@ import { t, tx } from "../../i18n";
 import { ApiError } from "../../lib/api";
 import { formatBytes, formatDateTime, relativeTime } from "../../lib/format";
 import {
+  backupCompatibilityWarning,
   isEncryptedBackup,
   isPasswordError,
-  newerBackupWarning,
   restoreApi,
   restoreErrorMessage,
   type RestoreReport,
@@ -556,8 +556,12 @@ function ReportSummary({ report }: { report: RestoreReport }) {
 }
 
 function BackupCompatibilityText({ backup }: { backup: StagedBackup }) {
-  const warning = newerBackupWarning(backup);
-  return warning ? <p className="text-sm font-medium text-warning">{warning}</p> : null;
+  const warning = backupCompatibilityWarning(backup);
+  return warning ? (
+    <Alert variant="warning" role="alert">
+      <AlertDescription>{warning}</AlertDescription>
+    </Alert>
+  ) : null;
 }
 
 function GuidedRestore({

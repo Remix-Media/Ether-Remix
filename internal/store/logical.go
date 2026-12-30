@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"regexp"
 	"slices"
@@ -39,6 +40,18 @@ type LogicalHeader struct {
 	Dialect    Dialect        `json:"dialect"`
 	Created    time.Time      `json:"created"`
 	Migrations map[string]int `json:"migrations"`
+	// RemixIncomplete is computed by ValidateLogical from the actual table
+	// sections. It is meaningful only for full backups, never read from JSON.
+	RemixIncomplete bool `json:"-"`
+}
+
+// Older PostgreSQL backups omitted Remix tables even though their migrations
+// were recorded. Check stable tables from the first migration of each
+// component, not today's inventory: newer features may legitimately be absent.
+// A section with zero rows still counts as a backed-up table.
+func incompleteRemixBackup(d Dialect, migrations map[string]int, tables map[string]bool) bool {
+	return d == Postgres && (migrations["pse_settings"] >= 1 && !tables["pse_settings"] ||
+		migrations["pse_requests"] >= 1 && (!tables["pse_requests"] || !tables["pse_request_events"]))
 }
 
 type logicalTable struct {
@@ -881,6 +894,9 @@ func importLogical(ctx context.Context, db *sql.DB, r io.Reader, digest string, 
 	}
 	// Only a restore that committed reports what it repaired.
 	repairs.log(op)
+	if move == nil && BackupRestore(ctx) && incompleteRemixBackup(sourceDialect, versions, restored) {
+		slog.WarnContext(ctx, "store: restored an older PostgreSQL backup missing Remix tables. Data absent from the backup could not be restored.")
+	}
 	return nil
 }
 
@@ -1401,6 +1417,7 @@ func ValidateLogical(r io.Reader) (LogicalHeader, error) {
 			if end.Tables != tables || end.Rows != total {
 				return h, errors.New("store: logical dump is truncated or inconsistent")
 			}
+			h.RemixIncomplete = incompleteRemixBackup(h.Dialect, h.Migrations, seen)
 			return h, nil
 		}
 		if seen[head.Table] || len(head.Columns) != len(head.Types) || len(head.Columns) == 0 {

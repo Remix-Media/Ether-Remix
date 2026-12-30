@@ -988,8 +988,21 @@ prepared its schema.
 Remix includes its settings, request and deletion history, and quarantined
 items in the transfer. If a move reported missing destination tables or
 a missing primary key on `libnup_deletions`, update Remix before retrying.
-Keep the original SQLite database. If you already use PostgreSQL, make a
-new logical backup after updating. Older backups may lack Remix tables.
+Keep the original SQLite database.
+
+<a id="remix-postgresql-backups"></a>
+
+**Remix PostgreSQL backups.** Earlier logical backups may omit Remix settings,
+requests and other data. On upgrade, a PostgreSQL server with a previous
+snapshot and scheduling enabled takes one fresh snapshot in the next available
+maintenance window. It uses the configured destination and exclusions, retries
+failures, and keeps the previous snapshots for this run. Normal retention
+resumes with the following backup. A successful manual snapshot also satisfies
+the request. Disabled schedules stay disabled. SQLite backups are unchanged.
+
+Remix warns before restoring an affected archive. Use a newer snapshot if
+available. An older archive can still restore the data it contains. It cannot
+recover omitted rows. Keep an independent pre-upgrade backup for rollback.
 
 **The way back.** The move leaves your SQLite database in the data folder
 (`ether.db`), complete up to the switch, and Ether doesn't touch it again. To

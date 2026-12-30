@@ -17,6 +17,7 @@ import (
 )
 
 type checkProgressKey struct{}
+type stagedLogicalKey struct{}
 
 // WithCheckProgress observes reading a saved backup and its subsequent checks.
 func WithCheckProgress(ctx context.Context, report func(done, total int64)) context.Context {
@@ -53,10 +54,11 @@ type Staged struct {
 	NewerEther   bool      `json:"newerEther,omitempty"`
 	// Logical is set for a PostgreSQL-style dump: it is imported into
 	// this server's own database when it starts.
-	Logical      bool  `json:"logical,omitempty"`
-	Size         int64 `json:"size"`
-	OnAirSkipped bool  `json:"onairSkipped,omitempty"`
-	OnAirMissing int   `json:"onairMissing,omitempty"`
+	Logical         bool  `json:"logical,omitempty"`
+	RemixIncomplete bool  `json:"remixIncomplete,omitempty"`
+	Size            int64 `json:"size"`
+	OnAirSkipped    bool  `json:"onairSkipped,omitempty"`
+	OnAirMissing    int   `json:"onairMissing,omitempty"`
 	// Path is the staging folder, for the guided restore on a cluster.
 	Path string `json:"path"`
 }
@@ -74,15 +76,12 @@ func newStagingDir(dataDir string) string {
 func StageUpload(ctx context.Context, dataDir string, r io.Reader, password, source string) (Staged, error) {
 	body := bufio.NewReaderSize(r, 64<<10)
 	head, _ := body.Peek(len(encMagic))
-	dest := newStagingDir(dataDir)
 	if !IsEncrypted(head) {
 		return Staged{}, errors.New("upload an encrypted backup")
 	}
-	err := RestoreEncrypted(ctx, body, password, dest)
-	if err != nil {
-		return Staged{}, err
-	}
-	return describeCheckedStaged(ctx, dataDir, filepath.Base(dest), "upload", source)
+	return stageBundle(ctx, dataDir, "upload", source, func(ctx context.Context, dest string) error {
+		return RestoreEncrypted(ctx, body, password, dest)
+	})
 }
 
 // StageSnapshot validates a bundle kept on this server into a staging
@@ -119,11 +118,9 @@ func stageFile(ctx context.Context, dataDir, path string) (Staged, error) {
 		return Staged{}, err
 	}
 	defer f.Close()
-	dest := newStagingDir(dataDir)
-	if err := RestoreBundle(ctx, f, dest); err != nil {
-		return Staged{}, err
-	}
-	return describeCheckedStaged(ctx, dataDir, filepath.Base(dest), "snapshot", filepath.Base(path))
+	return stageBundle(ctx, dataDir, "snapshot", filepath.Base(path), func(ctx context.Context, dest string) error {
+		return RestoreBundle(ctx, f, dest)
+	})
 }
 
 // describeStaged summarises a staging folder from its manifest.
@@ -149,25 +146,40 @@ func describeStaged(dataDir, id, kind, source string) (Staged, error) {
 	return st, nil
 }
 
-func describeCheckedStaged(ctx context.Context, dataDir, id, kind, source string) (Staged, error) {
+// stageBundle reuses the table inventory checked during extraction. The
+// logical dump can be many gigabytes and need not be scanned again.
+func stageBundle(ctx context.Context, dataDir, kind, source string, unpack func(context.Context, string) error) (Staged, error) {
+	dest := newStagingDir(dataDir)
+	var logical store.LogicalHeader
+	ctx = context.WithValue(ctx, stagedLogicalKey{}, func(h store.LogicalHeader) { logical = h })
+	if err := unpack(ctx, dest); err != nil {
+		return Staged{}, err
+	}
+	id := filepath.Base(dest)
 	st, err := describeStaged(dataDir, id, kind, source)
 	if err != nil {
 		return Staged{}, err
 	}
-	entry := "ether.db"
-	if st.Logical {
-		entry = LogicalDumpFile
-	}
-	migrations, err := stagedMigrations(ctx, filepath.Join(st.Path, entry), st.Logical)
-	if err != nil {
-		_ = DiscardStaged(dataDir, id)
-		return Staged{}, err
+	migrations := logical.Migrations
+	if !st.Logical {
+		migrations, err = stagedSQLiteMigrations(ctx, filepath.Join(st.Path, "ether.db"))
+		if err != nil {
+			_ = DiscardStaged(dataDir, id)
+			return Staged{}, err
+		}
 	}
 	known := store.KnownMigrations()
 	for component, level := range migrations {
 		if level > known[component] {
 			st.NewerSchema = true
 			break
+		}
+	}
+	if logical.RemixIncomplete {
+		st.RemixIncomplete = true
+		if err := writeJSON(filepath.Join(st.Path, "staged.json"), st); err != nil {
+			_ = DiscardStaged(dataDir, id)
+			return Staged{}, err
 		}
 	}
 	return st, nil
@@ -179,16 +191,7 @@ func (st *Staged) CompareEtherVersion(running string) {
 	st.NewerEther = err == nil && order > 0
 }
 
-func stagedMigrations(ctx context.Context, path string, logical bool) (map[string]int, error) {
-	if logical {
-		f, err := os.Open(path)
-		if err != nil {
-			return nil, err
-		}
-		defer f.Close()
-		header, err := store.ReadLogicalHeader(f)
-		return header.Migrations, err
-	}
+func stagedSQLiteMigrations(ctx context.Context, path string) (map[string]int, error) {
 	db, err := openReadOnly(path)
 	if err != nil {
 		return nil, err
