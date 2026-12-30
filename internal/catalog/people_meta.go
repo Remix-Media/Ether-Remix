@@ -63,9 +63,14 @@ func (c *Catalog) invalidateChangedPeople(ctx context.Context, ids []int64) (ref
 		if _, err := c.db.ExecContext(ctx, `UPDATE catalog_person_profiles SET fetched_at=0 WHERE person_tmdb IN (`+placeholders(len(args))+`) AND fetched_at<>0`, args...); err != nil {
 			return result, err
 		}
+		c.personMu.Lock()
 		for _, id := range chunk {
+			delete(c.personMeta, id)
+			delete(c.personWhole, id)
+			delete(c.personHydrated, id)
 			result[id] = refreshProcessed
 		}
+		c.personMu.Unlock()
 	}
 	return result, nil
 }

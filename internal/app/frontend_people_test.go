@@ -254,7 +254,7 @@ func TestSiloPeopleHTTPCurrentMembershipAndArtwork(t *testing.T) {
 	}
 	detail := call("/api/v2/catalog/people/"+personID+"?prefetch=false", credential, "1")
 	var person map[string]any
-	if detail.Code != 200 || json.Unmarshal(detail.Body.Bytes(), &person) != nil || person["id"] != personID || person["name"] != "Episode Person" || person["imdb_id"] != "nm30" {
+	if detail.Code != 200 || json.Unmarshal(detail.Body.Bytes(), &person) != nil || person["id"] != "30" || person["name"] != "Episode Person" || person["imdb_id"] != "nm30" {
 		t.Fatalf("episode detail %d %s", detail.Code, detail.Body.String())
 	}
 	if strings.Contains(detail.Body.String(), "opaque-person") || strings.Contains(detail.Body.String(), credential) {
@@ -278,7 +278,7 @@ func TestSiloPeopleHTTPCurrentMembershipAndArtwork(t *testing.T) {
 	}{
 		{"/api/v2/catalog/people", "", "1", 401}, {"/api/v2/catalog/people", credential, "2", 401}, {"/api/v2/catalog/people", credential, "", 422},
 		{"/api/v2/catalog/people?limit=0", credential, "1", 400}, {"/api/v2/catalog/people?limit=101", credential, "1", 400}, {"/api/v2/catalog/people?media_scope=manga", credential, "1", 400}, {"/api/v2/catalog/people?media_scope=", credential, "1", 400},
-		{"/api/v2/catalog/people/" + personID + "?prefetch=1", credential, "1", 400}, {"/api/v2/catalog/people/30", credential, "1", 404}, {"/api/v2/favorites/" + personID, credential, "1", 404},
+		{"/api/v2/catalog/people/" + personID + "?prefetch=1", credential, "1", 400}, {"/api/v2/catalog/people/30", credential, "1", 200}, {"/api/v2/catalog/people/9999", credential, "1", 404}, {"/api/v2/favorites/" + personID, credential, "1", 404},
 	} {
 		if got := call(tc.path, tc.token, tc.profile); got.Code != tc.status {
 			t.Errorf("%s got%d want%d: %s", tc.path, got.Code, tc.status, got.Body.String())
@@ -289,8 +289,10 @@ func TestSiloPeopleHTTPCurrentMembershipAndArtwork(t *testing.T) {
 		t.Fatalf("overclaimed catalogue support %d %s", caps.Code, caps.Body.String())
 	}
 	state.update(core.EpisodeKey(1, 1, 1), func(title *core.Title) { title.Cast = nil })
-	if got := call("/api/v2/catalog/people/"+personID, credential, "1"); got.Code != 404 {
-		t.Fatalf("removed credit detail %d %s", got.Code, got.Body.String())
+	for _, id := range []string{personID, "30"} {
+		if got := call("/api/v2/catalog/people/"+id, credential, "1"); got.Code != 404 {
+			t.Fatalf("removed credit detail %s: %d %s", id, got.Code, got.Body.String())
+		}
 	}
 	if got := call(photo, "", ""); got.Code == 200 || strings.Contains(got.Body.String(), "person portrait") {
 		t.Fatalf("removed credit photo served %d %s", got.Code, got.Body.String())
