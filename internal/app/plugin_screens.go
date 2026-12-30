@@ -50,7 +50,7 @@ func (a *App) buildDocRegistry(mgr *plugins.Manager) *screens.DocRegistry {
 		// Home built while this plugin's documents had failed reported them
 		// as pending; a sync can change that either way.
 		defer frontend.HomeWorkSettled()
-		if !plugins.ScreensUseDocuments(r.Manifest) {
+		if !r.Manifest.HasCapability(plugins.CapScreens) || !plugins.ScreensUseDocuments(r.Manifest) {
 			reg.Remove(r.ID)
 			reg.SetDocumentFailure(r.ID, false)
 			a.reportHomeSourceFailure(frontend.HomeSourceIssue{PluginID: r.ID, Name: r.Manifest.Name})
@@ -232,7 +232,8 @@ func (s surfaceScreens) ScreenSurfaces(ctx context.Context, viewer *frontend.Vie
 func (s surfaceScreens) notePendingDocuments(ctx context.Context, docs *screens.DocRegistry, viewer *frontend.Viewer) {
 	if mgr := s.app.pluginManager(); mgr != nil {
 		for _, id := range docs.DocumentFailures() {
-			if s.app.screenPluginViewerAllowed(ctx, mgr, viewer, id) {
+			rec, err := mgr.Get(ctx, id)
+			if err == nil && rec.Manifest.HasCapability(plugins.CapScreens) && s.app.screenPluginViewerAllowed(ctx, mgr, viewer, id) {
 				frontend.ReportHomeWorkPending(ctx)
 				return
 			}

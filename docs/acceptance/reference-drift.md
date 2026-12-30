@@ -62,8 +62,9 @@ OpenAPI descriptions, and opens or updates a pull request. The pull request
 lists endpoint changes Ether implements and any blocking conformance diffs.
 It does not merge itself, and it does not commit lab credentials.
 
-That workflow cannot reach the reference lab. Re-record and, when a Lab Keeper
-window is open, roll the containers from a Linux machine that can reach it:
+That workflow cannot reach the reference lab. Run the following commands on
+the Linux host of the reference lab. `apply_pins` changes the local Docker
+daemon. Roll the containers only during a Lab Keeper window.
 
 ```sh
 # scripts/lab/lab.env mode 600, then scripts/lab/discover.sh

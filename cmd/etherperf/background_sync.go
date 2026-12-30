@@ -28,7 +28,7 @@ func runBackgroundSync(ctx context.Context, path string, titles int, replay func
 		replay(replayCtx)
 	}()
 	phases, err := perfharness.RunSyncBench(ctx, db, perfharness.SyncBenchConfig{
-		Titles: titles, Seed: 7, Path: path, ListOnly: true,
+		Titles: titles, Seed: 7, Path: path, ListOnly: true, ExternalCheckpointer: true,
 		Log: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})),
 	})
 	stop()

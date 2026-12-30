@@ -161,8 +161,9 @@ See [the threat model](../design.md) for credential, proxy and cluster boundarie
 Its requirements must be checked against the final build and security receipts;
 they are not a claim that mixed-version or lifecycle acceptance is complete.
 
-The Apps overview enables protocols and reports status. Ports are set under
-**General › How apps connect**, not on app pages. The **Away from home**
+The Apps overview enables protocols and reports status. Apps can share
+Ether's main port. To assign a dedicated port, open the enabled app's
+page and edit **Port**. The **Away from home**
 section (public host name, public port, custom server URLs and your own
 certificate) applies to every app, not only Plex. Enabled protocols expose
 configuration tabs, with changes edited in place. Drawers are for records. There

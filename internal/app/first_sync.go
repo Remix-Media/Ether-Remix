@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/catalog"
+	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/store"
+	"github.com/braedonsaunders/ether/internal/updater"
 )
 
 // firstSync is a new server's first catalogue sync. The scheduled one waits for
@@ -129,8 +131,22 @@ func (a *App) runFirstSync(ctx context.Context) {
 	if !done {
 		return
 	}
-	// The next one is due in the window after tonight's.
-	if err := a.saveMaintenance(ctx, "catalogue", started, time.Now().Add(a.catalog.MaintenanceInterval()), "", nil); err != nil && ctx.Err() == nil {
+	next := firstCatalogueDue(time.Now(), a.catalog.MaintenanceInterval(), a.cfg.Read().Updates)
+	if err := a.saveMaintenance(ctx, "catalogue", started, next, "", nil); err != nil && ctx.Err() == nil {
 		a.log.Warn("record the first catalogue sync", "err", err)
 	}
+}
+
+func firstCatalogueDue(now time.Time, interval time.Duration, cfg config.Updates) time.Time {
+	next := now.Add(interval)
+	if interval == 24*time.Hour {
+		// Skip the current window if a first sync just ran inside it.
+		if close := updater.MaintenanceWindowClose(now, cfg); !close.IsZero() && close.Before(next) {
+			return close
+		}
+		if open := nextMaintenanceOpening(now, cfg); open.After(now) && open.Before(next) {
+			return open
+		}
+	}
+	return next
 }

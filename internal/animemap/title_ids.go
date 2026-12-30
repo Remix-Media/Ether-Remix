@@ -35,7 +35,10 @@ func (s *Service) TitleIDsCached(db string, id int64) (core.IDs, core.MediaType,
 }
 
 func (idx *index) buildTitleIDs() {
-	type candidates struct{ movie, show, tvdb int64 }
+	type candidates struct {
+		movie, show, tvdb int64
+		imdb              string
+	}
 	byAnimeID := make(map[animeTitleKey]candidates)
 	collect := func(buckets map[int64][]entry, slot func(*candidates) *int64) {
 		for title, entries := range buckets {
@@ -61,11 +64,31 @@ func (idx *index) buildTitleIDs() {
 	collect(idx.shows, func(c *candidates) *int64 { return &c.show })
 	collect(idx.tvdbShows, func(c *candidates) *int64 { return &c.tvdb })
 
+	for imdb, entries := range idx.imdbMovies {
+		for _, e := range entries {
+			for db, id := range e.IDs {
+				key := animeTitleKey{db, id}
+				c := byAnimeID[key]
+				if c.imdb == "" {
+					c.imdb = imdb
+				} else if c.imdb != imdb {
+					c.imdb = "-"
+				}
+				byAnimeID[key] = c
+			}
+		}
+	}
+
 	idx.titles = make(map[animeTitleKey]animeTitle, len(byAnimeID))
 	for key, c := range byAnimeID {
 		switch {
 		case c.movie > 0 && c.show == 0 && c.tvdb == 0:
 			idx.titles[key] = animeTitle{core.IDs{TMDB: c.movie}, core.TypeMovie}
+		case c.movie == 0 && c.show == 0 && c.tvdb == 0 && c.imdb != "" && c.imdb != "-":
+			idx.titles[key] = animeTitle{core.IDs{IMDB: c.imdb}, core.TypeMovie}
+		case c.imdb != "":
+			// A film and a series cannot safely share one title mapping.
+			continue
 		case c.movie == 0 && c.show > 0 && c.tvdb >= 0:
 			if c.tvdb == 0 || linkedShow(key, idx.shows[c.show], idx.tvdbShows[c.tvdb]) {
 				idx.titles[key] = animeTitle{core.IDs{TMDB: c.show}, core.TypeShow}

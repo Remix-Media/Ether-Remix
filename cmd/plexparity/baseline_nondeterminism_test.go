@@ -78,3 +78,13 @@ func TestHeadersOnlyPermitValidBodyLengths(t *testing.T) {
 		t.Fatal("invalid content length accepted")
 	}
 }
+
+func TestBaselineLengthHeaderPresence(t *testing.T) {
+	for _, name := range []string{"Content-Length", "X-Plex-Content-Original-Length"} {
+		a := capture{response: protocol.Response{Headers: http.Header{name: {"1"}}, Body: []byte("a")}}
+		b := capture{response: protocol.Response{Headers: http.Header{}, Body: []byte("bb")}}
+		if sameHeadersButLength(a, b) || sameHeadersButLength(b, a) {
+			t.Fatalf("en-tête absent accepté pour %s", name)
+		}
+	}
+}

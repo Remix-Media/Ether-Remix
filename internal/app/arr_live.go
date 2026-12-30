@@ -205,6 +205,15 @@ func (e arrEvent) filePaths() []string {
 	add(join(e.Movie.FolderPath, e.MovieFile.RelativePath))
 	add(e.EpisodeFile.Path)
 	add(join(e.Series.Path, e.EpisodeFile.RelativePath))
+	if e.Type == "Download" {
+		folder := e.Movie.FolderPath
+		if e.Series.ID > 0 {
+			folder = e.Series.Path
+		}
+		for _, old := range e.DeletedFiles {
+			add(arrEventPath(folder, old.Path, old.RelativePath))
+		}
+	}
 	for _, f := range e.Renamed {
 		add(f.Path)
 		add(f.PreviousPath)

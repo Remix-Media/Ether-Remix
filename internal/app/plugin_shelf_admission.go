@@ -12,20 +12,25 @@ import (
 // A policy write is the upgrade path too. Until this generation exists the
 // request uses the live SQL predicate to preserve complete, authorized rows.
 func (a *App) publishViewerPluginShelfAdmission(ctx context.Context, viewerID int64) {
+	a.tryViewerPluginShelfAdmission(ctx, viewerID)
+}
+
+func (a *App) tryViewerPluginShelfAdmission(ctx context.Context, viewerID int64) bool {
 	if a.pluginsRT == nil || a.catalog == nil || a.safety == nil || a.users == nil {
-		return
+		return false
 	}
 	viewer, err := a.users.PolicyUser(ctx, viewerID)
 	if err != nil || viewer == nil {
 		if errors.Is(err, core.ErrNotFound) {
 			a.removeViewerPluginShelfAdmission(ctx, viewerID)
 		}
-		return
+		return errors.Is(err, core.ErrNotFound)
 	}
 	err = a.refreshViewerPluginShelfAdmission(ctx, viewer)
 	if err != nil {
 		a.log.Warn("publish plugin shelf policy", "viewer", viewerID, "err", err)
 	}
+	return err == nil
 }
 
 func (a *App) refreshViewerPluginShelfAdmission(ctx context.Context, viewer *core.User) error {
@@ -50,18 +55,22 @@ func (a *App) refreshViewerPluginShelfAdmission(ctx context.Context, viewer *cor
 	return a.pluginsRT.pluginitems.PruneViewerShelfLibraries(ctx, viewer.ID, allowed)
 }
 
-func (a *App) republishPluginShelfPolicies(ctx context.Context) {
+func (a *App) republishPluginShelfPolicies(ctx context.Context) bool {
 	if a.pluginsRT == nil || a.users == nil {
-		return
+		return false
 	}
 	viewers, err := a.users.Users(ctx)
 	if err != nil {
 		a.log.Warn("read viewers for plugin shelf publication", "err", err)
-		return
+		return false
 	}
+	complete := true
 	for _, viewer := range viewers {
-		a.publishViewerPluginShelfAdmission(ctx, viewer.ID)
+		if !a.tryViewerPluginShelfAdmission(ctx, viewer.ID) {
+			complete = false
+		}
 	}
+	return complete && ctx.Err() == nil
 }
 
 func (a *App) pluginShelfViewerPolicy(viewer *core.User) libraryfilter.PluginTitlePolicy {

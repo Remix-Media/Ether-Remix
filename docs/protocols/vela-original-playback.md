@@ -64,7 +64,7 @@ hostnames synthesized from Host/forwarded headers.
 
 An origin looks like this:
 
-`https://192-168-1-65.0123456789abcdef0123456789abcdef.plex.direct:32550/vela`
+`https://192-168-1-65.0123456789abcdef0123456789abcdef.plex.direct:32550`
 
 The shared listener serves Vela assets, SPA routes, `/vela/sw.js` (worker allowed
 scope `/vela`), API and relative media URLs there. `/vela/` redirects relatively

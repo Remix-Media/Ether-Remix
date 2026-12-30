@@ -412,6 +412,10 @@ func (ix *index) identifyItem(ctx context.Context, it item) (Proposal, error) {
 	p.Edition = parsed.Edition
 
 	refresh := func(ids IDs, nfo nfoData, role string) bool {
+		if ix.opts.SelectGroup != nil && !ix.opts.SelectGroup(rel, p.Parts) {
+			p.CompanionsOnly = true
+			return false
+		}
 		if ix.opts.RefreshMatch == nil {
 			return true
 		}

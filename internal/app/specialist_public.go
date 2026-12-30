@@ -196,6 +196,7 @@ func (a *App) startServerWorkers(ctx context.Context, g *backgroundGroup) {
 }
 
 func (a *App) connectServerHooks() {
+	a.connectBadReleaseBus()
 	a.cfg.SetNotifier(a.cluster)
 	if a.certs != nil {
 		a.certs.SetEventBus(a.cluster)

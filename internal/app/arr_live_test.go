@@ -303,3 +303,13 @@ func TestArrLiveModeWebhookAndLocalFile(t *testing.T) {
 		t.Fatalf("got %v, want %v", calls, want)
 	}
 }
+
+func TestArrDownloadAllReplacedFolders(t *testing.T) {
+	e := arrEvent{Type: "Download", EpisodeFile: arrEventFile{Path: "/new/new.mkv"}, DeletedFiles: []arrEventFile{{Path: "/old/a.mkv"}, {RelativePath: "special/b.mkv"}}}
+	e.Series.ID = 1
+	e.Series.Path = "/series"
+	paths := e.filePaths()
+	if len(paths) != 3 || paths[0] != "/new/new.mkv" || paths[1] != "/old/a.mkv" || paths[2] != "/series/special/b.mkv" || len(e.fileMoves()) != 0 {
+		t.Fatalf("chemins ou déplacements inattendus %v %v", paths, e.fileMoves())
+	}
+}

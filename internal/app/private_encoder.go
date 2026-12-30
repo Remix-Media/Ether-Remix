@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 
+	"github.com/braedonsaunders/ether/internal/cluster"
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/transcode"
 )
@@ -22,6 +23,12 @@ func (a *App) buildPrivateEncoder(cfg config.Config) error {
 		return errors.New("private transcode role requires a working encoder")
 	}
 	p.encoder = manager
+	if pg, ok := a.cluster.(*cluster.Postgres); ok {
+		manager.OnChange(func() {
+			pg.Beat()
+			a.wakePrivateReconcile()
+		})
+	}
 	if a.cfg != nil {
 		if a.cluster != nil {
 			a.cfg.SetNotifier(a.cluster)

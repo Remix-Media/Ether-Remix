@@ -61,12 +61,13 @@ type MediUXPreviewAsset struct {
 }
 
 type MediUXPreview struct {
-	LibraryBatch string
-	ID           string
-	Set          mediux.Set
-	Target       core.RatingKey
-	Expires      time.Time
-	Assets       []MediUXPreviewAsset
+	SyncApplication string `json:",omitempty"`
+	LibraryBatch    string
+	ID              string
+	Set             mediux.Set
+	Target          core.RatingKey
+	Expires         time.Time
+	Assets          []MediUXPreviewAsset
 }
 
 type MediUXApplication struct {

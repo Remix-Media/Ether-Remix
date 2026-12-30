@@ -287,6 +287,9 @@ func TestMergedDatasetsFribbWinsAndGapsFilled(t *testing.T) {
 		}
 	}
 
+	if ids, typ, ok := s.TitleIDsCached(AniList, 1960); !ok || typ != core.TypeMovie || ids.IMDB != "tt0096000" {
+		t.Fatalf("IMDb-only bridge: %+v %v %v", ids, typ, ok)
+	}
 	cour, ok, err := s.LookupCour(context.Background(), ep(9000, 1, 15, 15))
 	if err != nil {
 		t.Fatalf("LookupCour on XML-mapped show: %v", err)
@@ -435,5 +438,20 @@ func TestTitleIDsCachedRejectsConflictingMappings(t *testing.T) {
 		if ids != tc.want || ok != (tc.want != (core.IDs{})) {
 			t.Errorf("mal:%d = %+v, ok=%v, want %+v", tc.id, ids, ok, tc.want)
 		}
+	}
+}
+
+func TestRemixAmbiguousIMDb(t *testing.T) {
+	film := entry{IDs: map[string]int64{AniList: 1960}}
+	idx := index{imdbMovies: map[string][]entry{"tt001": {film}, "tt002": {film}}}
+	idx.buildTitleIDs()
+	if len(idx.titles) != 0 {
+		t.Fatal("ambiguous movie matched")
+	}
+	delete(idx.imdbMovies, "tt002")
+	idx.shows = map[int64][]entry{19: {film}}
+	idx.buildTitleIDs()
+	if len(idx.titles) != 0 {
+		t.Fatal("movie and series matched")
 	}
 }

@@ -89,8 +89,20 @@ func restoreEpoch(ctx context.Context, tx *sql.Tx) (func(context.Context, *sql.T
 }
 
 func Read(ctx context.Context, db *sql.DB) (int64, error) {
+	return readGeneration(db.QueryRowContext(ctx, `SELECT generation FROM viewer_policy_generation WHERE id=1 AND `+PublishedSQL))
+}
+
+// ReadTx applies the same guard to an in-flight receipt publication.
+func ReadTx(ctx context.Context, tx *sql.Tx) (int64, error) {
+	return readGeneration(tx.QueryRowContext(ctx, `SELECT generation FROM viewer_policy_generation WHERE id=1 AND `+PublishedSQL))
+}
+
+func readGeneration(row *sql.Row) (int64, error) {
 	var generation int64
-	err := db.QueryRowContext(ctx, `SELECT generation FROM viewer_policy_generation WHERE id=1`).Scan(&generation)
+	err := row.Scan(&generation)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrChanged
+	}
 	return generation, err
 }
 
@@ -111,7 +123,10 @@ func CheckReadSnapshot(ctx context.Context, db *sql.DB, epoch, version int64, cl
 	var generation, currentVersion int64
 	err := db.QueryRowContext(ctx, `SELECT generation,
 		COALESCE((SELECT version FROM clusterconfig_shared WHERE id=1),0)
-		FROM viewer_policy_generation WHERE id=1`).Scan(&generation, &currentVersion)
+		FROM viewer_policy_generation WHERE id=1 AND `+PublishedSQL).Scan(&generation, &currentVersion)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrChanged
+	}
 	if err != nil {
 		return err
 	}
@@ -146,8 +161,8 @@ func Fence(ctx context.Context, db *sql.DB, tx *sql.Tx, expected int64) error {
 			return ErrChanged
 		}
 	}
-	var generation int64
-	if err := tx.QueryRowContext(ctx, query).Scan(&generation); err != nil {
+	generation, err := readGeneration(tx.QueryRowContext(ctx, query+" AND "+PublishedSQL))
+	if err != nil {
 		return err
 	}
 	if generation != expected {

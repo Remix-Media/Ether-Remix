@@ -7,14 +7,15 @@ import (
 )
 
 type commandTitleIdentity struct {
-	key     core.RatingKey
-	item    core.ItemRef
-	typ     core.MediaType
-	tmdb    int64
-	imdb    string
-	season  int
-	episode int
-	order   core.EpisodeOrder
+	key         core.RatingKey
+	item        core.ItemRef
+	typ         core.MediaType
+	tmdb        int64
+	episodeTMDB int64
+	imdb        string
+	season      int
+	episode     int
+	order       core.EpisodeOrder
 }
 
 // Keep the first ranked row for each entity. A row with both provider IDs
@@ -52,8 +53,8 @@ func distinctCommandTitles(items []core.Title) []core.Title {
 	return out
 }
 
-func commandTitleIdentities(t core.Title) [6]commandTitleIdentity {
-	ids := [6]commandTitleIdentity{{key: t.Key}, {item: t.ItemRef}}
+func commandTitleIdentities(t core.Title) [7]commandTitleIdentity {
+	ids := [7]commandTitleIdentity{{key: t.Key}, {item: t.ItemRef}}
 	identity := commandTitleIdentity{typ: t.Type}
 	tmdb := t.IDs.TMDB
 	imdb := strings.ToLower(strings.TrimSpace(t.IDs.IMDB))
@@ -78,8 +79,14 @@ func commandTitleIdentities(t core.Title) [6]commandTitleIdentity {
 		}
 		// An episode ID known to differ from the show's can also link copies
 		// indexed under different episode orders.
-		if tmdb > 0 && showTMDB > 0 && tmdb != showTMDB {
-			ids[4] = commandTitleIdentity{typ: t.Type, tmdb: tmdb}
+		if tmdb > 0 && tmdb != showTMDB {
+			// Without a series ID this might still be the show's ID. Match
+			// copies only within the same order and episode coordinates.
+			ids[6] = identity
+			ids[6].episodeTMDB = tmdb
+			if showTMDB > 0 {
+				ids[4] = commandTitleIdentity{typ: t.Type, tmdb: tmdb}
+			}
 		}
 		if imdb != "" && showIMDB != "" && imdb != showIMDB {
 			ids[5] = commandTitleIdentity{typ: t.Type, imdb: imdb}

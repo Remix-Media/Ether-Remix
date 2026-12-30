@@ -40,12 +40,8 @@ const (
 	libraryRulesPatience = time.Second
 )
 
-// publishLibraryRules notes that the rules of a library have changed (what was remembered
-// for viewers is used until then), and gives every viewer's plugin shelves the new rules
-// (they are judged row by row until then). Both wait for a busy database as a save does, up
-// to half a minute each, and a note that is refused is tried again until it is taken: all
-// behind the answer to whoever saved. A note that a stop cuts off is made by the next start,
-// which finds the marks owed that were saved with the rules.
+// Policy snapshots are fenced by the durable marks while a busy database
+// delays publication. The caller can return without waiting on the writer.
 func (a *App) publishLibraryRules(owed []string) {
 	done := make(chan struct{})
 	if !a.workers.Start(originated("library rules note", func(ctx context.Context) {
@@ -70,7 +66,7 @@ func (a *App) publishLibraryRules(owed []string) {
 				schedule.Wait(ctx, time.Now, libraryRulesRetry)
 			}
 		}
-		a.republishPluginShelfPolicies(ctx)
+		a.publishMarkedShelves(ctx, owed)
 	})) {
 		return
 	}
@@ -126,4 +122,33 @@ func (a *App) rebuildPolicyInputs(ctx context.Context) error {
 		return nil
 	}
 	return err
+}
+
+func (a *App) publishMarkedShelves(ctx context.Context, marks []string) {
+	if !a.republishPluginShelfPolicies(ctx) {
+		return
+	}
+	if err := viewerpolicy.ShelvesPublished(ctx, a.db, marks); err != nil && ctx.Err() == nil {
+		a.log.Warn("record plugin shelf publication", "err", err)
+	}
+}
+
+// A shutdown may interrupt the shelf pass after the epoch has already
+// committed. Resume after listening so startup never waits for all viewers.
+func (a *App) resumeMarkedShelves(ctx context.Context) {
+	if !a.listening.wait(ctx) {
+		return
+	}
+	a.libraryRulesMu.Lock()
+	defer a.libraryRulesMu.Unlock()
+	marks, err := viewerpolicy.OwedShelves(ctx, a.db)
+	if err != nil {
+		if ctx.Err() == nil {
+			a.log.Warn("read pending plugin shelf publications", "err", err)
+		}
+		return
+	}
+	if len(marks) > 0 {
+		a.publishMarkedShelves(ctx, marks)
+	}
 }

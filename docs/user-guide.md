@@ -187,9 +187,9 @@ seek; this has not yet been verified on the physical devices.
 ## Apps and client support
 
 Enable an app on **Apps**, then edit its configuration in its enabled app tab.
-Ports are set only under **General › How apps connect**, which lists
-each enabled app's port, local address and remote address. Use those addresses
-rather than assuming a default port.
+Check whether the app shares Ether's main port or listens on a dedicated
+port. Configure a dedicated port on the enabled app's page under **Port**.
+Use the address shown for that app.
 Press ⌘K to jump to any page or individual setting; the console opens **More
 options** if the setting is inside one and highlights the row.
 Client names below identify intended connection methods; native-device
@@ -2258,8 +2258,7 @@ Ether blocks framing by default. To embed its web interface in Organizr or
 another trusted dashboard, set `server.webFrameOrigins` to that dashboard's
 exact origins, for example `["http://dashboard.example:8090"]`, through the
 owner-authenticated server settings API, in `config.json` while Ether is
-stopped, or under **General › How apps connect › More options › Sites
-that may embed this page**. Include the scheme and port, but no path or wildcard. API changes take
+stopped, or via the console's **Sites that may embed this page** setting. Include the scheme and port, but no path or wildcard. API changes take
 effect immediately. Point the dashboard tab at Ether's `/ether/` URL.
 
 Only those origins may frame Ether; Plex sign-in and owner authentication remain
