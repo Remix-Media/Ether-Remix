@@ -148,8 +148,8 @@ type BrokerDeps struct {
 	// OnProfileDiagnostic is an optional fixture hook. Values are closed enums
 	// only; the callback receives no media, identity or client-supplied data.
 	OnProfileDiagnostic func(ProfileDiagnostic)
-	// CreditsMarkers lists the locally known markers of a playing source.
-	CreditsMarkers func(context.Context, core.RatingKey, core.MediaInfo) []frontend.Marker // PSE-HOOK: épisode quitté au générique — voir docs/pse/FORK.fr.md
+	// CreditsMarkers lists ordered local credits only when the last range is final.
+	CreditsMarkers func(context.Context, core.RatingKey, core.MediaInfo) []frontend.Marker // PSE-HOOK: épisode quitté au générique - voir docs/pse/FORK.fr.md
 	// SourceMarkers returns a complete marker set for the exact source revision.
 	SourceMarkers           func(context.Context, *core.Viewer, core.RatingKey, string, core.MediaInfo) ([]frontend.Marker, bool, error)
 	OpenSubtitle            func(string, string) (io.ReadCloser, string, error)
@@ -2476,7 +2476,8 @@ func (b *Broker) Report(ctx context.Context, a frontend.SessionAccess, id string
 		return err
 	}
 	saveProgress := !t.SuppressWatch
-	if source, ok := b.deps.Playback.Session(s.playID); ok && source != nil {
+	source, found := b.deps.Playback.Session(s.playID)
+	if found && source != nil {
 		if saveProgress && s.format == frontend.StreamDirect && s.public.Protocol != "plex" &&
 			(source.Decision == "" || source.Decision == core.DecisionDirectPlay) {
 			saveProgress = b.redirectTimelineDelivered(source, &t)
@@ -2484,6 +2485,10 @@ func (b *Broker) Report(ctx context.Context, a frontend.SessionAccess, id string
 		if source.Info.Duration > 0 && (t.Duration <= 0 || !source.Info.Estimated) {
 			t.Duration = source.Info.Duration
 		}
+	}
+	watched := t.Position
+	if saveProgress && found && source != nil {
+		watched = b.watchedPosition(ctx, s, source, t) // PSE-HOOK: épisode quitté au générique - voir docs/pse/FORK.fr.md
 	}
 	// Keep active broker ownership alive when Plex's shared v39 history
 	// expires idle entries. Never refresh a superseded binding.
@@ -2498,7 +2503,6 @@ func (b *Broker) Report(ctx context.Context, a frontend.SessionAccess, id string
 	if s.discAuthored {
 		ctx = core.WithDiscNavigation(ctx)
 	}
-	watched := b.watchedPosition(ctx, s, t) // PSE-HOOK: épisode quitté au générique — voir docs/pse/FORK.fr.md
 	var notify func()
 	reserved := false
 	if s.public.Protocol == "vela" {

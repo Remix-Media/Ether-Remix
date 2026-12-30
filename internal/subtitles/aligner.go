@@ -381,7 +381,9 @@ func (s *Service) CuesForInfo(info core.MediaInfo) ([]Cue, bool) {
 		if st.Type != "subtitle" || !strings.HasPrefix(st.ExternalURL, URLPrefix) {
 			continue
 		}
-		r, _, err := s.Open(st.ExternalURL)
+		// Do not start a download or wait for an in-flight correction
+		// when looking for scenes in the credits.
+		r, _, err := s.openFormatFrom(st.ExternalURL, "srt", "", 0, false)
 		if err != nil {
 			continue
 		}

@@ -27,6 +27,9 @@ func TestSiloEpisodeLeftDuringClosingCreditsIsWatched(t *testing.T) {
 		watched  bool
 	}{
 		{"left during the credits", core.EpisodeKey(7, 1, 1), credits, 1300, true, true},
+		{"left as credits start", core.EpisodeKey(7, 1, 1), credits, 1260, true, true},
+		{"mid-credits scene", core.EpisodeKey(7, 1, 1), []frontend.Marker{creditsAt(1200, 1250), creditsAt(1300, 1500)}, 1260, true, false},
+		{"early stop", core.EpisodeKey(7, 1, 1), credits, 500, true, false},
 		{"left before the credits", core.EpisodeKey(7, 1, 1), credits, 1200, true, false},
 		{"still playing", core.EpisodeKey(7, 1, 1), credits, 1300, false, false},
 		{"credits unknown", core.EpisodeKey(7, 1, 1), nil, 1300, true, false},
@@ -42,13 +45,22 @@ func TestSiloEpisodeLeftDuringClosingCreditsIsWatched(t *testing.T) {
 			events := NewEventBus(nil, active)
 			defer events.Close()
 			playback := &fakePlayback{sessions: map[string]*core.PlaySession{}, limit: 2}
+			var reported time.Duration
 			b, err := NewBroker(BrokerDeps{SurfacePolicy: testSessionPolicy, DB: db, Events: events, Playback: playback, Progress: progress, ActiveViewer: active,
 				CanPlay: func(*core.Viewer, bool, time.Time) bool { return true }, BitrateLimit: func(*core.Viewer) int { return 0 },
-				OnTimeline: func(*core.Viewer, core.RatingKey, time.Duration, time.Duration, string) {},
+				OnTimeline: func(_ *core.Viewer, _ core.RatingKey, position, _ time.Duration, _ string) { reported = position },
 				Lookup: func(_ context.Context, _ *core.Viewer, _ core.Device, k core.RatingKey) (*core.Title, error) {
 					return &core.Title{Key: k}, nil
 				},
-				CreditsMarkers: func(context.Context, core.RatingKey, core.MediaInfo) []frontend.Marker { return tc.markers }})
+				CreditsMarkers: func(ctx context.Context, key core.RatingKey, info core.MediaInfo) []frontend.Marker {
+					if !tc.stop || tc.item.Kind() != core.KindEpisode || tc.position < 1050 || tc.position >= 1350 {
+						t.Fatal("looked up credits outside the completion window")
+					}
+					if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > time.Second || key != tc.item || info.Duration != 1500*time.Second {
+						t.Fatalf("unexpected marker request: %v %v %v", deadline, key, info.Duration)
+					}
+					return tc.markers
+				}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,6 +84,9 @@ func TestSiloEpisodeLeftDuringClosingCreditsIsWatched(t *testing.T) {
 			sample := frontend.ProgressSample{InstallationID: install, Sequence: 1, PositionSeconds: tc.position, Stop: tc.stop}
 			if got, err := b.ReportSample(ctx, access, session.ID, sample); err != nil || got != frontend.ReportApplied {
 				t.Fatalf("report %s %v", got, err)
+			}
+			if reported != time.Duration(tc.position)*time.Second {
+				t.Fatalf("timeline lost actual playhead: %v", reported)
 			}
 			ws, err := progress.Get(ctx, 1, tc.item)
 			if err != nil {
@@ -97,5 +112,46 @@ func TestEndCreditsStartKeepsAMidCreditsScene(t *testing.T) {
 	}
 	if _, ok := endCreditsStart([]frontend.Marker{creditsAt(100, 200)}, 200*time.Second); ok {
 		t.Fatal("credits before the tail finish the episode")
+	}
+}
+
+func TestEndCreditsWindowBoundaries(t *testing.T) {
+	for _, tc := range []struct{ duration, earliest int }{
+		{200, 120},   // 40% of a short episode
+		{1500, 1050}, // 450 seconds
+	} {
+		duration := time.Duration(tc.duration) * time.Second
+		for _, offset := range []int{-1, 0} {
+			start := tc.earliest + offset
+			_, ok := endCreditsStart([]frontend.Marker{creditsAt(start, tc.duration)}, duration)
+			if ok != (offset == 0) {
+				t.Errorf("duration %d, start %d: allowed=%v", tc.duration, start, ok)
+			}
+		}
+	}
+}
+
+func TestSiloCreditsIgnoreUnreliableStops(t *testing.T) {
+	b := &Broker{deps: BrokerDeps{CreditsMarkers: func(context.Context, core.RatingKey, core.MediaInfo) []frontend.Marker {
+		t.Fatal("unexpected credits lookup")
+		return nil
+	}}}
+	for _, tc := range []struct {
+		protocol                                                          frontend.Protocol
+		sourceError, decoderError, estimated, durationEstimated, unmapped bool
+	}{
+		{protocol: "plex"},
+		{protocol: "silo", sourceError: true},
+		{protocol: "silo", decoderError: true},
+		{protocol: "silo", estimated: true},
+		{protocol: "silo", durationEstimated: true},
+		{protocol: "silo", unmapped: true},
+	} {
+		s := &brokerSession{public: frontend.Session{Protocol: tc.protocol, Item: core.EpisodeKey(7, 1, 1), ViewerID: 1}}
+		source := &core.PlaySession{Key: s.public.Item, UserID: 1, Info: core.MediaInfo{Duration: 1500 * time.Second, Estimated: tc.estimated, DurationEstimated: tc.durationEstimated, UnmappedEpisodeTimeline: tc.unmapped}}
+		stop := frontend.Timeline{State: "stopped", Position: 1300 * time.Second, Duration: source.Info.Duration, SourceError: tc.sourceError, DecoderError: tc.decoderError}
+		if got := b.watchedPosition(t.Context(), s, source, stop); got != stop.Position {
+			t.Fatalf("%+v: %v", tc, got)
+		}
 	}
 }

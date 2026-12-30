@@ -133,9 +133,23 @@ func TestAddonSubtitleFetchPolicy(t *testing.T) {
 		body, err := io.ReadAll(rc)
 		return string(body), err
 	}
+	// Reading cues for end credits may reuse an already downloaded track,
+	// but must never trigger the add-on download itself.
+	ref, err := sealer.SealField(PluginSubtitlePayload("lan.plugin", "en", "http://granted.example/a.srt"), core.AddonSubtitleSealContext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := core.MediaInfo{Streams: addonSidecarCandidates([]core.AddonSubtitle{{Language: "en", Reference: ref}})}
+	if _, ok := svc.CuesForInfo(info); ok || len(asked) != 0 {
+		t.Fatalf("cold marker lookup reached the plugin: %v", asked)
+	}
 	// A granted private host is fetched under the grant's trusted hosts.
 	if body, err := open(PluginSubtitlePayload("lan.plugin", "en", "http://granted.example/a.srt")); err != nil || !strings.Contains(body, "Served granted.example") {
 		t.Fatalf("granted host: %q, %v", body, err)
+	}
+	before := len(asked)
+	if cues, ok := svc.CuesForInfo(info); !ok || len(cues) != 1 || len(asked) != before {
+		t.Fatalf("cached marker lookup: cues=%d, hosts=%v", len(cues), asked)
 	}
 	// A sealed private host outside the grants is refused at fetch time.
 	if body, err := open(PluginSubtitlePayload("lan.plugin", "en", "http://lan.example/b.srt")); err == nil {

@@ -75,7 +75,7 @@ func addonSidecarCandidates(tracks []core.AddonSubtitle) []core.StreamInfo {
 
 // Listing a source's sidecars does not fetch their files. Resolve the sealed
 // link when the player requests the track or the encoder needs to stage it.
-func (s *Service) cacheAddonSubtitle(id string) (string, error) {
+func (s *Service) addonSubtitleID(id string, fetch bool) (string, error) {
 	if s.addonSubtitleSealer == nil || len(id) > 8192 {
 		return "", core.ErrNotFound
 	}
@@ -101,6 +101,9 @@ func (s *Service) cacheAddonSubtitle(id string) (string, error) {
 	}
 	digest := sha256.Sum256([]byte(plain))
 	cacheID := addonSubtitlePrefix + hex.EncodeToString(digest[:])
+	if !fetch {
+		return cacheID, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return s.fetchAndCache(ctx, cacheID, c, 0)

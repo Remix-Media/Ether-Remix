@@ -12,6 +12,10 @@ Le compte connecté reste accessible avec ses propres identifiants. Sur un appar
 
 L’historique présente chaque titre une fois, à la date de sa dernière lecture. Une série déjà présente dans la rangée de reprise laisse sa place dans les prochains épisodes. Une saison apparaît comme vue dès que tous ses épisodes diffusés et accessibles ont été vus.
 
+Si Silo envoie votre position à l’arrêt pendant le générique final, Remix marque l’épisode comme vu, même avant 90 % de lecture. Le générique doit commencer dans les 450 dernières secondes et dans les 40 % finaux de l’épisode. Si une scène sépare deux parties du générique, seule la dernière partie peut déclencher cette validation anticipée.
+
+Remix utilise les chapitres et les repères déjà disponibles sur le serveur. Sans repère final fiable, le seuil habituel de 90 % reste en vigueur. Une fermeture sans position ne modifie pas la progression. Ce changement ne concerne ni les films ni les autres lecteurs.
+
 Le menu de la carte permet de retirer un film ou une série de l’accueil. La position de lecture reste disponible. Si un autre appareil a avancé depuis l’affichage de la carte, actualisez l’accueil pour retrouver la progression la plus récente.
 
 Dans les collections, filtrez les films et séries ou triez par titre, année, date de sortie, date d’ajout ou durée selon les options du client. Les aperçus des rangées horizontales utilisent les images des titres accessibles au profil.

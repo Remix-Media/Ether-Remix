@@ -39,3 +39,4 @@
 ./internal/plexwatch
 ./internal/agent
 ./internal/sessions
+./internal/subtitles
