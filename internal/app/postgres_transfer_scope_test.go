@@ -217,7 +217,7 @@ func TestPostgresRemixTransfer(t *testing.T) {
 		INSERT INTO audiobook_state VALUES (7,'book',3,'progress',110);
 		INSERT INTO newznab_prowlarr_accounts(account) VALUES ('reader');
 		INSERT INTO remix_quality_config(id,value) VALUES (1,'custom');
-		INSERT INTO pse_seerr_watchlists(scope,owner,last_sync) VALUES ('local',7,321);
+		INSERT INTO pse_seerr_watchlists(scope,owner,last_sync,revision) VALUES ('local',7,321,'before-transfer');
 		INSERT INTO pse_seerr_watchlist_items(scope,owner,title_key,position) VALUES ('local',7,42,0),('local',7,19,1);
 		INSERT INTO pse_request_events(scope,at,id,event) VALUES ('local',1,42,'old'),('local',1,42,'old')`)
 	for range 2 {
@@ -261,7 +261,7 @@ func TestPostgresRemixTransfer(t *testing.T) {
 		count(db, "SELECT COUNT(*) FROM remix_quality_config WHERE value='custom'", 1)
 		count(db, `SELECT COUNT(*) FROM pse_seerr_watchlists w
 			JOIN pse_seerr_watchlist_items i ON i.scope=w.scope AND i.owner=w.owner
-			WHERE w.scope='local' AND w.owner=7 AND w.last_sync=321
+			WHERE w.scope='local' AND w.owner=7 AND w.last_sync=321 AND w.revision='before-transfer'
 			AND ((i.position=0 AND i.title_key=42) OR (i.position=1 AND i.title_key=19))`, 2)
 		count(db, "SELECT COUNT(*) FROM libnup_deletions WHERE reason='watched'", 2)
 		count(db, "SELECT COUNT(*) FROM pse_releases_quarantine WHERE id='rel'", 2)

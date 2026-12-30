@@ -2,6 +2,7 @@ package requests
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
@@ -26,6 +27,7 @@ CREATE TABLE pse_seerr_watchlist_items (
  scope TEXT NOT NULL, owner INTEGER NOT NULL, title_key INTEGER NOT NULL, position INTEGER NOT NULL,
  PRIMARY KEY(scope,owner,position)
 );`)
+	store.Register("pse_requests", 11, `ALTER TABLE pse_seerr_watchlists ADD COLUMN revision TEXT NOT NULL DEFAULT '';`)
 }
 
 // Bind cached titles to the credential as well as the endpoint. A library
@@ -156,45 +158,66 @@ func watchlistLockKey(scope string, owner int64) string {
 	return fmt.Sprintf("seerr/watchlist/%s/%d", scope, owner)
 }
 
+// Snapshot the revision before contacting SeerrNG. A random revision also
+// distinguishes a re-created mirror from a previously pruned one.
+func (s *Service) watchlistRevision(ctx context.Context, c Config, r Requester) (string, error) {
+	var revision string
+	err := s.db.QueryRowContext(ctx, "SELECT revision FROM pse_seerr_watchlists WHERE scope=? AND owner=?", c.watchlistScope(), r.ID).Scan(&revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return revision, err
+}
+
 // Save one account atomically, including a confirmed empty list. A temporary
 // failure does not replace a complete snapshot. If access may have changed,
 // hide the snapshot until a subsequent complete read succeeds.
-func (s *Service) saveWatchlist(ctx context.Context, c Config, r Requester, keys []core.RatingKey, readErr error) (bool, error) {
+func (s *Service) saveWatchlist(ctx context.Context, c Config, r Requester, seen string, keys []core.RatingKey, readErr error) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
 	scope := c.watchlistScope()
-	// Serialize the read and replacement even for the first save, when no
-	// row exists to lock. A transient failure must never undo a denial.
+	// Serialize the local revision check and write, including the first
+	// insert. The HTTP request runs outside the transaction.
 	if err := store.LockKey(ctx, store.DialectOf(s.db), tx, watchlistLockKey(scope, r.ID)); err != nil {
 		return false, err
 	}
 	var hidden int
-	err = tx.QueryRowContext(ctx, "SELECT hidden FROM pse_seerr_watchlists WHERE scope=? AND owner=?", scope, r.ID).Scan(&hidden)
+	var current string
+	err = tx.QueryRowContext(ctx, "SELECT hidden,revision FROM pse_seerr_watchlists WHERE scope=? AND owner=?", scope, r.ID).Scan(&hidden, &current)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
 	changed := false
 	if readErr != nil {
 		problem := "sync"
-		previouslyHidden := hidden
+		deny := false
 		var f Failure
 		if errors.As(readErr, &f) {
 			problem = f.Error()
 			switch f.Code {
 			case 401, 403, 404, 410:
-				hidden = 1
+				deny = true
 			}
 		} else if errors.Is(readErr, errWatchlistIncomplete) {
-			hidden = 1
+			deny = true
 			problem = "incomplete"
 		}
-		changed = previouslyHidden != hidden
-		_, err = tx.ExecContext(ctx, `INSERT INTO pse_seerr_watchlists(scope,owner,problem,hidden) VALUES(?,?,?,?)
- ON CONFLICT(scope,owner) DO UPDATE SET problem=excluded.problem,hidden=excluded.hidden`, scope, r.ID, problem, hidden)
+		// Even a repeated denial invalidates every read already in flight.
+		if deny {
+			changed = hidden == 0
+			hidden, current = 1, rand.Text()
+		} else if seen != current {
+			return false, nil
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO pse_seerr_watchlists(scope,owner,problem,hidden,revision) VALUES(?,?,?,?,?)
+ ON CONFLICT(scope,owner) DO UPDATE SET problem=excluded.problem,hidden=excluded.hidden,revision=excluded.revision`, scope, r.ID, problem, hidden, current)
 	} else {
+		if seen != current {
+			return false, nil
+		}
 		rows, e := tx.QueryContext(ctx, "SELECT title_key FROM pse_seerr_watchlist_items WHERE scope=? AND owner=? ORDER BY position", scope, r.ID)
 		if e != nil {
 			return false, e
@@ -222,8 +245,8 @@ func (s *Service) saveWatchlist(ctx context.Context, c Config, r Requester, keys
 				}
 			}
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO pse_seerr_watchlists(scope,owner,last_sync) VALUES(?,?,?)
- ON CONFLICT(scope,owner) DO UPDATE SET last_sync=excluded.last_sync,problem='',hidden=0`, scope, r.ID, time.Now().Unix())
+		_, err = tx.ExecContext(ctx, `INSERT INTO pse_seerr_watchlists(scope,owner,last_sync,revision) VALUES(?,?,?,?)
+ ON CONFLICT(scope,owner) DO UPDATE SET last_sync=excluded.last_sync,problem='',hidden=0,revision=excluded.revision`, scope, r.ID, time.Now().Unix(), rand.Text())
 	}
 	if err != nil {
 		return false, err

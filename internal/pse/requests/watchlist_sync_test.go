@@ -151,7 +151,7 @@ func TestWatchlistScopeAndConcurrentEdit(t *testing.T) {
 	for i := int64(10); i <= 416; i++ {
 		keys = append(keys, core.MovieKey(i))
 	}
-	if changed, err := s.saveWatchlist(ctx, c, a, keys, nil); err != nil || !changed {
+	if changed, err := s.saveWatchlist(ctx, c, a, "", keys, nil); err != nil || !changed {
 		t.Fatal(changed, err)
 	}
 	for _, env := range []map[string]string{
@@ -185,7 +185,7 @@ func TestWatchlistScopeAndConcurrentEdit(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err = s.saveWatchlist(canceled, c, a, nil, nil); !errors.Is(err, context.Canceled) {
+	if _, err = s.saveWatchlist(canceled, c, a, "", nil, nil); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
@@ -193,7 +193,7 @@ func TestWatchlistScopeAndConcurrentEdit(t *testing.T) {
 func TestWatchlistConfigChangedDuringRead(t *testing.T) {
 	s, c, a, _ := watchlistFixture(t)
 	ctx := t.Context()
-	if _, err := s.saveWatchlist(ctx, c, a, []core.RatingKey{core.MovieKey(1)}, nil); err != nil {
+	if _, err := s.saveWatchlist(ctx, c, a, "", []core.RatingKey{core.MovieKey(1)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// Hold the only connection until WatchlistKeys has captured its config.
@@ -259,7 +259,7 @@ func TestWatchlistPruneReselectedAccount(t *testing.T) {
 	s, c, a, b := watchlistFixture(t)
 	ctx := t.Context()
 	want := []core.RatingKey{core.MovieKey(1)}
-	if _, err := s.saveWatchlist(ctx, c, a, want, nil); err != nil {
+	if _, err := s.saveWatchlist(ctx, c, a, "", want, nil); err != nil {
 		t.Fatal(err)
 	}
 	owners := []int64{b.ID} // captured while a had no library
@@ -363,7 +363,11 @@ func TestWatchlistConcurrentDenial(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	keys := []core.RatingKey{core.MovieKey(1)}
-	if _, err := s.saveWatchlist(ctx, c, a, keys, nil); err != nil {
+	if _, err := s.saveWatchlist(ctx, c, a, "", keys, nil); err != nil {
+		t.Fatal(err)
+	}
+	seen, err := s.watchlistRevision(ctx, c, a)
+	if err != nil {
 		t.Fatal(err)
 	}
 	// Hold a denial open until a second node tries to save a temporary error.
@@ -376,12 +380,12 @@ func TestWatchlistConcurrentDenial(t *testing.T) {
 	if err := store.LockKey(ctx, store.Postgres, tx, watchlistLockKey(scope, a.ID)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE pse_seerr_watchlists SET hidden=1 WHERE scope=? AND owner=?", scope, a.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE pse_seerr_watchlists SET hidden=1,revision='denied' WHERE scope=? AND owner=?", scope, a.ID); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.saveWatchlist(ctx, c, a, nil, Failure{Code: http.StatusServiceUnavailable})
+		_, err := s.saveWatchlist(ctx, c, a, seen, nil, Failure{Code: http.StatusServiceUnavailable})
 		done <- err
 	}()
 	for {
@@ -408,7 +412,49 @@ func TestWatchlistConcurrentDenial(t *testing.T) {
 	if got, err := a.WatchlistKeys(ctx, s.db, "movie"); err != nil || len(got) != 0 {
 		t.Fatal("temporary error exposed a denied watchlist", got, err)
 	}
-	if changed, err := s.saveWatchlist(ctx, c, a, keys, nil); err != nil || !changed {
+	if changed, err := s.saveWatchlist(ctx, c, a, "denied", keys, nil); err != nil || !changed {
 		t.Fatal("complete read did not restore the list", changed, err)
+	}
+}
+
+func TestWatchlistStaleSuccessAfterDenial(t *testing.T) {
+	s, c, a, _ := watchlistFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	selected := func() []Requester { return []Requester{a} }
+	deny := true
+	s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+		if !strings.HasSuffix(req.URL.Path, "/watchlist") {
+			return response(200, Account{ID: a.ID}), nil
+		}
+		if deny {
+			// A second node commits a denial while this response is in flight.
+			if _, err := s.saveWatchlist(ctx, c, a, "", nil, Failure{Code: http.StatusForbidden}); err != nil {
+				return nil, err
+			}
+		}
+		return response(200, map[string]any{"page": 1, "totalPages": 1, "totalResults": 1, "results": []any{map[string]any{"mediaType": "movie", "tmdbId": 1}}}), nil
+	})}
+	changes := 0
+	sync := func() {
+		t.Helper()
+		if _, err := s.syncWatchlists(ctx, c, selected, func() { changes++ }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A repeated denial must invalidate the read even when already hidden.
+	for range 2 {
+		sync()
+		if got, err := a.WatchlistKeys(ctx, s.db, "movie"); err != nil || len(got) != 0 || changes != 0 {
+			t.Fatal("stale response exposed a denied list", got, changes, err)
+		}
+		if status := a.WatchlistStatus(ctx, s.db); status.Error == "" || status.LastSync != 0 {
+			t.Fatal("stale response replaced the denial", status)
+		}
+	}
+	deny = false
+	sync()
+	if got, err := a.WatchlistKeys(ctx, s.db, "movie"); err != nil || !slices.Equal(got, []core.RatingKey{core.MovieKey(1)}) || changes != 1 {
+		t.Fatal("fresh read did not restore the list", got, changes, err)
 	}
 }

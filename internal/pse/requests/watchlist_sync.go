@@ -174,6 +174,10 @@ func (s *Service) syncWatchlists(ctx context.Context, c Config, selected func() 
 			continue
 		}
 		s.watchNext = targets[(i+1)%len(targets)]
+		seen, err := s.watchlistRevision(ctx, c, r)
+		if err != nil {
+			return 0, err
+		}
 		keys, readErr := s.readWatchlist(ctx, c, r)
 		if Load() != c || ctx.Err() != nil {
 			return 0, ctx.Err()
@@ -181,7 +185,7 @@ func (s *Service) syncWatchlists(ctx context.Context, c Config, selected func() 
 		if !slices.Contains(selected(), r) {
 			continue
 		}
-		updated, err := s.saveWatchlist(ctx, c, r, keys, readErr)
+		updated, err := s.saveWatchlist(ctx, c, r, seen, keys, readErr)
 		if err != nil {
 			return 0, err
 		}
