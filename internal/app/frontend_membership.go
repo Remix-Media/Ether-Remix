@@ -34,6 +34,9 @@ func (a *App) watchlistPage(visibility experience.Visibility) func(context.Conte
 		if err != nil {
 			return frontend.PersonalListPage{}, err
 		}
+		if err := a.currentWatchlistTitles(ctx, &page); err != nil {
+			return frontend.PersonalListPage{}, err
+		}
 		// Match the policy applied to the old Home-derived watchlist for
 		// restricted viewers, without using its row scopes or availability gate.
 		if !viewer.IsOwner && (viewer.MaxContentRating != "" || len(viewer.AllowedLibraries) > 0 || a.safety.Restricted(viewer)) {
@@ -72,4 +75,23 @@ func (a *App) notInterestedKeysPage(ctx context.Context, viewer *core.User, offs
 func (a *App) notInterestedEntry(ctx context.Context, viewer *core.User, key core.RatingKey) (frontend.NotInterestedEntry, error) {
 	entry, err := a.notInterested.Entry(ctx, viewer, key)
 	return frontend.NotInterestedEntry{Key: entry.Key, AddedAt: entry.AddedAt}, err
+}
+
+// currentWatchlistTitles replaces the copies saved when titles were added with
+// the catalogue's current ones, which can have a poster, a date or a translation
+// the copy lacks. A title the catalogue doesn't hold keeps its copy.
+func (a *App) currentWatchlistTitles(ctx context.Context, page *frontend.PersonalListPage) error {
+	if a.catalog == nil || len(page.Keys) == 0 {
+		return nil
+	}
+	current, err := a.catalog.ChosenTitles(ctx, page.Keys)
+	if err != nil {
+		return err
+	}
+	for _, key := range page.Keys {
+		if title, ok := current[key]; ok && title.Key == key {
+			page.Titles[key] = title
+		}
+	}
+	return nil
 }
