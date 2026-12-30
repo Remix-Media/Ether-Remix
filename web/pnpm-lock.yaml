@@ -10,7 +10,9 @@ overrides:
 pnpmfileChecksum: sha256-SdebN9jpAMxUw2KpkdcLL7HqTOPujVjzv6O0kSLToVY=
 
 patchedDependencies:
-  '@braedonsaunders/appkit-ai@3.0.1': fec15abfb1cbc31a81712638e57956e85ae5720c25fb7c820dd392a7473dfbdc
+  '@braedonsaunders/appkit-ai@3.0.1':
+    hash: fec15abfb1cbc31a81712638e57956e85ae5720c25fb7c820dd392a7473dfbdc
+    path: patches/@braedonsaunders__appkit-ai@3.0.1.patch
 
 importers:
 
