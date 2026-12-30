@@ -98,8 +98,8 @@ func (a *App) runPSELangExempt(ctx context.Context, svc *themes.Service, kick <-
 		if err := a.syncPSESeerrCollections(run, svc); err != nil && ctx.Err() == nil {
 			a.log.Warn("collections SeerrCatalog Ether-Remix non mises à jour", "err", err)
 		}
-		selectionReady := true
-		themeKeys := svc.ExemptKeys(run)
+		themeKeys, themeErr := svc.ReadExemptKeys(run)
+		selectionReady := themeErr == nil
 		// Budget propre : le parcours des bibliothèques ne prend rien aux thèmes.
 		libRun, libCancel := context.WithTimeout(ctx, 2*time.Minute)
 		lang, libErr := a.pseLibraryLang(libRun)
@@ -115,7 +115,9 @@ func (a *App) runPSELangExempt(ctx context.Context, svc *themes.Service, kick <-
 		exempt = slices.Compact(exempt)
 		// Sans aucune relecture réussie, la table en place est conservée. Elle
 		// n'est réécrite que si la liste change.
-		if lang.loaded && (!written || !slices.Equal(exempt, last)) {
+		if themeErr != nil {
+			a.log.Warn("exceptions de langue des bibliothèques Remix non relues", "err", themeErr)
+		} else if lang.loaded && (!written || !slices.Equal(exempt, last)) {
 			write, writeCancel := context.WithTimeout(ctx, time.Minute)
 			err := st.SetLangExempt(write, exempt)
 			writeCancel()

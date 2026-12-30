@@ -96,6 +96,13 @@ func (s *Service) SetExceptions(ctx context.Context, ids []string) error {
 // ExemptKeys renvoie les titres qui échappent au filtre de langue : ceux
 // des bibliothèques « toutes langues » et des collections d'exception.
 func (s *Service) ExemptKeys(ctx context.Context) []core.RatingKey {
+	keys, _ := s.ReadExemptKeys(ctx)
+	return keys
+}
+
+// ReadExemptKeys distingue une sélection vide d'une lecture incomplète
+// avant de remplacer les exemptions enregistrées.
+func (s *Service) ReadExemptKeys(ctx context.Context) ([]core.RatingKey, error) {
 	seen := map[string]bool{}
 	var cols []string
 	add := func(id string) {
@@ -130,11 +137,15 @@ func (s *Service) ExemptKeys(ctx context.Context) []core.RatingKey {
 			continue
 		}
 		var all []core.RatingKey
+		var err error
 		switch {
 		case l.watchlistBound():
-			all, _ = s.WatchlistKeys(ctx, l)
+			all, err = s.WatchlistKeys(ctx, l)
 		case l.ContentMode == ContentAlko:
-			all, _ = s.AlkoKeys(ctx, l.Type)
+			all, err = s.AlkoKeys(ctx, l.Type)
+		}
+		if err != nil {
+			return nil, err
 		}
 		for _, k := range all {
 			if !keys[k] {
@@ -143,7 +154,10 @@ func (s *Service) ExemptKeys(ctx context.Context) []core.RatingKey {
 			}
 		}
 	}
-	return out
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // isFree indique si la collection est une exception de langue (s.mu tenu).

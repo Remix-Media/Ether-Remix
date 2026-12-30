@@ -19,6 +19,9 @@ func watchlistFixture(t *testing.T) (*Service, Config, Requester, Requester) {
 	t.Helper()
 	s, c := fixture(t)
 	ctx := t.Context()
+	if _, err := s.db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS pse_theme_libraries(content_mode TEXT,visibility_json TEXT)"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS catalog_titles(key BIGINT PRIMARY KEY,type TEXT)"); err != nil {
 		t.Fatal(err)
 	}
@@ -210,5 +213,65 @@ func TestWatchlistWorkerStartup(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no initial sync")
+	}
+}
+
+func TestWatchlistPruneReselectedAccount(t *testing.T) {
+	s, c, a, b := watchlistFixture(t)
+	ctx := t.Context()
+	want := []core.RatingKey{core.MovieKey(1)}
+	if _, err := s.saveWatchlist(ctx, c, a, want, nil); err != nil {
+		t.Fatal(err)
+	}
+	owners := []int64{b.ID} // captured while a had no library
+	visibility := fmt.Sprintf(`{"watchlist":{"id":%d,"server":"%s"}}`, a.ID, a.Server)
+	if _, err := s.db.ExecContext(ctx, "INSERT INTO pse_theme_libraries(content_mode,visibility_json) VALUES('seerrWatchlist',?)", visibility); err != nil {
+		t.Fatal(err)
+	}
+	if pruned, err := s.pruneWatchlists(ctx, c, owners); err != nil || pruned {
+		t.Fatal("stale prune", pruned, err)
+	}
+	keys, err := a.WatchlistKeys(ctx, s.db, "movie")
+	if err != nil || !slices.Equal(keys, want) || a.WatchlistStatus(ctx, s.db).LastSync == 0 {
+		t.Fatal("lost reselected mirror", keys, err)
+	}
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM pse_theme_libraries"); err != nil {
+		t.Fatal(err)
+	}
+	if pruned, err := s.pruneWatchlists(ctx, c, owners); err != nil || !pruned {
+		t.Fatal("orphan was not pruned", pruned, err)
+	}
+}
+
+func TestWatchlistRateLimitResumesWithNextAccount(t *testing.T) {
+	s, c, a, b := watchlistFixture(t)
+	ctx := t.Context()
+	var reads []int64
+	s.http = &http.Client{Transport: round(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Path {
+		case "/api/v1/user/1":
+			reads = append(reads, 1)
+			resp := response(429, nil)
+			resp.Header = http.Header{"Retry-After": {"120"}}
+			return resp, nil
+		case "/api/v1/user/2":
+			reads = append(reads, 2)
+			return response(200, Account{ID: 2}), nil
+		case "/api/v1/user/2/watchlist":
+			return response(200, map[string]any{"page": 1, "totalPages": 1, "totalResults": 1, "results": []any{map[string]any{"mediaType": "movie", "tmdbId": 2}}}), nil
+		default:
+			t.Fatal("unexpected request", req.URL.Path)
+			return nil, invalid
+		}
+	})}
+	for _, want := range [][]int64{{1}, {2, 1}, {2, 1}} {
+		reads = nil
+		delay, err := s.syncWatchlists(ctx, c, func() []Requester { return []Requester{a, b} }, func() {})
+		if err == nil || delay != 120*time.Second || !slices.Equal(reads, want) {
+			t.Fatal(reads, delay, err)
+		}
+	}
+	if keys, err := b.WatchlistKeys(ctx, s.db, "movie"); err != nil || !slices.Equal(keys, []core.RatingKey{core.MovieKey(2)}) {
+		t.Fatal(keys, err)
 	}
 }

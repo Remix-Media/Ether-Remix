@@ -46,6 +46,7 @@ type Service struct {
 	http            *http.Client
 	wake            chan struct{}
 	watchWake       chan struct{}
+	watchNext       Requester // owned by the single watchlist worker
 	cancel          context.CancelFunc
 	done            chan struct{}
 	lock            sync.Mutex
