@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-30-transfert-postgresql",
+    id: "2026-12-30-images-silo-vostfr",
     version: "current",
+    date: "2026-12-30",
+    title: ["Images, profils Silo et langues audio", "Artwork, Silo profiles and audio languages"],
+    items: [
+      [
+        "Les logos suivent la langue et le pays du profil, puis la langue originale du titre. Une affiche qui porte le titre passe avant une affiche sans texte, et les fonds sans texte sont préférés. Une image choisie à la main reste en place. Aucune action requise.",
+        "Logos follow the profile's language and country, then the title's original language. A poster that shows the title comes before a textless one, and textless backdrops are preferred. Artwork you chose by hand stays in place. No action needed.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-transfert-postgresql",
+    version: "0.2.37-remix.281.1",
     date: "2026-12-30",
     title: ["Transfert vers PostgreSQL", "Moving to PostgreSQL"],
     items: [

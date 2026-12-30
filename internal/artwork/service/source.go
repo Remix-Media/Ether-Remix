@@ -474,6 +474,10 @@ func (a Source) entriesForPageViewer(ctx context.Context, req frontend.ArtworkRe
 		add(kind, stamp, frontendArtworkEntry{ownerKind: slot, discovery: styled})
 		return true
 	}
+	// The localized title found no logo that suits the viewer. Falling back to
+	// the stored one or to any variant would bring the refused one back.
+	noLogo := selected.Title != nil && selected.Title != title && selected.Title.LogoPath == "" &&
+		(title.Type == core.TypeMovie || title.Type == core.TypeShow)
 	for _, item := range []struct{ kind, element string }{{frontend.ImagePoster, "poster"}, {frontend.ImageThumb, "thumb"}, {frontend.ImageBackdrop, "art"}, {frontend.ImageLogo, "logo"}, {frontend.ImageBanner, "banner"}} {
 		if !frontend.ArtworkKindWanted(ctx, item.kind) {
 			// A page signer seals only its wanted kinds.
@@ -561,6 +565,19 @@ func (a Source) entriesForPageViewer(ctx context.Context, req frontend.ArtworkRe
 			continue
 		}
 
+		if item.kind == frontend.ImageLogo && virtualSeason == nil {
+			if logo, known := s.seriesLogo(ctx, title, req.Device.Language); known {
+				if validRemoteArtwork(logo) {
+					add(item.kind, "series-logo\x00"+logo, frontendArtworkEntry{remotePath: logo})
+				}
+				continue
+			}
+		}
+
+		if item.kind == frontend.ImageLogo && noLogo {
+			continue
+		}
+
 		path, _, err := s.ArtPath(ctx, req, item.element)
 		if title != nil && (ownerKind == frontend.ImagePoster || ownerKind == frontend.ImageStill) && validRemoteArtwork(selected.PinnedChildPath) {
 			path = selected.PinnedChildPath
@@ -624,7 +641,7 @@ func (a Source) entriesForPageViewer(ctx context.Context, req frontend.ArtworkRe
 						kind  string
 						files []frontend.ArtworkImageFile
 					}{{frontend.ImagePoster, variants.Posters}, {frontend.ImageBackdrop, variants.Backdrops}, {frontend.ImageLogo, variants.Logos}, {frontend.ImageStill, variants.Still}} {
-						if !frontend.ArtworkKindWanted(ctx, group.kind) || (primaryOnly && haveKind[group.kind]) {
+						if !frontend.ArtworkKindWanted(ctx, group.kind) || (primaryOnly && haveKind[group.kind]) || (group.kind == frontend.ImageLogo && noLogo) {
 							continue
 						}
 						for _, file := range group.files {
@@ -1356,6 +1373,34 @@ func (a Source) undatedSearchHit(ctx context.Context, key core.RatingKey) bool {
 	return ok && u.UndatedSearchHit(ctx, key)
 }
 
+// seriesLogo returns the logo an episode or season borrows from its series, in
+// the viewer's language. The stored one alone is not enough: it is empty when
+// TMDB has no logo in the catalogue's language. known is false when the stored
+// one still decides: a logo of the title's own, one chosen by hand, or a series
+// not localized yet.
+func (a Source) seriesLogo(ctx context.Context, t *core.Title, lang string) (path string, known bool) {
+	if a.Discovery == nil || t == nil || t.LogoPath != "" || (t.Type != core.TypeEpisode && t.Type != core.TypeSeason) {
+		return "", false
+	}
+	show, err := a.title(ctx, seriesKey(t))
+	if err != nil || show == nil || show.ManualArtwork&core.ManualLogo != 0 {
+		return "", false
+	}
+	return a.Discovery.LocalizedLogo(ctx, show, lang)
+}
+
+// seriesKey is the series an episode or season belongs to.
+func seriesKey(t *core.Title) core.RatingKey {
+	if t.ShowKey != 0 {
+		return t.ShowKey
+	}
+	pk := t.Key.Parent()
+	if t.Type == core.TypeEpisode {
+		pk = pk.Parent()
+	}
+	return pk
+}
+
 // fallbackParents lists the series ArtPath reads for titles: those of
 // episodes and seasons without their own image of a wanted kind.
 func (a Source) fallbackParents(ctx context.Context, titles []core.Title) []core.RatingKey {
@@ -1374,14 +1419,7 @@ func (a Source) fallbackParents(ctx context.Context, titles []core.Title) []core
 		if (!poster || ownPoster) && (!backdrop || t.BackdropPath != "") && (!logo || t.LogoPath != "") {
 			continue
 		}
-		pk := t.ShowKey
-		if pk == 0 {
-			pk = t.Key.Parent()
-			if t.Type == core.TypeEpisode {
-				pk = pk.Parent()
-			}
-		}
-		if pk.Kind() == core.KindShow {
+		if pk := seriesKey(t); pk.Kind() == core.KindShow {
 			out = append(out, pk)
 		}
 	}

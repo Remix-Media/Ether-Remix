@@ -24,7 +24,7 @@ Dans les collections, filtrez les films et séries ou triez par titre, année, d
 
 Avant la première analyse du fichier, Silo peut proposer les langues annoncées par la source. À l’ouverture, Remix retrouve la langue choisie parmi les pistes réelles. Si elle manque, les préférences habituelles s’appliquent. Une préférence régionale comme `fr-FR` ou `fr-CA` permet de départager les pistes portant des mentions comme VFF, VFI et VFQ.
 
-Pour les logos des titres, la langue demandée reste prioritaire. À langue égale, Remix privilégie le pays du profil. Le cache des traductions et images localisées s’adapte à la mémoire disponible, avec un plafond de 16 Mio pour les entrées de localisation.
+Pour les logos des titres, Remix prend la langue et le pays du profil, puis la langue originale, puis un logo sans texte. Un logo de la même langue prévu pour un autre pays n’est pas utilisé. Les affiches qui portent le titre passent avant celles sans texte, et les fonds sans texte sont préférés. Le cache des traductions et images localisées s’adapte à la mémoire disponible, avec un plafond de 16 Mio pour les entrées de localisation.
 
 ## Télévision en direct
 

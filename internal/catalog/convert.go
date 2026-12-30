@@ -116,22 +116,23 @@ func (c *Catalog) SeedGenres(mediaType string, m map[int]string) {
 	c.genreMu.Unlock()
 }
 
-func logoPath(img *tmdb.Images) string {
-	if img == nil || len(img.Logos) == 0 {
+// logoPath picks the stored logo: the catalogue's language and country, then
+// the original language, a textless one, and English last.
+func logoPath(img *tmdb.Images, locale, original string) string {
+	if img == nil {
 		return ""
 	}
-	// Prefer English logos, then language-neutral, then any.
+	if p := selection.PickLogo(selection.New(locale, original), img.Logos, "", func(l tmdb.ImageFile) (string, string, string) {
+		return l.FilePath, l.ISO639, l.ISO3166
+	}); p != "" {
+		return p
+	}
 	for _, l := range img.Logos {
 		if l.ISO639 == "en" {
 			return l.FilePath
 		}
 	}
-	for _, l := range img.Logos {
-		if l.ISO639 == "" {
-			return l.FilePath
-		}
-	}
-	return img.Logos[0].FilePath
+	return ""
 }
 
 func titledBackdropPath(serverLang string, img *tmdb.Images) (string, string) {
@@ -324,7 +325,7 @@ func (c *Catalog) movieDetailsToTitle(ctx context.Context, d *tmdb.MovieDetails)
 	t.Studios = companies(d.ProductionCompany)
 	t.Countries = countryNames(d.ProductionCountry)
 	t.Cast, t.Directors, t.Writers, t.Crew = creditsToPeople(d.Credits)
-	t.LogoPath = logoPath(d.Images)
+	t.LogoPath = logoPath(d.Images, c.config().Language, d.OriginalLanguage)
 	t.TitledBackdropPath, t.TitledBackdropLanguage = titledBackdropPath(c.config().Language, d.Images)
 	if d.BelongsTo != nil {
 		t.CollectionID = d.BelongsTo.ID
@@ -423,7 +424,7 @@ func (c *Catalog) tvDetailsToTitle(ctx context.Context, d *tmdb.TVDetails) core.
 		}
 		t.Crew = creators
 	}
-	t.LogoPath = logoPath(d.Images)
+	t.LogoPath = logoPath(d.Images, c.config().Language, d.OriginalLanguage)
 	t.TitledBackdropPath, t.TitledBackdropLanguage = titledBackdropPath(c.config().Language, d.Images)
 	t.ChildCount = d.NumberOfSeasons
 	t.LeafCount = d.NumberOfEpisodes
