@@ -39,6 +39,10 @@ export const REMIX_UPDATES = [
         "Dans Silo, la page d’un acteur ou d’un réalisateur affiche sa biographie, ses dates et toute sa filmographie connue de TMDB. Aucune action requise.",
         "In Silo, the page of an actor or director shows their biography, dates and the full filmography known to TMDB. No action needed.",
       ],
+      [
+        "Dans Silo, chacun peut renommer son profil et le propriétaire ceux de son groupe. L’application affiche aussi la photo du profil. Pour une image plus nette sur une télé 4K, envoyez de nouveau la photo depuis la console.",
+        "In Silo, viewers can rename their own profile and the owner can rename those in their group. The app also shows the profile photo. For a sharper picture on a 4K TV, upload the photo again from the console.",
+      ],
     ],
   },
   {

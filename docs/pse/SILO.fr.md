@@ -2,7 +2,7 @@
 
 ## Partager un téléviseur
 
-Dans la console Remix, réunissez les spectateurs dans un groupe de profils. Sur un client Silo qui propose le choix du profil, connectez un des comptes du groupe puis sélectionnez la personne qui regarde. La création de comptes et la gestion du groupe se font dans la console.
+Dans la console Remix, réunissez les spectateurs dans un groupe de profils. Sur un client Silo qui propose le choix du profil, connectez un des comptes du groupe puis sélectionnez la personne qui regarde. La création de comptes et la gestion du groupe se font dans la console. Chacun peut renommer son profil depuis Silo, et le propriétaire ceux de son groupe. La photo du profil s’affiche dans l’application.
 
 Un profil protégé demande son PIN pour le rejoindre depuis un autre compte. L’autorisation dure au maximum 30 jours. Modifier le PIN ou retirer le membre du groupe invalide cette autorisation. Un membre auquel Remix impose un PIN doit le configurer avant de pouvoir être choisi par les autres. Sans groupe, ou si un service externe gère lui-même les identités, seul le compte connecté est proposé.
 
