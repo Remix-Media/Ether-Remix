@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/perfharness"
@@ -51,8 +54,24 @@ func TestRouteSweepPluginArtworkSurvivesColdOpen(t *testing.T) {
 			path := fmt.Sprintf("/ether/api/libraries/%d/item/%s/art/poster", library, url.PathEscape(item.Ref.String()))
 			// La réplique ne copie que ether.db. Y inclure les écritures du
 			// catalogue même si une autre connexion garde le journal ouvert.
-			if err := store.CheckpointFull(ctx, initial.db); err != nil {
-				t.Fatal(err)
+			settleCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			for {
+				if err := initial.waitForIdle(settleCtx); err != nil {
+					t.Fatal(err)
+				}
+				err := store.CheckpointFull(settleCtx, initial.db)
+				if err == nil {
+					break
+				}
+				if !errors.Is(err, store.ErrCheckpointBusy) {
+					t.Fatal(err)
+				}
+				select {
+				case <-settleCtx.Done():
+					t.Fatalf("%v: %v", err, settleCtx.Err())
+				case <-time.After(50 * time.Millisecond):
+				}
 			}
 			initial.Close()
 
