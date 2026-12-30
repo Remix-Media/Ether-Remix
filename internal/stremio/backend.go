@@ -572,6 +572,7 @@ func convertWith(streams []stream, req core.SearchRequest, packs bool, opts conv
 		}
 		rel.Info.Languages = streamLanguages(rel.Info.Languages, s.Name+"\n"+s.Title+"\n"+s.Description)
 		rel.Info.Languages = MergeStreamLanguages(rel.Info.Languages, languages)
+		rel.Info.Languages = releaseparse.SpokenLanguages(cmp.Or(s.ReleaseLabel, rel.Name), rel.Info.Languages) // PSE-HOOK: une VOSTFR n'est pas une VF — voir docs/pse/FORK.fr.md
 		rel.Info = entryEpisodeIdentity(rel.Info, req, opts.entryEpisode)
 		if req.Type == core.TypeEpisode && req.Season > 0 && !req.Anime {
 			if releaseparse.SeriesTitleConflicts(rel.Info.Title, req.Title, nil, aliases) ||

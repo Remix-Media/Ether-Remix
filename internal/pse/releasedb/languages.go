@@ -10,7 +10,7 @@ import (
 // doublages français : "vfq" (version québécoise : VFQ, QC, QUEBEC) et
 // "vff" (version française de France : VFF, TRUEFRENCH). VF2 donne les deux.
 // VF, VFI (version française internationale) et VOF (film tourné en
-// français), que le parseur d'Ether ignore, comptent comme français ; VFI
+// français) comptent comme français ; VFI
 // ajoute aussi le marqueur "vfi".
 
 var (

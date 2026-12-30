@@ -43,6 +43,10 @@ export const REMIX_UPDATES = [
         "Dans Silo, chacun peut renommer son profil et le propriétaire ceux de son groupe. L’application affiche aussi la photo du profil. Pour une image plus nette sur une télé 4K, envoyez de nouveau la photo depuis la console.",
         "In Silo, viewers can rename their own profile and the owner can rename those in their group. The app also shows the profile photo. For a sharper picture on a 4K TV, upload the photo again from the console.",
       ],
+      [
+        "Une version VOSTFR ou SUBFRENCH n’est plus prise pour une VF, même si une extension l’annonce en français. Les sigles VF, VFI, VOF et VOQ sont reconnus comme du français. Aucune action requise.",
+        "A VOSTFR or SUBFRENCH release is no longer treated as French audio, even when an add-on lists it as French. The VF, VFI, VOF and VOQ tags are now read as French. No action needed.",
+      ],
     ],
   },
   {
