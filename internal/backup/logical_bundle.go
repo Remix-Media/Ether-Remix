@@ -46,7 +46,10 @@ func writeLogicalBundle(ctx context.Context, export func(context.Context, io.Wri
 	validating, validateInput := io.Pipe()
 	validation := make(chan error, 1)
 	go func() {
-		_, err := store.ValidateLogical(validating)
+		header, err := store.ValidateLogical(validating)
+		if err == nil && header.RemixIncomplete {
+			err = errors.New("incomplete PostgreSQL backup: required Remix tables are missing")
+		}
 		if err == nil {
 			_, err = io.Copy(io.Discard, validating)
 		}

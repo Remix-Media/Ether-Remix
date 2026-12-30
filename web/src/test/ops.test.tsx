@@ -14,6 +14,24 @@ import { calls, renderApp } from "./harness";
 const OLD = "2026-10-31T08:00:00Z";
 const NEW = "2026-10-31T10:15:03Z";
 
+function olderPostgresBackup(fake: ReturnType<typeof renderApp>["fake"], standalone = false) {
+  const fetch = fake.fetch;
+  fake.fetch = async (input, init) => {
+    const response = await fetch(input, init);
+    if (standalone && String(input).endsWith("/adoption/backups/restore")) {
+      return Response.json({ ...(await response.json()), oneClick: false });
+    }
+    if (init?.method === "POST" && String(input).includes("/restore/snapshot/")) {
+      return Response.json({
+        ...(await response.json()),
+        remixIncomplete: true,
+        newerSchema: !standalone,
+      });
+    }
+    return response;
+  };
+}
+
 function status(
   phase: StartupStatus["phase"],
   started: string,
@@ -201,11 +219,38 @@ describe("restart from the console", () => {
 });
 
 describe("guided restore", () => {
+  it.each(["confirmation", "cluster", "standalone"])(
+    "warns about missing Remix data before restoring a historical archive (%s)",
+    async (mode) => {
+      const { fake } = renderApp("/maintenance/backups", { cluster: mode === "cluster" }, (fake) =>
+        olderPostgresBackup(fake, mode === "standalone"),
+      );
+      const drawer = await startSnapshotRestore();
+      const warning = await within(drawer).findByText(/This older PostgreSQL backup/);
+      expect(warning).toHaveTextContent("This older PostgreSQL backup is missing some Remix data.");
+      expect(warning).toHaveTextContent("You cannot recover the missing data from this archive.");
+      expect(warning).toHaveTextContent("Choose a newer backup if available.");
+      if (mode === "standalone") {
+        expect(within(drawer).getByText("Choose where to restore")).toBeInTheDocument();
+        expect(warning).not.toHaveTextContent("This backup needs a newer version of Ether.");
+      } else {
+        expect(warning).toHaveTextContent("This backup needs a newer version of Ether.");
+      }
+      expect(
+        within(drawer).getByRole("button", {
+          name: mode === "confirmation" ? "Restore and restart" : "Done",
+        }),
+      ).toBeEnabled();
+      expect(calls(fake, "POST", "/adoption/backups/restore/apply/")).toHaveLength(0);
+    },
+  );
+
   it("checks a snapshot, says what happens, restores it and shows the report", async () => {
     const { fake } = renderApp("/maintenance/backups", { opsPace: 20 });
     const drawer = await startSnapshotRestore();
     expect(screen.queryByText(/Showing the essentials/)).toBeNull();
     expect(await within(drawer).findByText("What happens")).toBeInTheDocument();
+    expect(within(drawer).queryByText(/This older PostgreSQL backup/)).toBeNull();
     expect(within(drawer).getByText(/move to a rollback folder first/)).toBeInTheDocument();
     expect(within(drawer).getByText(/are replaced by the backup/)).toBeInTheDocument();
     expect(
@@ -423,7 +468,11 @@ describe("startup page", () => {
   });
 
   it("explains a failed start and restores a backup after the owner's password sign-in", async () => {
-    const { fake } = renderApp("/", { startup: "failed:database_corrupt", opsPace: 20 });
+    const { fake } = renderApp(
+      "/",
+      { startup: "failed:database_corrupt", opsPace: 20 },
+      olderPostgresBackup,
+    );
     expect(
       await screen.findByRole("heading", { name: "Ether couldn't start" }),
     ).toBeInTheDocument();
@@ -446,6 +495,9 @@ describe("startup page", () => {
       within(backups).getAllByRole("button", { name: /Restore the backup from/ })[0]!,
     );
     const confirm = await screen.findByRole("dialog", { name: "Restore this backup?" });
+    expect(within(confirm).getByText(/This older PostgreSQL backup/)).toHaveTextContent(
+      "You cannot recover the missing data from this archive.",
+    );
     expect(calls(fake, "POST", "/startup/recovery/restore/staged/")).toHaveLength(0);
     fireEvent.click(within(confirm).getByRole("button", { name: "Restore and start" }));
     await waitFor(() => {

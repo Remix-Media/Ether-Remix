@@ -200,10 +200,11 @@ type Snapshot struct {
 	Remote bool   `json:"remote,omitempty"`
 }
 type Settings struct {
-	SkipVault     bool  `json:"skipVault"`
-	IntervalHours int   `json:"intervalHours"`
-	Retain        int   `json:"retain"`
-	LastRun       int64 `json:"lastRun"`
+	SkipVault      bool  `json:"skipVault"`
+	IntervalHours  int   `json:"intervalHours"`
+	Retain         int   `json:"retain"`
+	LastRun        int64 `json:"lastRun"`
+	RemixRefreshAt int64 `json:"remixRefreshAt,omitempty"`
 	// SharedDir (clustered servers) is a directory every node can reach,
 	// at the same path, where scheduled and manual backups are written
 	// instead of the writing node's data directory. Empty keeps them on
@@ -240,20 +241,27 @@ func dbEntry(dialect string) string {
 	return "ether.db"
 }
 
-func validateLogical(path string) error {
+func validateLogical(ctx context.Context, path string) error {
 	f, e := os.Open(path)
 	if e != nil {
 		return e
 	}
 	defer f.Close()
-	_, e = store.ValidateLogical(f)
+	header, e := store.ValidateLogical(f)
+	if report, ok := ctx.Value(stagedLogicalKey{}).(func(store.LogicalHeader)); e == nil && ok {
+		report(header)
+	}
 	return e
 }
 
 func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	var v Settings
 	var skip, skipVault int
-	e := s.db.QueryRowContext(ctx, `SELECT interval_hours,retain,last_run,shared_dir,skip_onair_media,skip_vault FROM backup_settings WHERE id=1`).Scan(&v.IntervalHours, &v.Retain, &v.LastRun, &v.SharedDir, &skip, &skipVault)
+	refresh := "0"
+	if store.DialectOf(s.db) == store.Postgres {
+		refresh = "remix_refresh_at"
+	}
+	e := s.db.QueryRowContext(ctx, `SELECT interval_hours,retain,last_run,shared_dir,skip_onair_media,skip_vault,`+refresh+` FROM backup_settings WHERE id=1`).Scan(&v.IntervalHours, &v.Retain, &v.LastRun, &v.SharedDir, &skip, &skipVault, &v.RemixRefreshAt)
 	if errors.Is(e, sql.ErrNoRows) {
 		e = errMissingSettings
 	}
@@ -588,14 +596,22 @@ func (s *Service) createDetailed(ctx context.Context, forChange bool, accept fun
 	if forChange {
 		settings.SkipVault = false
 	}
-	snap, dir, encrypted, err := s.createDetailedLocked(ctx, true, settings)
+	snap, dir, encrypted, err := s.createDetailedLocked(ctx, manualSnapshot, settings)
 	if err == nil && forChange && !s.acceptDatabaseChange(accept) {
 		err = context.Canceled
 	}
 	return snap, dir, encrypted, false, err
 }
 
-func (s *Service) createDetailedLocked(ctx context.Context, withMedia bool, settings Settings) (Snapshot, string, bool, error) {
+type snapshotMode uint8
+
+const (
+	manualSnapshot snapshotMode = iota
+	scheduledSnapshot
+	beforeResetSnapshot
+)
+
+func (s *Service) createDetailedLocked(ctx context.Context, mode snapshotMode, settings Settings) (Snapshot, string, bool, error) {
 	dir, shared := s.dir, false
 	node := s.clusterNode()
 	if node != nil && settings.SharedDir != "" {
@@ -605,7 +621,7 @@ func (s *Service) createDetailedLocked(ctx context.Context, withMedia bool, sett
 	if _, keyErr := os.Stat(filepath.Join(filepath.Dir(s.configPath), config.CredentialKeyFile)); keyErr == nil {
 		encrypted = true
 	}
-	snap, err := s.createLocked(ctx, withMedia, settings, dir, shared, node)
+	snap, err := s.createLocked(ctx, mode, settings, dir, shared, node)
 	dest := dir
 	if err == nil && snap.Name != "" {
 		dest = filepath.Join(dir, snap.Name)
@@ -613,7 +629,8 @@ func (s *Service) createDetailedLocked(ctx context.Context, withMedia bool, sett
 	return snap, dest, encrypted, err
 }
 
-func (s *Service) createLocked(ctx context.Context, withMedia bool, settings Settings, dir string, shared bool, node *Node) (Snapshot, error) {
+func (s *Service) createLocked(ctx context.Context, mode snapshotMode, settings Settings, dir string, shared bool, node *Node) (Snapshot, error) {
+	withMedia := mode != scheduledSnapshot || !settings.SkipOnAirMedia
 	var out Snapshot
 	observation := s.observeDatabaseBackup(ctx, withMedia && !settings.SkipVault, node == nil)
 	if observation != nil {
@@ -848,14 +865,37 @@ func (s *Service) createLocked(ctx context.Context, withMedia bool, settings Set
 	// retention and record reconciliation. Staging and archive creation
 	// above can run on different nodes without owning this lock.
 	var unlockPublication func()
-	if shared && store.DialectOf(s.db) == store.Postgres {
+	if node != nil && (shared || settings.RemixRefreshAt > 0) && store.DialectOf(s.db) == store.Postgres {
+		// Keep only one session lock, after releasing the vault lock. A
+		// leadership change must not publish the same refresh on two nodes.
+		key := backupLocationLock(*node, dir, shared)
+		if !shared {
+			key = "backup:remix-inventory"
+		}
 		// A canceled transaction could release its lock while a filesystem
 		// operation is still returning. Hold the session through cleanup.
-		unlockPublication, e = store.SessionLock(ctx, s.db, backupLocationLock(*node, dir, shared))
+		unlockPublication, e = store.SessionLock(ctx, s.db, key)
 		if e != nil {
 			return out, e
 		}
 		defer unlockPublication()
+		if settings.RemixRefreshAt > 0 {
+			current, err := s.Settings(ctx)
+			if err != nil {
+				return out, err
+			}
+			// A pre-reset snapshot always goes to this computer. Only a
+			// scheduled job may yield to another node's successful copy.
+			if mode != beforeResetSnapshot && current.SharedDir != settings.SharedDir {
+				return out, errRefreshSuperseded
+			}
+			if mode == scheduledSnapshot && (current.RemixRefreshAt == 0 || current.IntervalHours == 0) {
+				return out, errRefreshSuperseded
+			}
+			// A manual snapshot can include media that the scheduled one
+			// omitted. When it finishes second, apply ordinary retention.
+			settings.RemixRefreshAt = current.RemixRefreshAt
+		}
 	}
 	target := filepath.Join(dir, name)
 	if manifest.VaultPackCount > 0 {
@@ -901,6 +941,11 @@ func (s *Service) createLocked(ctx context.Context, withMedia bool, settings Set
 			}
 			continue
 		}
+		// Keep the previous recovery points for this first corrected copy.
+		// Ordinary retention resumes on the following successful backup.
+		if settings.RemixRefreshAt > 0 {
+			continue
+		}
 		if remaining > 0 {
 			remaining--
 			continue
@@ -920,13 +965,22 @@ func (s *Service) createLocked(ctx context.Context, withMedia bool, settings Set
 			return out, e
 		}
 		defer publication.Rollback()
+		if !shared {
+			if e = store.LockKey(ctx, store.Postgres, publication, backupLocationLock(*node, dir, shared)); e != nil {
+				return out, e
+			}
+		}
 		noteTime = publication.ExecContext
 	} else if observation != nil {
 		// Updating this bookkeeping field on the observer connection
 		// avoids invalidating the snapshot for its own last-run update.
 		noteTime = observation.conn.ExecContext
 	}
-	res, e := noteTime(ctx, `UPDATE backup_settings SET last_run=? WHERE id=1`, manifest.Created.Unix())
+	updateTime := `UPDATE backup_settings SET last_run=? WHERE id=1`
+	if settings.RemixRefreshAt > 0 {
+		updateTime = `UPDATE backup_settings SET last_run=?,remix_refresh_at=0 WHERE id=1`
+	}
+	res, e := noteTime(ctx, updateTime, manifest.Created.Unix())
 	if e = checkSettingsUpdate(res, e); e != nil {
 		return out, e
 	}
@@ -1312,7 +1366,7 @@ func restore(ctx context.Context, r io.Reader, destination string, finish func()
 	}
 	dbPath := filepath.Join(stage, dbEntry(m.Dialect))
 	if m.Dialect != "" {
-		e = validateLogical(dbPath)
+		e = validateLogical(ctx, dbPath)
 	} else {
 		e = validateDB(ctx, dbPath)
 	}
@@ -1448,13 +1502,16 @@ func (s *Service) tryScheduled(ctx context.Context, now time.Time) (Snapshot, st
 		return Snapshot{}, "", false, 24 * time.Hour, err
 	}
 	interval := time.Duration(v.IntervalHours) * time.Hour
-	if v.IntervalHours <= 0 || !schedule.Due(now, time.Unix(v.LastRun, 0), interval) {
+	if v.IntervalHours <= 0 || (v.RemixRefreshAt == 0 && !schedule.Due(now, time.Unix(v.LastRun, 0), interval)) {
 		return Snapshot{}, "", false, 0, nil
 	}
 	if s.ScheduledDeferred(ctx) {
 		return Snapshot{}, "", false, 0, ErrScheduledDeferred
 	}
-	snap, dest, encrypted, err := s.createDetailedLocked(ctx, !v.SkipOnAirMedia, v)
+	snap, dest, encrypted, err := s.createDetailedLocked(ctx, scheduledSnapshot, v)
+	if errors.Is(err, errRefreshSuperseded) {
+		return Snapshot{}, "", false, 0, nil
+	}
 	return snap, dest, encrypted, interval, err
 }
 

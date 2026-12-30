@@ -313,9 +313,9 @@ func (a *App) maintenanceRows(ctx context.Context, tasks []maintenanceTask, now 
 					row.LastRun = &value
 				}
 				if row.Failure == "" {
-					row.due = value.Add(task.interval)
+					row.due = v.NextDue()
 				} else {
-					row.due = maxTime(row.due, value.Add(task.interval))
+					row.due = maxTime(row.due, v.NextDue())
 				}
 			}
 		}

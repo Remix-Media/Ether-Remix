@@ -32,7 +32,7 @@ import { formatBytes, formatDateTime, relativeTime } from "../lib/format";
 import {
   isEncryptedBackup,
   isPasswordError,
-  newerBackupWarning,
+  backupCompatibilityWarning,
   recoveryApi,
   restoreErrorMessage,
   type LocalBackup,
@@ -380,7 +380,7 @@ function Recovery({
       "Ether puts the backup from {date} in place and starts again. The current data is kept in a rollback folder.",
       { date: formatDateTime(backup.created) },
     );
-    const warning = newerBackupWarning(backup);
+    const warning = backupCompatibilityWarning(backup);
     const ok = await confirmDialog({
       title: t("Restore this backup?"),
       message: warning ? (

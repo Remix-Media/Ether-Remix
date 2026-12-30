@@ -7,6 +7,7 @@ Le [README principal](README.md) présente Ether-Remix, ses fonctionnalités et 
 - [Préparer la mise à niveau vers Ether 0.4.2](README.md#ether-042)
 - [Installer Ether-Remix](README.md#demarrer)
 - [Sauvegarder ses données, mettre à jour Remix ou migrer depuis Ether](README.md#mise-a-jour)
+- [Sauvegardes PostgreSQL et anciennes archives](docs/pse/DOCKER-MIGRATION.fr.md#sauvegardes-postgresql)
 - [Consulter le journal des modifications](CHANGELOG.md)
 
 ## Utiliser le serveur
