@@ -488,7 +488,10 @@ func TestSeekSpanKeepsAllDebridNoContentPause(t *testing.T) {
 	r.eng.spans.record(urlHost(p.URL), r.eng.now(), 1200*time.Millisecond, 160*time.Millisecond, 8<<20)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	src, err := r.eng.Open(core.WithPlaybackDelivery(ctx), r.rel.ID, p.Encode())
+	// Defer the MP4 index read so the seek receives the single 204.
+	// Disabling read-ahead would also disable the adaptive span under test.
+	p.Path = strings.TrimSuffix(p.Path, ".mkv") + ".mp4"
+	src, err := r.eng.Open(WithDeferredMP4Tail(core.WithPlaybackDelivery(ctx)), r.rel.ID, p.Encode())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -502,8 +505,11 @@ func TestSeekSpanKeepsAllDebridNoContentPause(t *testing.T) {
 			t.Fatalf("rate limit classification: %v", err)
 		}
 	}
-	if calls.Load() != 1 {
-		t.Fatalf("pause made %d upstream requests", calls.Load())
+	mu.Lock()
+	got := slices.Clone(ranges)
+	mu.Unlock()
+	if want := fmt.Sprintf("bytes=%d-%d", seek, size-1); len(got) != 1 || got[0] != want {
+		t.Fatalf("ranges during pause = %v, want only %s", got, want)
 	}
 	f := src.(*httpSource).f
 	waitFor(t, "rate-limited range completed", func() bool {

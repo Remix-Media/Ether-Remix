@@ -79,6 +79,22 @@ func (s *Service) Handler(creator Creator, changed func()) http.Handler {
 		}
 		return true
 	}
+	decodeLibrary := func(w http.ResponseWriter, r *http.Request, l *Library) bool {
+		// UserTargets historically treats an empty string as "all". Here it
+		// must behave like an omitted choice, never widen a personal list.
+		draft := struct {
+			*Library
+			Users json.RawMessage `json:"users"`
+		}{Library: l}
+		if !decode(w, r, &draft) {
+			return false
+		}
+		if len(draft.Users) > 0 && string(draft.Users) != `""` && json.Unmarshal(draft.Users, &l.Users) != nil {
+			apiJSON(w, http.StatusBadRequest, map[string]string{"error": "spectateurs invalides"})
+			return false
+		}
+		return true
+	}
 	pathID := func(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
@@ -136,7 +152,7 @@ func (s *Service) Handler(creator Creator, changed func()) http.Handler {
 	})
 	mux.HandleFunc("POST /{$}", func(w http.ResponseWriter, r *http.Request) {
 		var l Library
-		if !decode(w, r, &l) {
+		if !decodeLibrary(w, r, &l) {
 			return
 		}
 		_, err := s.Create(r.Context(), l)
@@ -148,7 +164,7 @@ func (s *Service) Handler(creator Creator, changed func()) http.Handler {
 			return
 		}
 		var l Library
-		if !decode(w, r, &l) {
+		if !decodeLibrary(w, r, &l) {
 			return
 		}
 		l.ID = id
@@ -315,11 +331,15 @@ func (s *Service) view(ctx context.Context) (map[string]any, error) {
 	libs := s.Libraries()
 	out := make([]map[string]any, 0, len(libs))
 	for _, l := range libs {
-		out = append(out, map[string]any{
+		entry := map[string]any{
 			"id": l.ID, "name": l.Name, "type": l.Type, "collections": l.Collections,
 			"position": l.Position, "section": l.Section(), "showSection": l.ShowSection(),
 			"allLanguages": l.AllLanguages, "preset": l.Preset, "users": l.Users, "visibility": l.Visibility, "contentMode": l.ContentMode,
-		})
+		}
+		if l.ContentMode == ContentSeerrWatchlist && l.Visibility != nil && l.Visibility.Watchlist != nil {
+			entry["watchlistStatus"] = l.Visibility.Watchlist.WatchlistStatus(ctx, s.db)
+		}
+		out = append(out, entry)
 	}
 	return map[string]any{"libraries": out, "sources": sources, "collections": cols, "presets": Presets(), "max": MaxLibraries,
 		"alkoEnabled": alko.LoadSettings().Enabled, "exceptions": s.Exceptions(), "maxExceptions": MaxExceptions}, nil

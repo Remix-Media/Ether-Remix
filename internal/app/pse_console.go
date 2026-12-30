@@ -206,6 +206,8 @@ func (rt *pseRuntime) reloadMusic(a *App) {
 func (rt *pseRuntime) apply(a *App) {
 	if rt.requests != nil {
 		rt.requests.Wake()
+		rt.requests.WakeWatchlists()
+		frontend.BumpPSEThemesGeneration()
 		a.pseLangExemptChanged()
 	}
 	if rt.seerr != nil {

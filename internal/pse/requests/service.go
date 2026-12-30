@@ -46,6 +46,8 @@ type Service struct {
 	search          *seerrcatalog.Service
 	http            *http.Client
 	wake            chan struct{}
+	watchWake       chan struct{}
+	watchNext       Requester // owned by the single watchlist worker
 	cancel          context.CancelFunc
 	done            chan struct{}
 	lock            sync.Mutex
@@ -59,6 +61,7 @@ type Service struct {
 func Start(db *sql.DB, search *seerrcatalog.Service, h *http.Client, lookup Lookup, sourceSignature func() string, verifyPlex func(context.Context, string) bool, notify func(context.Context, string, string) error) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{sourceSignature: sourceSignature, verifyPlex: verifyPlex, feedDone: make(chan struct{}), lookup: lookup, notify: notify, db: db, search: search, http: h, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
+	s.watchWake = make(chan struct{}, 1)
 	go s.runFeed(ctx)
 	go func() {
 		defer close(s.done)

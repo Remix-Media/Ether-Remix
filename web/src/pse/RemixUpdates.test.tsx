@@ -230,6 +230,21 @@ it("présente Ether 0.4.2 sans répéter la note sur les collections déjà lue"
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+it("présente les listes de suivi une seule fois après la mise à jour Ether 0.4.2", async () => {
+  localStorage.setItem(
+    readKey,
+    JSON.stringify({ version: "0.2.37-remix.276.1", ids: ["2026-12-29-ether-042"] }),
+  );
+  const first = render(<RemixUpdates version={version} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent(/listes de suivi SeerrNG|SeerrNG watchlists/i);
+  expect(dialog).not.toHaveTextContent("Ether 0.4.2");
+  dismiss();
+  first.unmount();
+  render(<RemixUpdates version={version} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 it("affiche les nouveautés des collections sans répéter la note SeerrNG déjà lue", async () => {
   localStorage.setItem(
     readKey,
@@ -240,9 +255,9 @@ it("affiche les nouveautés des collections sans répéter la note SeerrNG déj�
   expect(dialog).toHaveTextContent(/listes de collections|collection lists/i);
   expect(dialog).toHaveTextContent("foXaCe");
   expect(dialog).toHaveTextContent("MULTi");
-  expect(dialog).not.toHaveTextContent("SeerrNG");
+  expect(dialog).not.toHaveTextContent("M4B");
   fireEvent.click(screen.getByRole("button", { name: /Full history|Historique complet/ }));
-  expect(dialog).toHaveTextContent("SeerrNG");
+  expect(dialog).toHaveTextContent("M4B");
   dismiss();
   first.unmount();
   render(<RemixUpdates version={version} />);

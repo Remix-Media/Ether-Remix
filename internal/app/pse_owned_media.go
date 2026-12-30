@@ -234,7 +234,7 @@ func (a *App) removeLocalMedia(ctx context.Context, id string) error {
 			}
 			if th := a.pseThemes(); th != nil {
 				for _, lib := range th.Libraries() {
-					if slices.Contains(lib.Collections, sp.ID) {
+					if lib.ContentMode != themes.ContentSeerrWatchlist && slices.Contains(lib.Collections, sp.ID) {
 						lib.Collections = slices.DeleteFunc(lib.Collections, func(cid string) bool { return cid == sp.ID })
 						if len(lib.Collections) == 0 && lib.ContentMode != themes.ContentAlko {
 							err = th.Delete(ctx, lib.ID)

@@ -1,27 +1,32 @@
 import {
+  emptyThemeVisibility,
   ThemeVisibility,
   validThemeVisibility,
+  type ThemeContentMode,
   type ThemeVisibilityPolicy,
 } from "./ThemeVisibility";
+import { RequesterSelect } from "./RequesterSelect";
 import { Badge, Button, Input, Select, toast } from "@braedonsaunders/appkit-ui";
 import { SettingsSection } from "../components/CollapsibleSections";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { getLocale } from "../i18n";
 import { apiFetch } from "../lib/api";
+import { formatDateTime } from "../lib/format";
 import { useAsync } from "../lib/hooks";
 import { LayoutTemplates } from "./LayoutTemplates";
 import { PseAddonCatalogImport } from "./AddonCatalogImport";
 
 /**
  * Bibliothèques à thème (internal/pse/themes, api.go) : des bibliothèques
- * Plex supplémentaires dont chaque rangée est une collection d'Ether.
+ * Plex supplémentaires alimentées par des collections, Alkodiques ou SeerrNG.
  */
 
 type Kind = "movie" | "show" | "mixed";
 
 export interface ThemeLibrary {
-  contentMode?: "collections" | "alko";
+  contentMode?: ThemeContentMode;
+  watchlistStatus?: { lastSync: number; error?: string };
   visibility?: ThemeVisibilityPolicy;
   users?: "all" | number[];
   id: number;
@@ -90,12 +95,12 @@ export function collectionsFor(all: ThemeCollection[], type: Kind, taken: string
 
 const mixedHint = () =>
   L(
-    "Dans Plex, une bibliothèque Films & séries apparaît en deux parties : « Nom · Films » et « Nom · Séries ».",
-    "In Plex, a Movies & shows library shows up in two parts: “Name · Films” and “Name · Séries”.",
+    'Dans Plex, une bibliothèque Films & séries apparaît en deux parties, "Nom · Films" et "Nom · Séries".',
+    'In Plex, a Movies & shows library appears in two parts, "Name · Films" and "Name · Séries".',
   );
 
 interface Draft {
-  contentMode?: "collections" | "alko";
+  contentMode?: ThemeContentMode;
   visibility?: ThemeVisibilityPolicy;
   sourceIds?: string[];
   users?: "all" | number[];
@@ -103,6 +108,89 @@ interface Draft {
   type: Kind;
   collections: string[];
   allLanguages?: boolean;
+}
+
+function validDraft(draft: Draft, saved?: ThemeLibrary) {
+  if (!draft.name.trim() || !validThemeVisibility(draft.visibility, draft.contentMode))
+    return false;
+  const rows = draft.collections.length > 0 || !!draft.sourceIds?.length;
+  if (draft.contentMode === "seerrWatchlist") {
+    return (
+      !rows &&
+      draft.users !== undefined &&
+      (draft.users === "all" || draft.users.length > 0 || saved?.contentMode === "seerrWatchlist")
+    );
+  }
+  return draft.contentMode === "alko" || rows;
+}
+
+function changeMode(draft: Draft, contentMode: ThemeContentMode): Draft {
+  if (contentMode === draft.contentMode) return draft;
+  if (contentMode === "seerrWatchlist") {
+    if (
+      (draft.collections.length || draft.sourceIds?.length || draft.visibility?.requester) &&
+      !window.confirm(
+        L(
+          "Utiliser une liste de suivi SeerrNG ? Cette bibliothèque perdra ses rangées, ses sources et son filtre de demandeur lors de l’enregistrement. Les collections d’origine resteront intactes.",
+          "Use a SeerrNG watchlist? Saving will remove the rows, sources and requester filter from this library. The original collections will be preserved.",
+        ),
+      )
+    )
+      return draft;
+    return {
+      ...draft,
+      contentMode,
+      collections: [],
+      sourceIds: undefined,
+      visibility: draft.visibility?.requester
+        ? { ...draft.visibility, requester: undefined }
+        : draft.visibility,
+      users: Array.isArray(draft.users) ? draft.users : undefined,
+    };
+  }
+  if (draft.visibility?.watchlist) {
+    if (
+      !window.confirm(
+        L(
+          "Détacher la liste de suivi de cette bibliothèque ? La liste restera intacte dans SeerrNG.",
+          "Detach this watchlist from the library? The watchlist will stay intact in SeerrNG.",
+        ),
+      )
+    )
+      return draft;
+    return { ...draft, contentMode, visibility: { ...draft.visibility, watchlist: undefined } };
+  }
+  return { ...draft, contentMode };
+}
+
+function watchlistSyncMessage({ error, lastSync }: NonNullable<ThemeLibrary["watchlistStatus"]>) {
+  if (error === "configuration")
+    return L(
+      "Liste indisponible. Vérifiez l’import Seerr, puis rechargez les comptes si le serveur a changé.",
+      "Watchlist unavailable. Check Seerr import, then reload accounts if the server has changed.",
+    );
+  if (error === "storage")
+    return L(
+      "Impossible de lire l’état de la synchronisation dans Remix.",
+      "Remix could not read the sync status.",
+    );
+  const date =
+    lastSync > 0
+      ? L("Dernière synchronisation réussie le ", "Last successful sync on ") +
+        formatDateTime(new Date(lastSync * 1000))
+      : L("En attente de la première synchronisation.", "Waiting for the first sync.");
+  if (!error) return date;
+  const message =
+    error === "incomplete"
+      ? L(
+          "Réponse incomplète de SeerrNG. La liste reste masquée.",
+          "Incomplete response from SeerrNG. The list is hidden.",
+        )
+      : L(
+          "Échec du dernier import. Vérifiez la connexion et les droits du compte SeerrNG.",
+          "Last import failed. Check the connection and SeerrNG account permissions.",
+        );
+  return message + " " + date;
 }
 
 function hasThemeChanges(draft: Draft, lib: Draft) {
@@ -121,12 +209,16 @@ function hasThemeChanges(draft: Draft, lib: Draft) {
 function Editor({
   draft,
   setDraft,
+  library,
+  preset,
   collections,
   sources = [],
   viewers = [],
   alkoEnabled = false,
 }: {
   alkoEnabled?: boolean;
+  library?: ThemeLibrary;
+  preset?: string;
   draft: Draft;
   setDraft: (d: Draft) => void;
   collections: ThemeCollection[];
@@ -135,6 +227,14 @@ function Editor({
 }) {
   const byId = new Map(collections.map((c) => [c.id, c]));
   const choices = collectionsFor(collections, draft.type, draft.collections);
+  const watchlist = draft.contentMode === "seerrWatchlist";
+  const account = draft.visibility?.watchlist;
+  const savedAccount = library?.visibility?.watchlist;
+  const status =
+    account && account.id === savedAccount?.id && account.server === savedAccount.server
+      ? library?.watchlistStatus
+      : undefined;
+  const users = draft.users ?? (watchlist ? [] : "all");
   return (
     <div className="space-y-2">
       <label className="flex flex-wrap items-center gap-2 text-sm">
@@ -142,16 +242,44 @@ function Editor({
         <Select
           aria-label={L("Contenu de la bibliothèque", "Library content")}
           value={draft.contentMode ?? "collections"}
-          onChange={(e) =>
-            setDraft({ ...draft, contentMode: e.target.value as "collections" | "alko" })
-          }
+          onChange={(e) => setDraft(changeMode(draft, e.target.value as ThemeContentMode))}
         >
           <option value="collections">{L("Titres des collections", "Collection titles")}</option>
           <option value="alko">
             {L("Catalogue Alkodiques intégral", "Full Alkodiques catalogue")}
           </option>
+          {!preset && !library?.preset && (
+            <option value="seerrWatchlist">
+              {L("Liste de suivi SeerrNG", "SeerrNG watchlist")}
+            </option>
+          )}
         </Select>
       </label>
+      {watchlist && (
+        <div className="space-y-2 rounded border border-border p-3">
+          <RequesterSelect
+            watchlist
+            value={account}
+            onChange={(watchlist) =>
+              setDraft({
+                ...draft,
+                users:
+                  draft.users === "all" &&
+                  account &&
+                  (account.id !== watchlist?.id || account.server !== watchlist?.server)
+                    ? undefined
+                    : draft.users,
+                visibility: { ...(draft.visibility ?? emptyThemeVisibility()), watchlist },
+              })
+            }
+          />
+          {status && (
+            <p className={status.error ? "text-xs text-danger" : "text-xs text-fg-muted"}>
+              {watchlistSyncMessage(status)}
+            </p>
+          )}
+        </div>
+      )}
       {draft.contentMode === "alko" && (
         <p className="text-xs text-fg-muted">
           {L(
@@ -212,7 +340,7 @@ function Editor({
         />
         <span>
           <span className="font-medium text-fg">{L("Toutes langues", "Any language")}</span>
-          {" — "}
+          {" - "}
           {L(
             "ses titres ignorent le filtre de langue du catalogue (VO, VOSTFR…), dans cette bibliothèque seulement : sans VF, ils n'apparaissent pas dans Films et Séries. Adapté aux animés, concerts et spectacles.",
             "its titles skip the catalogue's language filter (original, subtitled…) in this library only: without a French version they do not show in Movies and Shows. Suitable for anime, concerts and shows.",
@@ -225,26 +353,25 @@ function Editor({
         </legend>
         <Select
           aria-label={L("Partager la bibliothèque", "Share library")}
-          value={draft.users === undefined || draft.users === "all" ? "all" : "selected"}
+          value={users === "all" ? "all" : "selected"}
           onChange={(e) => setDraft({ ...draft, users: e.target.value === "all" ? "all" : [] })}
         >
           <option value="all">{L("Tous les utilisateurs", "All users")}</option>
           <option value="selected">{L("Utilisateurs sélectionnés", "Selected users")}</option>
         </Select>
-        {Array.isArray(draft.users) && (
+        {Array.isArray(users) && (
           <div className="flex flex-wrap gap-3">
             {viewers.map((viewer) => (
               <label key={viewer.id} className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
-                  checked={Array.isArray(draft.users) && draft.users.includes(viewer.id)}
+                  checked={users.includes(viewer.id)}
                   onChange={(e) => {
-                    const ids = Array.isArray(draft.users) ? draft.users : [];
                     setDraft({
                       ...draft,
                       users: e.target.checked
-                        ? [...ids, viewer.id]
-                        : ids.filter((id) => id !== viewer.id),
+                        ? [...users, viewer.id]
+                        : users.filter((id) => id !== viewer.id),
                     });
                   }}
                 />
@@ -253,14 +380,29 @@ function Editor({
             ))}
           </div>
         )}
+        {watchlist && Array.isArray(users) && !users.length && (
+          <p className="text-xs font-medium">
+            {library?.contentMode === "seerrWatchlist" && draft.users !== undefined
+              ? L("Aucun spectateur ne verra cette liste.", "No viewers will see this watchlist.")
+              : L(
+                  "Sélectionnez au moins un spectateur pour enregistrer la liste.",
+                  "Select at least one viewer to save the watchlist.",
+                )}
+          </p>
+        )}
         <p className="text-xs text-fg-muted">
-          {L(
-            "Chaque utilisateur voit uniquement les contenus autorisés. Partager cette bibliothèque ne partage pas les dossiers privés. La lecture conserve vos priorités et les sources autorisées de chaque utilisateur.",
-            "Each user sees only authorized content. Sharing this library does not share private folders. Playback keeps your priorities and each user's authorized sources.",
-          )}
+          {watchlist
+            ? L(
+                "Choisissez qui peut voir cette liste dans Remix. Si plusieurs personnes partagent un profil Remix, elles verront toutes la même liste. Créez une bibliothèque par compte SeerrNG pour distinguer leurs listes.",
+                "Choose who can see this list in Remix. Everyone sharing a Remix profile will see the same list. Create a separate library for each SeerrNG account to keep their lists distinct.",
+              )
+            : L(
+                "Chaque utilisateur voit uniquement les contenus autorisés. Partager cette bibliothèque ne partage pas les dossiers privés. La lecture conserve vos priorités et les sources autorisées de chaque utilisateur.",
+                "Each user sees only authorized content. Sharing this library does not share private folders. Playback keeps your priorities and each user's authorized sources.",
+              )}
         </p>
       </fieldset>
-      {sources.length > 0 && (
+      {!watchlist && sources.length > 0 && (
         <fieldset className="space-y-2 rounded border border-border p-3">
           <legend className="text-sm font-medium">{L("Ajouter des sources", "Add sources")}</legend>
           <p className="text-xs text-fg-muted">
@@ -297,66 +439,69 @@ function Editor({
           </div>
         </fieldset>
       )}
-      {draft.collections.length ? (
-        <ol className="flex flex-wrap gap-1.5">
-          {draft.collections.map((id, i) => (
-            <li key={id}>
-              <Badge variant="outline" className="gap-1">
-                {i + 1}. {byId.get(id)?.name ?? `#${id}`}
-                {draft.type === "mixed" && byId.get(id) && byId.get(id)!.mediaType !== "mixed" ? (
-                  <span className="text-fg-muted">
-                    · {kindLabel(byId.get(id)!.mediaType as Kind)}
-                  </span>
-                ) : null}
-                <button
-                  type="button"
-                  className="text-fg-muted hover:text-fg"
-                  aria-label={L(
-                    `Retirer ${byId.get(id)?.name ?? id}`,
-                    `Remove ${byId.get(id)?.name ?? id}`,
-                  )}
-                  onClick={() =>
-                    setDraft({ ...draft, collections: draft.collections.filter((x) => x !== id) })
-                  }
-                >
-                  <X size={12} aria-hidden />
-                </button>
-              </Badge>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p className="text-xs text-fg-muted">
-          {draft.contentMode === "alko"
-            ? L(
-                "Aucune recommandation : le catalogue intégral reste accessible.",
-                "No recommendations: the full catalogue remains available.",
-              )
-            : L("Aucune rangée : ajoutez une collection.", "No rows yet: add a collection.")}
-        </p>
-      )}
-      <Select
-        className="h-9 w-full max-w-md text-sm"
-        aria-label={L("Ajouter une collection", "Add a collection")}
-        value=""
-        onChange={(e) => {
-          if (e.target.value)
-            setDraft({ ...draft, collections: [...draft.collections, e.target.value] });
-        }}
-      >
-        <option value="">
-          {L("+ Ajouter une collection en rangée…", "+ Add a collection as a row…")}
-        </option>
-        {choices.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-            {draft.type === "mixed" && c.mediaType !== "mixed"
-              ? ` · ${kindLabel(c.mediaType as Kind)}`
-              : ""}{" "}
-            ({c.items})
-          </option>
+      {!watchlist &&
+        (draft.collections.length ? (
+          <ol className="flex flex-wrap gap-1.5">
+            {draft.collections.map((id, i) => (
+              <li key={id}>
+                <Badge variant="outline" className="gap-1">
+                  {i + 1}. {byId.get(id)?.name ?? `#${id}`}
+                  {draft.type === "mixed" && byId.get(id) && byId.get(id)!.mediaType !== "mixed" ? (
+                    <span className="text-fg-muted">
+                      · {kindLabel(byId.get(id)!.mediaType as Kind)}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="text-fg-muted hover:text-fg"
+                    aria-label={L(
+                      `Retirer ${byId.get(id)?.name ?? id}`,
+                      `Remove ${byId.get(id)?.name ?? id}`,
+                    )}
+                    onClick={() =>
+                      setDraft({ ...draft, collections: draft.collections.filter((x) => x !== id) })
+                    }
+                  >
+                    <X size={12} aria-hidden />
+                  </button>
+                </Badge>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="text-xs text-fg-muted">
+            {draft.contentMode === "alko"
+              ? L(
+                  "Aucune recommandation : le catalogue intégral reste accessible.",
+                  "No recommendations: the full catalogue remains available.",
+                )
+              : L("Aucune rangée : ajoutez une collection.", "No rows yet: add a collection.")}
+          </p>
         ))}
-      </Select>
+      {!watchlist && (
+        <Select
+          className="h-9 w-full max-w-md text-sm"
+          aria-label={L("Ajouter une collection", "Add a collection")}
+          value=""
+          onChange={(e) => {
+            if (e.target.value)
+              setDraft({ ...draft, collections: [...draft.collections, e.target.value] });
+          }}
+        >
+          <option value="">
+            {L("+ Ajouter une collection en rangée…", "+ Add a collection as a row…")}
+          </option>
+          {choices.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+              {draft.type === "mixed" && c.mediaType !== "mixed"
+                ? ` · ${kindLabel(c.mediaType as Kind)}`
+                : ""}{" "}
+              ({c.items})
+            </option>
+          ))}
+        </Select>
+      )}
     </div>
   );
 }
@@ -384,6 +529,16 @@ export function ThemeLibraries({
   const [busy, setBusy] = useState(false);
   const current = data ?? doc.data ?? null;
   if (!current) return null;
+
+  // Deleted IDs can be reused. A pending save must not overwrite newer edits.
+  const discardDraft = (id: number, submitted?: Draft) => {
+    setEdits((previous) => {
+      if (!previous[id] || (submitted && previous[id] !== submitted)) return previous;
+      const next = { ...previous };
+      delete next[id];
+      return next;
+    });
+  };
 
   const send = async (path: string, method: string, body: object | null, ok: string) => {
     setBusy(true);
@@ -430,7 +585,10 @@ export function ThemeLibraries({
       (!mediaType || l.type === mediaType || l.type === "mixed") &&
       (!preset ||
         l.preset === preset ||
-        (!l.preset && preset === "anime" && /^(anime|animes)$/i.test(l.name))),
+        (!l.preset &&
+          l.contentMode !== "seerrWatchlist" &&
+          preset === "anime" &&
+          /^(anime|animes)$/i.test(l.name))),
   );
 
   return (
@@ -460,8 +618,8 @@ export function ThemeLibraries({
                 "Japanese animated movies and series, sorted by popularity and rating. Collections refresh automatically; customize their rows or add AniList, MDBList, Trakt lists and Stremio catalogs.",
               )
             : L(
-                "Des bibliothèques Plex en plus de Films et Séries (Services, Studios & labels, Animes, Concerts…). Chaque rangée est une collection d'Ether : MDBList, Trakt, catalogue d'addon Stremio, service de streaming, studio… L'onglet Bibliothèque regroupe leurs titres, ou le catalogue Alkodiques intégral selon le mode choisi. Seuls les titres disponibles selon vos réglages VF apparaissent, les plus récents d'abord. Rien n'est téléchargé.",
-                "Plex libraries on top of Movies and Shows (Services, Studios & labels, Anime, Concerts…). Each row is an Ether collection: MDBList, Trakt, Stremio add-on catalog, streaming service, studio… The Library tab gathers their titles, or the full Alkodiques catalogue depending on the selected mode. Only titles available under your French settings show up, newest first. Nothing is downloaded.",
+                "Ajoutez des bibliothèques Plex à Films et Séries. Regroupez des collections Ether (MDBList, Trakt, catalogues Stremio, studios…), parcourez le catalogue Alkodiques ou affichez une liste de suivi SeerrNG. Vos filtres de langue restent actifs. Rien n’est téléchargé.",
+                "Add Plex libraries alongside Movies and Shows. Group Ether collections (MDBList, Trakt, Stremio catalogs, studios…), browse the Alkodiques catalogue or display a SeerrNG watchlist. Your language filters still apply. Nothing is downloaded.",
               )
         }
       >
@@ -566,7 +724,7 @@ export function ThemeLibraries({
               type: lib.type,
               collections: lib.collections,
               allLanguages: !!lib.allLanguages,
-              users: lib.users ?? "all",
+              users: lib.users ?? (lib.contentMode === "seerrWatchlist" ? [] : "all"),
               visibility: lib.visibility,
               contentMode: lib.contentMode ?? "collections",
             };
@@ -626,8 +784,8 @@ export function ThemeLibraries({
                         if (
                           window.confirm(
                             L(
-                              `Supprimer la bibliothèque « ${lib.name} » ? Ses collections restent.`,
-                              `Delete the “${lib.name}” library? Its collections stay.`,
+                              `Supprimer la bibliothèque "${lib.name}" ? Ses collections restent.`,
+                              `Delete the "${lib.name}" library? Its collections stay.`,
                             ),
                           )
                         )
@@ -636,7 +794,9 @@ export function ThemeLibraries({
                             "DELETE",
                             null,
                             L("Bibliothèque supprimée", "Library deleted"),
-                          );
+                          ).then((ok) => {
+                            if (ok) discardDraft(lib.id);
+                          });
                       }}
                     >
                       <Trash2 size={14} aria-hidden />
@@ -645,7 +805,9 @@ export function ThemeLibraries({
                 </div>
                 <Editor
                   draft={draft}
-                  setDraft={(d) => setEdits({ ...edits, [lib.id]: d })}
+                  library={lib}
+                  preset={preset}
+                  setDraft={(d) => setEdits((previous) => ({ ...previous, [lib.id]: d }))}
                   collections={current.collections}
                   sources={current.sources}
                   alkoEnabled={current.alkoEnabled}
@@ -653,7 +815,7 @@ export function ThemeLibraries({
                 />
                 <Button
                   size="sm"
-                  disabled={busy || !changed || !validThemeVisibility(draft.visibility)}
+                  disabled={busy || !changed || !validDraft(draft, lib)}
                   onClick={() =>
                     void send(
                       String(lib.id),
@@ -661,10 +823,7 @@ export function ThemeLibraries({
                       draft,
                       L("Bibliothèque enregistrée", "Library saved"),
                     ).then((ok) => {
-                      if (!ok) return;
-                      const next = { ...edits };
-                      delete next[lib.id];
-                      setEdits(next);
+                      if (ok) discardDraft(lib.id, draft);
                     })
                   }
                 >
@@ -679,13 +838,19 @@ export function ThemeLibraries({
               {L("Bibliothèque personnalisée", "Custom library")}
             </div>
             <p className="text-xs text-fg-muted">
-              {L(
-                "Créez d'abord les collections voulues dans Collections (liste MDBList ou Trakt, catalogue d'addon Stremio…), puis ajoutez-les ici comme rangées.",
-                "First create the collections you want under Collections (MDBList or Trakt list, Stremio add-on catalog…), then add them here as rows.",
-              )}
+              {!preset
+                ? L(
+                    "Ajoutez des collections comme rangées, utilisez le catalogue Alkodiques ou sélectionnez la liste de suivi d’un compte SeerrNG.",
+                    "Add collections as rows, use the Alkodiques catalogue or select a SeerrNG account’s watchlist.",
+                  )
+                : L(
+                    "Créez d'abord les collections voulues dans Collections (liste MDBList ou Trakt, catalogue d'addon Stremio…), puis ajoutez-les ici comme rangées.",
+                    "First create the collections you want under Collections (MDBList or Trakt list, Stremio add-on catalog…), then add them here as rows.",
+                  )}
             </p>
             <Editor
               draft={creating}
+              preset={preset}
               setDraft={setCreateDraft}
               collections={current.collections}
               sources={current.sources}
@@ -694,15 +859,7 @@ export function ThemeLibraries({
             />
             <Button
               size="sm"
-              disabled={
-                busy ||
-                full ||
-                !creating.name.trim() ||
-                !validThemeVisibility(creating.visibility) ||
-                (creating.contentMode !== "alko" &&
-                  creating.collections.length === 0 &&
-                  !creating.sourceIds?.length)
-              }
+              disabled={busy || full || !validDraft(creating)}
               onClick={() =>
                 void send(
                   "",

@@ -1,7 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
-import { ThemeVisibility, type ThemeVisibilityPolicy } from "./ThemeVisibility";
+import {
+  ThemeVisibility,
+  validThemeVisibility,
+  type ThemeVisibilityPolicy,
+} from "./ThemeVisibility";
 const apiFetch = vi.fn();
 vi.mock("../lib/api", async (original) => ({
   ...(await original<typeof import("../lib/api")>()),
@@ -77,4 +81,46 @@ it("filters a shared library by server and requester without saving the display 
   fireEvent.click(screen.getByLabelText(/SeerrNG/));
   fireEvent.click(screen.getByRole("option", { name: /All titles|Tous les titres/ }));
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("accepts exactly one valid SeerrNG account in watchlist mode only", () => {
+  const account = { id: 8, server: "b".repeat(64) };
+  const policy = { rules: [], default: "show", watchlist: account };
+  expect(validThemeVisibility(policy, "seerrWatchlist")).toBe(true);
+  expect(validThemeVisibility(policy, "collections")).toBe(false);
+  expect(validThemeVisibility(policy, "alko")).toBe(false);
+  expect(validThemeVisibility(undefined, "seerrWatchlist")).toBe(false);
+  expect(validThemeVisibility({ ...policy, requester: account }, "seerrWatchlist")).toBe(false);
+  for (const watchlist of [
+    { ...account, id: 0 },
+    { ...account, server: "invalid" },
+  ]) {
+    expect(validThemeVisibility({ ...policy, watchlist }, "seerrWatchlist")).toBe(false);
+  }
+});
+
+it("discards old watchlist counts after a failed preview and clears errors on account change", async () => {
+  apiFetch
+    .mockReset()
+    .mockResolvedValueOnce({ total: 3, visible: 2, hidden: 1 })
+    .mockRejectedValueOnce(new Error("import unavailable"));
+  const view = (id: number) => (
+    <ThemeVisibility
+      policy={{ default: "show", rules: [], watchlist: { id, server: "a".repeat(64) } }}
+      contentMode="seerrWatchlist"
+      type="movie"
+      collections={[]}
+      onChange={vi.fn()}
+    />
+  );
+  const { rerender } = render(view(7));
+  fireEvent.click(screen.getByText("Visible content"));
+  const preview = screen.getByRole("button", { name: "Preview" });
+  fireEvent.click(preview);
+  expect(await screen.findByRole("status")).toHaveTextContent("3 watchlist titles");
+  fireEvent.click(preview);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Preview unavailable");
+  expect(screen.queryByRole("status")).toBeNull();
+  rerender(view(8));
+  expect(screen.queryByRole("alert")).toBeNull();
 });

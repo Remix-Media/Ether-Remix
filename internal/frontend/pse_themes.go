@@ -57,6 +57,9 @@ type PSETheme struct {
 	// through a global collection link that carries no library identifier.
 	HideSourceCollections bool
 
+	// Watchlist exposes a private catalogue as its own recommendation row.
+	Watchlist bool
+
 	// DynamicGrants marks membership that can change without a collection refresh.
 	DynamicGrants bool
 
@@ -125,6 +128,12 @@ func CurrentPSEThemes() PSEThemes {
 // PSEThemeRowKeys preserves the collection's order and applies only this library's policy.
 func PSEThemeRowKeys(ctx context.Context, t PSEThemes, th PSETheme, row string, user *core.User) []core.RatingKey {
 	var keys []core.RatingKey
+	// The background indexer uses a nil viewer. For a viewer request,
+	// recheck the audience in case the section changed after routing.
+	if th.Watchlist && (row != th.CatalogRowID() || th.LibraryKeys == nil ||
+		(user != nil && (th.VisibleTo == nil || !th.VisibleTo(user)))) {
+		return nil
+	}
 	if th.LibraryKeys != nil && row == th.CatalogRowID() {
 		keys = th.LibraryKeys(ctx)
 	} else {

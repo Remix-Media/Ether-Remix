@@ -145,7 +145,7 @@ func (s *Service) syncRequests(ctx context.Context, ed Editor, vf, fallback []co
 	if mainName == NativeName && len(main) > 0 {
 		found := false
 		for _, l := range s.Libraries() {
-			if !slices.ContainsFunc(main, func(id string) bool { return slices.Contains(l.Collections, id) }) {
+			if l.watchlistBound() || !slices.ContainsFunc(main, func(id string) bool { return slices.Contains(l.Collections, id) }) {
 				continue
 			}
 			// A second media type can appear months after the first. Keep
@@ -185,7 +185,7 @@ func (s *Service) appendNative(ctx context.Context, l Library, main []string) er
 	after, _ := json.Marshal(next)
 	res, err := s.db.ExecContext(ctx, `UPDATE pse_theme_libraries SET collections=?
 		WHERE id=? AND name=? AND type=? AND content_mode=? AND collections=?
-		AND (? OR visibility_json=?)`, string(after), l.ID, l.Name, l.Type, l.ContentMode, string(before),
+		AND (?=1 OR visibility_json=?)`, string(after), l.ID, l.Name, l.Type, l.ContentMode, string(before),
 		strings.EqualFold(l.Name, RequestsLibrary), visibilityJSON(l.Visibility))
 	if err != nil {
 		return err
