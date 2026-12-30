@@ -46,6 +46,18 @@ export const REMIX_UPDATES = [
     ],
   },
   {
+    id: "2026-12-30-silo-generique",
+    version: "0.2.37-remix.278.1",
+    date: "2026-12-30",
+    title: ["Fin des épisodes dans Silo", "Episode completion in Silo"],
+    items: [
+      [
+        "Si Silo envoie votre position à l’arrêt pendant le générique final, Remix marque l’épisode comme vu. Sans repère fiable, le seuil reste à 90 %. Merci à foXaCe pour cette correction.",
+        "When Silo reports a stop position during the final credits, Remix marks the episode as watched. Without a reliable marker, the threshold stays at 90%. Thanks to foXaCe for this fix.",
+      ],
+    ],
+  },
+  {
     id: "2026-12-30-piste-audio-francaise",
     version: "0.2.37-remix.277.1",
     date: "2026-12-30",

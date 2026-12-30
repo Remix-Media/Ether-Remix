@@ -125,7 +125,7 @@ Activez les accès dans **Console → Applications**. Chaque spectateur retrouve
 | --- | --- |
 | Plex | Applications Plex, Plexamp et Kodi avec PM4K |
 | Jellyfin et Emby | Infuse, Swiftfin, Findroid, Streamyfin et clients TV selon le protocole. Emby for TV 2.x sur Apple TV n’est pas pris en charge. |
-| Vela et Silo | Lecteur web Vela et clients Silo sur ordinateur, mobile et téléviseur. [Profils du foyer, historique, langues audio et TV en direct dans Silo](docs/pse/SILO.fr.md) |
+| Vela et Silo | Lecteur web Vela et clients Silo sur ordinateur, mobile et téléviseur. Dans Silo, quitter un épisode pendant son générique final peut le marquer comme vu avant 90 % de lecture. [Profils du foyer, historique, langues audio et TV en direct dans Silo](docs/pse/SILO.fr.md) |
 | Stremio et Nuvio | Extension personnelle en HTTPS, choix de la version et synchronisation de l’historique et des reprises avec Nuvio |
 | Subsonic et OpenSubsonic | Feishin, Symfonium, Supersonic, Naviamp et DSub |
 | WebDAV | Infuse, VLC, Kodi et rclone |

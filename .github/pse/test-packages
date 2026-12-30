@@ -41,3 +41,4 @@
 ./internal/sessions
 ./internal/langtag
 ./internal/trackprefs
+./internal/subtitles

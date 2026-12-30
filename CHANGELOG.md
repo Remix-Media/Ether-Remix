@@ -8,6 +8,7 @@
 - La recherche retrouve les films d’animation reliés uniquement à IMDb. Les copies d’un épisode peuvent être regroupées même si l’identifiant de la série manque.
 - Les recherches VOD en arrière-plan conservent leur priorité sur un autre nœud. Les fournisseurs IPTV désactivés ne déclenchent plus de tentatives de synchronisation chaque minute.
 - Le nouveau modèle d’alerte de lecture distingue les sessions sans identifiant de titre. Le lien du rapport HTML est réservé au propriétaire. L’assistant détaille les rôles d’extension concernés avant accord et permet d’annuler un changement de thème Vela.
+- Dans [Silo](docs/pse/SILO.fr.md), un épisode quitté pendant le générique final est marqué comme vu si son début est connu. Sans repère fiable, le seuil reste à 90 %. Aucune action requise. Merci à [foXaCe](https://github.com/foXaCe) pour cette [correction](https://github.com/Remix-Media/Ether-Remix/pull/401).
 - La VF principale garde la priorité sur les pistes "AD", d’audiodescription et de commentaires. Les mentions "sans commentaires" et "sans audiodescription" préservent la VF. Aucune action requise. Merci à [foXaCe](https://github.com/foXaCe) pour cette [correction](https://github.com/Remix-Media/Ether-Remix/pull/400).
 
 ## Ether-Remix - 2026-12-29

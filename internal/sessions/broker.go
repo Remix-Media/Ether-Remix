@@ -148,6 +148,8 @@ type BrokerDeps struct {
 	// OnProfileDiagnostic is an optional fixture hook. Values are closed enums
 	// only; the callback receives no media, identity or client-supplied data.
 	OnProfileDiagnostic func(ProfileDiagnostic)
+	// CreditsMarkers lists ordered local credits only when the last range is final.
+	CreditsMarkers func(context.Context, core.RatingKey, core.MediaInfo) []frontend.Marker // PSE-HOOK: épisode quitté au générique - voir docs/pse/FORK.fr.md
 	// SourceMarkers returns a complete marker set for the exact source revision.
 	SourceMarkers           func(context.Context, *core.Viewer, core.RatingKey, string, core.MediaInfo) ([]frontend.Marker, bool, error)
 	OpenSubtitle            func(string, string) (io.ReadCloser, string, error)
@@ -2474,7 +2476,8 @@ func (b *Broker) Report(ctx context.Context, a frontend.SessionAccess, id string
 		return err
 	}
 	saveProgress := !t.SuppressWatch
-	if source, ok := b.deps.Playback.Session(s.playID); ok && source != nil {
+	source, found := b.deps.Playback.Session(s.playID)
+	if found && source != nil {
 		if saveProgress && s.format == frontend.StreamDirect && s.public.Protocol != "plex" &&
 			(source.Decision == "" || source.Decision == core.DecisionDirectPlay) {
 			saveProgress = b.redirectTimelineDelivered(source, &t)
@@ -2482,6 +2485,10 @@ func (b *Broker) Report(ctx context.Context, a frontend.SessionAccess, id string
 		if source.Info.Duration > 0 && (t.Duration <= 0 || !source.Info.Estimated) {
 			t.Duration = source.Info.Duration
 		}
+	}
+	watched := t.Position
+	if saveProgress && found && source != nil {
+		watched = b.watchedPosition(ctx, s, source, t) // PSE-HOOK: épisode quitté au générique - voir docs/pse/FORK.fr.md
 	}
 	// Keep active broker ownership alive when Plex's shared v39 history
 	// expires idle entries. Never refresh a superseded binding.
@@ -2517,7 +2524,7 @@ func (b *Broker) Report(ctx context.Context, a frontend.SessionAccess, id string
 		}()
 	}
 	if sequenced {
-		err = b.deps.Progress.(receiptProgress).ProgressWithReceipt(ctx, s.public.ViewerID, s.public.Item, t.Position, t.Duration, t.State, b.sampleReceipt(ctx, s, report))
+		err = b.deps.Progress.(receiptProgress).ProgressWithReceipt(ctx, s.public.ViewerID, s.public.Item, watched, t.Duration, t.State, b.sampleReceipt(ctx, s, report))
 	} else if !saveProgress {
 		// Keep timeline and stop handling for a start that delivered no media.
 	} else if progress, ok := b.deps.Progress.(interface {
@@ -2525,7 +2532,7 @@ func (b *Broker) Report(ctx context.Context, a frontend.SessionAccess, id string
 	}); ok && s.public.Protocol == "vela" && s.public.Item.Kind() != core.KindExtra {
 		notify, err = progress.AcceptProgress(ctx, s.public.ViewerID, s.public.Item, t.Position, t.Duration, t.State)
 	} else if !mediaBrowserStartAtZero(s.public.Protocol, t) {
-		err = RecordProgress(ctx, b.deps.Progress, s.public.ViewerID, s.public.Item, t.Position, t.Duration, t.State)
+		err = RecordProgress(ctx, b.deps.Progress, s.public.ViewerID, s.public.Item, watched, t.Duration, t.State)
 	}
 	if err != nil {
 		rollbackSequence()
