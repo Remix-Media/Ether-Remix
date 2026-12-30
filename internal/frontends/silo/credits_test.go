@@ -55,7 +55,7 @@ func TestKnownCreditMetadataUsesScopedIDs(t *testing.T) {
 		cast := body["cast"].([]any)[0].(map[string]any)
 		crew := body["crew"].([]any)[0].(map[string]any)
 		if visible {
-			if body["last_air_date"] != "2025-04-03" || cast["person_id"] != "actor-scope" || cast["imdb_id"] != "nm123" || crew["person_id"] != "director-scope" || crew["imdb_id"] != "nm456" {
+			if body["last_air_date"] != "2025-04-03" || cast["person_id"] != "1" || cast["imdb_id"] != "nm123" || crew["person_id"] != "2" || crew["imdb_id"] != "nm456" {
 				t.Fatalf("known metadata %v %v %v", body["last_air_date"], cast, crew)
 			}
 		} else {

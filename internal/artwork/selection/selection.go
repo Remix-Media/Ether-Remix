@@ -103,12 +103,115 @@ func Pick[T any](p Preference, items []T, pin, canonical string, candidate func(
 	return best, index
 }
 
-// SameRegion reports whether an image's country is the one the locale names,
-// or the locale's usual one ("fr" means France). An unknown country passes.
+// PickBackdrop selects a textless backdrop, since apps draw the title or its
+// logo over it: the canonical one when it is textless, else the first of
+// items, which TMDB lists best rated first. Pick decides when none is textless.
+func PickBackdrop[T any](p Preference, items []T, canonical string, candidate func(T) (path, locale string, score int)) string {
+	best := ""
+	for _, item := range items {
+		path, locale, _ := candidate(item)
+		if path == "" || locale != "" {
+			continue
+		}
+		if path == canonical {
+			return path
+		}
+		if best == "" {
+			best = path
+		}
+	}
+	if best != "" {
+		return best
+	}
+	best, _ = Pick(p, items, "", canonical, candidate)
+	return best
+}
+
+// PickPoster selects a poster that carries the title, since apps write no
+// title under it: one in the viewer's language, then one in the original
+// language, then the canonical one. A textless poster is the last resort,
+// even when it is the canonical one.
+func PickPoster[T any](p Preference, items []T, canonical string, candidate func(T) (path, locale string, score int)) string {
+	best, rank, score := "", 0, 0
+	if canonical != "" {
+		best, rank = canonical, 2
+	}
+	// The provider names the language of the canonical poster only when it
+	// lists it; a poster it does not list carries text in another language.
+	for _, item := range items {
+		if path, locale, _ := candidate(item); path != "" && path == canonical && locale == "" {
+			rank = 1
+		}
+	}
+	for _, item := range items {
+		path, locale, weight := candidate(item)
+		if path == "" {
+			continue
+		}
+		r := 0
+		switch {
+		case locale == "":
+			r = 1
+		case match(p.Locale, Locale(locale)):
+			r = 4
+		case match(p.Original, Locale(locale)):
+			r = 3
+		}
+		if r > rank || (r == rank && r >= 3 && weight > score) {
+			best, rank, score = path, r, weight
+		}
+	}
+	return best
+}
+
+// SameRegion accepts the locale's country ("fr" means France), a country
+// within its region ("es-419" includes Mexico), or an unspecified country.
 func (p Preference) SameRegion(country string) bool {
 	if country == "" || p.Locale == "" {
 		return true
 	}
 	region, _ := language.Make(p.Locale).Region()
-	return strings.EqualFold(region.String(), country)
+	image, err := language.ParseRegion(country)
+	return err == nil && region.Contains(image)
+}
+
+// LogoRank gives the viewer's region priority over an unspecified country,
+// then the original language and textless artwork. Negative ranks reject a
+// different country's title in the viewer's language, unless it is the original.
+func (p Preference) LogoRank(locale, country string) int {
+	if locale == "" {
+		return 1
+	}
+	tag := Locale(locale)
+	viewer := match(p.Locale, tag)
+	switch {
+	case viewer && country == "":
+		return 3
+	case viewer && p.SameRegion(country):
+		return 4
+	case match(p.Original, tag):
+		return 2
+	case viewer:
+		return -1
+	}
+	return 0
+}
+
+// PickLogo uses the stored path as a last resort unless explicitly rejected.
+func PickLogo[T any](p Preference, items []T, canonical string, candidate func(T) (path, locale, country string)) string {
+	best, rank := canonical, 0
+	for _, item := range items {
+		path, locale, country := candidate(item)
+		if path == "" {
+			continue
+		}
+		r := p.LogoRank(locale, country)
+		if r < 0 && path == canonical && rank == 0 {
+			best = ""
+		}
+		if r > rank {
+			best, rank = path, r
+		}
+	}
+	return best
 }

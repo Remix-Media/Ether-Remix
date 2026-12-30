@@ -718,6 +718,7 @@ func estimateVariantInfo(t *core.Title, rel core.Release, wanted []string) core.
 		info.Languages = parsed.Languages
 		info.Dubbed = info.Dubbed || parsed.Dubbed
 	}
+	info.Languages, rel.SourceLanguage = pseSpokenAudio(rel.Name, info.Languages, rel.SourceLanguage)
 	// Bitrate guesses need a height. The picture shown on a detail page must
 	// not: an unparsed name is not 1080p, and inventing E-AC-3 5.1 is how a
 	// detail promised 1080p EAC3 for a file that played as SD.
@@ -871,7 +872,9 @@ func refreshCachedAudio(title *core.Title, versions []core.ReleaseVariant) {
 		parsed := releaseparse.Parse(v.Release.Name)
 		info.Languages = append(slices.Clone(info.Languages), parsed.Languages...)
 		info.Dubbed = info.Dubbed || parsed.Dubbed
-		langs := estimateAudioLanguages(info, titleOriginalLanguage(title), v.Release.SourceLanguage)
+		source := v.Release.SourceLanguage
+		info.Languages, source = pseSpokenAudio(v.Release.Name, info.Languages, source)
+		langs := estimateAudioLanguages(info, titleOriginalLanguage(title), source)
 		if len(langs) == 0 {
 			continue
 		}

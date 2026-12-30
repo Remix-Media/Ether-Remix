@@ -17,7 +17,7 @@ Le [README principal](README.md) présente Ether-Remix, ses fonctionnalités et 
 
 - [Bibliothèques locales, collections, profils et reprise de lecture](README.md#fonctionnalites)
 - [Applications compatibles, dont Plex, Vela et Nuvio](README.md#applications)
-- [Profils du foyer, historique, audio et logos des chaînes dans Silo](docs/pse/SILO.fr.md)
+- [Profils du foyer, filmographies, historique, audio et logos des chaînes dans Silo](docs/pse/SILO.fr.md)
 - [Captures de la console et des lecteurs](README.md#captures)
 
 ## Configurer les services

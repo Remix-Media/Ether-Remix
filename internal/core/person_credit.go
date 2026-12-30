@@ -19,7 +19,9 @@ type PersonCreditForm struct {
 
 // PersonMetadata holds optional cached person profile facts from the metadata provider.
 type PersonMetadata struct {
-	KnownFor  string
-	Biography string
-	Birthday  string
+	KnownFor   string
+	Biography  string
+	Birthday   string
+	Deathday   string
+	Birthplace string
 }

@@ -13,11 +13,38 @@ import (
 func peopleProblem(w http.ResponseWriter, status int) {
 	problemReply(w, status, map[string]any{"type": "urn:ether:problem:people-unavailable", "title": http.StatusText(status), "status": status, "detail": "The requested people operation is unavailable.", "instance": "/api/v2/catalog/people"})
 }
+
+// personID is a person's id on the Silo wire. Silo's apps read it as a
+// positive decimal number, so Ether's hexadecimal facet id cannot stand in.
+func personID(tmdb int64) string {
+	if tmdb <= 0 {
+		return ""
+	}
+	return strconv.FormatInt(tmdb, 10)
+}
+
+// personRef is the facet id a wire person id names. A facet id handed out
+// before the ids were decimal still resolves.
+func personRef(id string) string {
+	if n, err := strconv.ParseInt(id, 10, 64); err == nil && n > 0 {
+		return frontend.FacetID("person", strconv.FormatInt(n, 10))
+	}
+	return id
+}
+
 func (i *instance) personDTO(r *http.Request, credential string, person frontend.PersonDetail) map[string]any {
 	return i.personDTOGrant(r, credential, person, nil)
 }
 func (i *instance) personDTOGrant(r *http.Request, credential string, person frontend.PersonDetail, issued *string) map[string]any {
 	out := map[string]any{"id": person.ID, "name": person.Name}
+	if id := personID(person.TMDB); id != "" {
+		out["id"] = id
+	}
+	for field, value := range map[string]string{"bio": person.Biography, "birth_date": person.Birthday, "death_date": person.Deathday, "birthplace": person.Birthplace} {
+		if value != "" {
+			out[field] = value
+		}
+	}
 	if person.TMDB > 0 && !frontend.IsPluginPersonID(person.TMDB) {
 		out["tmdb_id"] = strconv.FormatInt(person.TMDB, 10)
 	}
@@ -165,8 +192,9 @@ func (i *instance) person(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	person, err := reader.Person(r.Context(), viewer, device(r), r.PathValue("person"), frontend.PersonReadOptions{Prefetch: prefetch})
-	if err == nil && (person.ID != r.PathValue("person") || person.Name == "") {
+	ref := personRef(r.PathValue("person"))
+	person, err := reader.Person(r.Context(), viewer, device(r), ref, frontend.PersonReadOptions{Prefetch: prefetch})
+	if err == nil && (person.ID != ref || person.Name == "") {
 		peopleProblem(w, 503)
 		return
 	}
@@ -193,7 +221,8 @@ func (i *instance) searchCapabilities(w http.ResponseWriter, r *http.Request) {
 	}
 	// The episode flag also promises query-source catalogue browse, which this
 	// adapter does not yet serve. Person membership alone cannot assert it.
-	reply(w, 200, map[string]any{"revision": "ether-people-v1-" + strconv.FormatBool(supported), "state": state, "allowed": supported, "people_media_scope": supported, "person_prefetch": supported, "video_with_episodes_scope": false})
+	// Silo refuses the whole answer without a provider name.
+	reply(w, 200, map[string]any{"revision": "ether-people-v1-" + strconv.FormatBool(supported), "state": state, "provider": "ether", "allowed": supported, "people_media_scope": supported, "person_prefetch": supported, "video_with_episodes_scope": false})
 }
 func (i *instance) peopleRoutes() error {
 	for _, route := range []struct {

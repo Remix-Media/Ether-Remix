@@ -26,8 +26,32 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-30-seerrng-watchlists",
+    id: "2026-12-30-images-silo-vostfr",
     version: "current",
+    date: "2026-12-30",
+    title: ["Images, profils Silo et langues audio", "Artwork, Silo profiles and audio languages"],
+    items: [
+      [
+        "Les logos suivent la langue et le pays du profil, puis la langue originale du titre. Une affiche qui porte le titre passe avant une affiche sans texte, et les fonds sans texte sont préférés. Une image choisie à la main reste en place. Aucune action requise.",
+        "Logos follow the profile's language and country, then the title's original language. A poster that shows the title comes before a textless one, and textless backdrops are preferred. Artwork you chose by hand stays in place. No action needed.",
+      ],
+      [
+        "Dans Silo, la page d’un acteur ou d’un réalisateur affiche sa biographie, ses dates et toute sa filmographie connue de TMDB. Aucune action requise.",
+        "In Silo, the page of an actor or director shows their biography, dates and the full filmography known to TMDB. No action needed.",
+      ],
+      [
+        "Dans Silo, chacun peut renommer son profil et le propriétaire ceux de son groupe. L’application affiche aussi la photo du profil. Pour une image plus nette sur une télé 4K, envoyez de nouveau la photo depuis la console.",
+        "In Silo, viewers can rename their own profile and the owner can rename those in their group. The app also shows the profile photo. For a sharper picture on a 4K TV, upload the photo again from the console.",
+      ],
+      [
+        "Une version VOSTFR ou SUBFRENCH n’est plus prise pour une VF, même si une extension l’annonce en français. Les sigles VF, VFI, VOF et VOQ sont reconnus comme du français. Aucune action requise.",
+        "A VOSTFR or SUBFRENCH release is no longer treated as French audio, even when an add-on lists it as French. The VF, VFI, VOF and VOQ tags are now read as French. No action needed.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-seerrng-watchlists",
+    version: "0.2.37-remix.284.1",
     date: "2026-12-30",
     title: ["Vos listes de suivi SeerrNG dans Remix", "Your SeerrNG watchlists in Remix"],
     items: [

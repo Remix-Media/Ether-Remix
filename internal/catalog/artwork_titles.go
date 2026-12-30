@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
@@ -93,7 +94,8 @@ func (c *Catalog) StoredTitleKeys(ctx context.Context, keys []core.RatingKey) (m
 	return out, rows.Err()
 }
 
-// StoredShowArtworkParents projects the fields ArtPath inherits from a show.
+// StoredShowArtworkParents projects the inherited paths and the show's
+// localization cache key so a page can reuse the same localized logo as a detail.
 // It includes held summaries, as StoredTitle does, and leaves absent keys
 // absent so an entire page can share one lookup, including misses.
 func (c *Catalog) StoredShowArtworkParents(ctx context.Context, keys []core.RatingKey) (map[core.RatingKey]core.Title, error) {
@@ -114,7 +116,8 @@ func (c *Catalog) StoredShowArtworkParents(ctx context.Context, keys []core.Rati
 		}
 	}
 	filter, args := c.keyMembership("key", false, resolved)
-	rows, err := store.QueryRead(ctx, c.metadataReader(ctx), "SELECT key,poster,backdrop,logo FROM catalog_titles WHERE "+filter, args...)
+	rows, err := store.QueryRead(ctx, c.metadataReader(ctx), `SELECT key,type,tmdb_id,imdb,tvdb,title,summary,tagline,
+		language,fetched_at,poster,backdrop,logo,manual_artwork FROM catalog_titles WHERE `+filter, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -122,8 +125,14 @@ func (c *Catalog) StoredShowArtworkParents(ctx context.Context, keys []core.Rati
 	titles := make(map[core.RatingKey]core.Title, len(resolved))
 	for rows.Next() {
 		var title core.Title
-		if err := rows.Scan(&title.Key, &title.PosterPath, &title.BackdropPath, &title.LogoPath); err != nil {
+		var fetchedAt int64
+		if err := rows.Scan(&title.Key, &title.Type, &title.IDs.TMDB, &title.IDs.IMDB, &title.IDs.TVDB,
+			&title.Title, &title.Summary, &title.Tagline, &title.Language, &fetchedAt,
+			&title.PosterPath, &title.BackdropPath, &title.LogoPath, &title.ManualArtwork); err != nil {
 			return nil, err
+		}
+		if fetchedAt != 0 {
+			title.UpdatedAt = time.Unix(fetchedAt, 0).UTC()
 		}
 		titles[title.Key] = title
 	}

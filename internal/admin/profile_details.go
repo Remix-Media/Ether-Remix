@@ -12,10 +12,9 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/frontend"
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
@@ -26,9 +25,7 @@ type ProfileDetails interface {
 	User(context.Context, int64) (*core.User, error)
 }
 
-func validProfileName(name string) bool {
-	return name != "" && utf8.RuneCountInString(name) <= 80 && strings.IndexFunc(name, unicode.IsControl) < 0
-}
+func validProfileName(name string) bool { return frontend.ValidProfileName(name) }
 
 func (h *Handler) handleOwnerProfile(w http.ResponseWriter, r *http.Request) {
 	id, ok := myKidID(w, r)
@@ -98,6 +95,9 @@ func (h *Handler) saveProfileDetails(w http.ResponseWriter, r *http.Request, id 
 	writeJSON(w, http.StatusOK, map[string]any{"name": viewer.Title, "photo": viewer.Thumb})
 }
 
+// profilePhotoSide is the largest side a profile photo is stored at.
+const profilePhotoSide = 1024
+
 func normalizedProfilePhoto(raw string) []byte {
 	data, err := base64.StdEncoding.DecodeString(raw)
 	if err != nil || len(data) > 5<<20 {
@@ -113,7 +113,9 @@ func normalizedProfilePhoto(raw string) []byte {
 	}
 	n := min(bounds.Width, bounds.Height)
 	rect := image.Rect(0, 0, n, n).Add(img.Bounds().Min.Add(image.Pt((bounds.Width-n)/2, (bounds.Height-n)/2)))
-	dst := image.NewRGBA(image.Rect(0, 0, 256, 256))
+	// TV apps show the photo large on a 4K screen; a smaller one is kept as sent.
+	side := min(n, profilePhotoSide)
+	dst := image.NewRGBA(image.Rect(0, 0, side, side))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, rect, xdraw.Src, nil)
 	var result bytes.Buffer
 	if png.Encode(&result, dst) != nil {

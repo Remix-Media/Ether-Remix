@@ -82,6 +82,8 @@ var containers = map[string]bool{
 // subtitleTags. Regional variants are named by language.go's constants.
 var languages = []struct{ token, name string }{
 	{"FRENCH", "french"}, {"TRUEFRENCH", "french"}, {"VFF", LanguageFrenchFrance}, {"VFQ", LanguageFrenchCanada}, {"VF2", "french"},
+	// PSE-HOOK: other French audio tags, see docs/pse/FORK.fr.md. VFC and VFB stay out: a release group, and the football club VfB.
+	{"VFI", "french"}, {"VF", "french"}, {"VOF", "french"}, {"VOQ", "french"},
 	{"GERMAN", "german"}, {"SPANISH", "spanish"}, {"ESPANOL", "spanish"}, {"ESPAÑOL", "spanish"}, {"CASTELLANO", LanguageSpanishSpain}, {"CASTILIAN", LanguageSpanishSpain}, {"LATINO", LanguageSpanishLatino}, {"LATAM", LanguageSpanishLatino}, {"ITALIAN", "italian"},
 	{"DUTCH", "dutch"}, {"PORTUGUESE", "portuguese"}, {"RUSSIAN", "russian"}, {"RUS", "russian"}, {"UKRAINIAN", "ukrainian"}, {"UKR", "ukrainian"}, {"POLISH", "polish"},
 	{"KOREAN", "korean"}, {"JAPANESE", "japanese"}, {"CHINESE", "chinese"}, {"MANDARIN", "chinese"},
@@ -282,8 +284,18 @@ func parseName(name string) core.ReleaseInfo {
 			info.Languages = append(info.Languages, name)
 		}
 	}
+	info.SubtitleLanguages = parseSubtitleLanguages(languageText, floor)
 	for _, l := range languages {
 		audio, sub := languageTagRole(languageText, l.token, floor, subs)
+		// PSE-HOOK: un addon peut répéter "FRENCH" après VOSTFR.
+		// Garder les déclarations audio distinctes et les pistes multiples.
+		if l.token == "FRENCH" && (audio || sub) && !seen[LanguageMulti] && dualKind == "" {
+			if frenchAudioAndSubs.MatchString(languageText[floor+1:]) {
+				audio = true
+			} else if slices.Contains(info.SubtitleLanguages, "french") {
+				audio = false
+			}
+		}
 		switch {
 		case audio && !seen[l.name]:
 			seen[l.name] = true
@@ -301,7 +313,6 @@ func parseName(name string) core.ReleaseInfo {
 			info.Languages = append(info.Languages, LanguageDual)
 		}
 	}
-	info.SubtitleLanguages = parseSubtitleLanguages(languageText, floor)
 	info.OriginalAudioTagged = languageTagAfter(languageText, "VOSTFR", floor) ||
 		languageTagAfter(languageText, "VOST", floor) || languageTagAfter(languageText, "VOSE", floor)
 	for _, name := range subOnly {

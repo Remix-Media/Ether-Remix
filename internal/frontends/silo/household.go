@@ -1,6 +1,7 @@
 package silo
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -51,6 +52,30 @@ func (i *instance) householdTarget(r *http.Request, profile string) (int64, bool
 	}
 	target, err := strconv.ParseInt(native, 10, 64)
 	return target, err == nil && target > 0
+}
+
+// householdMembers lists anchor's profiles, anchor first; none when this server
+// does not switch profiles.
+func (i *instance) householdMembers(ctx context.Context, anchor int64) ([]frontend.HouseholdMember, error) {
+	h, ok := i.householdIdentity()
+	if !ok {
+		return nil, nil
+	}
+	return h.HouseholdMembers(ctx, anchor)
+}
+
+// householdMember is one profile anchor may open, PIN given or not.
+func (i *instance) householdMember(ctx context.Context, anchor, target int64) (frontend.HouseholdMember, error) {
+	members, err := i.householdMembers(ctx, anchor)
+	if err != nil {
+		return frontend.HouseholdMember{}, err
+	}
+	for _, m := range members {
+		if m.Viewer.ID == target {
+			return m, nil
+		}
+	}
+	return frontend.HouseholdMember{}, frontend.ErrNotFound
 }
 
 // anchorViewer resolves the signed-in account without X-Profile-Id. The

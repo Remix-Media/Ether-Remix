@@ -383,6 +383,14 @@ type Person struct {
 	KnownForDepartment string  `json:"known_for_department"`
 	Popularity         float64 `json:"popularity"`
 	IMDBID             string  `json:"imdb_id"`
+	Translations       struct {
+		Translations []struct {
+			Language string `json:"iso_639_1"`
+			Data     struct {
+				Biography string `json:"biography"`
+			} `json:"data"`
+		} `json:"translations"`
+	} `json:"translations"`
 }
 
 // PersonCredit is one work in /person/{id}/combined_credits.

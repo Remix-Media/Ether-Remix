@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -65,4 +66,33 @@ func (s surfaceIdentity) OpenHouseholdProfile(ctx context.Context, anchor, targe
 		return "", time.Time{}, core.ErrNotFound
 	}
 	return s.grants.OpenHouseholdProfile(ctx, anchor, target, pin, device)
+}
+
+func (s surfaceIdentity) HouseholdPhoto(ctx context.Context, target int64, tag string) ([]byte, error) {
+	if s.app == nil || s.app.users == nil {
+		return nil, core.ErrNotFound
+	}
+	return s.app.users.ProfilePhoto(ctx, target, tag)
+}
+
+func (s surfaceIdentity) RenameHouseholdProfile(ctx context.Context, actor *core.Viewer, target int64, name string) error {
+	if s.app == nil || s.app.users == nil || s.grants == nil || actor == nil {
+		return core.ErrUnauthorized
+	}
+	if actor.ID != target {
+		current, err := s.app.users.ActiveUser(ctx, actor.ID)
+		if err != nil || !frontend.MaySetViewerRating(actor, current) {
+			return frontend.ErrForbidden
+		}
+	}
+	members, err := s.HouseholdMembers(ctx, actor.ID)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(members, func(m frontend.HouseholdMember) bool { return m.Viewer.ID == target }) {
+		return core.ErrNotFound
+	}
+	// ViewerDisplayName prefers the profile name. The owner's separate
+	// display name labels activity and must survive a profile edit.
+	return s.app.users.SetProfileDetails(ctx, target, &name, nil)
 }

@@ -190,15 +190,17 @@ func (i *instance) catalog(w http.ResponseWriter, r *http.Request) {
 	query.CheapTotal = q.Get("skip_total") != "true"
 	query.IndexedOnly = true
 	query.PluginScanLimit = 500
-	if personID := q.Get("person_id"); personID != "" {
-		if _, peErr := ids.ParseGUID(ids.Person, personID); peErr == nil {
+	if person := personRef(q.Get("person_id")); person != "" {
+		if _, peErr := ids.ParseGUID(ids.Person, person); peErr == nil {
 			reader, ok := i.host.Experience.(frontend.PeopleReader)
 			if !ok {
 				http.Error(w, "Unavailable", 503)
 				return
 			}
-			person, e := reader.Person(r.Context(), v, device(r), personID, frontend.PersonReadOptions{})
-			if e != nil || person.TMDB <= 0 {
+			// Only the id is needed here: a prefetch waits for neither the
+			// biography nor the credits, which the page reads on its own.
+			found, e := reader.Person(r.Context(), v, device(r), person, frontend.PersonReadOptions{Prefetch: true})
+			if e != nil || found.TMDB <= 0 {
 				if errors.Is(e, frontend.ErrNotFound) || e == nil {
 					notFound(w)
 					return
@@ -206,7 +208,7 @@ func (i *instance) catalog(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Unavailable", 503)
 				return
 			}
-			query.Filter.Person = person.TMDB
+			query.Filter.Person = found.TMDB
 		} else {
 			facetView := q.Get("library_id")
 			if facetView != "" && facetView != nowAvailableLibraryID {
@@ -218,7 +220,7 @@ func (i *instance) catalog(w http.ResponseWriter, r *http.Request) {
 			} else {
 				facetView = ""
 			}
-			facet, e := i.host.Experience.ResolveFacet(r.Context(), v, device(r), facetView, "person", personID)
+			facet, e := i.host.Experience.ResolveFacet(r.Context(), v, device(r), facetView, "person", person)
 			if e != nil {
 				if errors.Is(e, frontend.ErrNotFound) {
 					notFound(w)
@@ -325,6 +327,9 @@ func (i *instance) catalog(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ctx := frontend.WithClientCatalogueCount(r.Context())
+		if source == "person" {
+			ctx = frontend.WithWholeFilmography(ctx)
+		}
 		if !letterSeek {
 			ctx = frontend.WithPluginLibraryOpen(ctx)
 		}

@@ -37,7 +37,7 @@ Remix est un fork du projet [Ether](https://github.com/braedonsaunders/ether) de
 
 ### Choisir la version que vous voulez regarder
 
-Vous préférez les films en VFF et les animés en VOSTFR ? Définissez vos préférences de langue et de qualité par bibliothèque ou par collection. Remix compare les versions disponibles et essaie les sources dans l’ordre que vous avez choisi.
+Vous préférez les films en VFF et les animés en VOSTFR ? Définissez vos préférences de langue et de qualité par bibliothèque ou par collection. Remix compare les versions disponibles et essaie les sources dans l’ordre que vous avez choisi. Les mentions VOSTFR et SUBFRENCH indiquent des sous-titres français. À elles seules, elles ne suffisent pas à classer une version en VF.
 
 - **Films, séries et animés**. Réunissez vos fichiers locaux et vos catalogues en ligne dans une même bibliothèque. Pour les animés, vérifiez la correspondance entre les épisodes et leur numérotation.
 - **Sous-titres**. Recherchez des sous-titres avec SubSense ou Addic7ed et traduisez-les avec SubMaker. Si aucune piste française ne convient, [whisper.cpp](docs/pse/REQUESTS.fr.md#sous-titres-de-secours-avec-whisper) peut transcrire la première piste audio sur votre serveur. OpenRouter reçoit le texte des dialogues pour la traduction française. Si le décodage ou la traduction échoue, réessayez six heures après le début de la tentative sur ce fichier. Si Whisper détecte une coupure du flux, relancez la lecture sans attendre. En cas de quota épuisé, attendez aussi son renouvellement. Relancez ensuite la lecture pour reprendre la traduction.
@@ -126,7 +126,7 @@ Activez les accès dans **Console → Applications**. Chaque spectateur retrouve
 | --- | --- |
 | Plex | Applications Plex, Plexamp et Kodi avec PM4K |
 | Jellyfin et Emby | Infuse, Swiftfin, Findroid, Streamyfin et clients TV selon le protocole. Emby for TV 2.x sur Apple TV n’est pas pris en charge. |
-| Vela et Silo | Lecteur web Vela et clients Silo sur ordinateur, mobile et téléviseur. Dans Silo, quitter un épisode pendant son générique final peut le marquer comme vu avant 90 % de lecture. [Profils du foyer, historique, langues audio et TV en direct dans Silo](docs/pse/SILO.fr.md) |
+| Vela et Silo | Lecteur web Vela et clients Silo sur ordinateur, mobile et téléviseur. Dans Silo, vous pouvez renommer votre profil, voir sa photo et consulter la filmographie d’un acteur. Quitter un épisode pendant son générique final peut le marquer comme vu avant 90 % de lecture. [Profils du foyer, historique, langues audio et TV en direct dans Silo](docs/pse/SILO.fr.md) |
 | Stremio et Nuvio | Extension personnelle en HTTPS, choix de la version et synchronisation de l’historique et des reprises avec Nuvio |
 | Subsonic et OpenSubsonic | Feishin, Symfonium, Supersonic, Naviamp et DSub |
 | WebDAV | Infuse, VLC, Kodi et rclone |

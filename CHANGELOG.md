@@ -2,6 +2,10 @@
 
 ## Ether-Remix - 2026-12-30
 
+- Les logos suivent la langue et le pays du profil, puis la langue originale du titre. Une affiche qui porte le titre passe avant une affiche sans texte, et les fonds sans texte sont préférés. Une image choisie à la main reste en place. Aucune action requise.
+- Dans [Silo](docs/pse/SILO.fr.md), la page d’un acteur ou d’un réalisateur affiche sa biographie, ses dates et toute sa filmographie connue de TMDB. Aucune action requise.
+- Dans [Silo](docs/pse/SILO.fr.md), chacun peut renommer son profil et le propriétaire ceux de son groupe. L’application affiche aussi la photo du profil. Pour une image plus nette sur une télé 4K, envoyez de nouveau la photo depuis la console.
+- Une version VOSTFR ou SUBFRENCH n’est plus prise pour une VF, même si une extension l’annonce en français. Les sigles VF, VFI, VOF et VOQ sont reconnus comme du français. Aucune action requise.
 - [Listes de suivi SeerrNG](docs/pse/REQUESTS.fr.md#afficher-une-liste-de-suivi-seerrng). Dans une bibliothèque personnalisée, choisissez la liste d’un compte et les spectateurs qui y auront accès. Remix suit les ajouts et les retraits de films et séries sans créer de demande. Vous pouvez ainsi retrouver les titres déjà disponibles dans une bibliothèque "À voir" par personne, même sur un profil partagé.
 - Le transfert de SQLite vers PostgreSQL inclut les réglages et historiques de Remix, y compris les demandes, les suppressions Libnup et les éléments en quarantaine. Si un transfert a échoué à cause de tables manquantes, mettez Remix à jour et réessayez avec une destination vide.
 - Dans la vue d’ensemble, le graphique des écoutes musicales apparaît sous la grille principale et ne recouvre plus celui des lectures vidéo. Aucune action requise.
