@@ -5,12 +5,9 @@ import (
 	"slices"
 )
 
-// frenchDub : le nom annonce un doublage français. « FRENCH » seul n'y suffit
-// pas à côté de VOSTFR : des addons y écrivent la langue des sous-titres.
-var frenchDub = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:truefrench|vff|vfi|vf2|vf|vof|vfq|vo?q)(?:[^a-z0-9]|$)|(?:vostfr|vost|subfrench|stfr)\s*[+&]\s*french|french\s*[+&]\s*(?:vost|subfrench|stfr)|french[ ._-]subs?[ ._-](?:fr|en)`)
-
-// frenchSubbed : le nom dit la version sous-titrée en français, son d'origine.
-var frenchSubbed = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:vostfr|vost|subfrench|stfr)(?:[^a-z0-9]|$)`)
+// Les combinaisons "VOSTFR+FRENCH" et "FRENCH Sub FR" distinguent
+// explicitement la piste audio de la piste de sous-titres.
+var frenchAudioAndSubs = regexp.MustCompile(`(?i)\b(?:(?:vostfr|vost|subfrench|stfr)\s*[+&]\s*french|french\s*[+&]\s*(?:vostfr|vost|subfrench|stfr)|french[ -]subs?[ -](?:fr|en|eng))\b`)
 
 // SpokenLanguages retire des langues audio d'une release celle que son nom ne
 // donne qu'aux sous-titres. Un addon marque souvent d'un drapeau français une
@@ -21,15 +18,13 @@ func SpokenLanguages(name string, langs []string) []string {
 		return langs
 	}
 	parsed := Parse(name)
+	if len(parsed.SubtitleLanguages) == 0 || slices.Contains(parsed.Languages, LanguageMulti) || slices.Contains(parsed.Languages, LanguageDual) {
+		return langs
+	}
 	subtitled := func(lang string) bool {
-		lang = LanguageName(lang)
-		if !slices.Contains(parsed.SubtitleLanguages, lang) {
-			return false
-		}
-		if lang == "french" && (frenchDub.MatchString(name) || !frenchSubbed.MatchString(name) && slices.Contains(parsed.Languages, lang)) {
-			return false
-		}
-		return lang == "french" || !slices.Contains(parsed.Languages, lang)
+		// Un drapeau régional peut lui aussi désigner les sous-titres.
+		same := func(tag string) bool { return LanguageMatch(tag, lang) != LanguageNoMatch }
+		return slices.ContainsFunc(parsed.SubtitleLanguages, same) && !slices.ContainsFunc(parsed.Languages, same)
 	}
 	if !slices.ContainsFunc(langs, subtitled) {
 		return langs

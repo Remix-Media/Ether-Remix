@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Des 4K « MULTi.VFI » passaient derrière des
-// 1080p VFF, car seul « multi » était lu dans leur nom.
+// Des 4K "MULTi.VFI" passaient derrière des
+// 1080p VFF, car seul "multi" était lu dans leur nom.
 func TestFrenchTags(t *testing.T) {
 	for name, want := range map[string][]string{
 		"Movie.2019.MULTi.VFI.REMUX.2160p.Atmos.TrueHD.7.1.h265":           {"multi", "french"},

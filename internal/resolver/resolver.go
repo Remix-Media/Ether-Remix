@@ -2428,7 +2428,7 @@ func (s *Service) rankWith(ctx context.Context, env rankEnv, req core.ResolveReq
 	env.keep = core.KeepWork(ctx)
 	sreq = s.withAnimeNames(ctx, sreq, req.Title)
 	sreq.Daily = sreq.Daily || s.dailyShows.known(sreq, s.now)
-	results = pseSpokenReleases(routedReleases(ctx, results)) // PSE-HOOK: une VOSTFR n'est pas une VF — voir docs/pse/FORK.fr.md
+	results = pseSpokenReleases(routedReleases(ctx, results)) // PSE-HOOK: une VOSTFR n'est pas une VF - voir docs/pse/FORK.fr.md
 	sreq = s.withBroadcastEpisodes(ctx, sreq, results)
 	results = s.withOtherNumbers(ctx, sreq, results)
 	if only, _ := ctx.Value(streamingVersionKey{}).(bool); only {

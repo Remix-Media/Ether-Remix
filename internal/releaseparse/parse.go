@@ -284,8 +284,18 @@ func parseName(name string) core.ReleaseInfo {
 			info.Languages = append(info.Languages, name)
 		}
 	}
+	info.SubtitleLanguages = parseSubtitleLanguages(languageText, floor)
 	for _, l := range languages {
 		audio, sub := languageTagRole(languageText, l.token, floor, subs)
+		// PSE-HOOK: un addon peut répéter "FRENCH" après VOSTFR.
+		// Garder les déclarations audio distinctes et les pistes multiples.
+		if l.token == "FRENCH" && (audio || sub) && !seen[LanguageMulti] && dualKind == "" {
+			if frenchAudioAndSubs.MatchString(languageText[floor+1:]) {
+				audio = true
+			} else if slices.Contains(info.SubtitleLanguages, "french") {
+				audio = false
+			}
+		}
 		switch {
 		case audio && !seen[l.name]:
 			seen[l.name] = true
@@ -303,7 +313,6 @@ func parseName(name string) core.ReleaseInfo {
 			info.Languages = append(info.Languages, LanguageDual)
 		}
 	}
-	info.SubtitleLanguages = parseSubtitleLanguages(languageText, floor)
 	info.OriginalAudioTagged = languageTagAfter(languageText, "VOSTFR", floor) ||
 		languageTagAfter(languageText, "VOST", floor) || languageTagAfter(languageText, "VOSE", floor)
 	for _, name := range subOnly {
