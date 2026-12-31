@@ -12,6 +12,9 @@ const (
 	DefaultInputDropLimit = 4
 
 	inputDropWindow = 10 * time.Second
+	// A dropping input still carries media. Bound the total time away
+	// from it while trying alternatives on a single-slot provider.
+	dropBackupBudget = 4 * time.Second
 
 	whyInputDropping = "input keeps dropping, backup available"
 )
@@ -26,7 +29,7 @@ func (s *Service) inputDropLimit() int {
 	if n == 0 {
 		n = DefaultInputDropLimit
 	}
-	return max(n, 0)
+	return min(max(n, 0), 20)
 }
 
 // keepsDropping reports an input whose provider ends each connection soon after

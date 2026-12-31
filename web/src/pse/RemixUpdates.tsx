@@ -32,8 +32,8 @@ export const REMIX_UPDATES = [
     title: ["Chaînes qui coupent en boucle", "Channels that keep dropping"],
     items: [
       [
-        "Quand le fournisseur coupe une chaîne quatre fois en dix secondes et qu’une autre source est prête, le direct passe à cette source sans réencodage. Le réglage liveTV.inputDropLimit change ce nombre, -1 désactive ce passage. Aucune action requise.",
-        "When the provider cuts a channel four times within ten seconds and another input is ready, Live TV moves to that input without re-encoding. The liveTV.inputDropLimit setting changes that number, -1 turns this switch off. No action needed.",
+        "Quand le fournisseur coupe une chaîne quatre fois en dix secondes et qu’une autre source est disponible, le lecteur essaie cette source. Le réencodage dépend de la source et du lecteur. Le réglage liveTV.inputDropLimit change ce nombre, -1 désactive ce passage. Aucune action requise.",
+        "When the provider cuts a channel four times within ten seconds and a backup is available, Live TV tries that input. Re-encoding depends on the input and player. The liveTV.inputDropLimit setting changes that number, -1 turns this switch off. No action needed.",
       ],
     ],
   },

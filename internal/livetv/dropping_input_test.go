@@ -51,12 +51,14 @@ func TestDroppingInputGivesWayToABackup(t *testing.T) {
 	}
 
 	for _, tt := range []struct {
-		name  string
-		limit int
-		alone bool
-		want  string
+		name   string
+		limit  int
+		alone  bool
+		silent bool
+		want   string
 	}{
 		{name: "backup ready", want: "backup"},
+		{name: "silent backup", silent: true, want: "best"},
 		{name: "limit off", limit: -1, want: "best"},
 		{name: "no backup", alone: true, want: "best"},
 	} {
@@ -65,6 +67,12 @@ func TestDroppingInputGivesWayToABackup(t *testing.T) {
 			storm := make(chan struct{})
 			var drops atomic.Int64
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tt.silent && r.URL.Path == "/backup.ts" {
+					w.WriteHeader(http.StatusOK)
+					w.(http.Flusher).Flush()
+					<-r.Context().Done()
+					return
+				}
 				data := media[r.URL.Path]
 				second := len(data) / length / 188 * 188
 				send := func(from, to int) { w.Write(data[from*second : to*second]); w.(http.Flusher).Flush() }
@@ -129,7 +137,7 @@ func TestDroppingInputGivesWayToABackup(t *testing.T) {
 				ss := relay.sess.Load()
 				ss.mu.Lock()
 				defer ss.mu.Unlock()
-				return ss.inputSource.ID
+				return ss.info.ActiveSourceID
 			}
 			watch := func(d time.Duration, until func() bool) {
 				for end := time.Now().Add(d); time.Now().Before(end) && !until(); time.Sleep(250 * time.Millisecond) {
@@ -152,7 +160,11 @@ func TestDroppingInputGivesWayToABackup(t *testing.T) {
 			if strings.Contains(logs.String(), "re-encode") {
 				t.Fatalf("the picture was re-encoded\n%s", logs.String())
 			}
-			if tt.want == "best" && strings.Contains(logs.String(), whyInputDropping) {
+			if tt.silent {
+				if !strings.Contains(logs.String(), whyInputDropping) || !strings.Contains(logs.String(), "owned relay source unavailable") {
+					t.Fatalf("silent source not rejected within budget\n%s", logs.String())
+				}
+			} else if tt.want == "best" && strings.Contains(logs.String(), whyInputDropping) {
 				t.Fatal("left an input that had to stay")
 			}
 		})
@@ -160,7 +172,7 @@ func TestDroppingInputGivesWayToABackup(t *testing.T) {
 }
 
 func TestInputDropLimitDefaults(t *testing.T) {
-	for configured, want := range map[int]int{0: 4, 7: 7, -1: 0} {
+	for configured, want := range map[int]int{0: 4, 7: 7, -1: 0, 21: 20, 1000: 20} {
 		s := &Service{o: Options{InputDropLimit: func() int { return configured }}}
 		if got := s.inputDropLimit(); got != want {
 			t.Errorf("limit for %d = %d, want %d", configured, got, want)
@@ -174,5 +186,18 @@ func TestInputDropLimitDefaults(t *testing.T) {
 	}
 	if got := tap.recentDropsLocked(now.Add(12 * time.Second)); got != 3 {
 		t.Errorf("recent drops = %d, want 3", got)
+	}
+}
+
+func TestDropBackupsExcludeCoolingSources(t *testing.T) {
+	s := testService(t, Options{})
+	c := Channel{ID: "news", Kind: "iptv", StreamSources: []StreamSource{
+		{ID: "current", Enabled: true, URL: "https://example.com/current"},
+		{ID: "ready", Enabled: true, URL: "https://example.com/ready"},
+		{ID: "cooling", Enabled: true, URL: "https://example.com/cooling"},
+	}}
+	s.recordSourceHealth(c.ID, c.StreamSources[2], context.DeadlineExceeded, false)
+	if got := s.dropBackups(c, "current"); len(got) != 1 || got[0].ID != "ready" {
+		t.Fatalf("unexpected alternatives: %v", got)
 	}
 }
