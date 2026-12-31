@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-30-rows-catalog-filters",
+    id: "2026-12-31-live-input-drops",
     version: "current",
+    date: "2026-12-31",
+    title: ["Chaînes qui coupent en boucle", "Channels that keep dropping"],
+    items: [
+      [
+        "Quand le fournisseur coupe une chaîne quatre fois en dix secondes et qu’une autre source est prête, le direct passe à cette source sans réencodage. Le réglage liveTV.inputDropLimit change ce nombre, -1 garde la même source. Aucune action requise.",
+        "When the provider cuts a channel four times within ten seconds and another input is ready, Live TV moves to that input without re-encoding. The liveTV.inputDropLimit setting changes that number, -1 keeps the same input. No action needed.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-rows-catalog-filters",
+    version: "0.2.37-remix.288.1",
     date: "2026-12-30",
     title: ["Rangées et filtres du catalogue", "Rows and catalog filters"],
     items: [

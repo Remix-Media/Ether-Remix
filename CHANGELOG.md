@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix - 2026-12-31
+
+- Quand le fournisseur coupe une chaîne quatre fois en dix secondes et qu’une autre source est prête, le direct passe à cette source sans réencodage. Le réglage `liveTV.inputDropLimit` change ce nombre, -1 garde la même source. Aucune action requise.
+
 ## Ether-Remix - 2026-12-30
 
 - Les rangées issues d’une collection (tendances, genres, studios) appliquent de nouveau les filtres du catalogue (VF, "Alkodiques uniquement", "lisible uniquement"). Elles pouvaient proposer des titres masqués ailleurs, sans fichier à lire. Aucune action requise.
