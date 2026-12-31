@@ -2,7 +2,7 @@
 
 ## Ether-Remix - 2026-12-31
 
-- Quand le fournisseur coupe une chaîne quatre fois en dix secondes et qu’une autre source est prête, le direct passe à cette source sans réencodage. Le réglage `liveTV.inputDropLimit` change ce nombre, -1 garde la même source. Aucune action requise.
+- Quand le fournisseur coupe une chaîne quatre fois en dix secondes et qu’une autre source est prête, le direct passe à cette source sans réencodage. Le réglage `liveTV.inputDropLimit` change ce nombre, -1 désactive ce passage. Aucune action requise.
 
 ## Ether-Remix - 2026-12-30
 
