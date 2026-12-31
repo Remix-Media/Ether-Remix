@@ -130,3 +130,36 @@ func TestDisablingCatalogsRemovesOwnCollections(t *testing.T) {
 		t.Fatalf("%v %v %v", f.addons, f.collections, f.home)
 	}
 }
+
+// Un ancien lien en http n'est jamais repris : le nouveau lien https le remplace.
+func TestPlainHTTPLinkIsNotReused(t *testing.T) {
+	f := newFake(t)
+	s, _ := newService(t, f)
+	link(t, s, f)
+	ctx := context.Background()
+	f.addons = []map[string]any{{"url": "http://ether.example/stremio/grant7", "enabled": true}}
+	if st, err := s.Addons(ctx, 7, "console.lan"); err != nil || st.Installed || !st.Files {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if _, err := s.SetAddon(ctx, 7, AddonChange{Part: PartFiles}, "console.lan"); !isUserError(err) {
+		t.Fatalf("coupure ignorée : %v", err)
+	}
+	c := AddonChange{Part: PartFiles, On: true}
+	if _, err := s.SetAddon(ctx, 7, c, "console.lan"); !isUserError(err) {
+		t.Fatalf("lien en clair repris : %v", err)
+	}
+	c.URL = testBase + "grant7"
+	if _, err := s.SetAddon(ctx, 7, c, "console.lan"); err != nil {
+		t.Fatal(err)
+	}
+	if got := addonURLs(f); !slices.Equal(got, []string{"grant7/catalogues/manifest.json", "grant7/fichiers/manifest.json"}) {
+		t.Fatal(got)
+	}
+}
+
+func TestErrorsNeverCarryAddresses(t *testing.T) {
+	got := addressRe.ReplaceAllString(`{"details":"Failing row contains (4, https://ether.example/stremio/secret/fichiers, x)"}`, "[adresse]")
+	if strings.Contains(got, "secret") || !strings.Contains(got, "Failing row") {
+		t.Fatal(got)
+	}
+}

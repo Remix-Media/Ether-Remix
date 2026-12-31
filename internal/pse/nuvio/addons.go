@@ -140,7 +140,7 @@ func (s *Service) addonState(ctx context.Context, list []map[string]any, user in
 		if !ok {
 			continue
 		}
-		st.Installed = true
+		st.Installed = st.Installed || link.origin.Scheme == "https"
 		if a["enabled"] == false {
 			continue
 		}
@@ -245,22 +245,23 @@ func (s *Service) givenLink(ctx context.Context, user int64, raw, reqHost string
 // d'un autre spectateur et l'autre addon d'Ether restent tels quels et à leur
 // place ; un lien complet laisse la sienne aux addons qui le remplacent.
 func (s *Service) changeAddons(ctx context.Context, list []map[string]any, given *AddonLink, user int64, c AddonChange, reqHost string) ([]map[string]any, error) {
-	base := given
+	base, own := given, false
 	options := ""
 	for _, a := range list {
 		link, ok := s.ownLink(ctx, a, user, reqHost)
 		if !ok {
 			continue
 		}
-		if base == given {
-			base = &link // le lien déjà installé reste celui utilisé
+		own = true
+		if base == given && link.origin.Scheme == "https" {
+			base = &link // le lien déjà installé reste celui utilisé, jamais en clair
 		}
 		if link.Part != PartCatalogs && options == "" {
 			options = link.Options
 		}
 	}
 	if base == nil {
-		if !c.On {
+		if !c.On && !own {
 			return list, nil // rien d'Ether à couper
 		}
 		return nil, userError{"Lien Stremio du spectateur manquant"}

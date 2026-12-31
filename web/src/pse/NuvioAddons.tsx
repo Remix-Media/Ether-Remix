@@ -98,7 +98,7 @@ export function NuvioAddons({ viewerId, path }: { viewerId: number; path: string
     try {
       // Un lien déjà installé sert aux deux addons ; sinon Ether en crée un.
       const url =
-        enabled && !state.installed
+        !state.installed && (enabled || state.files || state.catalogs)
           ? (await apiFetch<StremioLinks>(`/viewers/${viewerId}/apps/stremio`, { method: "POST" }))
               .url
           : undefined;
