@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -16,7 +17,7 @@ func TestNuvioShelvesFrom(t *testing.T) {
 	genres := nuvioGenres([]core.CollectionSpec{
 		{ID: "1", Sources: catalog, Rules: []core.CollectionRule{popular}},
 		{ID: "4", Sources: catalog, Rules: []core.CollectionRule{genre, popular}},
-		{ID: "5", Sources: catalog, Rules: []core.CollectionRule{genre, popular}},
+		{ID: "5", Sources: catalog, Rules: []core.CollectionRule{{Field: "genre", Op: "in", Value: json.RawMessage(`["Guerre","Histoire"]`)}, popular}},
 		{ID: "6", Sources: catalog, Rules: []core.CollectionRule{genre, {Field: "language", Op: "in"}}},
 	})
 	if len(genres) != 2 {

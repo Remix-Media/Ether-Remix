@@ -61,8 +61,8 @@ func (a *App) nuvioShelves(ctx context.Context, user int64, addon *url.URL) ([]n
 	return shelves, nil
 }
 
-// nuvioGenres repère les collections qui ne sont définies que par un genre du
-// catalogue (un seuil de popularité est admis).
+// nuvioGenres repère les collections définies seulement par leur genre, ou par
+// des genres voisins (« Guerre & Histoire ») ; un seuil de popularité est admis.
 func nuvioGenres(specs []core.CollectionSpec) map[core.RatingKey]bool {
 	out := map[core.RatingKey]bool{}
 	for _, sp := range specs {
@@ -99,7 +99,7 @@ func (a *App) nuvioCovers(ctx context.Context, images frontend.ImageGrantBatch, 
 		rows, err := images.IssueBatch(ctx, frontend.ImageBatchRequest{Credential: credential, Items: part, Kinds: []string{frontend.ImagePoster}})
 		if err != nil {
 			a.log.Warn("nuvio: visuels des collections indisponibles", "err", err)
-			return out
+			continue
 		}
 		for _, row := range rows {
 			if len(row.Images) > 0 && row.Images[0].Secret != "" {
