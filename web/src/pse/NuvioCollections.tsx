@@ -74,7 +74,7 @@ export function NuvioCollections({ path }: { path: string }) {
       const res = await apiFetch<{ collections: number; folders: number }>(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows: list }),
+        body: JSON.stringify({ rows: list.filter((r) => refOf(r) in moved) }),
       });
       rows.setData({ rows: list });
       setMoved({});

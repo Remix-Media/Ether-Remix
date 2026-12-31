@@ -14,14 +14,15 @@ const rows = [
   { type: "series", id: "c2", name: "Drama", collection: "Genres" },
 ];
 
-it("lists every catalogue and sends the places the owner chose", async () => {
+it("lists every catalogue and sends only the places the owner chose, home rows included", async () => {
   vi.mocked(apiFetch).mockImplementation(async (_path: string, init?: RequestInit) =>
     init?.method === "POST" ? { collections: 1, folders: 2 } : { rows },
   );
   render(<NuvioCollections path="/x" />);
   for (const r of rows) expect(await screen.findByText(r.name)).toBeTruthy();
 
-  fireEvent.click(screen.getByLabelText("Tick all: Genres"));
+  fireEvent.click(screen.getByLabelText(/Ether Movies/)); // déjà en rangée : choix explicite
+  fireEvent.click(screen.getByLabelText(/Comedy/));
   const select = screen.getByLabelText("Destination");
   if (select instanceof HTMLSelectElement) {
     fireEvent.change(select, { target: { value: "home" } });
@@ -35,6 +36,9 @@ it("lists every catalogue and sends the places the owner chose", async () => {
   await waitFor(() => {
     const post = vi.mocked(apiFetch).mock.calls.find((c) => c[1]?.method === "POST");
     const sent = JSON.parse(String(post?.[1]?.body)) as { rows: typeof rows };
-    expect(sent.rows.map((r) => r.collection)).toEqual(["", "", ""]);
+    expect(sent.rows.map((r) => [r.id, r.collection])).toEqual([
+      ["ether-movies", ""],
+      ["c1", ""],
+    ]);
   });
 });

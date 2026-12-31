@@ -81,27 +81,22 @@ func (s *Service) layout(ctx context.Context, user int64) ([]Row, map[string]str
 	return rows, chosen, nil
 }
 
-// SaveLayout retient les places qui diffèrent de la proposition d'Ether. Les
-// choix des catalogues absents en ce moment sont conservés.
+// SaveLayout retient les places choisies. Les autres catalogues gardent leur
+// choix précédent ou la proposition d'Ether.
 func (s *Service) SaveLayout(ctx context.Context, user int64, places []Row) error {
 	rows, layout, err := s.layout(ctx, user)
 	if err != nil {
 		return err
 	}
-	suggested := map[string]string{}
+	known := map[string]bool{}
 	for _, row := range rows {
-		suggested[row.ref()] = row.Collection
+		known[row.ref()] = true
 	}
 	for _, p := range places {
-		def, known := suggested[p.ref()]
-		if !known {
+		if !known[p.ref()] {
 			continue
 		}
 		name := strings.Join(strings.Fields(p.Collection), " ")
-		if name == def {
-			delete(layout, p.ref())
-			continue
-		}
 		if len([]rune(name)) > maxCollectionName {
 			return userError{"Nom de collection trop long (60 caractères au plus)"}
 		}

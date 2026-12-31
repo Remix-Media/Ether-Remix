@@ -181,7 +181,8 @@ func TestPublishWithOnlyRowsChangesNothing(t *testing.T) {
 }
 
 // Une rangée masquée dans Nuvio revient si le propriétaire la choisit dans
-// Ether ; une rangée seulement proposée reste masquée.
+// Ether, même si c'était déjà la proposition ; une rangée non touchée reste
+// masquée.
 func TestChosenRowIsShownAgain(t *testing.T) {
 	f := newFake(t)
 	s, _ := newService(t, f)
@@ -191,9 +192,9 @@ func TestChosenRowIsShownAgain(t *testing.T) {
 	hidden := func(id string) map[string]any {
 		return map[string]any{"addon_id": addonID, "type": "movie", "catalog_id": id, "enabled": false, "order": 0.0}
 	}
-	f.home = map[string]any{"items": []any{hidden("a"), hidden("b")}}
+	f.home = map[string]any{"items": []any{hidden("a"), hidden("b"), hidden("c")}}
 	s.Rows = func(context.Context, int64) ([]Row, error) {
-		return []Row{{Type: "movie", ID: "a", Tile: "A", Collection: "Genres"}, {Type: "movie", ID: "b", Tile: "B"}}, nil
+		return []Row{{Type: "movie", ID: "a", Tile: "A", Collection: "Genres"}, {Type: "movie", ID: "b", Tile: "B"}, {Type: "movie", ID: "c", Tile: "C"}}, nil
 	}
 	if err := s.SaveLayout(ctx, 7, []Row{{Type: "movie", ID: "a"}, {Type: "movie", ID: "b"}}); err != nil {
 		t.Fatal(err)
@@ -202,7 +203,7 @@ func TestChosenRowIsShownAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := f.home["items"].([]any)
-	if items[0].(map[string]any)["enabled"] != true || items[1].(map[string]any)["enabled"] != false {
+	if items[0].(map[string]any)["enabled"] != true || items[1].(map[string]any)["enabled"] != true || items[2].(map[string]any)["enabled"] != false {
 		t.Fatalf("%v", items)
 	}
 }
