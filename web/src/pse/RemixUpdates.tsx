@@ -32,8 +32,8 @@ export const REMIX_UPDATES = [
     title: ["Rangées et filtres du catalogue", "Rows and catalog filters"],
     items: [
       [
-        "Les rangées issues d’une collection (tendances, genres, studios) appliquent de nouveau les filtres du catalogue (VF, \"Alkodiques uniquement\", \"lisible uniquement\"). Elles pouvaient proposer des titres masqués ailleurs, sans fichier à lire. Aucune action requise.",
-        "Rows built from a collection (trending, genres, studios) apply the catalog filters again (French audio, \"Alkodiques only\", \"playable only\"). They could offer titles hidden elsewhere, with no file to play. No action needed.",
+        'Les rangées issues d’une collection (tendances, genres, studios) appliquent de nouveau les filtres du catalogue (VF, "Alkodiques uniquement", "lisible uniquement"). Elles pouvaient proposer des titres masqués ailleurs, sans fichier à lire. Aucune action requise.',
+        'Rows built from a collection (trending, genres, studios) apply the catalog filters again (French audio, "Alkodiques only", "playable only"). They could offer titles hidden elsewhere, with no file to play. No action needed.',
       ],
     ],
   },
@@ -44,8 +44,8 @@ export const REMIX_UPDATES = [
     title: ["Logos des chaînes dans Plex", "Network logos in Plex"],
     items: [
       [
-        "Dans Plex, les vignettes de la rangée \"Networks\" et des collections consacrées à une seule chaîne s’affichent à nouveau. Un fond contrasté rend les logos transparents lisibles. Aucune action requise.",
-        "Plex displays thumbnails again in the \"Networks\" row and in single-network collections. A contrasting background keeps transparent logos legible. No action needed.",
+        'Dans Plex, les vignettes de la rangée "Networks" et des collections consacrées à une seule chaîne s’affichent à nouveau. Un fond contrasté rend les logos transparents lisibles. Aucune action requise.',
+        'Plex displays thumbnails again in the "Networks" row and in single-network collections. A contrasting background keeps transparent logos legible. No action needed.',
       ],
     ],
   },
