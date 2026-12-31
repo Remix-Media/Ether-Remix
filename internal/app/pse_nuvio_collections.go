@@ -41,6 +41,10 @@ func (a *App) nuvioShelves(ctx context.Context, user int64, addon *url.URL) ([]n
 	if err != nil {
 		return nil, err
 	}
+	views, err := surface.exp.Views(ctx, viewer)
+	if err != nil {
+		return nil, err
+	}
 	specs, err := a.collections.ListSpecs(ctx)
 	if err != nil {
 		return nil, err
@@ -53,7 +57,7 @@ func (a *App) nuvioShelves(ctx context.Context, user int64, addon *url.URL) ([]n
 			return nil, err
 		}
 	}
-	shelves, keys := nuvioShelvesFrom(page.Items, nuvioGenres(specs), rows)
+	shelves, keys := nuvioShelvesFrom(page.Items, nuvioGenres(specs), views, rows)
 	covers := a.nuvioCovers(ctx, surface.images, keys, addon)
 	for i, key := range keys {
 		shelves[i].Cover = covers[key]
@@ -62,12 +66,13 @@ func (a *App) nuvioShelves(ctx context.Context, user int64, addon *url.URL) ([]n
 }
 
 // nuvioGenres repère les collections définies seulement par leur genre, ou par
-// des genres voisins (« Guerre & Histoire ») ; un seuil de popularité est admis.
+// des genres voisins (« Guerre & Histoire ») ; un seuil de popularité et des
+// exclusions (« sauf Animation ») sont admis.
 func nuvioGenres(specs []core.CollectionSpec) map[core.RatingKey]bool {
 	out := map[core.RatingKey]bool{}
 	for _, sp := range specs {
 		id, err := strconv.ParseInt(sp.ID, 10, 64)
-		if err != nil || len(sp.Sources) != 1 || sp.Sources[0].Kind != "catalog" || sp.Match == "any" || len(sp.Exclude) > 0 {
+		if err != nil || len(sp.Sources) != 1 || sp.Sources[0].Kind != "catalog" || sp.Match == "any" {
 			continue
 		}
 		genres, others := 0, 0
@@ -127,9 +132,9 @@ func nuvioAddonBase(u *url.URL) (base, credential string, ok bool) {
 
 // nuvioShelvesFrom range d'abord les cartes (Studios, Services, Genres, dans
 // l'ordre des applications) et les collections de genre, puis les bibliothèques
-// Remix, puis les dossiers du propriétaire. keys donne, pour chaque catalogue,
+// du propriétaire, celles de Remix, puis les dossiers du propriétaire. keys donne, pour chaque catalogue,
 // la collection dont il prend le visuel.
-func nuvioShelvesFrom(cols []core.Collection, genres map[core.RatingKey]bool, rows []frontend.PSEThemeCatalog) (shelves []nuvio.Shelf, keys []core.RatingKey) {
+func nuvioShelvesFrom(cols []core.Collection, genres map[core.RatingKey]bool, views []frontend.View, rows []frontend.PSEThemeCatalog) (shelves []nuvio.Shelf, keys []core.RatingKey) {
 	type entry struct {
 		shelf       nuvio.Shelf
 		key         core.RatingKey
@@ -141,7 +146,7 @@ func nuvioShelvesFrom(cols []core.Collection, genres map[core.RatingKey]bool, ro
 		g := frontend.NavigationGroups[index]
 		rank[g.ID], names[g.ID] = n, g.Name
 	}
-	libraries, folders := len(rank), len(rank)+1
+	libraries, folders := len(rank), len(rank)+2
 	var list []entry
 	for _, col := range cols {
 		typ, id, ok := stremio.PSECollectionCatalog(col)
@@ -164,6 +169,13 @@ func nuvioShelvesFrom(cols []core.Collection, genres map[core.RatingKey]bool, ro
 		}
 		list = append(list, e)
 	}
+	for _, view := range views {
+		if typ, id, ok := stremio.PSELibraryCatalog(view); ok {
+			list = append(list, entry{rank: libraries, shelf: nuvio.Shelf{
+				Theme: "Bibliothèques", Tile: nuvioWithoutKind(view.Name), Type: typ, CatalogID: id,
+			}})
+		}
+	}
 	for _, row := range rows {
 		if row.Library == "" {
 			continue
@@ -172,7 +184,7 @@ func nuvioShelvesFrom(cols []core.Collection, genres map[core.RatingKey]bool, ro
 		if tile == "" {
 			tile = "Tout"
 		}
-		list = append(list, entry{key: row.Key, rank: libraries, shelf: nuvio.Shelf{
+		list = append(list, entry{key: row.Key, rank: libraries + 1, shelf: nuvio.Shelf{
 			Theme: nuvioWithoutKind(row.Library), Tile: tile, Type: row.Type, CatalogID: stremio.PSEThemeCatalogID(row.ID),
 		}})
 	}

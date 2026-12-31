@@ -2,7 +2,7 @@
 
 ## Ether-Remix - 2026-12-31
 
-- Dans le panneau Nuvio d’un profil, « Créer les collections dans Nuvio » envoie une collection par thème (services, genres, studios, bibliothèques Remix, dossiers de collections) et masque les rangées correspondantes de l’accueil Nuvio. Vos collections personnelles sont conservées. L’addon Ether avec catalogues doit être installé dans Nuvio. Relancez l’envoi après un changement.
+- Dans le panneau Nuvio d’un profil, « Créer les collections dans Nuvio » envoie une collection par thème (services, genres, studios, bibliothèques, dossiers de collections) et masque les rangées correspondantes de l’accueil Nuvio. Vos collections personnelles sont conservées. L’addon Ether avec catalogues doit être installé dans Nuvio. Relancez l’envoi après un changement.
 
 - Derrière Cloudflare puis un proxy comme Traefik, Silo, Jellyfin et d’autres applications pouvaient refuser des identifiants corrects. La connexion fonctionne de nouveau. Aucune action requise.
 

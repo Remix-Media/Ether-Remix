@@ -35,7 +35,7 @@ export const REMIX_UPDATES = [
     ],
     items: [
       [
-        "Dans le panneau Nuvio d’un profil, « Créer les collections dans Nuvio » regroupe vos services, genres, studios, bibliothèques Remix et dossiers de collections, et masque leurs rangées de l’accueil Nuvio. Vos collections personnelles sont conservées. Relancez l’envoi après un changement.",
+        "Dans le panneau Nuvio d’un profil, « Créer les collections dans Nuvio » regroupe vos services, genres, studios, bibliothèques et dossiers de collections, et masque leurs rangées de l’accueil Nuvio. Vos collections personnelles sont conservées. Relancez l’envoi après un changement.",
         "In a profile’s Nuvio panel, “Create the collections in Nuvio” groups your services, genres, studios, Remix libraries and collection folders, and hides their rows from Nuvio’s Home. Your own collections are kept. Send again after a change.",
       ],
       [

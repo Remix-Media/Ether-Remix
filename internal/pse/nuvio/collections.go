@@ -73,7 +73,7 @@ func (s *Service) PublishCollections(ctx context.Context, user int64, requestHos
 		merged, made, folders := mergeCollections(existing, shelves)
 		now := ownedCatalogs(made)
 		if len(was) == 0 && len(now) == 0 {
-			return userError{"Aucune collection Ether à ranger : ni carte, ni collection de genre, ni bibliothèque Remix, ni dossier visible par ce profil"}
+			return userError{"Aucune collection Ether à ranger : ni carte, ni collection de genre, ni bibliothèque, ni dossier visible par ce profil"}
 		}
 		// L'accueil d'abord : si le second envoi échoue, il est remis dans son
 		// état d'origine et les anciennes collections restent en place.

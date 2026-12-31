@@ -641,7 +641,7 @@ export function ViewerNuvio({
             {head("nuvio-collections", "Collections")}
             <p className="text-sm text-fg-muted">
               {L(
-                "Regroupe vos services, genres, studios, bibliothèques Remix et dossiers de collections en collections Nuvio, et masque leurs rangées de l'accueil. Vos collections Nuvio personnelles ne sont pas modifiées. L'addon Ether doit être installé ; relancez l'envoi après un changement.",
+                "Regroupe vos services, genres, studios, bibliothèques et dossiers de collections en collections Nuvio, et masque leurs rangées de l'accueil. Vos collections Nuvio personnelles ne sont pas modifiées. L'addon Ether doit être installé ; relancez l'envoi après un changement.",
                 "Groups your services, genres, studios, Remix libraries and collection folders into Nuvio collections, and hides their rows from Home. Your own Nuvio collections are left unchanged. The Ether add-on must be installed; send again after a change.",
               )}
             </p>
