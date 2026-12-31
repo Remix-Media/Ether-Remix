@@ -1,6 +1,8 @@
 package app
 
 import (
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -52,6 +54,27 @@ func TestNuvioRowsKeepEveryCatalog(t *testing.T) {
 	for i, r := range rows {
 		if got := [3]string{r.ID, r.Collection, r.Tile}; got != want[i] {
 			t.Errorf("%d : %v, attendu %v", i, got, want[i])
+		}
+	}
+}
+
+func TestNuvioLinkCredential(t *testing.T) {
+	token := core.GrantCredentialPrefix + "test"
+	for path, want := range map[string]bool{
+		"/stremio/" + token + "/manifest.json":                      true,
+		"/stremio/" + token:                                         true,
+		"/ether/stremio/" + token + "/":                             true,
+		"/stremio/" + token + "/fichiers":                           true,
+		"/stremio/" + token + "/fichiers/o/compact-3/manifest.json": true,
+		"/stremio/" + token + "/o/compact-3":                        true,
+		"/stremio/" + token + "/stream/movie/tt1.json":              false,
+		"/stremio/" + token + "/o":                                  false,
+		"/plex/" + token + "/manifest.json":                         false,
+		"/stremio/manifest.json":                                    false,
+	} {
+		got, ok := nuvioLinkCredential(&url.URL{Path: path})
+		if ok != want || ok && got != token {
+			t.Errorf("%s : %v", strings.ReplaceAll(path, token, "…"), ok)
 		}
 	}
 }

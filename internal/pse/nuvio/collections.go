@@ -130,9 +130,6 @@ func (s *Service) PublishCollections(ctx context.Context, user int64, requestHos
 		if err != nil {
 			return err
 		}
-		if addon == nil {
-			return userError{"Installez d'abord l'addon Ether dans ce profil Nuvio"}
-		}
 		rows, err := s.Layout(ctx, user)
 		if err != nil {
 			return err
@@ -203,25 +200,33 @@ func (s *Service) addCovers(ctx context.Context, addon *url.URL, rows []Row) {
 	}
 }
 
-// installedAddon renvoie le lien d'Ether de ce spectateur installé dans le
-// profil (nil : aucun).
+// installedAddon renvoie le lien d'Ether de ce spectateur, avec catalogues,
+// installé dans le profil ; sinon une erreur qui dit quoi faire.
 func (s *Service) installedAddon(ctx context.Context, tok string, profile int, user int64, requestHost string) (*url.URL, error) {
 	list, err := s.Client.Addons(ctx, tok, profile)
 	if err != nil {
 		return nil, err
 	}
+	missing := userError{"L'addon Ether de ce spectateur n'est pas installé dans ce profil Nuvio. Installez-le avec « Catalogues et lecture »"}
 	for _, a := range list {
 		raw, _ := a["url"].(string)
 		u, err := url.Parse(raw)
-		// Le lien « fichiers seuls » n'a pas de catalogues.
-		if err != nil || a["enabled"] == false || strings.Contains(u.Path, "/fichiers/") {
+		if err != nil {
 			continue
 		}
-		if owner, err := s.Verify(ctx, u, requestHost); err == nil && owner == user {
+		if owner, err := s.Verify(ctx, u, requestHost); err != nil || owner != user {
+			continue
+		}
+		switch {
+		case slices.Contains(strings.Split(u.Path, "/"), "fichiers"):
+			missing = userError{"L'addon Ether installé dans Nuvio est « Fichiers seuls » : il n'a pas de catalogues. Installez « Catalogues et lecture »"}
+		case a["enabled"] == false:
+			missing = userError{"L'addon Ether est désactivé dans ce profil Nuvio : réactivez-le"}
+		default:
 			return u, nil
 		}
 	}
-	return nil, nil
+	return nil, missing
 }
 
 // mergeCollections remplace les collections d'Ether, une par nom choisi, dans la

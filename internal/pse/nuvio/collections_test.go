@@ -207,3 +207,36 @@ func TestChosenRowIsShownAgain(t *testing.T) {
 		t.Fatalf("%v", items)
 	}
 }
+
+// Nuvio TV enregistre l'adresse sans « /manifest.json » : l'addon est reconnu,
+// et le lien « fichiers » n'est jamais pris pour celui des catalogues.
+func TestInstalledAddonForms(t *testing.T) {
+	f := newFake(t)
+	s, _ := newService(t, f)
+	link(t, s, f)
+	s.Rows = func(context.Context, int64) ([]Row, error) {
+		return []Row{{Type: "movie", ID: "a", Tile: "A", Collection: "Genres"}}, nil
+	}
+	const base = "https://ether.example/stremio/"
+	entry := func(tail string, on bool) map[string]any { return map[string]any{"url": base + tail, "enabled": on} }
+	for name, c := range map[string]struct {
+		addons []map[string]any
+		want   string // extrait de l'erreur, vide : envoi réussi
+	}{
+		"adresse complète":      {[]map[string]any{entry("grant7/manifest.json", true)}, ""},
+		"Nuvio TV":              {[]map[string]any{entry("grant7", true)}, ""},
+		"options, Nuvio TV":     {[]map[string]any{entry("grant7/o/compact-3", true)}, ""},
+		"les deux liens":        {[]map[string]any{entry("grant7/fichiers", true), entry("grant7", true)}, ""},
+		"fichiers":              {[]map[string]any{entry("grant7/fichiers/manifest.json", true)}, "Fichiers seuls"},
+		"fichiers, Nuvio TV":    {[]map[string]any{entry("grant7/fichiers", true)}, "Fichiers seuls"},
+		"désactivé":             {[]map[string]any{entry("grant7", false)}, "désactivé"},
+		"d'un autre spectateur": {[]map[string]any{entry("grant8", true)}, "pas installé"},
+		"aucun":                 {nil, "pas installé"},
+	} {
+		f.addons = c.addons
+		_, err := s.PublishCollections(context.Background(), 7, "console.lan")
+		if c.want == "" && err != nil || c.want != "" && (!isUserError(err) || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s : %v", name, err)
+		}
+	}
+}
