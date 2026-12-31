@@ -152,35 +152,59 @@ func (s *Service) PublishCollections(ctx context.Context, user int64, requestHos
 		if len(was) == 0 && len(now) == 0 {
 			return nil // tout reste en rangées : rien à changer dans Nuvio
 		}
-		// L'accueil d'abord : si le second envoi échoue, il est remis dans son
-		// état d'origine et les anciennes collections restent en place.
-		home, err := s.Client.HomeSettings(ctx, tok, l.ProfileIndex)
-		if err != nil {
+		if err := s.pushLayout(ctx, tok, l.ProfileIndex, merged, was, now); err != nil {
 			return err
-		}
-		before, err := json.Marshal(home) // hideRows modifie home
-		if err != nil {
-			return err
-		}
-		if err := s.Client.PushHomeSettings(ctx, tok, l.ProfileIndex, hideRows(home, was, now)); err != nil {
-			return err
-		}
-		if err := s.Client.PushCollections(ctx, tok, l.ProfileIndex, merged); err != nil {
-			original := map[string]any{"items": []any{}}
-			if home != nil {
-				original = nil
-				if e := json.Unmarshal(before, &original); e != nil {
-					return errors.Join(err, e)
-				}
-			}
-			undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-			defer cancel()
-			return errors.Join(err, s.Client.PushHomeSettings(undo, tok, l.ProfileIndex, original))
 		}
 		res = Published{Collections: len(made), Folders: folders}
 		return nil
 	})
 	return res, err
+}
+
+// pushLayout envoie les collections et masque (now) ou réaffiche (was) les
+// rangées correspondantes.
+func (s *Service) pushLayout(ctx context.Context, tok string, profile int, cols []map[string]any, was, now []catalogRef) error {
+	// L'accueil d'abord : si le second envoi échoue, il est remis dans son
+	// état d'origine et les anciennes collections restent en place.
+	home, err := s.Client.HomeSettings(ctx, tok, profile)
+	if err != nil {
+		return err
+	}
+	before, err := json.Marshal(home) // hideRows modifie home
+	if err != nil {
+		return err
+	}
+	if err := s.Client.PushHomeSettings(ctx, tok, profile, hideRows(home, was, now)); err != nil {
+		return err
+	}
+	if err := s.Client.PushCollections(ctx, tok, profile, cols); err != nil {
+		original := map[string]any{"items": []any{}}
+		if home != nil {
+			original = nil
+			if e := json.Unmarshal(before, &original); e != nil {
+				return errors.Join(err, e)
+			}
+		}
+		undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+		return errors.Join(err, s.Client.PushHomeSettings(undo, tok, profile, original))
+	}
+	return nil
+}
+
+// clearCollections retire de Nuvio ce qu'Ether y a rangé et réaffiche les
+// rangées ; les dossiers et sources personnels restent.
+func (s *Service) clearCollections(ctx context.Context, tok string, profile int) error {
+	existing, err := s.Client.Collections(ctx, tok, profile)
+	if err != nil {
+		return err
+	}
+	was := ownedCatalogs(existing)
+	if len(was) == 0 {
+		return nil
+	}
+	left, _, _ := mergeCollections(existing, nil)
+	return s.pushLayout(ctx, tok, profile, left, was, nil)
 }
 
 // addCovers donne leur visuel aux catalogues rangés dans une collection.
@@ -200,33 +224,19 @@ func (s *Service) addCovers(ctx context.Context, addon *url.URL, rows []Row) {
 	}
 }
 
-// installedAddon renvoie le lien d'Ether de ce spectateur, avec catalogues,
+// installedAddon renvoie le lien d'Ether avec catalogues de ce spectateur
 // installé dans le profil ; sinon une erreur qui dit quoi faire.
 func (s *Service) installedAddon(ctx context.Context, tok string, profile int, user int64, requestHost string) (*url.URL, error) {
-	list, err := s.Client.Addons(ctx, tok, profile)
+	list, _, err := s.profileAddons(ctx, tok, profile)
 	if err != nil {
 		return nil, err
 	}
-	missing := userError{"L'addon Ether de ce spectateur n'est pas installé dans ce profil Nuvio. Installez-le avec « Catalogues et lecture »"}
 	for _, a := range list {
-		raw, _ := a["url"].(string)
-		u, err := url.Parse(raw)
-		if err != nil {
-			continue
-		}
-		if owner, err := s.Verify(ctx, u, requestHost); err != nil || owner != user {
-			continue
-		}
-		switch {
-		case slices.Contains(strings.Split(u.Path, "/"), "fichiers"):
-			missing = userError{"L'addon Ether installé dans Nuvio est « Fichiers seuls » : il n'a pas de catalogues. Installez « Catalogues et lecture »"}
-		case a["enabled"] == false:
-			missing = userError{"L'addon Ether est désactivé dans ce profil Nuvio : réactivez-le"}
-		default:
-			return u, nil
+		if link, ok := s.ownLink(ctx, a, user, requestHost); ok && link.Part != PartFiles && a["enabled"] != false {
+			return link.url(link.Part, link.Options), nil
 		}
 	}
-	return nil, missing
+	return nil, userError{"Activez d'abord « Catalogues » : l'addon des catalogues d'Ether n'est pas actif dans ce profil Nuvio"}
 }
 
 // mergeCollections remplace les collections d'Ether, une par nom choisi, dans la

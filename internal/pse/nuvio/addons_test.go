@@ -1,0 +1,132 @@
+package nuvio
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const testBase = "https://ether.example/stremio/"
+
+func addonURLs(f *fakeNuvio) []string {
+	var out []string
+	for _, a := range f.addons {
+		u := strings.TrimPrefix(a["url"].(string), testBase)
+		if a["enabled"] == false {
+			u += " (off)"
+		}
+		out = append(out, u)
+	}
+	return out
+}
+
+// Chaque addon s'active et se coupe sans toucher à l'autre ni aux addons tiers.
+func TestAddonsAreIndependent(t *testing.T) {
+	opts := func(s string) *string { return &s }
+	const other = "https://aio.example/x/manifest.json"
+	for name, c := range map[string]struct {
+		before []string
+		change AddonChange
+		want   []string
+	}{
+		"fichiers, rien d'installé":   {[]string{other}, AddonChange{Part: PartFiles, On: true, URL: testBase + "grant7/manifest.json"}, []string{other, "grant7/fichiers/manifest.json"}},
+		"catalogues à côté":           {[]string{"grant7/fichiers/o/compact-3", other}, AddonChange{Part: PartCatalogs, On: true}, []string{"grant7/fichiers/o/compact-3", other, "grant7/catalogues/manifest.json"}},
+		"affichage des fichiers":      {[]string{"grant7/fichiers", "grant7/catalogues"}, AddonChange{Part: PartFiles, On: true, Options: opts("compact-3")}, []string{"grant7/fichiers/o/compact-3/manifest.json", "grant7/catalogues"}},
+		"couper les fichiers":         {[]string{"grant7/fichiers", other, "grant7/catalogues"}, AddonChange{Part: PartFiles}, []string{other, "grant7/catalogues"}},
+		"couper les catalogues":       {[]string{"grant7/fichiers", other, "grant7/catalogues"}, AddonChange{Part: PartCatalogs}, []string{"grant7/fichiers", other}},
+		"lien complet sans catalogue": {[]string{"grant7/o/compact-3", other}, AddonChange{Part: PartCatalogs}, []string{"grant7/fichiers/o/compact-3/manifest.json", other}},
+		"lien complet sans fichiers":  {[]string{other, "grant7"}, AddonChange{Part: PartFiles}, []string{other, "grant7/catalogues/manifest.json"}},
+		"lien complet, affichage":     {[]string{"grant7", other}, AddonChange{Part: PartFiles, On: true, Options: opts("compact-3")}, []string{"grant7/catalogues/manifest.json", "grant7/fichiers/o/compact-3/manifest.json", other}},
+		"désactivé dans Nuvio":        {[]string{"grant7/fichiers (off)", "grant7/catalogues (off)"}, AddonChange{Part: PartFiles, On: true}, []string{"grant7/fichiers/manifest.json", "grant7/catalogues (off)"}},
+		"autre spectateur et révoqué": {[]string{"grant8", "revoque"}, AddonChange{Part: PartFiles, On: true, URL: testBase + "grant7/manifest.json"}, []string{"grant8", "grant7/fichiers/manifest.json"}},
+		"rien à couper":               {[]string{other}, AddonChange{Part: PartFiles}, []string{other}},
+	} {
+		f := newFake(t)
+		s, _ := newService(t, f)
+		link(t, s, f)
+		for i, raw := range c.before {
+			u, off := strings.CutSuffix(raw, " (off)")
+			if !strings.HasPrefix(u, "https://") {
+				u = testBase + u
+			}
+			f.addons = append(f.addons, map[string]any{"url": u, "name": addonName, "enabled": !off, "sort_order": float64(i), "custom": "x"})
+		}
+		st, err := s.SetAddon(context.Background(), 7, c.change, "console.lan")
+		if err != nil {
+			t.Errorf("%s : %v", name, err)
+			continue
+		}
+		if got := addonURLs(f); !slices.Equal(got, c.want) {
+			t.Errorf("%s :\n %v\nattendu\n %v", name, got, c.want)
+		}
+		if on := map[string]bool{PartFiles: st.Files, PartCatalogs: st.Catalogs}[c.change.Part]; on != c.change.On {
+			t.Errorf("%s : état %+v", name, st)
+		}
+		if again, err := s.Addons(context.Background(), 7, "console.lan"); err != nil || again != st {
+			t.Errorf("%s : relu %+v, renvoyé %+v (%v)", name, again, st, err)
+		}
+	}
+}
+
+func TestSetAddonRefusesForeignLinks(t *testing.T) {
+	f := newFake(t)
+	s, _ := newService(t, f)
+	link(t, s, f)
+	for _, bad := range []string{
+		"",                                         // aucun lien connu
+		"http://ether.example/stremio/grant7",      // pas https
+		testBase + "grant8/manifest.json",          // autre spectateur
+		"https://evil.example/stremio/grant7",      // hôte tiers
+		"https://a:b@ether.example/stremio/grant7", // identifiants dans l'adresse
+		testBase + "inconnu/manifest.json",         // jeton inconnu
+		testBase + "grant7/stream/movie/tt1",       // pas un lien d'addon
+	} {
+		if _, err := s.SetAddon(context.Background(), 7, AddonChange{Part: PartFiles, On: true, URL: bad}, "console.lan"); !isUserError(err) {
+			t.Errorf("accepté : %s (%v)", bad, err)
+		}
+	}
+	f.shared = true // les addons viennent du profil principal
+	st, err := s.Addons(context.Background(), 7, "console.lan")
+	if err != nil || !st.Shared {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if _, err := s.SetAddon(context.Background(), 7, AddonChange{Part: PartFiles, On: true, URL: testBase + "grant7"}, "console.lan"); !isUserError(err) {
+		t.Fatalf("profil partagé : %v", err)
+	}
+	if f.count("sync_push_addons") != 0 {
+		t.Fatal("envoi malgré le refus")
+	}
+}
+
+// Couper les catalogues retire les collections d'Ether et rend les rangées ; en
+// cas d'échec, l'addon reste en place. Les fichiers n'y touchent jamais.
+func TestDisablingCatalogsRemovesOwnCollections(t *testing.T) {
+	f := newFake(t)
+	s, _ := newService(t, f)
+	link(t, s, f)
+	ctx := context.Background()
+	f.addons = []map[string]any{{"url": testBase + "grant7/fichiers", "enabled": true}, {"url": testBase + "grant7/catalogues", "enabled": true}}
+	f.collections = []any{map[string]any{"id": "perso", "title": "Mes films"}}
+	s.Rows = func(context.Context, int64) ([]Row, error) {
+		return []Row{{Type: "movie", ID: "a", Tile: "A", Collection: "Genres"}}, nil
+	}
+	if _, err := s.PublishCollections(ctx, 7, "console.lan"); err != nil || len(f.collections) != 2 {
+		t.Fatal(err, f.collections)
+	}
+	if _, err := s.SetAddon(ctx, 7, AddonChange{Part: PartFiles}, "console.lan"); err != nil || len(f.collections) != 2 {
+		t.Fatal(err, f.collections)
+	}
+	f.failCollections = true
+	if _, err := s.SetAddon(ctx, 7, AddonChange{Part: PartCatalogs}, "console.lan"); err == nil || len(f.addons) != 1 {
+		t.Fatal(err, f.addons)
+	}
+	f.failCollections = false
+	if _, err := s.SetAddon(ctx, 7, AddonChange{Part: PartCatalogs}, "console.lan"); err != nil {
+		t.Fatal(err)
+	}
+	row := f.home["items"].([]any)[0].(map[string]any)
+	if len(f.addons) != 0 || len(f.collections) != 1 || f.collections[0].(map[string]any)["id"] != "perso" || row["enabled"] != true {
+		t.Fatalf("%v %v %v", f.addons, f.collections, f.home)
+	}
+}

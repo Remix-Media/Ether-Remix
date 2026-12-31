@@ -5,21 +5,14 @@ import { ActionMenu } from "../components/ActionMenu";
 import { getLocale } from "../i18n";
 import { apiFetch, errorMessage } from "../lib/api";
 import type { AsyncState } from "../lib/hooks";
-import { NuvioCollections } from "./NuvioCollections";
-import {
-  DEFAULT_STREMIO_OPTIONS,
-  StremioLinkChoice,
-  chosenStremioLink,
-  type StremioLinks,
-  type StremioOptions,
-} from "./StremioLinkChoice";
+import { NuvioAddons } from "./NuvioAddons";
 
 /**
  * Contenu Nuvio d'un spectateur, affiché dans le panneau latéral de la ligne
  * Nuvio de « Connecter des applications » (NuvioAppRow) : liaison en deux
  * étapes (connexion, choix du profil), reprise et historique synchronisés dans
- * les deux sens, installation du lien Stremio du spectateur dans Nuvio
- * (internal/pse/nuvio). Voir docs/pse/FORK.fr.md.
+ * les deux sens, puis les parties Lecture, Catalogues et Rangement (NuvioAddons).
+ * Côté serveur : internal/pse/nuvio. Voir docs/pse/FORK.fr.md.
  */
 
 const L = (fr: string, en: string) => (getLocale().startsWith("fr") ? fr : en);
@@ -46,7 +39,6 @@ export type NuvioStatus = {
   status?: string;
   error?: string;
 };
-type Connection = StremioLinks & { url: string };
 
 export const nuvioApi = (id: number, tail = "") => `/pse/viewers/${id}/nuvio${tail}`;
 const api = nuvioApi;
@@ -122,14 +114,10 @@ export function ViewerNuvio({
   const [login, setLogin] = useState<Login | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [showQr, setShowQr] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);
   const [profile, setProfile] = useState<number | null>(null);
   const [pull, setPull] = useState<boolean | null>(null);
   const [push, setPush] = useState<boolean | null>(null);
-  const [connection, setConnection] = useState<Connection | null>(null);
-  const [filesOnly, setFilesOnly] = useState(false);
-  const [options, setOptions] = useState<StremioOptions>(DEFAULT_STREMIO_OPTIONS);
 
   const st = status.data;
   const link = st?.link;
@@ -239,38 +227,11 @@ export function ViewerNuvio({
     run(
       async () => {
         await apiFetch(api(viewerId), { method: "DELETE" });
-        setConnection(null);
         setLogin(null);
         status.setData({ linked: false });
         toast.success(L("Nuvio délié.", "Nuvio unlinked."));
       },
       L("Nuvio n'a pas été délié", "Nuvio was not unlinked"),
-    );
-
-  const prepareLink = () =>
-    run(
-      async () => {
-        setConnection(
-          await apiFetch<Connection>(`/viewers/${viewerId}/apps/stremio`, { method: "POST" }),
-        );
-      },
-      L("Lien Stremio indisponible", "Stremio link unavailable"),
-    );
-
-  const shown = connection ? chosenStremioLink(connection, filesOnly, options) : null;
-
-  const install = () =>
-    run(
-      async () => {
-        if (!shown) return;
-        await apiFetch(api(viewerId, "/install-addon"), {
-          method: "POST",
-          headers: JSON_HEADERS,
-          body: JSON.stringify({ url: shown.url }),
-        });
-        toast.success(L("Ether installé dans Nuvio.", "Ether installed in Nuvio."));
-      },
-      L("Installation dans Nuvio impossible", "Could not install in Nuvio"),
     );
 
   if (status.error && !st) {
@@ -387,7 +348,7 @@ export function ViewerNuvio({
       <section aria-labelledby="nuvio-conn" className="space-y-3">
         {head(
           "nuvio-conn",
-          L("Connexion", "Connection"),
+          L("Compte", "Account"),
           step === 1 ? (
             <Badge variant="secondary">{L("Non relié", "Not linked")}</Badge>
           ) : step === 2 ? (
@@ -569,62 +530,7 @@ export function ViewerNuvio({
               </div>
             </details>
           </section>
-          <section aria-labelledby="nuvio-install" className="space-y-3">
-            {head("nuvio-install", L("Installation de l'addon", "Add-on install"))}
-            {shown ? (
-              <>
-                <StremioLinkChoice
-                  compact
-                  connection={shown}
-                  filesOnly={filesOnly}
-                  onChange={setFilesOnly}
-                  options={options}
-                  onOptionsChange={setOptions}
-                />
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button disabled={busy} onClick={() => void install()}>
-                    {L("Installer dans Nuvio", "Install in Nuvio")}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    disabled={!shown.qr}
-                    aria-expanded={showQr && Boolean(shown.qr)}
-                    onClick={() => setShowQr((v) => !v)}
-                  >
-                    {showQr && shown.qr
-                      ? L("Masquer le QR code", "Hide the QR code")
-                      : L("Afficher le QR code", "Show the QR code")}
-                  </Button>
-                </div>
-                {shown.qr ? (
-                  showQr ? (
-                    <img
-                      src={shown.qr}
-                      alt={L("QR code du lien Stremio", "Stremio link QR code")}
-                      width={160}
-                      height={160}
-                      className="rounded-md bg-white p-2"
-                    />
-                  ) : null
-                ) : (
-                  <p className="text-xs text-fg-muted">
-                    {L(
-                      "Pas de QR code pour ce choix ; l'installation dans Nuvio fonctionne quand même.",
-                      "No QR code for this choice; installing in Nuvio still works.",
-                    )}
-                  </p>
-                )}
-              </>
-            ) : (
-              <Button disabled={busy} onClick={() => void prepareLink()}>
-                {L("Générer le lien Stremio", "Generate the Stremio link")}
-              </Button>
-            )}
-          </section>
-          <section aria-labelledby="nuvio-collections" className="space-y-3">
-            {head("nuvio-collections", "Collections")}
-            <NuvioCollections path={api(viewerId, "/collections")} />
-          </section>
+          <NuvioAddons key={link.profileIndex} viewerId={viewerId} path={api(viewerId)} />
         </>
       ) : null}
     </div>

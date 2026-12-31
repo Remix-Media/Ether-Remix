@@ -4,6 +4,10 @@ import { apiFetch } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { nuvioApi, safeNuvioUrl, ViewerNuvio, type NuvioStatus } from "./ViewerNuvio";
 vi.mock("../lib/api", () => ({ apiFetch: vi.fn(), errorMessage: (e: unknown) => String(e) }));
+// Les parties Lecture, Catalogues et Rangement ont leur propre test.
+vi.mock("./NuvioAddons", () => ({
+  NuvioAddons: ({ path }: { path: string }) => <p>parts:{path}</p>,
+}));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -91,7 +95,7 @@ it("asks for the profile as the second step before anything else", async () => {
   render(<Panel />);
   expect(await screen.findByText(/Profil à choisir|Pick a profile/)).toBeTruthy();
   expect(screen.getAllByLabelText(/Profil Nuvio|Nuvio profile/).length).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /Préparer le lien|Prepare the link/ })).toBeNull();
+  expect(screen.queryByText(/^parts:/)).toBeNull();
 });
 
 it("never saves a profile before an explicit choice", async () => {
@@ -159,54 +163,14 @@ it("keeps the last-cycle date visible when the sync failed", async () => {
   expect(screen.getByText(/Dernier cycle|Last cycle/)).toBeTruthy();
 });
 
-it("explains the generate-link step and the unrecognised counter once a cycle ran", async () => {
+it("shows the separate parts and explains the unrecognised counter once a cycle ran", async () => {
   vi.mocked(apiFetch).mockResolvedValue({
     ...linked,
     link: { ...linked.link, lastCycle: Math.floor(Date.now() / 1000) - 60 },
   });
   render(<Panel />);
-  expect(
-    await screen.findByRole("button", {
-      name: /Générer le lien Stremio|Generate the Stremio link/,
-    }),
-  ).toBeTruthy();
+  expect(await screen.findByText("parts:/pse/viewers/7/nuvio")).toBeTruthy();
   expect(
     screen.getByRole("button", { name: /Seul leur nombre est conservé|Only their count is kept/ }),
   ).toBeTruthy();
-});
-
-it("walks the install flow: segmented choices, one preview, QR code on demand", async () => {
-  const connection = {
-    surface: "stremio",
-    url: "https://ether.example/stremio/s/manifest.json",
-    qr: "data:image/png;base64,AA==",
-    filesUrl: "https://ether.example/stremio/s/fichiers/manifest.json",
-    filesQr: "data:image/png;base64,BB==",
-    "qr:compact": "data:image/png;base64,CC==",
-  };
-  vi.mocked(apiFetch).mockImplementation(async (path: string) =>
-    path.endsWith("/apps/stremio") ? connection : linked,
-  );
-  render(<Panel />);
-  fireEvent.click(
-    await screen.findByRole("button", {
-      name: /Générer le lien Stremio|Generate the Stremio link/,
-    }),
-  );
-  // trois formats, un seul aperçu à la fois
-  expect(await screen.findByRole("radio", { name: "Direct" })).toBeTruthy();
-  expect(screen.getByRole("radio", { name: /Détaillé|Detailed/ })).toBeTruthy();
-  expect(screen.queryByText(/2160p · REMUX/)).toBeNull();
-  fireEvent.click(screen.getByRole("radio", { name: "Compact" }));
-  expect(screen.getAllByText(/2160p · REMUX/)).toHaveLength(1);
-  // le QR code n'apparaît qu'à la demande
-  expect(screen.queryByAltText(/QR code/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Afficher le QR code|Show the QR code/ }));
-  expect(screen.getByAltText(/QR code/).getAttribute("src")).toBe("data:image/png;base64,CC==");
-  // des quantités personnalisées n'ont pas de QR code
-  fireEvent.change(screen.getByLabelText("4K"), { target: { value: "5" } });
-  expect(
-    screen.getByRole("button", { name: /Afficher le QR code|Show the QR code/ }),
-  ).toHaveProperty("disabled", true);
-  expect(screen.getByText(/Pas de QR code|No QR code/)).toBeTruthy();
 });

@@ -88,19 +88,30 @@ func (s *Service) Handler(exists func(ctx context.Context, id int64) bool) http.
 		}
 		writeJSON(w, http.StatusOK, Status{})
 	}))
-	mux.HandleFunc("POST /{id}/nuvio/install-addon", viewer(func(w http.ResponseWriter, r *http.Request, id int64) {
+	mux.HandleFunc("PUT /{id}/nuvio/addons/{part}", viewer(func(w http.ResponseWriter, r *http.Request, id int64) {
 		var body struct {
-			URL string `json:"url"`
+			Enabled bool    `json:"enabled"`
+			URL     string  `json:"url"`
+			Options *string `json:"options"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Requête invalide"})
 			return
 		}
-		if err := s.InstallAddon(r.Context(), id, body.URL, r.Host); err != nil {
+		st, err := s.SetAddon(r.Context(), id, AddonChange{Part: r.PathValue("part"), On: body.Enabled, URL: body.URL, Options: body.Options}, r.Host)
+		if err != nil {
 			fail(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		writeJSON(w, http.StatusOK, st)
+	}))
+	mux.HandleFunc("GET /{id}/nuvio/addons", viewer(func(w http.ResponseWriter, r *http.Request, id int64) {
+		st, err := s.Addons(r.Context(), id, r.Host)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
 	}))
 	mux.HandleFunc("GET /{id}/nuvio/collections", viewer(func(w http.ResponseWriter, r *http.Request, id int64) {
 		rows, err := s.Layout(r.Context(), id)

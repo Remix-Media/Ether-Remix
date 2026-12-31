@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 
@@ -170,7 +169,7 @@ func hostOnly(h string) string {
 	return strings.ToLower(strings.Trim(h, "[]"))
 }
 
-// nuvioVerify accepte un lien …/stremio/<jeton>[/fichiers][/o/<options>][/manifest.json]
+// nuvioVerify accepte un lien …/stremio/<jeton>[/fichiers|/catalogues][/o/<options>][/manifest.json]
 // publié sur un hôte d'Ether (celui de la requête de la console ou une adresse
 // publiée de Stremio) et renvoie le spectateur du jeton.
 func (a *App) nuvioVerify(ctx context.Context, u *url.URL, requestHost string) (int64, error) {
@@ -201,18 +200,9 @@ func (a *App) nuvioVerify(ctx context.Context, u *url.URL, requestHost string) (
 	return viewer.ID, nil
 }
 
-// nuvioLinkCredential lit le jeton d'un lien d'addon d'Ether : lien complet ou
-// « fichiers », avec ou sans options. Nuvio TV enregistre les adresses sans
-// « /manifest.json » : les deux formes sont admises.
+// nuvioLinkCredential lit le jeton d'un lien d'addon d'Ether ; ses options
+// doivent être servies.
 func nuvioLinkCredential(u *url.URL) (string, bool) {
-	seg := strings.Split(strings.Trim(strings.TrimSuffix(strings.TrimRight(u.Path, "/"), "/manifest.json"), "/"), "/")
-	at := slices.IndexFunc(seg, core.IsGrantCredential)
-	if at < 1 || seg[at-1] != "stremio" {
-		return "", false
-	}
-	rest := seg[at+1:]
-	if len(rest) > 0 && rest[0] == "fichiers" {
-		rest = rest[1:]
-	}
-	return seg[at], len(rest) == 0 || len(rest) == 2 && rest[0] == "o" && stremio.PSEValidLinkOptions(rest[1])
+	link, ok := nuvio.ParseAddonLink(u)
+	return link.Credential, ok && core.IsGrantCredential(link.Credential) && (link.Options == "" || stremio.PSEValidLinkOptions(link.Options))
 }

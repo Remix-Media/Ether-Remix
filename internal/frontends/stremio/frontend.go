@@ -246,7 +246,7 @@ func (i *instance) manifest(w http.ResponseWriter, r *http.Request) {
 	catalogs = append(catalogs, i.pseThemeCatalogs(r, viewer)...)
 	writeJSON(w, map[string]any{
 		"id": "org.ether.viewer", "version": "1.0.0", "name": "Ether",
-		"types": []string{"movie", "series", "channel", "tv"}, "resources": pseManifestResources([]string{"catalog", "meta", "stream"}), // PSE-HOOK: ressources player et library pour Nuvio — voir docs/pse/FORK.fr.md
+		"types": []string{"movie", "series", "channel", "tv"}, "resources": pseFullResources(r), // PSE-HOOK: ressources player et library pour Nuvio, lien « catalogues seuls » — voir docs/pse/FORK.fr.md
 		"idPrefixes": []string{"tmdb:", "tt", "pk:", catalogKeyPrefix},
 		"catalogs":   catalogs,
 	})

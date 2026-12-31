@@ -3,6 +3,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { apiFetch } from "../lib/api";
 import { NuvioAppRow } from "./NuvioAppRow";
 vi.mock("../lib/api", () => ({ apiFetch: vi.fn(), errorMessage: (e: unknown) => String(e) }));
+// Les parties Lecture, Catalogues et Rangement ont leur propre test.
+vi.mock("./NuvioAddons", () => ({
+  NuvioAddons: ({ path }: { path: string }) => <p>parts:{path}</p>,
+}));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -46,9 +50,7 @@ it("shows status and profile, and Configure opens the side panel with everything
   fireEvent.click(screen.getByRole("button", { name: /^(Configurer|Configure)$/ }));
   expect(await screen.findByRole("switch", { name: "Nuvio → Ether" })).toBeTruthy();
   expect(screen.getByRole("switch", { name: "Ether → Nuvio" })).toBeTruthy();
-  expect(
-    screen.getByRole("button", { name: /Générer le lien Stremio|Generate the Stremio link/ }),
-  ).toBeTruthy();
+  expect(screen.getByText("parts:/pse/viewers/7/nuvio")).toBeTruthy();
   expect(screen.getByRole("button", { name: /Actions Nuvio|Nuvio actions/ })).toBeTruthy();
 });
 

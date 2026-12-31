@@ -2,7 +2,9 @@
 
 ## Ether-Remix - 2026-12-31
 
-- Dans le panneau Nuvio d’un profil, la section « Collections » liste tous les catalogues envoyés par Ether. Laissez-les en rangées ou rangez-les dans des collections aux noms de votre choix ; un rangement est proposé (services, genres, bibliothèques, dossiers). « Enregistrer et envoyer à Nuvio » crée les collections et masque les rangées rangées. Vos collections personnelles sont conservées. L’addon Ether avec catalogues doit être installé dans Nuvio.
+- Dans le panneau Nuvio d’un profil, Ether se règle en parties indépendantes. « Lecture » permet à Nuvio de lire les fichiers d’Ether, avec n’importe quels catalogues. « Catalogues » ajoute les rangées et les fiches d’Ether. Chacune s’active ou se coupe seule, à côté de vos autres addons Nuvio (AIOStreams, par exemple). Une installation existante continue de fonctionner et se sépare au premier changement.
+
+- « Rangement » liste tous les catalogues envoyés par Ether. Laissez-les en rangées ou placez-les dans des collections aux noms de votre choix ; un rangement est proposé (services, genres, bibliothèques, dossiers). « Enregistrer et envoyer à Nuvio » crée les collections et masque les rangées déplacées. Vos collections personnelles sont conservées. Couper « Catalogues » retire de Nuvio les collections créées par Ether. Le QR code et le lien à copier restent disponibles sur la ligne Stremio de « Connecter des applications ».
 
 - Derrière Cloudflare puis un proxy comme Traefik, Silo, Jellyfin et d’autres applications pouvaient refuser des identifiants corrects. La connexion fonctionne de nouveau. Aucune action requise.
 

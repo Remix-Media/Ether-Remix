@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
-	"strings"
 	"sync"
 	"time"
 
@@ -300,81 +299,4 @@ func (s *Service) call(ctx context.Context, user int64, fn func(token string) er
 		err = fn(tok)
 	}
 	return err
-}
-
-// ---- installation de l'addon ---------------------------------------------
-
-const addonName = "Ether Remix"
-
-// ValidateAddonURL accepte un lien de manifeste Stremio en https.
-func ValidateAddonURL(raw string) (*url.URL, error) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || !strings.HasSuffix(u.Path, "/manifest.json") {
-		return nil, userError{"Lien de manifeste Stremio https://…/manifest.json attendu"}
-	}
-	return u, nil
-}
-
-// InstallAddon installe (ou met à jour) l'addon Ether dans le profil Nuvio
-// relié. Le lien doit être celui de CE spectateur, sur un hôte d'Ether. Seules
-// sont remplacées les entrées de ce spectateur (même jeton valide) ou ses
-// anciennes installations « Ether Remix » dont le jeton n'ouvre plus rien ;
-// les autres addons restent tels quels.
-func (s *Service) InstallAddon(ctx context.Context, user int64, manifest, requestHost string) error {
-	u, err := ValidateAddonURL(manifest)
-	if err != nil {
-		return err
-	}
-	if s.Verify == nil {
-		return userError{"Installation indisponible"}
-	}
-	if owner, err := s.Verify(ctx, u, requestHost); err != nil || owner != user {
-		return userError{"Ce lien n'est pas celui de ce spectateur sur ce serveur"}
-	}
-	l, ok, err := s.Store.Get(ctx, user)
-	if err != nil {
-		return err
-	}
-	if !ok || !l.Chosen {
-		return userError{"Choisissez d'abord un profil Nuvio"}
-	}
-	return s.call(ctx, user, func(tok string) error {
-		list, err := s.Client.Addons(ctx, tok, l.ProfileIndex)
-		if err != nil {
-			return err
-		}
-		out, replaced, order := make([]map[string]any, 0, len(list)+1), false, -1
-		for _, a := range list {
-			if n, ok := a["sort_order"].(float64); ok && int(n) > order {
-				order = int(n)
-			}
-			if s.ownEntry(ctx, a, u, user, requestHost) {
-				if replaced {
-					continue // une seule entrée Ether par spectateur et profil
-				}
-				a["url"], a["name"], a["enabled"] = u.String(), addonName, true
-				replaced = true
-			}
-			out = append(out, a)
-		}
-		if !replaced {
-			out = append(out, map[string]any{"url": u.String(), "name": addonName, "enabled": true, "sort_order": order + 1})
-		}
-		return s.Client.PushAddons(ctx, tok, l.ProfileIndex, out)
-	})
-}
-
-func (s *Service) ownEntry(ctx context.Context, a map[string]any, u *url.URL, user int64, reqHost string) bool {
-	raw, _ := a["url"].(string)
-	p, err := url.Parse(raw)
-	if err != nil || !strings.EqualFold(p.Host, u.Host) {
-		return false
-	}
-	owner, err := s.Verify(ctx, p, reqHost)
-	if err == nil {
-		return owner == user
-	}
-	// jeton révoqué ou illisible : ancienne installation d'Ether de ce serveur
-	name, _ := a["name"].(string)
-	return name == addonName
 }

@@ -97,12 +97,6 @@ export function NuvioCollections({ path }: { path: string }) {
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-fg-muted">
-        {L(
-          "Voici tout ce qu'Ether envoie à Nuvio. Cochez des catalogues pour les laisser en rangées ou les ranger dans une collection. L'addon Ether doit être installé dans Nuvio ; vos collections Nuvio personnelles ne sont pas modifiées.",
-          "This is everything Ether sends to Nuvio. Tick catalogues to keep them as rows or put them in a collection. The Ether add-on must be installed in Nuvio; your own Nuvio collections are left unchanged.",
-        )}
-      </p>
       <div className="divide-y divide-border rounded-lg border border-border">
         {[...groups].map(([group, items]) => {
           const title = group || L("Rangées de l'accueil", "Home rows");

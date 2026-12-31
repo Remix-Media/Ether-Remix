@@ -64,38 +64,23 @@ func nuvioGenres(specs []core.CollectionSpec) map[string]bool {
 func (a *App) nuvioCovers(ctx context.Context, addon *url.URL, keys []core.RatingKey) map[core.RatingKey]string {
 	out := map[core.RatingKey]string{}
 	surface := pseRuntimeOf(a).stremio.Load()
-	base, credential, ok := nuvioAddonBase(addon)
+	link, ok := nuvio.ParseAddonLink(addon)
 	if !ok || surface == nil || surface.images == nil {
 		return out
 	}
 	for part := range slices.Chunk(keys, 50) {
-		rows, err := surface.images.IssueBatch(ctx, frontend.ImageBatchRequest{Credential: credential, Items: part, Kinds: []string{frontend.ImagePoster}})
+		rows, err := surface.images.IssueBatch(ctx, frontend.ImageBatchRequest{Credential: link.Credential, Items: part, Kinds: []string{frontend.ImagePoster}})
 		if err != nil {
 			a.log.Warn("nuvio: visuels des collections indisponibles", "err", err)
 			continue
 		}
 		for _, row := range rows {
 			if len(row.Images) > 0 && row.Images[0].Secret != "" {
-				out[row.Item] = base + "/image/" + row.Images[0].Secret
+				out[row.Item] = link.Base() + "/image/" + row.Images[0].Secret
 			}
 		}
 	}
 	return out
-}
-
-// nuvioAddonBase sépare « https://hôte/…/stremio » et le jeton d'un lien déjà
-// contrôlé par nuvioVerify.
-func nuvioAddonBase(u *url.URL) (base, credential string, ok bool) {
-	if u == nil {
-		return "", "", false
-	}
-	seg := strings.Split(u.Path, "/")
-	for i := 1; i < len(seg); i++ {
-		if seg[i-1] == "stremio" && core.IsGrantCredential(seg[i]) {
-			return u.Scheme + "://" + u.Host + strings.Join(seg[:i], "/"), seg[i], true
-		}
-	}
-	return "", "", false
 }
 
 // nuvioRowsFrom propose une collection par catalogue : la carte (Studios,

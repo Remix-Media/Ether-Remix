@@ -266,21 +266,24 @@ type Profile struct {
 	ID    string `json:"id"`
 	Index int    `json:"profileIndex"`
 	Name  string `json:"name"`
+	// Shared : le profil utilise les addons du profil principal.
+	Shared bool `json:"-"`
 }
 
 // Profiles liste les profils du compte.
 func (c *Client) Profiles(ctx context.Context, token string) ([]Profile, error) {
 	var rows []struct {
-		ID    string `json:"id"`
-		Index int    `json:"profile_index"`
-		Name  string `json:"name"`
+		ID     string `json:"id"`
+		Index  int    `json:"profile_index"`
+		Name   string `json:"name"`
+		Shared bool   `json:"uses_primary_addons"`
 	}
 	if err := c.rpc(ctx, token, "sync_pull_profiles", nil, &rows); err != nil {
 		return nil, err
 	}
 	out := make([]Profile, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Profile{ID: r.ID, Index: r.Index, Name: r.Name})
+		out = append(out, Profile{ID: r.ID, Index: r.Index, Name: r.Name, Shared: r.Shared && r.Index != primaryProfile})
 	}
 	return out, nil
 }

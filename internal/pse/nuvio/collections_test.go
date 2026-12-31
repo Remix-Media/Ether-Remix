@@ -226,12 +226,13 @@ func TestInstalledAddonForms(t *testing.T) {
 		"adresse complète":      {[]map[string]any{entry("grant7/manifest.json", true)}, ""},
 		"Nuvio TV":              {[]map[string]any{entry("grant7", true)}, ""},
 		"options, Nuvio TV":     {[]map[string]any{entry("grant7/o/compact-3", true)}, ""},
+		"catalogues seuls":      {[]map[string]any{entry("grant7/catalogues", true)}, ""},
 		"les deux liens":        {[]map[string]any{entry("grant7/fichiers", true), entry("grant7", true)}, ""},
-		"fichiers":              {[]map[string]any{entry("grant7/fichiers/manifest.json", true)}, "Fichiers seuls"},
-		"fichiers, Nuvio TV":    {[]map[string]any{entry("grant7/fichiers", true)}, "Fichiers seuls"},
-		"désactivé":             {[]map[string]any{entry("grant7", false)}, "désactivé"},
-		"d'un autre spectateur": {[]map[string]any{entry("grant8", true)}, "pas installé"},
-		"aucun":                 {nil, "pas installé"},
+		"fichiers":              {[]map[string]any{entry("grant7/fichiers/manifest.json", true)}, "Catalogues"},
+		"fichiers, Nuvio TV":    {[]map[string]any{entry("grant7/fichiers", true)}, "Catalogues"},
+		"désactivé":             {[]map[string]any{entry("grant7", false)}, "Catalogues"},
+		"d'un autre spectateur": {[]map[string]any{entry("grant8", true)}, "Catalogues"},
+		"aucun":                 {nil, "Catalogues"},
 	} {
 		f.addons = c.addons
 		_, err := s.PublishCollections(context.Background(), 7, "console.lan")
