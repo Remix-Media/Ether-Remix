@@ -1292,7 +1292,9 @@ func (t mkvTrack) stream(index int) (core.StreamInfo, bool, error) {
 	if t.encrypted || t.privScoped {
 		return core.StreamInfo{}, false, incomplete("encrypted or compressed codec private")
 	}
-	if t.kind == mkvTrackKindMetadata {
+	// FFmpeg reserves a stream index for S_TEXT/WEBVTT but exposes no
+	// decoder. Keep subsequent indices aligned without offering this track.
+	if t.kind == mkvTrackKindMetadata || (t.kind == mkvTrackKindSubtitle && t.codecID == "S_TEXT/WEBVTT") {
 		return core.StreamInfo{}, true, nil
 	}
 	si := core.StreamInfo{Index: index, Title: t.name, Default: t.flagDefault, Forced: t.forced, HearingImpaired: t.flagSDH}
@@ -1966,7 +1968,7 @@ func mkvSubtitleCodec(id string) string {
 		return "subrip"
 	case strings.HasPrefix(id, "S_TEXT/ASS"), strings.HasPrefix(id, "S_TEXT/SSA"), strings.HasPrefix(id, "S_ASS"), strings.HasPrefix(id, "S_SSA"):
 		return "ass"
-	case strings.HasPrefix(id, "S_TEXT/WEBVTT"), strings.HasPrefix(id, "D_WEBVTT"):
+	case strings.HasPrefix(id, "D_WEBVTT"):
 		return "webvtt"
 	case strings.HasPrefix(id, "S_VOBSUB"):
 		return "vobsub"

@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-31-live-input-drops",
+    id: "2026-12-31-mkv-webvtt",
     version: "current",
+    date: "2026-12-31",
+    title: ["Lecture des MKV avec sous-titres WebVTT", "MKV playback with WebVTT subtitles"],
+    items: [
+      [
+        "Une piste WebVTT incompatible avec FFmpeg pouvait empêcher le démarrage de la vidéo dans Vela. Le lecteur ignore cette piste et conserve les autres sous-titres. Aucune action requise.",
+        "A WebVTT track unsupported by FFmpeg could prevent video playback in Vela. The player skips that track and keeps the remaining subtitles available. No action needed.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-31-live-input-drops",
+    version: "0.2.37-remix.290.1",
     date: "2026-12-31",
     title: ["Chaînes qui coupent en boucle", "Channels that keep dropping"],
     items: [
