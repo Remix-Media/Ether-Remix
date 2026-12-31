@@ -2,6 +2,7 @@ package nuvio
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"strings"
 	"testing"
@@ -48,7 +49,10 @@ func TestPublishCollectionsKeepsOthersAndHidesRows(t *testing.T) {
 	// Un catalogue retiré des collections revient sur l'accueil ; pas de doublon.
 	mine := f.collections[1].(map[string]any)
 	mine["pinToTop"], mine["focusGlowEnabled"] = true, false
-	mine["folders"] = append(mine["folders"].([]any), map[string]any{"id": "perso", "title": "Ajouté dans Nuvio"})
+	mine["folders"] = append(mine["folders"].([]any), map[string]any{"id": "perso", "title": "Ajouté dans Nuvio",
+		"catalogSources": []any{map[string]any{"addonId": addonID, "type": "movie", "catalogId": "perso1"}}})
+	tile := mine["folders"].([]any)[0].(map[string]any)
+	tile["sources"] = append(tile["sources"].([]any), map[string]any{"provider": "tmdb", "tmdbId": 5.0})
 	shelves = shelves[:1]
 	if _, err := s.PublishCollections(ctx, 7, "console.lan"); err != nil {
 		t.Fatal(err)
@@ -65,13 +69,22 @@ func TestPublishCollectionsKeepsOthersAndHidesRows(t *testing.T) {
 		}
 	}
 
-	// Échec du second envoi : la liste des rangées à réafficher n'est pas perdue.
+	tile = mine["folders"].([]any)[0].(map[string]any)
+	if len(tile["sources"].([]any)) != 2 || len(tile["catalogSources"].([]any)) != 1 {
+		t.Fatalf("source personnelle : %v", tile)
+	}
+
+	// Échec du second envoi : l'accueil retrouve son état d'origine.
+	before, _ := json.Marshal(f.home)
 	shelves = []Shelf{{Theme: "Genres", Tile: "Action", Type: "movie", CatalogID: "c9"}}
 	f.failCollections = true
 	if _, err := s.PublishCollections(ctx, 7, "console.lan"); err == nil {
 		t.Fatal("échec attendu")
 	}
 	f.failCollections = false
+	if after, _ := json.Marshal(f.home); string(after) != string(before) {
+		t.Fatalf("accueil non rétabli : %s", after)
+	}
 	if _, err := s.PublishCollections(ctx, 7, "console.lan"); err != nil {
 		t.Fatal(err)
 	}
@@ -81,8 +94,16 @@ func TestPublishCollectionsKeepsOthersAndHidesRows(t *testing.T) {
 			t.Fatalf("après reprise : %v", f.home)
 		}
 	}
-	// Le thème Services a disparu ; son dossier personnel reste.
-	if len(f.collections) != 3 || len(f.collections[1].(map[string]any)["folders"].([]any)) != 1 {
+	// Le thème Services a disparu ; restent son dossier personnel et la tuile
+	// Netflix avec la seule source ajoutée par l'utilisateur.
+	kept := f.collections[1].(map[string]any)["folders"].([]any)
+	if len(f.collections) != 3 || len(kept) != 2 {
 		t.Fatalf("après reprise : %v", f.collections)
+	}
+	for _, v := range kept {
+		m := v.(map[string]any)
+		if m["id"] != "perso" && (len(m["sources"].([]any)) != 1 || len(m["catalogSources"].([]any)) != 0) {
+			t.Fatalf("tuile conservée : %v", m)
+		}
 	}
 }

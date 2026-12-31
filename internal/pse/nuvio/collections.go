@@ -2,10 +2,12 @@ package nuvio
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Collections Nuvio : une collection par thème d'Ether (Services, Genres,
@@ -72,10 +74,13 @@ func (s *Service) PublishCollections(ctx context.Context, user int64, requestHos
 		if len(was) == 0 && len(now) == 0 {
 			return userError{"Aucune collection Ether à ranger : ajoutez des cartes Services ou Genres, ou un dossier à vos collections"}
 		}
-		// L'accueil d'abord : si le second envoi échoue, les anciennes
-		// collections gardent la liste des rangées à réafficher et une
-		// relance termine le travail.
+		// L'accueil d'abord : si le second envoi échoue, il est remis dans son
+		// état d'origine et les anciennes collections restent en place.
 		home, err := s.Client.HomeSettings(ctx, tok, l.ProfileIndex)
+		if err != nil {
+			return err
+		}
+		before, err := json.Marshal(home) // hideRows modifie home
 		if err != nil {
 			return err
 		}
@@ -83,7 +88,16 @@ func (s *Service) PublishCollections(ctx context.Context, user int64, requestHos
 			return err
 		}
 		if err := s.Client.PushCollections(ctx, tok, l.ProfileIndex, merged); err != nil {
-			return err
+			original := map[string]any{"items": []any{}}
+			if home != nil {
+				original = nil
+				if e := json.Unmarshal(before, &original); e != nil {
+					return errors.Join(err, e)
+				}
+			}
+			undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+			defer cancel()
+			return errors.Join(err, s.Client.PushHomeSettings(undo, tok, l.ProfileIndex, original))
 		}
 		res = Published{Collections: len(made), Folders: folders}
 		return nil
@@ -114,8 +128,8 @@ func (s *Service) installedAddon(ctx context.Context, tok string, profile int, u
 
 // mergeCollections remplace les collections d'Ether dans la liste existante, à
 // leur place, et ajoute les nouvelles à la fin. Ether tient le titre, les
-// sources et le visuel de ses dossiers ; les autres réglages faits dans Nuvio et
-// les dossiers ajoutés par l'utilisateur sont conservés.
+// catalogues et le visuel de ses dossiers ; les autres réglages faits dans Nuvio,
+// les dossiers et les sources ajoutés par l'utilisateur sont conservés.
 func mergeCollections(existing []map[string]any, shelves []Shelf) (all, made []map[string]any, folders int) {
 	byID := map[string]map[string]any{}
 	tiles := map[string]map[string]any{}
@@ -164,8 +178,22 @@ func mergeCollections(existing []map[string]any, shelves []Shelf) (all, made []m
 			fid, _ := f["id"].(string)
 			if !strings.HasPrefix(fid, ownedPrefix) {
 				personal = append(personal, v)
-			} else if tile := tiles[fid]; tile != nil {
+				continue
+			}
+			tile, added := tiles[fid], false
+			for _, k := range []string{"sources", "catalogSources"} {
+				own := personalSources(f[k])
+				added = added || len(own) > 0
+				if tile != nil {
+					tile[k] = append(tile[k].([]any), own...)
+				} else {
+					f[k] = own
+				}
+			}
+			if tile != nil {
 				keepMissing(tile, f, "tileShape", "hideTitle")
+			} else if added {
+				personal = append(personal, v)
 			}
 		}
 		col := byID[id]
@@ -191,6 +219,18 @@ func mergeCollections(existing []map[string]any, shelves []Shelf) (all, made []m
 	return all, made, folders
 }
 
+// personalSources garde les sources qui ne sont pas des catalogues d'Ether.
+func personalSources(list any) []any {
+	out := []any{}
+	sources, _ := list.([]any)
+	for _, v := range sources {
+		if src, _ := v.(map[string]any); src["addonId"] != addonID {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // keepMissing reprend de old les champs absents de cur, et ceux de prefer.
 func keepMissing(cur, old map[string]any, prefer ...string) {
 	for k, v := range old {
@@ -202,7 +242,7 @@ func keepMissing(cur, old map[string]any, prefer ...string) {
 
 type catalogRef struct{ Type, ID string }
 
-// ownedCatalogs liste les catalogues rangés dans les collections d'Ether.
+// ownedCatalogs liste les catalogues rangés dans les dossiers d'Ether.
 func ownedCatalogs(cols []map[string]any) []catalogRef {
 	var out []catalogRef
 	for _, col := range cols {
@@ -212,6 +252,9 @@ func ownedCatalogs(cols []map[string]any) []catalogRef {
 		folders, _ := col["folders"].([]any)
 		for _, f := range folders {
 			folder, _ := f.(map[string]any)
+			if id, _ := folder["id"].(string); !strings.HasPrefix(id, ownedPrefix) {
+				continue
+			}
 			sources, _ := folder["catalogSources"].([]any)
 			if len(sources) == 0 {
 				sources, _ = folder["sources"].([]any)
