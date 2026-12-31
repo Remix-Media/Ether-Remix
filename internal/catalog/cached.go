@@ -642,6 +642,12 @@ func (c *Catalog) CachedGetMany(ctx context.Context, keys []core.RatingKey) (map
 	return c.cachedProjectedTitles(ctx, keys, nil)
 }
 
+// ChosenTitles is CachedGetMany for a list somebody made: a title that is not out
+// yet is there because they put it there, so the release gate doesn't hide it.
+func (c *Catalog) ChosenTitles(ctx context.Context, keys []core.RatingKey) (map[core.RatingKey]core.Title, error) {
+	return c.cachedProjectedTitles(ctx, keys, func(t *core.Title) bool { return t != nil && !t.Adult })
+}
+
 type judgedTitlesKey struct{}
 
 // JudgedTitles is CachedGetMany for who only wants to know which titles somebody may see.

@@ -16,7 +16,7 @@ const (
 	whyInputDropping = "input keeps dropping, backup available"
 )
 
-// inputDropLimit is the owner's limit; zero means an input that keeps dropping
+// inputDropLimit is the effective limit. A negative setting means the input
 // is only left once it stalls or fails.
 func (s *Service) inputDropLimit() int {
 	n := 0
