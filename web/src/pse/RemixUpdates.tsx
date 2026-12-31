@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-31-mkv-webvtt",
+    id: "2026-12-31-signin-behind-proxies",
     version: "current",
+    date: "2026-12-31",
+    title: ["Connexion des applications derrière deux proxys", "App sign-in behind two proxies"],
+    items: [
+      [
+        "Derrière Cloudflare puis un proxy comme Traefik, Silo, Jellyfin et d’autres applications pouvaient refuser des identifiants corrects. La connexion fonctionne de nouveau. Aucune action requise.",
+        "Behind Cloudflare followed by a proxy such as Traefik, Silo, Jellyfin and other apps could reject correct credentials. Sign-in works again. No action needed.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-31-mkv-webvtt",
+    version: "0.2.37-remix.291.1",
     date: "2026-12-31",
     title: ["Lecture des MKV avec sous-titres WebVTT", "MKV playback with WebVTT subtitles"],
     items: [

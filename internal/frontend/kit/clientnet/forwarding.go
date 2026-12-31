@@ -36,6 +36,10 @@ func forwardedClient(r *http.Request, trusted []netip.Prefix) (client netip.Addr
 		}
 		candidate := nearestForwardedClient(hops, trusted)
 		if client.IsValid() {
+			// PSE-HOOK: X-Real-IP d'un proxy de confiance — voir docs/pse/FORK.fr.md
+			if name == "X-Real-IP" && realIPNamesProxy(r, client, candidate, trusted) {
+				continue
+			}
 			if client != candidate {
 				return netip.Addr{}, false, false
 			}

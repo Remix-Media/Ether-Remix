@@ -145,6 +145,7 @@ Les fichiers d'Ether ne sont modifiés que pour des **points d'accroche** : quel
 | `internal/core/debrid.go` (`RequireEpisodeMatch`), `internal/debrid/provider.go`, `internal/resolver/resolver.go` | packs de saison 1 de StreamFusion Reborn : seul le numéro du fichier établit l’épisode, jamais une vidéo unique sans numéro (`internal/debrid/pse_sfr.go`) |
 | `web/src/test/usability.test.tsx` | test d’Ether : la page Sources lit la configuration une fois de plus (points d’état des onglets), le test attend trois lectures au lieu de deux avant de mesurer l’ouverture du tiroir Debrid |
 | `web/src/test/debrid.test.tsx`, `web/src/test/indexer-timeout.test.tsx`, `web/src/test/source-declarations.test.tsx` | tests d’Ether : la page Sources ouvre ses blocs d’office, l’onglet s’appelle « Indexeurs » et l’ajout d’un indexeur passe par « Ajouter une source » (menu « Ajouter un indexeur » supprimé) |
+| `internal/frontend/kit/clientnet/forwarding.go` (`forwardedClient`) | X-Real-IP ignoré quand il désigne un proxy de confiance et que CF-Connecting-IP confirme le client public (`pse_realip.go`) ; à réexaminer à la synchronisation d’Ether 0.4.3, qui traite ce cas autrement (`f40df9d0af`) |
 
 Les réglages PSE passent tous par `internal/pse/pseenv` : la valeur enregistrée dans la console (table `pse_settings`) l'emporte sur la variable d'environnement. Un nouvel ajout lit ses réglages avec `pseenv.Get` et les déclare dans `internal/pse/console/fields.go`.
 
