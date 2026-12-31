@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -875,6 +876,21 @@ func (s *Session) recoverRungOpeningLocked(r *run, err error) bool {
 	return ownsDemand && s.removeFailedRungLocked(r.track)
 }
 
+// A stale probe can still request an undecodable subtitle. Only discard
+// an optional output that FFmpeg identifies by its exact path for this run.
+func failedTextOutput(stderr string, paths map[int]string) (int, bool) {
+	if len(paths) == 0 || outputStorageFailure(stderr) ||
+		(!strings.Contains(stderr, "Error binding an input stream") && !strings.Contains(stderr, "no decoder found")) {
+		return 0, false
+	}
+	for index, path := range paths {
+		if path != "" && strings.Contains(stderr, "Error opening output file "+path+".") {
+			return index, true
+		}
+	}
+	return 0, false
+}
+
 // finish records a run's exit and reacts to failures: a hardware encoder
 // that fails is retried at the first unpublished segment, any other
 // start failure is retried once with a larger probe, and other mid-stream
@@ -936,6 +952,17 @@ func (s *Session) finish(r *run) {
 		}
 		s.endGoneLocked(r)
 		return
+	}
+	if err != nil && s.cur == r && !s.liveInput && !r.stalled && r.produced == 0 && len(r.spec.TextSubtitlePaths) > 0 {
+		if index, ok := failedTextOutput(r.stderr.String(), r.spec.TextSubtitlePaths); ok && slices.Contains(s.textSubtitleStreams, index) {
+			// Each retry removes a track for the rest of this session.
+			s.textSubtitleStreams = slices.DeleteFunc(s.textSubtitleStreams, func(i int) bool { return i == index })
+			s.log.Warn("retrying without unreadable text subtitle", "stream", index)
+			if retryErr := s.startRunForLocked(r.startSeg, r.spec.BigProbe, "unreadable text subtitle"); retryErr != nil {
+				s.failErr = retryErr
+			}
+			return
+		}
 	}
 	if s.adaptiveHLS && !s.isDASH() && !s.liveInput && r.track >= 0 && r.track < len(s.rungs) &&
 		r.produced == 0 && s.headerFallbackPending == "" && r.spec.Decision.EncodesVideo(r.spec.Info) {
