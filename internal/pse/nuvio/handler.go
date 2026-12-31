@@ -102,6 +102,14 @@ func (s *Service) Handler(exists func(ctx context.Context, id int64) bool) http.
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	}))
+	mux.HandleFunc("POST /{id}/nuvio/collections", viewer(func(w http.ResponseWriter, r *http.Request, id int64) {
+		res, err := s.PublishCollections(r.Context(), id, r.Host)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}))
 	return mux
 }
 

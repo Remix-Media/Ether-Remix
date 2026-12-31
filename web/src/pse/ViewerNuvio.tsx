@@ -272,6 +272,23 @@ export function ViewerNuvio({
       L("Installation dans Nuvio impossible", "Could not install in Nuvio"),
     );
 
+  const publish = () =>
+    run(
+      async () => {
+        const res = await apiFetch<{ collections: number; folders: number }>(
+          api(viewerId, "/collections"),
+          { method: "POST" },
+        );
+        toast.success(
+          L(
+            `Collections envoyées à Nuvio : ${res.collections} (dossiers : ${res.folders}).`,
+            `Collections sent to Nuvio: ${res.collections} (folders: ${res.folders}).`,
+          ),
+        );
+      },
+      L("Envoi des collections impossible", "Could not send the collections"),
+    );
+
   if (status.error && !st) {
     return (
       <p role="alert" className="text-sm text-fg-muted">
@@ -619,6 +636,18 @@ export function ViewerNuvio({
                 {L("Générer le lien Stremio", "Generate the Stremio link")}
               </Button>
             )}
+          </section>
+          <section aria-labelledby="nuvio-collections" className="space-y-3">
+            {head("nuvio-collections", "Collections")}
+            <p className="text-sm text-fg-muted">
+              {L(
+                "Regroupe vos cartes Services, Genres et Studios et vos dossiers de collections en collections Nuvio, et masque leurs rangées de l'accueil. Vos collections Nuvio personnelles ne sont pas modifiées. L'addon Ether doit être installé ; relancez l'envoi après un changement.",
+                "Groups your Services, Genres and Studios cards and your collection folders into Nuvio collections, and hides their rows from Home. Your own Nuvio collections are left unchanged. The Ether add-on must be installed; send again after a change.",
+              )}
+            </p>
+            <Button disabled={busy} onClick={() => void publish()}>
+              {L("Créer les collections dans Nuvio", "Create the collections in Nuvio")}
+            </Button>
           </section>
         </>
       ) : null}

@@ -79,6 +79,7 @@ func (a *App) pseNuvio() *nuvio.Service {
 			Catalog: nuvioCatalog{a},
 			Applier: nuvioWriter{a},
 			Verify:  a.nuvioVerify,
+			Shelves: a.nuvioShelves,
 			Log:     a.log.With("component", "pse-nuvio"),
 		}
 	})

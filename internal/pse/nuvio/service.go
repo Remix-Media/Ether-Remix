@@ -49,6 +49,8 @@ type Service struct {
 	Catalog Catalog
 	Applier Applier
 	Verify  Verifier
+	// Shelves : les catalogues du spectateur à ranger en collections.
+	Shelves func(ctx context.Context, user int64) ([]Shelf, error)
 	Log     *slog.Logger
 	Now     func() time.Time
 

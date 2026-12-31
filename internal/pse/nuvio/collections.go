@@ -1,0 +1,300 @@
+package nuvio
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"slices"
+	"strings"
+)
+
+// Collections Nuvio : une collection par thème d'Ether (Services, Genres,
+// dossiers du propriétaire), un dossier par tuile, dont les sources sont des
+// catalogues de l'addon Ether. Les rangées correspondantes sont masquées de
+// l'accueil Nuvio. Seules les collections préfixées ownedPrefix sont à Ether ;
+// les autres et les réglages d'accueil inconnus sont renvoyés tels quels.
+
+const (
+	// addonID : identifiant du manifeste Stremio d'Ether.
+	addonID     = "org.ether.viewer"
+	ownedPrefix = "ether-remix-"
+)
+
+// Shelf est un catalogue d'Ether à ranger dans une collection.
+type Shelf struct {
+	Theme     string // titre de la collection Nuvio
+	Tile      string // titre du dossier
+	Type      string // movie | series
+	CatalogID string
+	Cover     string // image https facultative
+	Landscape bool
+}
+
+// Published résume un envoi.
+type Published struct {
+	Collections int `json:"collections"`
+	Folders     int `json:"folders"`
+}
+
+// PublishCollections crée ou met à jour les collections Ether du profil relié.
+// L'addon Ether de ce spectateur doit déjà y être installé.
+func (s *Service) PublishCollections(ctx context.Context, user int64, requestHost string) (Published, error) {
+	var res Published
+	l, ok, err := s.Store.Get(ctx, user)
+	if err != nil {
+		return res, err
+	}
+	if !ok || !l.Chosen {
+		return res, userError{"Choisissez d'abord un profil Nuvio"}
+	}
+	if s.Shelves == nil || s.Verify == nil {
+		return res, userError{"Collections indisponibles"}
+	}
+	shelves, err := s.Shelves(ctx, user)
+	if err != nil {
+		return res, err
+	}
+	err = s.call(ctx, user, func(tok string) error {
+		installed, err := s.hasAddon(ctx, tok, l.ProfileIndex, user, requestHost)
+		if err != nil {
+			return err
+		}
+		if !installed {
+			return userError{"Installez d'abord l'addon Ether dans ce profil Nuvio"}
+		}
+		existing, err := s.Client.Collections(ctx, tok, l.ProfileIndex)
+		if err != nil {
+			return err
+		}
+		merged, made, folders := mergeCollections(existing, shelves)
+		was, now := ownedCatalogs(existing), ownedCatalogs(made)
+		if len(was) == 0 && len(now) == 0 {
+			return userError{"Aucune collection Ether à ranger : ajoutez des cartes Services ou Genres, ou un dossier à vos collections"}
+		}
+		if err := s.Client.PushCollections(ctx, tok, l.ProfileIndex, merged); err != nil {
+			return err
+		}
+		home, err := s.Client.HomeSettings(ctx, tok, l.ProfileIndex)
+		if err != nil {
+			return err
+		}
+		if err := s.Client.PushHomeSettings(ctx, tok, l.ProfileIndex, hideRows(home, was, now)); err != nil {
+			return err
+		}
+		res = Published{Collections: len(made), Folders: folders}
+		return nil
+	})
+	return res, err
+}
+
+func (s *Service) hasAddon(ctx context.Context, tok string, profile int, user int64, requestHost string) (bool, error) {
+	list, err := s.Client.Addons(ctx, tok, profile)
+	if err != nil {
+		return false, err
+	}
+	for _, a := range list {
+		raw, _ := a["url"].(string)
+		u, err := url.Parse(raw)
+		// Le lien « fichiers seuls » n'a pas de catalogues.
+		if err != nil || a["enabled"] == false || strings.Contains(u.Path, "/fichiers/") {
+			continue
+		}
+		if owner, err := s.Verify(ctx, u, requestHost); err == nil && owner == user {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// mergeCollections remplace les collections d'Ether dans la liste existante, à
+// leur place, et ajoute les nouvelles à la fin. Les réglages faits dans Nuvio
+// (épinglage, affichage, fond) sont conservés.
+func mergeCollections(existing []map[string]any, shelves []Shelf) (all, made []map[string]any, folders int) {
+	byID := map[string]map[string]any{}
+	tiles := map[string]map[string]any{}
+	for _, sh := range shelves {
+		id := ownedPrefix + strings.ToLower(sh.Theme)
+		col := byID[id]
+		if col == nil {
+			col = map[string]any{"id": id, "title": sh.Theme, "viewMode": "TABBED_GRID", "showAllTab": true, "pinToTop": false, "folders": []any{}}
+			byID[id] = col
+			made = append(made, col)
+		}
+		key := id + "/" + strings.ToLower(sh.Tile)
+		folder := tiles[key]
+		if folder == nil {
+			shape := "POSTER"
+			if sh.Landscape {
+				shape = "LANDSCAPE"
+			}
+			folder = map[string]any{"id": key, "title": sh.Tile, "tileShape": shape, "hideTitle": false, "sources": []any{}, "catalogSources": []any{}}
+			tiles[key] = folder
+			col["folders"] = append(col["folders"].([]any), folder)
+			folders++
+		}
+		if sh.Cover != "" && folder["coverImageUrl"] == nil {
+			folder["coverImageUrl"] = sh.Cover
+		}
+		source := map[string]any{"addonId": addonID, "type": sh.Type, "catalogId": sh.CatalogID}
+		folder["catalogSources"] = append(folder["catalogSources"].([]any), source)
+		folder["sources"] = append(folder["sources"].([]any), map[string]any{"provider": "addon", "addonId": addonID, "type": sh.Type, "catalogId": sh.CatalogID})
+	}
+	placed := map[string]bool{}
+	for _, old := range existing {
+		id, _ := old["id"].(string)
+		if !strings.HasPrefix(id, ownedPrefix) {
+			all = append(all, old)
+			continue
+		}
+		col := byID[id]
+		if col == nil || placed[id] {
+			continue // thème disparu
+		}
+		for _, k := range []string{"pinToTop", "viewMode", "showAllTab", "backdropImageUrl"} {
+			if v, ok := old[k]; ok {
+				col[k] = v
+			}
+		}
+		all = append(all, col)
+		placed[id] = true
+	}
+	for _, col := range made {
+		if !placed[col["id"].(string)] {
+			all = append(all, col)
+		}
+	}
+	if all == nil {
+		all = []map[string]any{}
+	}
+	return all, made, folders
+}
+
+type catalogRef struct{ Type, ID string }
+
+// ownedCatalogs liste les catalogues rangés dans les collections d'Ether.
+func ownedCatalogs(cols []map[string]any) []catalogRef {
+	var out []catalogRef
+	for _, col := range cols {
+		if id, _ := col["id"].(string); !strings.HasPrefix(id, ownedPrefix) {
+			continue
+		}
+		folders, _ := col["folders"].([]any)
+		for _, f := range folders {
+			folder, _ := f.(map[string]any)
+			sources, _ := folder["catalogSources"].([]any)
+			if len(sources) == 0 {
+				sources, _ = folder["sources"].([]any)
+			}
+			for _, v := range sources {
+				src, _ := v.(map[string]any)
+				ref := catalogRef{}
+				ref.Type, _ = src["type"].(string)
+				ref.ID, _ = src["catalogId"].(string)
+				if src["addonId"] == addonID && ref.ID != "" && !slices.Contains(out, ref) {
+					out = append(out, ref)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// hideRows désactive les rangées des catalogues rangés et réactive celles qui
+// l'étaient et ne le sont plus. Tous les autres réglages sont conservés.
+func hideRows(settings map[string]any, was, now []catalogRef) map[string]any {
+	if settings == nil {
+		settings = map[string]any{}
+	}
+	items, _ := settings["items"].([]any)
+	seen := map[catalogRef]bool{}
+	order := -1.0
+	for _, v := range items {
+		item, _ := v.(map[string]any)
+		if item == nil {
+			continue
+		}
+		if n, ok := item["order"].(float64); ok && n > order {
+			order = n
+		}
+		ref := catalogRef{}
+		ref.Type, _ = item["type"].(string)
+		ref.ID, _ = item["catalog_id"].(string)
+		if item["addon_id"] != addonID || item["is_collection"] == true {
+			continue
+		}
+		if slices.Contains(now, ref) {
+			item["enabled"] = false
+			seen[ref] = true
+		} else if slices.Contains(was, ref) {
+			item["enabled"] = true
+		}
+	}
+	for _, ref := range now {
+		if seen[ref] {
+			continue
+		}
+		order++
+		items = append(items, map[string]any{"addon_id": addonID, "type": ref.Type, "catalog_id": ref.ID, "enabled": false, "order": order, "custom_title": "", "is_collection": false, "collection_id": ""})
+	}
+	if items == nil {
+		items = []any{}
+	}
+	settings["items"] = items
+	return settings
+}
+
+// homePlatform : espace de réglages d'accueil commun aux applications Nuvio.
+const homePlatform = "home_catalog_shared"
+
+var errNuvioShape = errors.New("nuvio: réponse inattendue")
+
+// Collections lit les collections d'un profil. Une réponse illisible est une
+// erreur : l'envoi remplace toute la liste.
+func (c *Client) Collections(ctx context.Context, token string, profile int) ([]map[string]any, error) {
+	var rows []struct {
+		JSON any `json:"collections_json"`
+	}
+	if err := c.rpc(ctx, token, "sync_pull_collections", map[string]any{"p_profile_id": profile}, &rows); err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 || rows[0].JSON == nil {
+		return nil, nil
+	}
+	list, ok := rows[0].JSON.([]any)
+	if !ok {
+		return nil, errNuvioShape
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, v := range list {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, errNuvioShape
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+// PushCollections remplace les collections d'un profil.
+func (c *Client) PushCollections(ctx context.Context, token string, profile int, cols []map[string]any) error {
+	return c.rpc(ctx, token, "sync_push_collections", map[string]any{"p_profile_id": profile, "p_collections_json": cols}, nil)
+}
+
+// HomeSettings lit les réglages d'accueil d'un profil (nil : aucun).
+func (c *Client) HomeSettings(ctx context.Context, token string, profile int) (map[string]any, error) {
+	var rows []struct {
+		JSON map[string]any `json:"settings_json"`
+	}
+	if err := c.rpc(ctx, token, "sync_pull_home_catalog_settings", map[string]any{"p_profile_id": profile, "p_platform": homePlatform}, &rows); err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	return rows[0].JSON, nil
+}
+
+// PushHomeSettings remplace les réglages d'accueil d'un profil.
+func (c *Client) PushHomeSettings(ctx context.Context, token string, profile int, settings map[string]any) error {
+	return c.rpc(ctx, token, "sync_push_home_catalog_settings", map[string]any{"p_profile_id": profile, "p_platform": homePlatform, "p_settings_json": settings}, nil)
+}

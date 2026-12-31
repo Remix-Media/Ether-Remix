@@ -28,6 +28,9 @@ type fakeNuvio struct {
 	progress  []map[string]any
 	watched   []map[string]any
 	addons    []map[string]any
+	// collections et réglages d'accueil (collections_test.go).
+	collections []any
+	home        map[string]any
 	status    string
 	srv       *httptest.Server
 }
@@ -79,6 +82,16 @@ func (f *fakeNuvio) serve(w http.ResponseWriter, r *http.Request) {
 		for _, a := range body["p_addons"].([]any) {
 			f.addons = append(f.addons, a.(map[string]any))
 		}
+		out(nil)
+	case strings.HasSuffix(r.URL.Path, "sync_pull_collections"):
+		out([]map[string]any{{"collections_json": f.collections}})
+	case strings.HasSuffix(r.URL.Path, "sync_push_collections"):
+		f.collections = body["p_collections_json"].([]any)
+		out(nil)
+	case strings.HasSuffix(r.URL.Path, "sync_pull_home_catalog_settings"):
+		out([]map[string]any{{"settings_json": f.home}})
+	case strings.HasSuffix(r.URL.Path, "sync_push_home_catalog_settings"):
+		f.home = body["p_settings_json"].(map[string]any)
 		out(nil)
 	case strings.HasSuffix(r.URL.Path, "/rest/v1/addons"):
 		out(f.addons)
