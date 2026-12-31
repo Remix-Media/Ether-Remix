@@ -142,7 +142,7 @@ func (s *Service) layoutRowKeys(ctx context.Context, user *core.User, row *specR
 	defer rcancel()
 	_, hasScopes := core.CollectionRowScopesFrom(ctx)
 	if !wholePool && core.PublishedCollectionReads(ctx) && !hasScopes && s.plainMemberViewer(user) && s.plainPersistedMembers(row) {
-		return s.mirror.CollectionMemberPrefix(rctx, row.id, rowItems+1)
+		return s.pseMemberPrefix(rctx, row, rowItems+1) // PSE-HOOK: filtre Remix des rangées — voir docs/pse/FORK.fr.md
 	}
 	if _, facet := localFacetSpec(row.spec); facet && !wholePool && !hasScopes && windowed(row.spec) {
 		w, err := s.openBeginning(rctx, row, 2*(rowItems+1))

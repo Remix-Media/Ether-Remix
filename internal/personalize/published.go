@@ -452,7 +452,8 @@ func (e *Engine) refreshPublishedStats(ctx context.Context) {
 	e.statsMu.Unlock()
 }
 
-const ownerOutputKind = "owner-rows-v1"
+// PSE-HOOK: rangées publiées avant le filtre Remix ignorées — voir docs/pse/FORK.fr.md
+const ownerOutputKind = "owner-rows-v1-pse1"
 
 type outputOwnerRows struct {
 	Day       string

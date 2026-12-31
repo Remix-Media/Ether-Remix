@@ -131,6 +131,34 @@ func (s *Service) pseFilterTitles(ctx context.Context, items []core.Title) ([]co
 	return out, nil
 }
 
+// pseRowKeys applique le filtre Remix aux rangées qui ne lisent que le début
+// d'une collection et ne passent donc pas par serve.
+func (s *Service) pseRowKeys(ctx context.Context, row *specRow, keys []core.RatingKey) ([]core.RatingKey, error) {
+	if s.pseDiscovery == nil || includesFuture(row.spec) || ctx.Value(noDiscoveryKey{}) != nil {
+		return keys, nil
+	}
+	return s.pseDiscovery(core.WithPSECollection(ctx, pseRowID(row)), keys)
+}
+
+// pseMemberPrefix lit les premiers membres enregistrés d'une collection et va
+// chercher plus loin quand le filtre Remix en écarte.
+func (s *Service) pseMemberPrefix(ctx context.Context, row *specRow, limit int) ([]core.RatingKey, error) {
+	for n := limit; ; n *= 4 {
+		keys, err := s.mirror.CollectionMemberPrefix(ctx, row.id, n)
+		if err != nil {
+			return nil, err
+		}
+		whole := len(keys) < n
+		kept, err := s.pseRowKeys(ctx, row, keys)
+		if err != nil {
+			return nil, err
+		}
+		if whole || len(kept) >= limit {
+			return kept[:min(len(kept), limit)], nil
+		}
+	}
+}
+
 // noDiscoveryKey désactive le filtre de découverte pendant le service : les
 // bibliothèques à thème partent de tous les membres (voir PSEKeys).
 type noDiscoveryKey struct{}
