@@ -179,3 +179,30 @@ func TestPublishWithOnlyRowsChangesNothing(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 }
+
+// Une rangée masquée dans Nuvio revient si le propriétaire la choisit dans
+// Ether ; une rangée seulement proposée reste masquée.
+func TestChosenRowIsShownAgain(t *testing.T) {
+	f := newFake(t)
+	s, _ := newService(t, f)
+	link(t, s, f)
+	ctx := context.Background()
+	f.addons = []map[string]any{{"url": "https://ether.example/stremio/grant7/manifest.json", "enabled": true}}
+	hidden := func(id string) map[string]any {
+		return map[string]any{"addon_id": addonID, "type": "movie", "catalog_id": id, "enabled": false, "order": 0.0}
+	}
+	f.home = map[string]any{"items": []any{hidden("a"), hidden("b")}}
+	s.Rows = func(context.Context, int64) ([]Row, error) {
+		return []Row{{Type: "movie", ID: "a", Tile: "A", Collection: "Genres"}, {Type: "movie", ID: "b", Tile: "B"}}, nil
+	}
+	if err := s.SaveLayout(ctx, 7, []Row{{Type: "movie", ID: "a"}, {Type: "movie", ID: "b"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PublishCollections(ctx, 7, "console.lan"); err != nil {
+		t.Fatal(err)
+	}
+	items := f.home["items"].([]any)
+	if items[0].(map[string]any)["enabled"] != true || items[1].(map[string]any)["enabled"] != false {
+		t.Fatalf("%v", items)
+	}
+}

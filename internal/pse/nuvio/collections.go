@@ -36,6 +36,7 @@ type Row struct {
 	Landscape bool           `json:"-"`
 	Key       core.RatingKey `json:"-"` // collection dont il prend le visuel
 	Cover     string         `json:"-"`
+	chosen    bool           // place choisie, et non proposée
 }
 
 func (r Row) ref() string { return r.Type + "/" + r.ID }
@@ -51,7 +52,7 @@ func (s *Service) Layout(ctx context.Context, user int64) ([]Row, error) {
 	rows, chosen, err := s.layout(ctx, user)
 	for i := range rows {
 		if name, ok := chosen[rows[i].ref()]; ok {
-			rows[i].Collection = name
+			rows[i].Collection, rows[i].chosen = name, true
 		}
 	}
 	return rows, err
@@ -147,6 +148,13 @@ func (s *Service) PublishCollections(ctx context.Context, user int64, requestHos
 			return err
 		}
 		was := ownedCatalogs(existing) // avant la fusion, qui réutilise ces objets
+		// Une rangée choisie dans Ether s'affiche, même masquée auparavant dans
+		// Nuvio ; une rangée seulement proposée garde le réglage de Nuvio.
+		for _, r := range rows {
+			if r.chosen && r.Collection == "" {
+				was = append(was, catalogRef{Type: r.Type, ID: r.ID})
+			}
+		}
 		merged, made, folders := mergeCollections(existing, rows)
 		now := ownedCatalogs(made)
 		if len(was) == 0 && len(now) == 0 {
@@ -381,8 +389,8 @@ func ownedCatalogs(cols []map[string]any) []catalogRef {
 	return out
 }
 
-// hideRows désactive les rangées des catalogues rangés et réactive celles qui
-// l'étaient et ne le sont plus. Tous les autres réglages sont conservés.
+// hideRows désactive les rangées des catalogues rangés (now) et réactive celles
+// de was qui ne le sont plus. Tous les autres réglages sont conservés.
 func hideRows(settings map[string]any, was, now []catalogRef) map[string]any {
 	if settings == nil {
 		settings = map[string]any{}
