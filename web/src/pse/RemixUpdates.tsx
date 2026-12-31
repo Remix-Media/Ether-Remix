@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-30-rows-catalog-filters",
+    id: "2026-12-31-watchlist-current-titles",
     version: "current",
+    date: "2026-12-31",
+    title: ["Fiches à jour dans votre liste", "Current details in your watchlist"],
+    items: [
+      [
+        "Votre liste affiche la fiche actuelle de chaque titre : affiche, résumé, date et traduction. Elle gardait jusqu’ici la copie enregistrée le jour de l’ajout. Aucune action requise.",
+        "Your watchlist shows the current details of each title: poster, summary, date and translation. Until now it kept the copy saved on the day it was added. No action needed.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-30-rows-catalog-filters",
+    version: "0.2.37-remix.288.1",
     date: "2026-12-30",
     title: ["Rangées et filtres du catalogue", "Rows and catalog filters"],
     items: [

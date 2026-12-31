@@ -132,12 +132,15 @@ type Options struct {
 	Logger     *slog.Logger
 	Sealer     config.FieldSealer
 	Catalog    core.Catalog
-	Resolver   core.Resolver
-	Engine     core.Engine
-	Trakt      Source
-	MDBList    Source
-	Tokens     func(context.Context, int64) (string, error)
-	Users      func(context.Context) ([]core.User, error)
+	// Current reads the catalogue's titles for a list. Without it, or for a title it
+	// doesn't return, the list shows the copy saved when the title was added.
+	Current  func(context.Context, []core.RatingKey) (map[core.RatingKey]core.Title, error)
+	Resolver core.Resolver
+	Engine   core.Engine
+	Trakt    Source
+	MDBList  Source
+	Tokens   func(context.Context, int64) (string, error)
+	Users    func(context.Context) ([]core.User, error)
 	// Allowed applies the viewer's title policy on the caller's context.
 	// PreparePolicy reads what Allowed checks of a batch of titles at once,
 	// so a list checks its titles against one read (policyFor).

@@ -60,6 +60,7 @@ func (a *App) buildDiscovery() {
 		Logger:   a.log.With("component", "watchlist"),
 		Sealer:   a.cfg,
 		Catalog:  a.catalog,
+		Current:  a.catalog.ChosenTitles,
 		Resolver: sourceResolver,
 		Engine:   sourceEngine,
 		Cache:    sourceCache,
