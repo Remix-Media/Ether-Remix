@@ -125,6 +125,23 @@ func (s *Service) MembershipPage(ctx context.Context, viewer *core.User, offset,
 		}
 	}
 	list = slices.DeleteFunc(list, func(item saved) bool { return item.title.Key != item.key })
+	// The saved copy can lack a poster, a date or a translation the catalogue has
+	// since received. The badge below follows the title the page shows.
+	if s.o.Current != nil && len(list) > 0 {
+		keys := make([]core.RatingKey, len(list))
+		for i := range list {
+			keys[i] = list[i].key
+		}
+		current, err := s.o.Current(ctx, keys)
+		if err != nil {
+			return frontend.PersonalListPage{}, err
+		}
+		for i := range list {
+			if title, ok := current[list[i].key]; ok && title.Key == list[i].key {
+				list[i].title = title
+			}
+		}
+	}
 	// The page's titles are checked against one read of policy evidence.
 	titles := make([]core.Title, len(list))
 	for i := range list {
