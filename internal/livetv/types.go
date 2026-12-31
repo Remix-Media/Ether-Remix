@@ -573,6 +573,7 @@ type Options struct {
 	LatencyProfile        func() string // owner preference; nil means Automatic
 	Stability             func() string // server-wide stability preset; nil or "" is balanced (reserve_policy.go)
 	Now                   func() time.Time
+	InputDropLimit        func() int // 0 defaults to 4; negative disables (dropping_input.go)
 	// Logger receives credential-safe import, playback and delivery diagnostics.
 	Logger *slog.Logger
 	// Events receives Live TV domain events when non-nil.

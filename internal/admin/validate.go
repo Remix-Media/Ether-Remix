@@ -321,6 +321,9 @@ func (v *validator) checkSubtitles(cfg config.Config) {
 
 func (v *validator) checkLiveTV(cfg config.Config) {
 	v.httpURL("liveTV.logoIndexUrl", cfg.LiveTV.LogoIndexURL, false)
+	if cfg.LiveTV.InputDropLimit < -1 || cfg.LiveTV.InputDropLimit > 20 {
+		v.add("liveTV.inputDropLimit", "must be between -1 and 20")
+	}
 	if len(cfg.LiveTV.LogoHosts) > 16 {
 		v.add("liveTV.logoHosts", "at most 16 hosts")
 	}

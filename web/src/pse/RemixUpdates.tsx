@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-31-watchlist-current-titles",
+    id: "2026-12-31-live-input-drops",
     version: "current",
+    date: "2026-12-31",
+    title: ["Chaînes qui coupent en boucle", "Channels that keep dropping"],
+    items: [
+      [
+        "Quand le fournisseur coupe une chaîne quatre fois en dix secondes et qu’une autre source est disponible, le lecteur essaie cette source. Le réencodage dépend de la source et du lecteur. Le réglage liveTV.inputDropLimit change ce nombre, -1 désactive ce passage. Aucune action requise.",
+        "When the provider cuts a channel four times within ten seconds and a backup is available, Live TV tries that input. Re-encoding depends on the input and player. The liveTV.inputDropLimit setting changes that number, -1 turns this switch off. No action needed.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-31-watchlist-current-titles",
+    version: "0.2.37-remix.289.1",
     date: "2026-12-31",
     title: ["Fiches à jour dans votre liste", "Current details in your watchlist"],
     items: [

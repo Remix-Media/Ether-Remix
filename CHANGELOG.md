@@ -2,6 +2,8 @@
 
 ## Ether-Remix - 2026-12-31
 
+- Quand le fournisseur coupe une chaîne quatre fois en dix secondes et qu’une autre source est disponible, le lecteur essaie cette source. Le réencodage dépend de la source et du lecteur. Le réglage `liveTV.inputDropLimit` change ce nombre, -1 désactive ce passage. Aucune action requise.
+
 - Votre liste affiche la fiche actuelle de chaque titre : affiche, résumé, date et traduction. Elle gardait jusqu’ici la copie enregistrée le jour de l’ajout. Aucune action requise.
 
 ## Ether-Remix - 2026-12-30

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -941,6 +942,9 @@ func (p *relayProducer) run(ctx context.Context) {
 		case p.copyFirst && healthy && h.Failed && p.hasBackup():
 			g.notifyCopyInputFailover()
 			p.recover(ctx, "input failed")
+		case healthy && !cold && p.s.keepsDropping(h) && p.hasReadyBackup():
+			g.notifyCopyInputFailover()
+			p.recover(ctx, whyInputDropping)
 		case reformat != nil && now.Sub(reopened) > 10*time.Second:
 			p.reopen(ctx, *reformat)
 			if p.churn(now) {
@@ -1409,6 +1413,21 @@ func isBenignSegmentStderrLine(lower string) bool {
 	}
 }
 
+// hasReadyBackup reports another input that did not just fail.
+func (p *relayProducer) hasReadyBackup() bool {
+	ss := p.sess.Load()
+	ss.mu.Lock()
+	c, cur := ss.info.Channel, ss.inputSource.ID
+	ss.mu.Unlock()
+	return len(p.s.dropBackups(c, cur)) > 0
+}
+
+func (s *Service) dropBackups(c Channel, current string) []StreamSource {
+	return slices.DeleteFunc(s.orderedSourceCandidates(c, current), func(src StreamSource) bool {
+		return s.sourceStatus(c.ID, src).State == "cooling_down"
+	})
+}
+
 func (p *relayProducer) hasBackup() bool {
 	ss := p.sess.Load()
 	ss.mu.Lock()
@@ -1475,8 +1494,18 @@ func (p *relayProducer) recover(ctx context.Context, why string) {
 			break
 		}
 	}
-	candidates := append(p.s.orderedSourceCandidates(c, cur.ID), cur)
-	if why == "relay ended" || p.s.healthGrant(ss).needsStreamRenewal(p.s.clockNow()) {
+	var candidates []StreamSource
+	backupCtx := ctx
+	if why == whyInputDropping {
+		candidates = p.s.dropBackups(c, cur.ID)
+		var cancel context.CancelFunc
+		backupCtx, cancel = context.WithTimeout(ctx, dropBackupBudget)
+		defer cancel()
+	} else {
+		candidates = p.s.orderedSourceCandidates(c, cur.ID)
+	}
+	candidates = append(candidates, cur)
+	if why == "relay ended" || (why != whyInputDropping && p.s.healthGrant(ss).needsStreamRenewal(p.s.clockNow())) {
 		// The local muxer can end while the provider is still available.
 		// Reopen the selected feed before probing unrelated backups.
 		candidates = append([]StreamSource{cur}, candidates[:len(candidates)-1]...)
@@ -1486,7 +1515,14 @@ func (p *relayProducer) recover(ctx context.Context, why string) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := p.switchSource(ctx, ss, c, src, src.ID != cur.ID); err != nil {
+		attempt := ctx
+		if src.ID != cur.ID {
+			if backupCtx.Err() != nil {
+				continue
+			}
+			attempt = backupCtx
+		}
+		if err := p.switchSource(attempt, ss, c, src, src.ID != cur.ID); err != nil {
 			if !errors.Is(err, context.Canceled) {
 				p.s.recordSourceHealth(c.ID, src, err, false)
 			}

@@ -798,6 +798,7 @@ export interface EtherConfig {
     timeshiftMinutes?: number;
     offerToApps?: boolean;
     latencyProfile?: "auto" | "low" | "stable";
+    inputDropLimit?: number;
     logoIndexUrl?: string;
     logoHosts?: string[];
     stability?: "fastest" | "balanced" | "rocksolid" | "";
