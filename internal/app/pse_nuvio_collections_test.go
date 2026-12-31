@@ -70,6 +70,10 @@ func TestNuvioLinkCredential(t *testing.T) {
 		"/stremio/" + token + "/stream/movie/tt1.json":              false,
 		"/stremio/" + token + "/o":                                  false,
 		"/plex/" + token + "/manifest.json":                         false,
+		"/stremio/" + token + "/o/invalide":                         false,
+		"/stremio/" + token + "/o/invalide/manifest.json":           false,
+		"/stremio/" + token + "/fichiers/o/invalide":                false,
+		"/stremio/" + token + "/o/detaille-2160.2-1080.3-720.1":     true,
 		"/stremio/manifest.json":                                    false,
 	} {
 		got, ok := nuvioLinkCredential(&url.URL{Path: path})

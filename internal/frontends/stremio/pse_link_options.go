@@ -69,6 +69,12 @@ func pseParseLinkOptions(seg string) (pseLinkOptions, bool) {
 	return opts, true
 }
 
+// PSEValidLinkOptions indique si le segment d'options d'un lien est servi.
+func PSEValidLinkOptions(seg string) bool {
+	_, ok := pseParseLinkOptions(seg)
+	return ok
+}
+
 // pseSmallInt lit un entier décimal d'au plus max chiffres.
 func pseSmallInt(s string, max int) (int, bool) {
 	if s == "" || len(s) > max || strings.TrimLeft(s, "0123456789") != "" {

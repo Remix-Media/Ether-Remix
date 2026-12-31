@@ -12,6 +12,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
+	"github.com/braedonsaunders/ether/internal/frontends/stremio"
 	"github.com/braedonsaunders/ether/internal/identity"
 	"github.com/braedonsaunders/ether/internal/pse/nuvio"
 	"github.com/braedonsaunders/ether/internal/remote"
@@ -213,5 +214,5 @@ func nuvioLinkCredential(u *url.URL) (string, bool) {
 	if len(rest) > 0 && rest[0] == "fichiers" {
 		rest = rest[1:]
 	}
-	return seg[at], len(rest) == 0 || len(rest) == 2 && rest[0] == "o"
+	return seg[at], len(rest) == 0 || len(rest) == 2 && rest[0] == "o" && stremio.PSEValidLinkOptions(rest[1])
 }
