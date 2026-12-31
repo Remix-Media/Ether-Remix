@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -180,19 +181,13 @@ func mergeCollections(existing []map[string]any, shelves []Shelf) (all, made []m
 				personal = append(personal, v)
 				continue
 			}
-			tile, added := tiles[fid], false
-			for _, k := range []string{"sources", "catalogSources"} {
-				own := personalSources(f[k])
-				added = added || len(own) > 0
-				if tile != nil {
-					tile[k] = append(tile[k].([]any), own...)
-				} else {
-					f[k] = own
-				}
-			}
-			if tile != nil {
+			sources, legacy := personalSources(f)
+			if tile := tiles[fid]; tile != nil {
+				tile["sources"] = append(tile["sources"].([]any), sources...)
+				tile["catalogSources"] = append(tile["catalogSources"].([]any), legacy...)
 				keepMissing(tile, f, "tileShape", "hideTitle")
-			} else if added {
+			} else if len(sources) > 0 {
+				f["sources"], f["catalogSources"] = sources, legacy
 				personal = append(personal, v)
 			}
 		}
@@ -219,16 +214,31 @@ func mergeCollections(existing []map[string]any, shelves []Shelf) (all, made []m
 	return all, made, folders
 }
 
-// personalSources garde les sources qui ne sont pas des catalogues d'Ether.
-func personalSources(list any) []any {
-	out := []any{}
-	sources, _ := list.([]any)
-	for _, v := range sources {
+// personalSources garde les sources d'un dossier qui ne sont pas des catalogues
+// d'Ether. Les applications lisent « sources » d'abord : un dossier qui n'a que
+// l'ancien champ « catalogSources » y est converti.
+func personalSources(folder map[string]any) (sources, legacy []any) {
+	sources, legacy = []any{}, []any{}
+	current, _ := folder["sources"].([]any)
+	for _, v := range current {
 		if src, _ := v.(map[string]any); src["addonId"] != addonID {
-			out = append(out, v)
+			sources = append(sources, v)
 		}
 	}
-	return out
+	old, _ := folder["catalogSources"].([]any)
+	for _, v := range old {
+		src, _ := v.(map[string]any)
+		if src == nil || src["addonId"] == addonID {
+			continue
+		}
+		legacy = append(legacy, v)
+		if len(current) == 0 {
+			converted := maps.Clone(src)
+			converted["provider"] = "addon"
+			sources = append(sources, converted)
+		}
+	}
+	return sources, legacy
 }
 
 // keepMissing reprend de old les champs absents de cur, et ceux de prefer.

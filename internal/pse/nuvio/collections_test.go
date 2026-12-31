@@ -107,3 +107,24 @@ func TestPublishCollectionsKeepsOthersAndHidesRows(t *testing.T) {
 		}
 	}
 }
+
+// Un dossier à l'ancien format garde sa source personnelle là où les
+// applications la lisent, que son thème soit encore présent ou non.
+func TestMergeCollectionsConvertsLegacySources(t *testing.T) {
+	shelf := Shelf{Theme: "Genres", Tile: "Action", Type: "movie", CatalogID: "c1"}
+	for want, shelves := range map[int][]Shelf{2: {shelf}, 1: nil} {
+		existing := []map[string]any{{"id": ownedPrefix + "genres", "folders": []any{map[string]any{
+			"id": ownedPrefix + "genres/action",
+			"catalogSources": []any{
+				map[string]any{"addonId": addonID, "type": "movie", "catalogId": "c1"},
+				map[string]any{"addonId": "autre", "type": "movie", "catalogId": "top"},
+			},
+		}}}}
+		all, _, _ := mergeCollections(existing, shelves)
+		sources := all[0]["folders"].([]any)[0].(map[string]any)["sources"].([]any)
+		last := sources[len(sources)-1].(map[string]any)
+		if len(sources) != want || last["addonId"] != "autre" || last["provider"] != "addon" {
+			t.Fatalf("%d : %v", want, sources)
+		}
+	}
+}
