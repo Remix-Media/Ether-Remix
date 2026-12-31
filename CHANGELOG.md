@@ -2,6 +2,10 @@
 
 ## Ether-Remix - 2026-12-31
 
+- Dans le panneau Nuvio d’un profil, « Créer les collections dans Nuvio » envoie une collection par thème (cartes Services, Genres et Studios, dossiers de collections) et masque les rangées correspondantes de l’accueil Nuvio. Vos collections personnelles sont conservées. L’addon Ether avec catalogues doit être installé dans Nuvio. Relancez l’envoi après un changement.
+
+- Derrière Cloudflare puis un proxy comme Traefik, Silo, Jellyfin et d’autres applications pouvaient refuser des identifiants corrects. La connexion fonctionne de nouveau. Aucune action requise.
+
 - Vela peut lire les MKV contenant des sous-titres WebVTT au format `S_TEXT/WEBVTT`. La piste incompatible avec FFmpeg est ignorée. Les autres sous-titres restent disponibles. Aucune action requise. ([#417](https://github.com/Remix-Media/Ether-Remix/issues/417))
 
 - Quand le fournisseur coupe une chaîne quatre fois en dix secondes et qu’une autre source est disponible, le lecteur essaie cette source. Le réencodage dépend de la source et du lecteur. Le réglage `liveTV.inputDropLimit` change ce nombre, -1 désactive ce passage. Aucune action requise.
