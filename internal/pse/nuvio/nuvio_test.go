@@ -31,8 +31,10 @@ type fakeNuvio struct {
 	// collections et réglages d'accueil (collections_test.go).
 	collections []any
 	home        map[string]any
-	status    string
-	srv       *httptest.Server
+	// failCollections refuse l'envoi des collections.
+	failCollections bool
+	status          string
+	srv             *httptest.Server
 }
 
 func newFake(t *testing.T) *fakeNuvio {
@@ -86,6 +88,10 @@ func (f *fakeNuvio) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "sync_pull_collections"):
 		out([]map[string]any{{"collections_json": f.collections}})
 	case strings.HasSuffix(r.URL.Path, "sync_push_collections"):
+		if f.failCollections {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		f.collections = body["p_collections_json"].([]any)
 		out(nil)
 	case strings.HasSuffix(r.URL.Path, "sync_pull_home_catalog_settings"):

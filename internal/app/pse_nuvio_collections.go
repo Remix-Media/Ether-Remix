@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -12,27 +13,83 @@ import (
 	"github.com/braedonsaunders/ether/internal/pse/nuvio"
 )
 
+// pseStremioSurface garde ce qui sert l'addon Stremio.
+type pseStremioSurface struct {
+	exp    frontend.Experience
+	images frontend.ImageGrantBatch
+}
+
+func (a *App) pseKeepStremio(id core.Protocol, exp frontend.Experience, images frontend.ImageGrantBatch) {
+	if id == "stremio" && exp != nil {
+		pseRuntimeOf(a).stremio.Store(&pseStremioSurface{exp: exp, images: images})
+	}
+}
+
 // nuvioShelves liste les catalogues de collections du spectateur, tels que son
 // manifeste Stremio les publie, qui ont un thème.
-func (a *App) nuvioShelves(ctx context.Context, user int64) ([]nuvio.Shelf, error) {
+func (a *App) nuvioShelves(ctx context.Context, user int64, addon *url.URL) ([]nuvio.Shelf, error) {
+	surface := pseRuntimeOf(a).stremio.Load()
+	if surface == nil {
+		return nil, errors.New("application Stremio inactive")
+	}
 	viewer, err := a.users.PolicyUser(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	exp, err := a.newSurfaceExperience("stremio")
+	page, err := surface.exp.Collections(ctx, viewer, frontend.Device{}, frontend.CollectionQuery{AuthoredOnly: true, ServerOnly: true, All: true})
 	if err != nil {
 		return nil, err
 	}
-	page, err := exp.Collections(ctx, viewer, frontend.Device{}, frontend.CollectionQuery{AuthoredOnly: true, ServerOnly: true, All: true})
-	if err != nil {
-		return nil, err
+	return nuvioShelvesFrom(page.Items, a.nuvioCovers(ctx, surface.images, page.Items, addon)), nil
+}
+
+// nuvioCovers donne les visuels des collections à thème par les liens signés de
+// l'addon, sans jeton ni adresse d'origine. Sans visuel, Nuvio affiche le titre.
+func (a *App) nuvioCovers(ctx context.Context, images frontend.ImageGrantBatch, cols []core.Collection, addon *url.URL) map[core.RatingKey]string {
+	out := map[core.RatingKey]string{}
+	base, credential, ok := nuvioAddonBase(addon)
+	if !ok || images == nil {
+		return out
 	}
-	return nuvioShelvesFrom(page.Items), nil
+	var keys []core.RatingKey
+	for _, col := range cols {
+		if _, _, ok := stremio.PSECollectionCatalog(col); ok && (col.NavigationGroup != "" || col.Folder != "") {
+			keys = append(keys, col.Key)
+		}
+	}
+	for part := range slices.Chunk(keys, 50) {
+		rows, err := images.IssueBatch(ctx, frontend.ImageBatchRequest{Credential: credential, Items: part, Kinds: []string{frontend.ImagePoster}})
+		if err != nil {
+			a.log.Warn("nuvio: visuels des collections indisponibles", "err", err)
+			return out
+		}
+		for _, row := range rows {
+			if len(row.Images) > 0 && row.Images[0].Secret != "" {
+				out[row.Item] = base + "/image/" + row.Images[0].Secret
+			}
+		}
+	}
+	return out
+}
+
+// nuvioAddonBase sépare « https://hôte/…/stremio » et le jeton d'un lien déjà
+// contrôlé par nuvioVerify.
+func nuvioAddonBase(u *url.URL) (base, credential string, ok bool) {
+	if u == nil {
+		return "", "", false
+	}
+	seg := strings.Split(u.Path, "/")
+	for i := 1; i < len(seg); i++ {
+		if seg[i-1] == "stremio" && core.IsGrantCredential(seg[i]) {
+			return u.Scheme + "://" + u.Host + strings.Join(seg[:i], "/"), seg[i], true
+		}
+	}
+	return "", "", false
 }
 
 // nuvioShelvesFrom range d'abord les cartes (Studios, Services, Genres, dans
 // l'ordre des applications), puis les dossiers du propriétaire.
-func nuvioShelvesFrom(cols []core.Collection) []nuvio.Shelf {
+func nuvioShelvesFrom(cols []core.Collection, covers map[core.RatingKey]string) []nuvio.Shelf {
 	rank := map[string]int{}
 	names := map[string]string{}
 	for n, index := range frontend.NavigationGroupOrder() {
@@ -68,19 +125,7 @@ func nuvioShelvesFrom(cols []core.Collection) []nuvio.Shelf {
 		if !ok || theme == "" {
 			continue
 		}
-		out = append(out, nuvio.Shelf{Theme: theme, Tile: tile, Type: typ, CatalogID: id, Cover: nuvioCover(col), Landscape: card})
+		out = append(out, nuvio.Shelf{Theme: theme, Tile: tile, Type: typ, CatalogID: id, Cover: covers[col.Key], Landscape: card})
 	}
 	return out
-}
-
-// nuvioCover : une image publique et durable seulement (les liens d'images
-// d'Ether expirent) ; sans image, Nuvio affiche le titre.
-func nuvioCover(col core.Collection) string {
-	if u, err := url.Parse(col.PosterPath); err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == "" {
-		return col.PosterPath
-	}
-	if strings.HasPrefix(col.LogoPath, "/") && !strings.HasPrefix(col.LogoPath, "//") && strings.Count(col.LogoPath, "/") == 1 {
-		return "https://image.tmdb.org/t/p/w500" + col.LogoPath
-	}
-	return ""
 }

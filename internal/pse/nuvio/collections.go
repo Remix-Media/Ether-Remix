@@ -26,7 +26,7 @@ type Shelf struct {
 	Tile      string // titre du dossier
 	Type      string // movie | series
 	CatalogID string
-	Cover     string // image https facultative
+	Cover     string // image facultative
 	Landscape bool
 }
 
@@ -50,35 +50,39 @@ func (s *Service) PublishCollections(ctx context.Context, user int64, requestHos
 	if s.Shelves == nil || s.Verify == nil {
 		return res, userError{"Collections indisponibles"}
 	}
-	shelves, err := s.Shelves(ctx, user)
-	if err != nil {
-		return res, err
-	}
 	err = s.call(ctx, user, func(tok string) error {
-		installed, err := s.hasAddon(ctx, tok, l.ProfileIndex, user, requestHost)
+		addon, err := s.installedAddon(ctx, tok, l.ProfileIndex, user, requestHost)
 		if err != nil {
 			return err
 		}
-		if !installed {
+		if addon == nil {
 			return userError{"Installez d'abord l'addon Ether dans ce profil Nuvio"}
+		}
+		shelves, err := s.Shelves(ctx, user, addon)
+		if err != nil {
+			return err
 		}
 		existing, err := s.Client.Collections(ctx, tok, l.ProfileIndex)
 		if err != nil {
 			return err
 		}
+		was := ownedCatalogs(existing) // avant la fusion, qui réutilise ces objets
 		merged, made, folders := mergeCollections(existing, shelves)
-		was, now := ownedCatalogs(existing), ownedCatalogs(made)
+		now := ownedCatalogs(made)
 		if len(was) == 0 && len(now) == 0 {
 			return userError{"Aucune collection Ether à ranger : ajoutez des cartes Services ou Genres, ou un dossier à vos collections"}
 		}
-		if err := s.Client.PushCollections(ctx, tok, l.ProfileIndex, merged); err != nil {
-			return err
-		}
+		// L'accueil d'abord : si le second envoi échoue, les anciennes
+		// collections gardent la liste des rangées à réafficher et une
+		// relance termine le travail.
 		home, err := s.Client.HomeSettings(ctx, tok, l.ProfileIndex)
 		if err != nil {
 			return err
 		}
 		if err := s.Client.PushHomeSettings(ctx, tok, l.ProfileIndex, hideRows(home, was, now)); err != nil {
+			return err
+		}
+		if err := s.Client.PushCollections(ctx, tok, l.ProfileIndex, merged); err != nil {
 			return err
 		}
 		res = Published{Collections: len(made), Folders: folders}
@@ -87,10 +91,12 @@ func (s *Service) PublishCollections(ctx context.Context, user int64, requestHos
 	return res, err
 }
 
-func (s *Service) hasAddon(ctx context.Context, tok string, profile int, user int64, requestHost string) (bool, error) {
+// installedAddon renvoie le lien d'Ether de ce spectateur installé dans le
+// profil (nil : aucun).
+func (s *Service) installedAddon(ctx context.Context, tok string, profile int, user int64, requestHost string) (*url.URL, error) {
 	list, err := s.Client.Addons(ctx, tok, profile)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	for _, a := range list {
 		raw, _ := a["url"].(string)
@@ -100,15 +106,16 @@ func (s *Service) hasAddon(ctx context.Context, tok string, profile int, user in
 			continue
 		}
 		if owner, err := s.Verify(ctx, u, requestHost); err == nil && owner == user {
-			return true, nil
+			return u, nil
 		}
 	}
-	return false, nil
+	return nil, nil
 }
 
 // mergeCollections remplace les collections d'Ether dans la liste existante, à
-// leur place, et ajoute les nouvelles à la fin. Les réglages faits dans Nuvio
-// (épinglage, affichage, fond) sont conservés.
+// leur place, et ajoute les nouvelles à la fin. Ether tient le titre, les
+// sources et le visuel de ses dossiers ; les autres réglages faits dans Nuvio et
+// les dossiers ajoutés par l'utilisateur sont conservés.
 func mergeCollections(existing []map[string]any, shelves []Shelf) (all, made []map[string]any, folders int) {
 	byID := map[string]map[string]any{}
 	tiles := map[string]map[string]any{}
@@ -146,17 +153,32 @@ func mergeCollections(existing []map[string]any, shelves []Shelf) (all, made []m
 			all = append(all, old)
 			continue
 		}
-		col := byID[id]
-		if col == nil || placed[id] {
-			continue // thème disparu
+		if placed[id] {
+			continue
 		}
-		for _, k := range []string{"pinToTop", "viewMode", "showAllTab", "backdropImageUrl"} {
-			if v, ok := old[k]; ok {
-				col[k] = v
+		placed[id] = true
+		var personal []any
+		oldFolders, _ := old["folders"].([]any)
+		for _, v := range oldFolders {
+			f, _ := v.(map[string]any)
+			fid, _ := f["id"].(string)
+			if !strings.HasPrefix(fid, ownedPrefix) {
+				personal = append(personal, v)
+			} else if tile := tiles[fid]; tile != nil {
+				keepMissing(tile, f, "tileShape", "hideTitle")
 			}
 		}
+		col := byID[id]
+		if col == nil { // thème disparu : seuls restent les dossiers personnels
+			if len(personal) > 0 {
+				old["folders"] = personal
+				all = append(all, old)
+			}
+			continue
+		}
+		col["folders"] = append(col["folders"].([]any), personal...)
+		keepMissing(col, old, "pinToTop", "viewMode", "showAllTab")
 		all = append(all, col)
-		placed[id] = true
 	}
 	for _, col := range made {
 		if !placed[col["id"].(string)] {
@@ -167,6 +189,15 @@ func mergeCollections(existing []map[string]any, shelves []Shelf) (all, made []m
 		all = []map[string]any{}
 	}
 	return all, made, folders
+}
+
+// keepMissing reprend de old les champs absents de cur, et ceux de prefer.
+func keepMissing(cur, old map[string]any, prefer ...string) {
+	for k, v := range old {
+		if _, ok := cur[k]; !ok || slices.Contains(prefer, k) {
+			cur[k] = v
+		}
+	}
 }
 
 type catalogRef struct{ Type, ID string }

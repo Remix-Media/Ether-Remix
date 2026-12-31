@@ -2,6 +2,7 @@ package nuvio
 
 import (
 	"context"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -15,7 +16,7 @@ func TestPublishCollectionsKeepsOthersAndHidesRows(t *testing.T) {
 		{Theme: "Services", Tile: "Netflix", Type: "movie", CatalogID: "c1", Landscape: true},
 		{Theme: "Services", Tile: "Netflix", Type: "series", CatalogID: "c2", Landscape: true},
 	}
-	s.Shelves = func(context.Context, int64) ([]Shelf, error) { return shelves, nil }
+	s.Shelves = func(context.Context, int64, *url.URL) ([]Shelf, error) { return shelves, nil }
 
 	if _, err := s.PublishCollections(ctx, 7, "console.lan"); err == nil || !isUserError(err) {
 		t.Fatalf("sans addon : %v", err)
@@ -45,13 +46,16 @@ func TestPublishCollectionsKeepsOthersAndHidesRows(t *testing.T) {
 	}
 
 	// Un catalogue retiré des collections revient sur l'accueil ; pas de doublon.
-	f.collections[1].(map[string]any)["pinToTop"] = true
+	mine := f.collections[1].(map[string]any)
+	mine["pinToTop"], mine["focusGlowEnabled"] = true, false
+	mine["folders"] = append(mine["folders"].([]any), map[string]any{"id": "perso", "title": "Ajouté dans Nuvio"})
 	shelves = shelves[:1]
 	if _, err := s.PublishCollections(ctx, 7, "console.lan"); err != nil {
 		t.Fatal(err)
 	}
 	items = f.home["items"].([]any)
-	if len(f.collections) != 2 || f.collections[1].(map[string]any)["pinToTop"] != true || len(items) != 3 {
+	mine = f.collections[1].(map[string]any)
+	if len(f.collections) != 2 || mine["pinToTop"] != true || mine["focusGlowEnabled"] != false || len(mine["folders"].([]any)) != 2 || len(items) != 3 {
 		t.Fatalf("second envoi : %v %v", f.collections, items)
 	}
 	for _, v := range items[1:] {
@@ -59,5 +63,26 @@ func TestPublishCollectionsKeepsOthersAndHidesRows(t *testing.T) {
 		if m["enabled"] != strings.HasSuffix(m["catalog_id"].(string), "2") {
 			t.Fatalf("rangées : %v", items)
 		}
+	}
+
+	// Échec du second envoi : la liste des rangées à réafficher n'est pas perdue.
+	shelves = []Shelf{{Theme: "Genres", Tile: "Action", Type: "movie", CatalogID: "c9"}}
+	f.failCollections = true
+	if _, err := s.PublishCollections(ctx, 7, "console.lan"); err == nil {
+		t.Fatal("échec attendu")
+	}
+	f.failCollections = false
+	if _, err := s.PublishCollections(ctx, 7, "console.lan"); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range f.home["items"].([]any)[1:] {
+		m := v.(map[string]any)
+		if m["enabled"] == (m["catalog_id"] == "c9") {
+			t.Fatalf("après reprise : %v", f.home)
+		}
+	}
+	// Le thème Services a disparu ; son dossier personnel reste.
+	if len(f.collections) != 3 || len(f.collections[1].(map[string]any)["folders"].([]any)) != 1 {
+		t.Fatalf("après reprise : %v", f.collections)
 	}
 }

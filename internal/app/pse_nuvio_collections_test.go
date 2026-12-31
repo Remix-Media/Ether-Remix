@@ -15,8 +15,8 @@ func TestNuvioShelvesFrom(t *testing.T) {
 		col(2, "Sagas", "", "Mes listes", core.TypeMovie),
 		col(3, "Netflix · Séries", "services", "", core.TypeShow),
 		col(4, "Action · Films", "genres", "", core.TypeMovie),
-	})
-	if len(got) != 3 || got[0].Tile != "Netflix" || got[0].Type != "series" || got[1].Tile != "Action" || got[2].Theme != "Mes listes" {
+	}, map[core.RatingKey]string{core.SmartKey(3): "https://ether.example/stremio/image/x"})
+	if len(got) != 3 || got[0].Tile != "Netflix" || got[0].Type != "series" || got[1].Tile != "Action" || got[2].Theme != "Mes listes" || got[0].Cover == "" || got[1].Cover != "" {
 		t.Fatalf("%+v", got)
 	}
 }

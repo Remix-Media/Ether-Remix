@@ -49,8 +49,9 @@ type Service struct {
 	Catalog Catalog
 	Applier Applier
 	Verify  Verifier
-	// Shelves : les catalogues du spectateur à ranger en collections.
-	Shelves func(ctx context.Context, user int64) ([]Shelf, error)
+	// Shelves : les catalogues du spectateur à ranger en collections ; addon est
+	// son lien de manifeste installé dans Nuvio.
+	Shelves func(ctx context.Context, user int64, addon *url.URL) ([]Shelf, error)
 	Log     *slog.Logger
 	Now     func() time.Time
 

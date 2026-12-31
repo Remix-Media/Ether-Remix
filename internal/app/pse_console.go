@@ -96,6 +96,8 @@ type pseRuntime struct {
 	alko      pseAlkoState // source Alkodiques par l'API (PSE_ALKO)
 	nuvioOnce sync.Once
 	nuvio     *nuvio.Service // liaison Nuvio par spectateur
+	// stremio : expérience et images signées de l'application Stremio.
+	stremio atomic.Pointer[pseStremioSurface]
 }
 
 // scrobbler prépare l'envoi des écoutes à Last.fm.
