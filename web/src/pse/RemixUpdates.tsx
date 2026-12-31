@@ -35,8 +35,8 @@ export const REMIX_UPDATES = [
     ],
     items: [
       [
-        "Dans le panneau Nuvio d’un profil, « Créer les collections dans Nuvio » regroupe vos cartes Services, Genres et Studios et vos dossiers de collections, et masque leurs rangées de l’accueil Nuvio. Vos collections personnelles sont conservées. Relancez l’envoi après un changement.",
-        "In a profile’s Nuvio panel, “Create the collections in Nuvio” groups your Services, Genres and Studios cards and your collection folders, and hides their rows from Nuvio’s Home. Your own collections are kept. Send again after a change.",
+        "Dans le panneau Nuvio d’un profil, « Créer les collections dans Nuvio » regroupe vos services, genres, studios, bibliothèques Remix et dossiers de collections, et masque leurs rangées de l’accueil Nuvio. Vos collections personnelles sont conservées. Relancez l’envoi après un changement.",
+        "In a profile’s Nuvio panel, “Create the collections in Nuvio” groups your services, genres, studios, Remix libraries and collection folders, and hides their rows from Nuvio’s Home. Your own collections are kept. Send again after a change.",
       ],
       [
         "Derrière Cloudflare puis un proxy comme Traefik, Silo, Jellyfin et d’autres applications pouvaient refuser des identifiants corrects. La connexion fonctionne de nouveau. Aucune action requise.",

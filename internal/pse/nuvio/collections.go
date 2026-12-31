@@ -12,7 +12,7 @@ import (
 )
 
 // Collections Nuvio : une collection par thème d'Ether (Services, Genres,
-// dossiers du propriétaire), un dossier par tuile, dont les sources sont des
+// bibliothèques Remix, dossiers du propriétaire), un dossier par tuile, dont les sources sont des
 // catalogues de l'addon Ether. Les rangées correspondantes sont masquées de
 // l'accueil Nuvio. Seules les collections préfixées ownedPrefix sont à Ether ;
 // les autres et les réglages d'accueil inconnus sont renvoyés tels quels.
@@ -73,7 +73,7 @@ func (s *Service) PublishCollections(ctx context.Context, user int64, requestHos
 		merged, made, folders := mergeCollections(existing, shelves)
 		now := ownedCatalogs(made)
 		if len(was) == 0 && len(now) == 0 {
-			return userError{"Aucune collection Ether à ranger : ajoutez des cartes Services ou Genres, ou un dossier à vos collections"}
+			return userError{"Aucune collection Ether à ranger : ni carte, ni collection de genre, ni bibliothèque Remix, ni dossier visible par ce profil"}
 		}
 		// L'accueil d'abord : si le second envoi échoue, il est remis dans son
 		// état d'origine et les anciennes collections restent en place.

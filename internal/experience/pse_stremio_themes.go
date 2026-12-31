@@ -36,11 +36,11 @@ func (s *Service) pseStremioRows(ctx context.Context, v *core.User, themes front
 			if only != "" && row.ID != only {
 				continue
 			}
-			rowName := name + " · " + row.Title
+			rowName, title := name+" · "+row.Title, row.Title
 			if row.ID == part.CatalogRowID() {
-				rowName = name
+				rowName, title = name, ""
 			}
-			out = append(out, pseStremioRow{part: part, row: row, typ: typ, name: rowName})
+			out = append(out, pseStremioRow{part: part, row: row, typ: typ, name: rowName, library: name, title: title})
 		}
 	}
 	return out
@@ -51,6 +51,8 @@ type pseStremioRow struct {
 	row  frontend.PSEThemeRow
 	typ  string
 	name string
+	// library et title : les deux parties de name.
+	library, title string
 }
 
 // PSEThemeCatalogs renvoie un catalogue par rangée visible (au moins un titre
@@ -68,7 +70,7 @@ func (s *Service) PSEThemeCatalogs(ctx context.Context, viewer *core.Viewer) ([]
 	var out []frontend.PSEThemeCatalog
 	for _, r := range s.pseStremioRows(ctx, v, themes, "") {
 		if s.pseJellyfinRowHasAllowed(ctx, themes, v, r.part, r.row) {
-			out = append(out, frontend.PSEThemeCatalog{ID: r.row.ID, Name: r.name, Type: r.typ})
+			out = append(out, frontend.PSEThemeCatalog{ID: r.row.ID, Name: r.name, Type: r.typ, Library: r.library, Row: r.title, Key: r.row.Key})
 		}
 	}
 	return out, nil

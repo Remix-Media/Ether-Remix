@@ -14,3 +14,7 @@ func PSECollectionCatalog(col frontend.Collection) (typ, id string, ok bool) {
 	}
 	return typ, collectionCatalogPrefix + col.Key.String(), true
 }
+
+// PSEThemeCatalogID est l'identifiant d'une rangée de bibliothèque Remix dans le
+// manifeste.
+func PSEThemeCatalogID(row string) string { return pseCatalogPrefix + row }

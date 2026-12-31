@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -25,8 +26,8 @@ func (a *App) pseKeepStremio(id core.Protocol, exp frontend.Experience, images f
 	}
 }
 
-// nuvioShelves liste les catalogues de collections du spectateur, tels que son
-// manifeste Stremio les publie, qui ont un thème.
+// nuvioShelves liste les catalogues du spectateur, tels que son manifeste
+// Stremio les publie, qui ont un thème.
 func (a *App) nuvioShelves(ctx context.Context, user int64, addon *url.URL) ([]nuvio.Shelf, error) {
 	surface := pseRuntimeOf(a).stremio.Load()
 	if surface == nil {
@@ -40,23 +41,60 @@ func (a *App) nuvioShelves(ctx context.Context, user int64, addon *url.URL) ([]n
 	if err != nil {
 		return nil, err
 	}
-	return nuvioShelvesFrom(page.Items, a.nuvioCovers(ctx, surface.images, page.Items, addon)), nil
+	specs, err := a.collections.ListSpecs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []frontend.PSEThemeCatalog
+	if themes, ok := surface.exp.(interface {
+		PSEThemeCatalogs(context.Context, *frontend.Viewer) ([]frontend.PSEThemeCatalog, error)
+	}); ok {
+		if rows, err = themes.PSEThemeCatalogs(ctx, viewer); err != nil {
+			return nil, err
+		}
+	}
+	shelves, keys := nuvioShelvesFrom(page.Items, nuvioGenres(specs), rows)
+	covers := a.nuvioCovers(ctx, surface.images, keys, addon)
+	for i, key := range keys {
+		shelves[i].Cover = covers[key]
+	}
+	return shelves, nil
 }
 
-// nuvioCovers donne les visuels des collections à thème par les liens signés de
-// l'addon, sans jeton ni adresse d'origine. Sans visuel, Nuvio affiche le titre.
-func (a *App) nuvioCovers(ctx context.Context, images frontend.ImageGrantBatch, cols []core.Collection, addon *url.URL) map[core.RatingKey]string {
+// nuvioGenres repère les collections qui ne sont définies que par un genre du
+// catalogue (un seuil de popularité est admis).
+func nuvioGenres(specs []core.CollectionSpec) map[core.RatingKey]bool {
+	out := map[core.RatingKey]bool{}
+	for _, sp := range specs {
+		id, err := strconv.ParseInt(sp.ID, 10, 64)
+		if err != nil || len(sp.Sources) != 1 || sp.Sources[0].Kind != "catalog" || sp.Match == "any" || len(sp.Exclude) > 0 {
+			continue
+		}
+		genres, others := 0, 0
+		for _, rule := range sp.Rules {
+			switch {
+			case rule.Field == "genre" && (rule.Op == "is" || rule.Op == "in"):
+				genres++
+			case rule.Field != "popularity":
+				others++
+			}
+		}
+		if genres == 1 && others == 0 {
+			out[core.SmartKey(id)] = true
+		}
+	}
+	return out
+}
+
+// nuvioCovers donne les visuels de collections par les liens signés de l'addon,
+// sans jeton ni adresse d'origine. Sans visuel, Nuvio affiche le titre.
+func (a *App) nuvioCovers(ctx context.Context, images frontend.ImageGrantBatch, cols []core.RatingKey, addon *url.URL) map[core.RatingKey]string {
 	out := map[core.RatingKey]string{}
 	base, credential, ok := nuvioAddonBase(addon)
 	if !ok || images == nil {
 		return out
 	}
-	var keys []core.RatingKey
-	for _, col := range cols {
-		if _, _, ok := stremio.PSECollectionCatalog(col); ok && (col.NavigationGroup != "" || col.Folder != "") {
-			keys = append(keys, col.Key)
-		}
-	}
+	keys := slices.DeleteFunc(slices.Clone(cols), func(key core.RatingKey) bool { return key == 0 })
 	for part := range slices.Chunk(keys, 50) {
 		rows, err := images.IssueBatch(ctx, frontend.ImageBatchRequest{Credential: credential, Items: part, Kinds: []string{frontend.ImagePoster}})
 		if err != nil {
@@ -88,44 +126,79 @@ func nuvioAddonBase(u *url.URL) (base, credential string, ok bool) {
 }
 
 // nuvioShelvesFrom range d'abord les cartes (Studios, Services, Genres, dans
-// l'ordre des applications), puis les dossiers du propriétaire.
-func nuvioShelvesFrom(cols []core.Collection, covers map[core.RatingKey]string) []nuvio.Shelf {
+// l'ordre des applications) et les collections de genre, puis les bibliothèques
+// Remix, puis les dossiers du propriétaire. keys donne, pour chaque catalogue,
+// la collection dont il prend le visuel.
+func nuvioShelvesFrom(cols []core.Collection, genres map[core.RatingKey]bool, rows []frontend.PSEThemeCatalog) (shelves []nuvio.Shelf, keys []core.RatingKey) {
+	type entry struct {
+		shelf       nuvio.Shelf
+		key         core.RatingKey
+		rank, order int
+	}
 	rank := map[string]int{}
 	names := map[string]string{}
 	for n, index := range frontend.NavigationGroupOrder() {
 		g := frontend.NavigationGroups[index]
 		rank[g.ID], names[g.ID] = n, g.Name
 	}
-	cols = slices.Clone(cols)
-	slices.SortStableFunc(cols, func(a, b core.Collection) int {
-		ra, rb := len(rank), len(rank)
-		if n, ok := rank[a.NavigationGroup]; ok {
-			ra = n
-		}
-		if n, ok := rank[b.NavigationGroup]; ok {
-			rb = n
-		}
-		if ra != rb {
-			return ra - rb
-		}
-		if ra == len(rank) {
-			return strings.Compare(strings.ToLower(a.Folder), strings.ToLower(b.Folder))
-		}
-		return a.NavigationOrder - b.NavigationOrder
-	})
-	var out []nuvio.Shelf
+	libraries, folders := len(rank), len(rank)+1
+	var list []entry
 	for _, col := range cols {
-		theme, tile, card := col.Folder, col.Title, false
-		if name, ok := names[col.NavigationGroup]; ok {
-			// « Netflix · Films » et « Netflix · Séries » : une seule tuile.
-			theme, card = name, true
-			tile = strings.TrimSuffix(strings.TrimSuffix(tile, " · Films"), " · Séries")
-		}
 		typ, id, ok := stremio.PSECollectionCatalog(col)
-		if !ok || theme == "" {
+		if !ok {
 			continue
 		}
-		out = append(out, nuvio.Shelf{Theme: theme, Tile: tile, Type: typ, CatalogID: id, Cover: covers[col.Key], Landscape: card})
+		e := entry{key: col.Key, order: col.NavigationOrder, shelf: nuvio.Shelf{Tile: col.Title, Type: typ, CatalogID: id}}
+		group := col.NavigationGroup
+		if group == "" && col.Folder == "" && genres[col.Key] {
+			group = "genres"
+		}
+		if name, ok := names[group]; ok {
+			// « Netflix · Films » et « Netflix · Séries » : une seule tuile.
+			e.rank, e.shelf.Theme, e.shelf.Tile = rank[group], name, nuvioWithoutKind(col.Title)
+			e.shelf.Landscape = col.NavigationGroup != ""
+		} else if col.Folder != "" {
+			e.rank, e.shelf.Theme = folders, col.Folder
+		} else {
+			continue
+		}
+		list = append(list, e)
 	}
-	return out
+	for _, row := range rows {
+		if row.Library == "" {
+			continue
+		}
+		tile := row.Row
+		if tile == "" {
+			tile = "Tout"
+		}
+		list = append(list, entry{key: row.Key, rank: libraries, shelf: nuvio.Shelf{
+			Theme: nuvioWithoutKind(row.Library), Tile: tile, Type: row.Type, CatalogID: stremio.PSEThemeCatalogID(row.ID),
+		}})
+	}
+	slices.SortStableFunc(list, func(a, b entry) int {
+		if a.rank != b.rank {
+			return a.rank - b.rank
+		}
+		if a.rank == folders {
+			return strings.Compare(strings.ToLower(a.shelf.Theme), strings.ToLower(b.shelf.Theme))
+		}
+		return a.order - b.order
+	})
+	for _, e := range list {
+		shelves, keys = append(shelves, e.shelf), append(keys, e.key)
+	}
+	return shelves, keys
+}
+
+// nuvioWithoutKind retire « · Films », « - Séries »… de la fin d'un titre.
+func nuvioWithoutKind(title string) string {
+	for _, sep := range []string{" · ", " - "} {
+		for _, kind := range []string{"Films", "Séries"} {
+			if short, ok := strings.CutSuffix(title, sep+kind); ok && short != "" {
+				return short
+			}
+		}
+	}
+	return title
 }
