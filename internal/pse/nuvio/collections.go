@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/braedonsaunders/ether/internal/core"
 )
 
 // Collections Nuvio : une collection par thème d'Ether (Services, Genres,
@@ -23,14 +25,88 @@ const (
 	ownedPrefix = "ether-remix-"
 )
 
-// Shelf est un catalogue d'Ether à ranger dans une collection.
-type Shelf struct {
-	Theme     string // titre de la collection Nuvio
-	Tile      string // titre du dossier
-	Type      string // movie | series
-	CatalogID string
-	Cover     string // image facultative
-	Landscape bool
+// Row est un catalogue publié par l'addon Ether et sa place dans Nuvio.
+type Row struct {
+	Type       string `json:"type"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Collection string `json:"collection"` // vide : rangée de l'accueil
+
+	Tile      string         `json:"-"` // titre du dossier dans la collection
+	Landscape bool           `json:"-"`
+	Key       core.RatingKey `json:"-"` // collection dont il prend le visuel
+	Cover     string         `json:"-"`
+}
+
+func (r Row) ref() string { return r.Type + "/" + r.ID }
+
+// ErrStremioOff : sans l'application Stremio, l'addon ne publie rien.
+var ErrStremioOff error = userError{"Activez d'abord Stremio dans les applications d'Ether"}
+
+const maxCollectionName = 60
+
+// Layout liste tous les catalogues du spectateur avec leur place : celle qu'il a
+// choisie, sinon la proposition d'Ether.
+func (s *Service) Layout(ctx context.Context, user int64) ([]Row, error) {
+	rows, chosen, err := s.layout(ctx, user)
+	for i := range rows {
+		if name, ok := chosen[rows[i].ref()]; ok {
+			rows[i].Collection = name
+		}
+	}
+	return rows, err
+}
+
+// layout lit les catalogues, avec la proposition d'Ether, et les choix retenus.
+func (s *Service) layout(ctx context.Context, user int64) ([]Row, map[string]string, error) {
+	_, ok, err := s.Store.Get(ctx, user)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !ok {
+		return nil, nil, userError{"Ce spectateur n'est pas relié à Nuvio"}
+	}
+	if s.Rows == nil {
+		return nil, nil, userError{"Collections indisponibles"}
+	}
+	rows, err := s.Rows(ctx, user)
+	if err != nil {
+		return nil, nil, err
+	}
+	chosen, err := s.Store.Layout(ctx, user)
+	if err != nil {
+		return nil, nil, err
+	}
+	return rows, chosen, nil
+}
+
+// SaveLayout retient les places qui diffèrent de la proposition d'Ether. Les
+// choix des catalogues absents en ce moment sont conservés.
+func (s *Service) SaveLayout(ctx context.Context, user int64, places []Row) error {
+	rows, layout, err := s.layout(ctx, user)
+	if err != nil {
+		return err
+	}
+	suggested := map[string]string{}
+	for _, row := range rows {
+		suggested[row.ref()] = row.Collection
+	}
+	for _, p := range places {
+		def, known := suggested[p.ref()]
+		if !known {
+			continue
+		}
+		name := strings.Join(strings.Fields(p.Collection), " ")
+		if name == def {
+			delete(layout, p.ref())
+			continue
+		}
+		if len([]rune(name)) > maxCollectionName {
+			return userError{"Nom de collection trop long (60 caractères au plus)"}
+		}
+		layout[p.ref()] = name
+	}
+	return s.Store.SaveLayout(ctx, user, layout)
 }
 
 // Published résume un envoi.
@@ -50,7 +126,7 @@ func (s *Service) PublishCollections(ctx context.Context, user int64, requestHos
 	if !ok || !l.Chosen {
 		return res, userError{"Choisissez d'abord un profil Nuvio"}
 	}
-	if s.Shelves == nil || s.Verify == nil {
+	if s.Rows == nil || s.Verify == nil {
 		return res, userError{"Collections indisponibles"}
 	}
 	err = s.call(ctx, user, func(tok string) error {
@@ -61,19 +137,20 @@ func (s *Service) PublishCollections(ctx context.Context, user int64, requestHos
 		if addon == nil {
 			return userError{"Installez d'abord l'addon Ether dans ce profil Nuvio"}
 		}
-		shelves, err := s.Shelves(ctx, user, addon)
+		rows, err := s.Layout(ctx, user)
 		if err != nil {
 			return err
 		}
+		s.addCovers(ctx, addon, rows)
 		existing, err := s.Client.Collections(ctx, tok, l.ProfileIndex)
 		if err != nil {
 			return err
 		}
 		was := ownedCatalogs(existing) // avant la fusion, qui réutilise ces objets
-		merged, made, folders := mergeCollections(existing, shelves)
+		merged, made, folders := mergeCollections(existing, rows)
 		now := ownedCatalogs(made)
 		if len(was) == 0 && len(now) == 0 {
-			return userError{"Aucune collection Ether à ranger : ni carte, ni collection de genre, ni bibliothèque, ni dossier visible par ce profil"}
+			return nil // tout reste en rangées : rien à changer dans Nuvio
 		}
 		// L'accueil d'abord : si le second envoi échoue, il est remis dans son
 		// état d'origine et les anciennes collections restent en place.
@@ -106,6 +183,23 @@ func (s *Service) PublishCollections(ctx context.Context, user int64, requestHos
 	return res, err
 }
 
+// addCovers donne leur visuel aux catalogues rangés dans une collection.
+func (s *Service) addCovers(ctx context.Context, addon *url.URL, rows []Row) {
+	var keys []core.RatingKey
+	for _, r := range rows {
+		if r.Collection != "" && r.Key != 0 {
+			keys = append(keys, r.Key)
+		}
+	}
+	if s.Covers == nil || len(keys) == 0 {
+		return
+	}
+	covers := s.Covers(ctx, addon, keys)
+	for i := range rows {
+		rows[i].Cover = covers[rows[i].Key]
+	}
+}
+
 // installedAddon renvoie le lien d'Ether de ce spectateur installé dans le
 // profil (nil : aucun).
 func (s *Service) installedAddon(ctx context.Context, tok string, profile int, user int64, requestHost string) (*url.URL, error) {
@@ -127,39 +221,43 @@ func (s *Service) installedAddon(ctx context.Context, tok string, profile int, u
 	return nil, nil
 }
 
-// mergeCollections remplace les collections d'Ether dans la liste existante, à
+// mergeCollections remplace les collections d'Ether, une par nom choisi, dans la
+// liste existante, à
 // leur place, et ajoute les nouvelles à la fin. Ether tient le titre, les
 // catalogues et le visuel de ses dossiers ; les autres réglages faits dans Nuvio,
 // les dossiers et les sources ajoutés par l'utilisateur sont conservés.
-func mergeCollections(existing []map[string]any, shelves []Shelf) (all, made []map[string]any, folders int) {
+func mergeCollections(existing []map[string]any, rows []Row) (all, made []map[string]any, folders int) {
 	byID := map[string]map[string]any{}
 	tiles := map[string]map[string]any{}
-	for _, sh := range shelves {
-		id := ownedPrefix + strings.ToLower(sh.Theme)
+	for _, r := range rows {
+		if r.Collection == "" {
+			continue
+		}
+		id := ownedPrefix + url.PathEscape(strings.ToLower(r.Collection))
 		col := byID[id]
 		if col == nil {
-			col = map[string]any{"id": id, "title": sh.Theme, "viewMode": "TABBED_GRID", "showAllTab": true, "pinToTop": false, "folders": []any{}}
+			col = map[string]any{"id": id, "title": r.Collection, "viewMode": "TABBED_GRID", "showAllTab": true, "pinToTop": false, "folders": []any{}}
 			byID[id] = col
 			made = append(made, col)
 		}
-		key := id + "/" + strings.ToLower(sh.Tile)
+		key := id + "/" + strings.ToLower(r.Tile)
 		folder := tiles[key]
 		if folder == nil {
 			shape := "POSTER"
-			if sh.Landscape {
+			if r.Landscape {
 				shape = "LANDSCAPE"
 			}
-			folder = map[string]any{"id": key, "title": sh.Tile, "tileShape": shape, "hideTitle": false, "sources": []any{}, "catalogSources": []any{}}
+			folder = map[string]any{"id": key, "title": r.Tile, "tileShape": shape, "hideTitle": false, "sources": []any{}, "catalogSources": []any{}}
 			tiles[key] = folder
 			col["folders"] = append(col["folders"].([]any), folder)
 			folders++
 		}
-		if sh.Cover != "" && folder["coverImageUrl"] == nil {
-			folder["coverImageUrl"] = sh.Cover
+		if r.Cover != "" && folder["coverImageUrl"] == nil {
+			folder["coverImageUrl"] = r.Cover
 		}
-		source := map[string]any{"addonId": addonID, "type": sh.Type, "catalogId": sh.CatalogID}
+		source := map[string]any{"addonId": addonID, "type": r.Type, "catalogId": r.ID}
 		folder["catalogSources"] = append(folder["catalogSources"].([]any), source)
-		folder["sources"] = append(folder["sources"].([]any), map[string]any{"provider": "addon", "addonId": addonID, "type": sh.Type, "catalogId": sh.CatalogID})
+		folder["sources"] = append(folder["sources"].([]any), map[string]any{"provider": "addon", "addonId": addonID, "type": r.Type, "catalogId": r.ID})
 	}
 	placed := map[string]bool{}
 	for _, old := range existing {

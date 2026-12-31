@@ -35,8 +35,8 @@ export const REMIX_UPDATES = [
     ],
     items: [
       [
-        "Dans le panneau Nuvio d’un profil, « Créer les collections dans Nuvio » regroupe vos services, genres, studios, bibliothèques et dossiers de collections, et masque leurs rangées de l’accueil Nuvio. Vos collections personnelles sont conservées. Relancez l’envoi après un changement.",
-        "In a profile’s Nuvio panel, “Create the collections in Nuvio” groups your services, genres, studios, Remix libraries and collection folders, and hides their rows from Nuvio’s Home. Your own collections are kept. Send again after a change.",
+        "Dans le panneau Nuvio d’un profil, la section « Collections » liste tous les catalogues envoyés par Ether. Laissez-les en rangées ou rangez-les dans des collections aux noms de votre choix ; un rangement est proposé (services, genres, bibliothèques, dossiers). « Enregistrer et envoyer à Nuvio » crée les collections et masque les rangées rangées. Vos collections personnelles sont conservées. L’addon Ether avec catalogues doit être installé dans Nuvio.",
+        "In a profile’s Nuvio panel, the “Collections” section lists every catalogue Ether sends. Keep them as rows or put them in collections you name; a layout is suggested (services, genres, libraries, folders). “Save and send to Nuvio” creates the collections and hides the rows you moved. Your own collections are kept. The Ether add-on with catalogues must be installed in Nuvio.",
       ],
       [
         "Derrière Cloudflare puis un proxy comme Traefik, Silo, Jellyfin et d’autres applications pouvaient refuser des identifiants corrects. La connexion fonctionne de nouveau. Aucune action requise.",

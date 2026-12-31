@@ -3,7 +3,7 @@ package nuvio
 import (
 	"context"
 	"encoding/json"
-	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,11 +13,11 @@ func TestPublishCollectionsKeepsOthersAndHidesRows(t *testing.T) {
 	s, _ := newService(t, f)
 	link(t, s, f)
 	ctx := context.Background()
-	shelves := []Shelf{
-		{Theme: "Services", Tile: "Netflix", Type: "movie", CatalogID: "c1", Landscape: true},
-		{Theme: "Services", Tile: "Netflix", Type: "series", CatalogID: "c2", Landscape: true},
+	rows := []Row{
+		{Collection: "Services", Tile: "Netflix", Type: "movie", ID: "c1", Landscape: true},
+		{Collection: "Services", Tile: "Netflix", Type: "series", ID: "c2", Landscape: true},
 	}
-	s.Shelves = func(context.Context, int64, *url.URL) ([]Shelf, error) { return shelves, nil }
+	s.Rows = func(context.Context, int64) ([]Row, error) { return slices.Clone(rows), nil }
 
 	if _, err := s.PublishCollections(ctx, 7, "console.lan"); err == nil || !isUserError(err) {
 		t.Fatalf("sans addon : %v", err)
@@ -53,7 +53,7 @@ func TestPublishCollectionsKeepsOthersAndHidesRows(t *testing.T) {
 		"catalogSources": []any{map[string]any{"addonId": addonID, "type": "movie", "catalogId": "perso1"}}})
 	tile := mine["folders"].([]any)[0].(map[string]any)
 	tile["sources"] = append(tile["sources"].([]any), map[string]any{"provider": "tmdb", "tmdbId": 5.0})
-	shelves = shelves[:1]
+	rows = rows[:1]
 	if _, err := s.PublishCollections(ctx, 7, "console.lan"); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestPublishCollectionsKeepsOthersAndHidesRows(t *testing.T) {
 
 	// Échec du second envoi : l'accueil retrouve son état d'origine.
 	before, _ := json.Marshal(f.home)
-	shelves = []Shelf{{Theme: "Genres", Tile: "Action", Type: "movie", CatalogID: "c9"}}
+	rows = []Row{{Collection: "Genres", Tile: "Action", Type: "movie", ID: "c9"}}
 	f.failCollections = true
 	if _, err := s.PublishCollections(ctx, 7, "console.lan"); err == nil {
 		t.Fatal("échec attendu")
@@ -111,8 +111,8 @@ func TestPublishCollectionsKeepsOthersAndHidesRows(t *testing.T) {
 // Un dossier à l'ancien format garde sa source personnelle là où les
 // applications la lisent, que son thème soit encore présent ou non.
 func TestMergeCollectionsConvertsLegacySources(t *testing.T) {
-	shelf := Shelf{Theme: "Genres", Tile: "Action", Type: "movie", CatalogID: "c1"}
-	for want, shelves := range map[int][]Shelf{2: {shelf}, 1: nil} {
+	row := Row{Collection: "Genres", Tile: "Action", Type: "movie", ID: "c1"}
+	for want, rows := range map[int][]Row{2: {row}, 1: nil} {
 		existing := []map[string]any{{"id": ownedPrefix + "genres", "folders": []any{map[string]any{
 			"id": ownedPrefix + "genres/action",
 			"catalogSources": []any{
@@ -120,11 +120,62 @@ func TestMergeCollectionsConvertsLegacySources(t *testing.T) {
 				map[string]any{"addonId": "autre", "type": "movie", "catalogId": "top"},
 			},
 		}}}}
-		all, _, _ := mergeCollections(existing, shelves)
+		all, _, _ := mergeCollections(existing, rows)
 		sources := all[0]["folders"].([]any)[0].(map[string]any)["sources"].([]any)
 		last := sources[len(sources)-1].(map[string]any)
 		if len(sources) != want || last["addonId"] != "autre" || last["provider"] != "addon" {
 			t.Fatalf("%d : %v", want, sources)
 		}
+	}
+}
+
+// Les choix du propriétaire priment sur la proposition d'Ether, pour n'importe
+// quel catalogue ; un catalogue nouveau suit la proposition.
+func TestLayoutFollowsOwnerChoices(t *testing.T) {
+	f := newFake(t)
+	s, _ := newService(t, f)
+	link(t, s, f)
+	ctx := context.Background()
+	rows := []Row{
+		{Type: "movie", ID: "a", Name: "Comédie", Tile: "Comédie", Collection: "Genres"},
+		{Type: "movie", ID: "b", Name: "Hommage", Tile: "Hommage"},
+		{Type: "series", ID: "ether-continue", Name: "Continue Watching", Tile: "Continue Watching"},
+	}
+	s.Rows = func(context.Context, int64) ([]Row, error) { return slices.Clone(rows), nil }
+	if err := s.SaveLayout(ctx, 7, []Row{
+		{Type: "movie", ID: "a"},
+		{Type: "movie", ID: "b", Collection: "  Mes   films "},
+		{Type: "series", ID: "ether-continue", Collection: "Mes films"},
+		{Type: "movie", ID: "inconnu", Collection: "X"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows = append(rows, Row{Type: "movie", ID: "c", Name: "Drame", Tile: "Drame", Collection: "Genres"})
+	got, err := s.Layout(ctx, 7)
+	if err != nil || got[0].Collection != "" || got[1].Collection != "Mes films" || got[2].Collection != "Mes films" || got[3].Collection != "Genres" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if saved, _ := s.Store.Layout(ctx, 7); len(saved) != 3 {
+		t.Fatalf("choix retenus : %v", saved)
+	}
+	f.addons = []map[string]any{{"url": "https://ether.example/stremio/grant7/manifest.json", "enabled": true}}
+	if res, err := s.PublishCollections(ctx, 7, "console.lan"); err != nil || res != (Published{Collections: 2, Folders: 3}) {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if err := s.SaveLayout(ctx, 7, []Row{{Type: "movie", ID: "a", Collection: strings.Repeat("x", 61)}}); !isUserError(err) {
+		t.Fatalf("nom trop long : %v", err)
+	}
+}
+
+// Tout laisser en rangées n'est pas une erreur et ne touche pas à Nuvio.
+func TestPublishWithOnlyRowsChangesNothing(t *testing.T) {
+	f := newFake(t)
+	s, _ := newService(t, f)
+	link(t, s, f)
+	f.addons = []map[string]any{{"url": "https://ether.example/stremio/grant7/manifest.json", "enabled": true}}
+	s.Rows = func(context.Context, int64) ([]Row, error) { return []Row{{Type: "movie", ID: "a", Name: "A"}}, nil }
+	res, err := s.PublishCollections(context.Background(), 7, "console.lan")
+	if err != nil || res != (Published{}) || f.count("sync_push_collections")+f.count("sync_push_home_catalog_settings") != 0 {
+		t.Fatalf("%+v %v", res, err)
 	}
 }

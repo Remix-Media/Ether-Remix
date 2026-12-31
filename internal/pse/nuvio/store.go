@@ -3,6 +3,7 @@ package nuvio
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -36,6 +37,10 @@ CREATE TABLE pse_nuvio_links(
 	store.Register("pse_nuvio_links", 2, `
 ALTER TABLE pse_nuvio_links ADD COLUMN watched_cursor INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE pse_nuvio_links ADD COLUMN watched_full INTEGER NOT NULL DEFAULT 0;
+`)
+	// v3 : rangement choisi pour les collections Nuvio (JSON, voir Layout).
+	store.Register("pse_nuvio_links", 3, `
+ALTER TABLE pse_nuvio_links ADD COLUMN layout TEXT NOT NULL DEFAULT '';
 `)
 	store.RegisterViewerTable("pse_nuvio_links", "pse_nuvio_links", "user_id", store.ViewerMergeDrop)
 }
@@ -200,6 +205,30 @@ func (s *Store) SetProfile(ctx context.Context, user int64, index int, name stri
 // SetDirections règle les sens sans changer de profil.
 func (s *Store) SetDirections(ctx context.Context, user int64, pull, push bool) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE pse_nuvio_links SET pull_on=?, push_on=? WHERE user_id=?`, b2i(pull), b2i(push), user)
+	return err
+}
+
+// Layout lit les rangements choisis : « type/catalogue » → collection Nuvio
+// (vide : rangée de l'accueil). Un catalogue absent suit la proposition d'Ether.
+func (s *Store) Layout(ctx context.Context, user int64) (map[string]string, error) {
+	var raw string
+	if err := s.DB.QueryRowContext(ctx, `SELECT layout FROM pse_nuvio_links WHERE user_id=?`, user).Scan(&raw); err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	if raw == "" {
+		return out, nil
+	}
+	return out, json.Unmarshal([]byte(raw), &out)
+}
+
+// SaveLayout enregistre les rangements choisis.
+func (s *Store) SaveLayout(ctx context.Context, user int64, layout map[string]string) error {
+	raw, err := json.Marshal(layout)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.ExecContext(ctx, `UPDATE pse_nuvio_links SET layout=? WHERE user_id=?`, string(raw), user)
 	return err
 }
 

@@ -5,6 +5,7 @@ import { ActionMenu } from "../components/ActionMenu";
 import { getLocale } from "../i18n";
 import { apiFetch, errorMessage } from "../lib/api";
 import type { AsyncState } from "../lib/hooks";
+import { NuvioCollections } from "./NuvioCollections";
 import {
   DEFAULT_STREMIO_OPTIONS,
   StremioLinkChoice,
@@ -270,23 +271,6 @@ export function ViewerNuvio({
         toast.success(L("Ether installé dans Nuvio.", "Ether installed in Nuvio."));
       },
       L("Installation dans Nuvio impossible", "Could not install in Nuvio"),
-    );
-
-  const publish = () =>
-    run(
-      async () => {
-        const res = await apiFetch<{ collections: number; folders: number }>(
-          api(viewerId, "/collections"),
-          { method: "POST" },
-        );
-        toast.success(
-          L(
-            `Collections envoyées à Nuvio : ${res.collections} (dossiers : ${res.folders}).`,
-            `Collections sent to Nuvio: ${res.collections} (folders: ${res.folders}).`,
-          ),
-        );
-      },
-      L("Envoi des collections impossible", "Could not send the collections"),
     );
 
   if (status.error && !st) {
@@ -639,15 +623,7 @@ export function ViewerNuvio({
           </section>
           <section aria-labelledby="nuvio-collections" className="space-y-3">
             {head("nuvio-collections", "Collections")}
-            <p className="text-sm text-fg-muted">
-              {L(
-                "Regroupe vos services, genres, studios, bibliothèques et dossiers de collections en collections Nuvio, et masque leurs rangées de l'accueil. Vos collections Nuvio personnelles ne sont pas modifiées. L'addon Ether doit être installé ; relancez l'envoi après un changement.",
-                "Groups your services, genres, studios, Remix libraries and collection folders into Nuvio collections, and hides their rows from Home. Your own Nuvio collections are left unchanged. The Ether add-on must be installed; send again after a change.",
-              )}
-            </p>
-            <Button disabled={busy} onClick={() => void publish()}>
-              {L("Créer les collections dans Nuvio", "Create the collections in Nuvio")}
-            </Button>
+            <NuvioCollections path={api(viewerId, "/collections")} />
           </section>
         </>
       ) : null}

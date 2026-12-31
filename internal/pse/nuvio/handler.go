@@ -102,7 +102,26 @@ func (s *Service) Handler(exists func(ctx context.Context, id int64) bool) http.
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	}))
+	mux.HandleFunc("GET /{id}/nuvio/collections", viewer(func(w http.ResponseWriter, r *http.Request, id int64) {
+		rows, err := s.Layout(r.Context(), id)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"rows": rows})
+	}))
 	mux.HandleFunc("POST /{id}/nuvio/collections", viewer(func(w http.ResponseWriter, r *http.Request, id int64) {
+		var body struct {
+			Rows []Row `json:"rows"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Requête invalide"})
+			return
+		}
+		if err := s.SaveLayout(r.Context(), id, body.Rows); err != nil {
+			fail(w, err)
+			return
+		}
 		res, err := s.PublishCollections(r.Context(), id, r.Host)
 		if err != nil {
 			fail(w, err)
