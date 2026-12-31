@@ -77,12 +77,19 @@ func mergeMatroskaSubtitleTracks(info *core.MediaInfo, header []core.StreamInfo)
 	}
 
 	var streams []core.StreamInfo
+	var hidden []int
 	complete := true
 	for _, h := range header {
 		if h.Type == "" {
 			continue // data and metadata occupy an index but aren't published
 		}
 		i, found := probed[h.Index]
+		if h.Codec == unsupportedMKVWebVTT {
+			if found {
+				hidden = append(hidden, h.Index)
+			}
+			continue
+		}
 		// Only explicit tags from the same file and stream index can
 		// supplement an unlabelled FFprobe audio stream. Never promote the
 		// Matroska default language to a verified language.
@@ -107,6 +114,16 @@ func mergeMatroskaSubtitleTracks(info *core.MediaInfo, header []core.StreamInfo)
 		} else if !found || (h.Type == "subtitle" && unknownSubtitleCodec(info.Streams[i].Codec)) {
 			complete = false
 		}
+	}
+	// Remove hidden tracks only after all lookups by the original slice
+	// positions, keeping the FFmpeg indices of the remaining streams.
+	if len(hidden) > 0 {
+		if streams == nil {
+			streams = slices.Clone(info.Streams)
+		}
+		streams = slices.DeleteFunc(streams, func(st core.StreamInfo) bool {
+			return slices.Contains(hidden, st.Index)
+		})
 	}
 	if streams != nil {
 		slices.SortFunc(streams, func(a, b core.StreamInfo) int { return cmp.Compare(a.Index, b.Index) })

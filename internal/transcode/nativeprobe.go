@@ -587,8 +587,9 @@ func (s *nativeSource) matroska(tracksOnly bool) (*core.MediaInfo, error) {
 			continue
 		}
 		index++
-		if si.Type == "" {
-			continue // a demuxed data stream ffprobe would not map
+		// Both metadata and undecodable subtitles occupy an FFmpeg index.
+		if si.Type == "" || si.Codec == unsupportedMKVWebVTT {
+			continue
 		}
 		if si.Type == "video" {
 			si.HEVCParameterSets = complete
@@ -1292,9 +1293,7 @@ func (t mkvTrack) stream(index int) (core.StreamInfo, bool, error) {
 	if t.encrypted || t.privScoped {
 		return core.StreamInfo{}, false, incomplete("encrypted or compressed codec private")
 	}
-	// FFmpeg reserves a stream index for S_TEXT/WEBVTT but exposes no
-	// decoder. Keep subsequent indices aligned without offering this track.
-	if t.kind == mkvTrackKindMetadata || (t.kind == mkvTrackKindSubtitle && t.codecID == "S_TEXT/WEBVTT") {
+	if t.kind == mkvTrackKindMetadata {
 		return core.StreamInfo{}, true, nil
 	}
 	si := core.StreamInfo{Index: index, Title: t.name, Default: t.flagDefault, Forced: t.forced, HearingImpaired: t.flagSDH}
@@ -1962,12 +1961,18 @@ func defaultChannelLayout(codec string, n int) string {
 	return ""
 }
 
+// FFmpeg exposes this Matroska ID without a decoder. Retain the ID
+// internally so a partial FFprobe result can still be matched by index.
+const unsupportedMKVWebVTT = "S_TEXT/WEBVTT"
+
 func mkvSubtitleCodec(id string) string {
 	switch {
 	case strings.HasPrefix(id, "S_TEXT/UTF8"), strings.HasPrefix(id, "S_TEXT/ASCII"):
 		return "subrip"
 	case strings.HasPrefix(id, "S_TEXT/ASS"), strings.HasPrefix(id, "S_TEXT/SSA"), strings.HasPrefix(id, "S_ASS"), strings.HasPrefix(id, "S_SSA"):
 		return "ass"
+	case id == unsupportedMKVWebVTT:
+		return unsupportedMKVWebVTT
 	case strings.HasPrefix(id, "D_WEBVTT"):
 		return "webvtt"
 	case strings.HasPrefix(id, "S_VOBSUB"):

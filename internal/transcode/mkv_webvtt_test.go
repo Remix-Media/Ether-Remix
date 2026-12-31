@@ -26,6 +26,16 @@ func TestMKVWebVTTTracks(t *testing.T) {
 	if len(got.Streams) != 3 || got.Streams[1].Index != 2 || got.Streams[1].Codec != "webvtt" || got.Streams[2].Index != 3 || got.Streams[2].Codec != "subrip" {
 		t.Fatalf("tracks: %+v", got.Streams)
 	}
+	header := ReadMatroskaTracks(t.Context(), bytes.NewReader(file), int64(len(file)))
+	partial := core.MediaInfo{Container: "mkv", Duration: time.Second, Streams: []core.StreamInfo{
+		got.Streams[0], {Index: 1, Type: "subtitle", Codec: "unknown"},
+	}}
+	CompleteMatroskaSubtitleTracks(&partial, header)
+	if partial.StreamListIncomplete || len(partial.Streams) != 3 ||
+		partial.Streams[1].Index != 2 || partial.Streams[1].Codec != "webvtt" ||
+		partial.Streams[2].Index != 3 || partial.Streams[2].Codec != "subrip" {
+		t.Fatalf("partial probe: %+v", partial)
+	}
 }
 
 func TestFailedTextOutput(t *testing.T) {
