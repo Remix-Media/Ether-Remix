@@ -16,8 +16,8 @@ type Source interface {
 	Artist(ctx context.Context, id int64) (Artist, []Album, error)
 	Track(ctx context.Context, id int64) (Track, error)
 	Stream(ctx context.Context, id int64, quality string) (Stream, error)
-	// ImageURL renvoie l'adresse d'une pochette (kind 'c') ou d'une photo
-	// d'artiste (kind 'p') pour la référence ref, au plus près de size pixels.
+	// ImageURL renvoie l'adresse d'une pochette d'album ('c'), d'une photo
+	// d'artiste ('p') ou d'une image de playlist ('l') à la taille la plus proche.
 	ImageURL(kind byte, ref string, size int) string
 }
 

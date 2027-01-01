@@ -33,6 +33,7 @@ type Album struct {
 	Cover       string `json:"cover,omitempty"`
 	Artist      Artist `json:"artist"`
 	ReleaseDate string `json:"releaseDate,omitempty"`
+	RecordType  string `json:"recordType,omitempty"`
 	Tracks      int    `json:"tracks,omitempty"`
 	Duration    int    `json:"duration,omitempty"`
 }

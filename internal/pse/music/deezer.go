@@ -178,7 +178,7 @@ func (a *dzAlbum) conv() Album {
 		return Album{}
 	}
 	return Album{ID: a.ID, Title: strings.TrimSpace(a.Title), Cover: a.MD5, Artist: a.Artist.conv(),
-		ReleaseDate: a.ReleaseDate, Tracks: a.NbTracks, Duration: a.Duration}
+		ReleaseDate: a.ReleaseDate, Tracks: a.NbTracks, Duration: a.Duration, RecordType: strings.ToLower(strings.TrimSpace(a.RecordType))}
 }
 
 func (t *dzTrack) conv() Track {
@@ -329,9 +329,22 @@ var dzImageSizes = []int{120, 250, 500, 1000, 1400}
 // ImageURL construit l'adresse d'une image Deezer.
 func (d *DeezerSource) ImageURL(kind byte, ref string, size int) string {
 	folder := "cover"
-	if kind == 'p' {
+	switch kind {
+	case 'p':
 		folder = "artist"
+	case 'l':
+		folder = "playlist"
 	}
 	n := strconv.Itoa(pickSize(dzImageSizes, size))
 	return strings.TrimRight(d.Images, "/") + "/" + folder + "/" + strings.ToLower(ref) + "/" + n + "x" + n + "-000000-80-0-0.jpg"
+}
+
+// Le catalogue distant peut être associé aux fichiers locaux et à iBroadcast.
+func (s *Server) deezerCatalog() *DeezerSource {
+	src := s.o.Source
+	if owned, ok := src.(*OwnedSource); ok {
+		src = owned.Remote
+	}
+	d, _ := src.(*DeezerSource)
+	return d
 }
