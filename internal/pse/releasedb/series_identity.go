@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/releaseparse"
+	"github.com/braedonsaunders/ether/internal/store"
 )
 
 // CheckSeriesIdentity checks the local catalogue before allowing yearless
@@ -42,7 +44,11 @@ func CheckSeriesIdentity(ctx context.Context, db *sql.DB, req core.SearchRequest
 		return req
 	}
 	variants := map[string]bool{}
+	identities := []any{key}
 	for _, name := range names {
+		if normalized := releaseparse.AssociationTitleKey(name); normalized != "" {
+			identities = append(identities, normalized)
+		}
 		name = strings.ToLower(strings.TrimSpace(name))
 		if name == "" {
 			continue
@@ -60,25 +66,31 @@ func CheckSeriesIdentity(ctx context.Context, db *sql.DB, req core.SearchRequest
 			variants[article+base] = true
 		}
 	}
-	if len(variants) == 0 {
+	if len(identities) == 1 {
+		return req
+	}
+	// The catalogue already indexes normalized display, original and English
+	// names. Strip spaces as in AssociationTitleKey. The show key range matches
+	// the partial index, excluding movies without visiting each catalogue row.
+	var found int
+	err = db.QueryRowContext(ctx, `SELECT 1 FROM catalog_release_names
+		WHERE key>=2000000000000000 AND key<3000000000000000 AND key<>?
+		AND REPLACE(name,' ','') IN (`+store.Placeholders(len(identities)-1)+`) LIMIT 1`, identities...).Scan(&found)
+	if err != sql.ErrNoRows {
 		return req
 	}
 	args := []any{key}
 	for name := range variants {
 		args = append(args, name)
 	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(variants)), ",")
-	// Check all years, including unknown and identical years: a second show is
-	// ambiguous regardless of its premiere date. Include the English name on
-	// both sides, even if only one show uses it as its display title.
-	for _, column := range []string{"title", "original_title", "english_title"} {
-		var found int
-		err = db.QueryRowContext(ctx, `SELECT 1 FROM catalog_titles WHERE type='show' AND key<>? AND `+column+`<>'' AND LOWER(`+column+`) IN (`+placeholders+`) LIMIT 1`, args...).Scan(&found)
+	placeholders := store.Placeholders(len(variants))
+	// Keep the direct catalogue checks, including aliases and every year.
+	for _, column := range []string{"title", "original_title"} {
+		err = db.QueryRowContext(ctx, `SELECT 1 FROM catalog_titles WHERE type='show' AND key<>? AND LOWER(`+column+`) IN (`+placeholders+`) LIMIT 1`, args...).Scan(&found)
 		if err != sql.ErrNoRows {
 			return req
 		}
 	}
-	var found int
 	err = db.QueryRowContext(ctx, `SELECT 1 FROM catalog_alt_titles a JOIN catalog_titles t ON t.key=a.key WHERE t.type='show' AND t.key<>? AND LOWER(a.title) IN (`+placeholders+`) LIMIT 1`, args...).Scan(&found)
 	if err != sql.ErrNoRows {
 		return req

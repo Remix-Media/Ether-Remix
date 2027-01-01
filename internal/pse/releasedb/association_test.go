@@ -17,7 +17,7 @@ import (
 func associationTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db := store.OpenTest(t)
-	_, err := db.Exec(`CREATE TABLE catalog_titles(key BIGINT PRIMARY KEY,type TEXT,tmdb_id INTEGER,imdb TEXT,tvdb INTEGER,title TEXT,original_title TEXT,english_title TEXT,year INTEGER,language TEXT);CREATE TABLE catalog_alt_titles(key BIGINT,title TEXT);INSERT INTO catalog_titles VALUES(1000000000048463,'movie',48463,'tt0374639',0,'Incident au Loch Ness','Incident at Loch Ness','',2004,'en')`)
+	_, err := db.Exec(`CREATE TABLE catalog_titles(key BIGINT PRIMARY KEY,type TEXT,tmdb_id INTEGER,imdb TEXT,tvdb INTEGER,title TEXT,original_title TEXT,english_title TEXT,year INTEGER,language TEXT);CREATE TABLE catalog_release_names(name TEXT,key BIGINT); CREATE TABLE catalog_alt_titles(key BIGINT,title TEXT);INSERT INTO catalog_titles VALUES(1000000000048463,'movie',48463,'tt0374639',0,'Incident au Loch Ness','Incident at Loch Ness','',2004,'en')`)
 	if err != nil {
 		t.Fatal(err)
 	}

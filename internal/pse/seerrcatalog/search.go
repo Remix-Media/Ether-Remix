@@ -114,13 +114,7 @@ func (s *Service) Discover(parent context.Context, in SearchInput, strict bool) 
 		}
 	}
 	ctx, coverage := core.WithSearchCoverage(ctx)
-	req := core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{IMDB: in.Media.IMDB, TMDB: in.Media.TMDB}, Title: in.Media.Title, Year: in.Media.Year, Season: in.Season, Episode: in.Episode}
-	if in.Media.Type == "series" {
-		req.Type = core.TypeEpisode
-	}
-	if s.Enrich != nil {
-		req = s.Enrich(ctx, req)
-	}
+	req := s.searchRequest(ctx, in)
 	releases, err := s.Search(ctx, req)
 	if errors.Is(err, core.ErrBudgetExhausted) {
 		return Result{}, http.StatusTooManyRequests
@@ -131,19 +125,29 @@ func (s *Service) Discover(parent context.Context, in SearchInput, strict bool) 
 	return s.project(ctx, in, req, releases, strict, !coverage.Incomplete())
 }
 
+func (s *Service) searchRequest(ctx context.Context, in SearchInput) core.SearchRequest {
+	req := core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{IMDB: in.Media.IMDB, TMDB: in.Media.TMDB}, Title: in.Media.Title, Year: in.Media.Year, Season: in.Season, Episode: in.Episode}
+	if in.Media.Type == "series" {
+		req.Type = core.TypeEpisode
+	}
+	if s.Enrich != nil {
+		req = s.Enrich(ctx, req)
+	}
+	return req
+}
+
 // Cached performs no provider calls and never consults imported snapshots.
 func (s *Service) Cached(ctx context.Context, in SearchInput) Result {
 	if s.CachedReferences == nil {
 		return Result{}
 	}
-	req := core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{IMDB: in.Media.IMDB, TMDB: in.Media.TMDB}, Title: in.Media.Title, Year: in.Media.Year, Season: in.Season, Episode: in.Episode}
-	if in.Media.Type == "series" {
-		req.Type = core.TypeEpisode
-	}
+	ctx = core.WithCachedIndexerSearch(ctx)
+	req := s.searchRequest(ctx, in)
 	in.ExternalSubtitles = false
 	out, _ := s.project(ctx, in, req, s.CachedReferences(ctx, req), true, true)
 	return out
 }
+
 func (s *Service) project(ctx context.Context, in SearchInput, req core.SearchRequest, releases []core.Release, strict, complete bool) (Result, int) {
 	out := []SearchStream{}
 	ignored := 0

@@ -834,13 +834,17 @@ func observationKey(id string, key core.RatingKey, source string) string {
 // or scheduling cache probes. Reject changed or disabled sources.
 func (s *Service) RetainedRSS(ctx context.Context, req core.SearchRequest) []core.Release {
 	names := []string{}
-	for _, name := range append([]string{req.Title, req.OriginalTitle, req.EnglishTitle}, req.AlternativeTitles...) {
+	for _, name := range append([]string{req.Title, req.OriginalTitle}, req.AlternativeTitles...) {
 		if n := releaseparse.NormalizeTitle(name); n != "" && !slices.Contains(names, n) {
 			names = append(names, n)
 		}
 		if len(names) >= 32 {
 			break
 		}
+	}
+	// Preserve the existing alias budget when the English title is distinct.
+	if n := releaseparse.NormalizeTitle(req.EnglishTitle); n != "" && !slices.Contains(names, n) {
+		names = append(names, n)
 	}
 	if len(names) == 0 {
 		return nil

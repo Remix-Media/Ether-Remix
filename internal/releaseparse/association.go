@@ -86,12 +86,15 @@ func AssociationReason(req core.SearchRequest, r core.Release) string {
 	return ""
 }
 
-// Keep all title words: a matching ID cannot authorize a different subtitle,
-// territory, sequel or collection. Punctuation and spacing are not identity.
+// AssociationTitleKey keeps subtitles, territories and sequel numbers while
+// ignoring punctuation and spacing. Namesake checks must use the same key.
+func AssociationTitleKey(name string) string {
+	return strings.ReplaceAll(NormalizeTitle(name), " ", "")
+}
+
 func associationTitleMatches(a, b string) bool {
-	a = strings.ReplaceAll(NormalizeTitle(a), " ", "")
-	b = strings.ReplaceAll(NormalizeTitle(b), " ", "")
-	return a != "" && a == b
+	key := AssociationTitleKey(a)
+	return key != "" && key == AssociationTitleKey(b)
 }
 
 // TrustedAlkoAssociation is restricted to the built-in verified API source.

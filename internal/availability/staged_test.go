@@ -1,6 +1,7 @@
 package availability
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/braedonsaunders/ether/internal/core"
@@ -11,7 +12,7 @@ func TestStagedRetainedRSSRespectsCurrentSelection(t *testing.T) {
 	defer pseenv.Replace(map[string]string{"PSE_INDEXER_STAGED": "on"})()
 	x := setup(t)
 	ctx := t.Context()
-	req := core.SearchRequest{Type: core.TypeMovie, Title: "Le film", EnglishTitle: "Film", Year: 2020}
+	req := core.SearchRequest{Type: core.TypeMovie, Title: "Titre local", EnglishTitle: "Film", Year: 2020}
 	r := x.release("a")
 	r.Name = "Film.2020.FRENCH.1080p.WEB-DL"
 	if err := x.s.retainFeed(ctx, x.f.sources[0], []core.Release{r}); err != nil {
@@ -19,6 +20,15 @@ func TestStagedRetainedRSSRespectsCurrentSelection(t *testing.T) {
 	}
 	if got := x.s.RetainedRSS(ctx, req); len(got) != 1 || got[0].IndexerID != "f" || got[0].Info.Height != 1080 {
 		t.Fatal("missing selected RSS")
+	}
+	many := req
+	many.OriginalTitle, many.EnglishTitle = "Original", "Other"
+	for i := range 29 {
+		many.AlternativeTitles = append(many.AlternativeTitles, fmt.Sprintf("Alias %d", i))
+	}
+	many.AlternativeTitles = append(many.AlternativeTitles, "Film")
+	if got := x.s.RetainedRSS(ctx, many); len(got) != 1 {
+		t.Fatal("English title displaced the last alias")
 	}
 	x.c.Availability.IndexerIDs = []string{"other"}
 	if got := x.s.RetainedRSS(ctx, req); len(got) != 0 {

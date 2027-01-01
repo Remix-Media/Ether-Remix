@@ -5,7 +5,6 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/releaseparse"
-	"github.com/braedonsaunders/ether/internal/store"
 )
 
 func TestSeriesIdentityCatalogueEvidence(t *testing.T) {
@@ -24,17 +23,19 @@ func TestSeriesIdentityCatalogueEvidence(t *testing.T) {
 		{name: "article", title: "The Shogun", year: 1980},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := store.OpenTest(t)
-			_, err := db.Exec(`CREATE TABLE catalog_titles(key BIGINT PRIMARY KEY,type TEXT,title TEXT,original_title TEXT,english_title TEXT,year INTEGER); CREATE TABLE catalog_alt_titles(key BIGINT,title TEXT)`)
-			if err != nil {
+			db := associationTestDB(t)
+			key := core.ShowKey(1)
+			if _, err := db.Exec(`INSERT INTO catalog_titles (key,type,title,original_title,english_title,year)
+				VALUES(?,'show','Shogun','Shogun','',2024),(?,'show',?,?,?,?)`, key, core.ShowKey(2), tc.title, tc.original, tc.english, tc.year); err != nil {
 				t.Fatal(err)
 			}
-			key := core.ShowKey(1)
-			if _, err = db.Exec(`INSERT INTO catalog_titles VALUES(?,'show','Shogun','Shogun','',2024),(?,'show',?,?,?,?)`, key, core.ShowKey(2), tc.title, tc.original, tc.english, tc.year); err != nil {
-				t.Fatal(err)
+			if tc.english != "" {
+				if _, err := db.Exec(`INSERT INTO catalog_release_names VALUES(?,?)`, releaseparse.NormalizeTitle(tc.english), core.ShowKey(2)); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if tc.alias != "" {
-				if _, err = db.Exec(`INSERT INTO catalog_alt_titles VALUES(?,?)`, core.ShowKey(2), tc.alias); err != nil {
+				if _, err := db.Exec(`INSERT INTO catalog_alt_titles VALUES(?,?)`, core.ShowKey(2), tc.alias); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -45,7 +46,7 @@ func TestSeriesIdentityCatalogueEvidence(t *testing.T) {
 				t.Fatalf("allowed=%v reason=%s", tc.allowed, got)
 			}
 			// A fresh check observes a new namesake; evidence is never persisted.
-			if _, err = db.Exec(`INSERT INTO catalog_titles VALUES(?,'show','Shogun','','',1980)`, core.ShowKey(3)); err != nil {
+			if _, err := db.Exec(`INSERT INTO catalog_titles (key,type,title,original_title,english_title,year) VALUES(?,'show','Shogun','','',1980)`, core.ShowKey(3)); err != nil {
 				t.Fatal(err)
 			}
 			if CheckSeriesIdentity(t.Context(), db, q).SeriesIdentityChecked {
@@ -54,7 +55,7 @@ func TestSeriesIdentityCatalogueEvidence(t *testing.T) {
 			if CheckSeriesIdentity(t.Context(), nil, q).SeriesIdentityChecked {
 				t.Fatal("missing catalogue accepted")
 			}
-			if _, err = db.Exec(`DROP TABLE catalog_alt_titles`); err != nil {
+			if _, err := db.Exec(`DROP TABLE catalog_alt_titles`); err != nil {
 				t.Fatal(err)
 			}
 			if CheckSeriesIdentity(t.Context(), db, q).SeriesIdentityChecked {
@@ -65,13 +66,9 @@ func TestSeriesIdentityCatalogueEvidence(t *testing.T) {
 }
 
 func TestAssociationRequestsCarryYearlessEvidenceToEpisodes(t *testing.T) {
-	db := store.OpenTest(t)
-	_, err := db.Exec(`CREATE TABLE catalog_titles(key BIGINT PRIMARY KEY,type TEXT,tmdb_id INTEGER,imdb TEXT,tvdb INTEGER,title TEXT,original_title TEXT,english_title TEXT,year INTEGER,language TEXT);CREATE TABLE catalog_alt_titles(key BIGINT,title TEXT);`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := associationTestDB(t)
 	key := core.ShowKey(45016)
-	_, err = db.Exec(`INSERT INTO catalog_titles VALUES(?,'show',45016,'tt1733785',0,'Bron','Bron/Broen','The Bridge',2011,'sv')`, key)
+	_, err := db.Exec(`INSERT INTO catalog_titles VALUES(?,'show',45016,'tt1733785',0,'Bron','Bron/Broen','The Bridge',2011,'sv')`, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,6 +96,9 @@ func TestSeriesIdentityEnglishNamesakes(t *testing.T) {
 	key, other := core.ShowKey(1), core.ShowKey(2)
 	if _, err := db.Exec(`INSERT INTO catalog_titles (key,type,title,original_title,english_title,year)
 		VALUES (?,'show','Bron','Bron/Broen','',2011),(?,'show','Autre série','','Bridge',2013)`, key, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO catalog_release_names VALUES('bridge',?)`, other); err != nil {
 		t.Fatal(err)
 	}
 	q := core.SearchRequest{Type: core.TypeEpisode, IDs: core.IDs{TMDB: 1}, Title: "Bron", Season: 1, Episode: 1, Year: 2011}

@@ -70,7 +70,11 @@ func (a *App) startSeerrCatalog() {
 		if req.Type == core.TypeEpisode {
 			key = core.ShowKey(req.IDs.TMDB)
 		}
-		if title, err := a.catalog.Get(ctx, key); err == nil && title != nil {
+		get := a.catalog.Get
+		if core.ExplicitCachedIndexerSearch(ctx) {
+			get = a.catalog.StoredTitle
+		}
+		if title, err := get(ctx, key); err == nil && title != nil {
 			req.AlternativeTitles = append(append([]string{}, title.AlternativeTitles...), req.Title)
 			req.Title, req.OriginalTitle, req.EnglishTitle = title.Title, title.OriginalTitle, title.EnglishTitle
 			req.IDs.TVDB = title.IDs.TVDB

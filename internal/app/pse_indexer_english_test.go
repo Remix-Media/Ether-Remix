@@ -23,6 +23,7 @@ func TestIndexerEnglishTitleNewznab(t *testing.T) {
 		"PSE_RELEASE_LIBRARY": "on", "PSE_INDEXER_PASSIVE": "off",
 	}))
 	t.Cleanup(releasedb.OverridePlayable(releasedb.NewPlayable(1, "lang=fr", false)))
+	t.Cleanup(releasedb.OverrideActiveSources("nzb"))
 	const name = "My.Neighbor.Totoro.1988.MULTi.VFi.1080p.WEB-DL"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")

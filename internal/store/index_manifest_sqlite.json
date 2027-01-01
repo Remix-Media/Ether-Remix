@@ -121,6 +121,7 @@
 {"name":"catalog_release_evidence_title","table":"catalog_release_evidence","def":"ON catalog_release_evidence(rating_key,policy,verified_until,height,hdr,dv,atmos)"},
 {"name":"catalog_release_evidence_title_cache","table":"catalog_release_evidence","def":"ON catalog_release_evidence(rating_key,policy,cache_until,cached)"},
 {"name":"catalog_release_names_key","table":"catalog_release_names","def":"ON catalog_release_names(key)"},
+{"name":"catalog_release_names_show_identity","table":"catalog_release_names","def":"ON catalog_release_names(REPLACE(name,' ',''), key) WHERE key\u003e=2000000000000000 AND key\u003c3000000000000000"},
 {"name":"catalog_show_aired_at","table":"catalog_show_aired","def":"ON catalog_show_aired(aired_at,key) WHERE aired_at IS NOT NULL"},
 {"name":"catalog_show_aired_never","table":"catalog_show_aired","def":"ON catalog_show_aired(key) WHERE aired_at IS NULL"},
 {"name":"catalog_studio_names_lower","table":"catalog_studio_names","def":"ON catalog_studio_names(LOWER(studio))"},
