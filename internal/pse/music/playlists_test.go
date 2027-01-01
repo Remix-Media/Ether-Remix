@@ -213,6 +213,7 @@ func TestPlaylistSyncAndServe(t *testing.T) {
 	key := psemKey(psemPlaylist, lists[1].ID)
 	plex("GET", "/playlists?playlistType=audio", `playlistType="audio"`, `title="Road trip · Deezer"`, `ratingKey="`+key+`"`)
 	plex("GET", "/playlists/"+key+"/items", `<Track`, `title="Bâtard"`)
+	plex("GET", "/library/metadata/"+key+"/children", `<Track`, `title="Bâtard"`, `playlistItemID="1"`)
 	plex("POST", "/playQueues?type=audio&playlistID="+key, `title="Bâtard"`)
 	if s.ServePlex(httptest.NewRecorder(), httptest.NewRequest("GET", "/playlists", nil), viewer, env) {
 		t.Fatal("liste sans type laissée à Ether")

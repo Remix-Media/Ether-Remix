@@ -26,8 +26,24 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-31-nuvio-collections",
+    id: "2027-01-01-plex-music-artists",
     version: "current",
+    date: "2027-01-01",
+    title: ["Fiches artistes dans Plex", "Artist pages in Plex"],
+    items: [
+      [
+        "Les titres populaires et leur file de lecture correspondent à l’artiste affiché. Si le morceau choisi reste disponible, il démarre même quand il a quitté le classement. Les artistes similaires et la radio suivent le changement de fiche.",
+        "Popular tracks and their play queue now match the artist you’re viewing. Your selection starts even if it has dropped out of the chart, as long as it’s still available. Similar artists and radio update when you switch artists.",
+      ],
+      [
+        "Dans le catalogue Deezer, les singles et EP, albums live, compilations et remixes ont leurs propres rangées. Vous pouvez aussi ouvrir jusqu’à 20 playlists publiques par artiste et parcourir leurs 200 premiers titres sans les importer. Aucune action requise.",
+        "In the Deezer catalogue, singles and EPs, live albums, compilations and remixes have their own rows. You can also browse up to 20 public playlists per artist and their first 200 tracks without importing them. No action needed.",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-31-nuvio-collections",
+    version: "0.2.37-remix.292.1",
     date: "2026-12-31",
     title: [
       "Nuvio : lecture, catalogues et collections séparés",

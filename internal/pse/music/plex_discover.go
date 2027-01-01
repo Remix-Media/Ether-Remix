@@ -111,33 +111,96 @@ func (q *psemReq) relatedArtist(kind int, id int64) int64 {
 	return 0
 }
 
-// relatedHubList : « Artistes similaires » et « Dans le même esprit ».
+// Chaque rangée doit avoir une adresse propre à l'artiste que Plexamp peut
+// recharger. Plex Web utilise aussi cette clé en passant d'une fiche à l'autre.
 func (q *psemReq) relatedHubList(kind int, id int64) []model.Hub {
 	artist := q.relatedArtist(kind, id)
-	var similar, radio []model.Metadata
-	for _, a := range q.m.Similar(q.ctx(), artist, 20) {
-		similar = append(similar, q.artistMD(a))
-	}
-	for _, t := range q.m.Radio(q.ctx(), artist, 30) {
-		radio = append(radio, q.trackMD(t))
+	if artist <= 0 {
+		return nil
 	}
 	var hubs []model.Hub
-	if len(similar) > 0 {
-		hubs = append(hubs, psemHub("similar", "Artistes similaires", "artist", similar))
+	base := "/library/metadata/" + psemKey(psemArtist, artist) + "/"
+	add := func(name, title, typ, release string, items []model.Metadata) {
+		if len(items) == 0 {
+			return
+		}
+		hub := psemHub(name, title, typ, items)
+		hub.Key = base + "children?" + psemReleaseParam + "=" + release
+		if name == "similar" {
+			hub.Key = base + "similar"
+		}
+		hub.HubKey = hub.Key
+		hub.More = len(items) > hub.Size
+		hub.TotalSize = model.Ptr(len(items))
+		hubs = append(hubs, hub)
 	}
-	if len(radio) > 0 {
-		hubs = append(hubs, psemHub("radio", "Dans le même esprit", "track", radio))
+	if kind == psemArtist {
+		_, groups := q.artistReleases(artist)
+		for _, row := range releaseRows {
+			add(row.hub, row.title, "album", row.kind, q.albumItems(groups[row.kind]))
+		}
+		add("playlists", "Playlists", "playlist", releasePlaylists, q.artistPlaylists(artist))
 	}
+	add("similar", "Artistes similaires", "artist", "", q.similarItems(artist))
+	add("radio", "Dans le même esprit", "track", releaseRadio, q.radioItems(artist))
 	return hubs
+}
+
+func (q *psemReq) artistReleases(id int64) (Artist, map[string][]Album) {
+	a, albums, err := q.m.ArtistAlbums(q.ctx(), id)
+	if err != nil {
+		return Artist{}, nil
+	}
+	return a, q.m.releaseGroups(q.ctx(), id, albums)
+}
+
+func (q *psemReq) artistChildren(id int64, release string) *model.MediaContainer {
+	var out []model.Metadata
+	var a Artist
+	switch release {
+	case releasePlaylists:
+		out = q.artistPlaylists(id)
+	case releaseRadio:
+		out = q.radioItems(id)
+	default:
+		artist, groups := q.artistReleases(id)
+		a = artist
+		out = q.albumItems(groups[release])
+	}
+	mc := q.container(out, a.Name)
+	mc.ParentTitle = a.Name
+	mc.ParentRatingKey = psemKey(psemArtist, id)
+	return mc
+}
+
+func (q *psemReq) albumItems(albums []Album) []model.Metadata {
+	items := make([]model.Metadata, 0, len(albums))
+	for _, al := range albums {
+		items = append(items, q.albumMD(al))
+	}
+	return items
+}
+
+func (q *psemReq) radioItems(artist int64) []model.Metadata {
+	var out []model.Metadata
+	for _, t := range q.m.Radio(q.ctx(), artist, 30) {
+		out = append(out, q.trackMD(t))
+	}
+	return out
 }
 
 // similarArtists sert /library/metadata/{artiste}/similar.
 func (q *psemReq) similarArtists(kind int, id int64) {
+	items := q.similarItems(q.relatedArtist(kind, id))
+	q.p.Write(q.w, q.r, q.container(items, ""))
+}
+
+func (q *psemReq) similarItems(artist int64) []model.Metadata {
 	var out []model.Metadata
-	for _, a := range q.m.Similar(q.ctx(), q.relatedArtist(kind, id), 20) {
+	for _, a := range q.m.Similar(q.ctx(), artist, 20) {
 		out = append(out, q.artistMD(a))
 	}
-	q.p.Write(q.w, q.r, q.container(out, ""))
+	return out
 }
 
 func (q *psemReq) popularTracks(id int64, limit int) []model.Metadata {

@@ -14,6 +14,16 @@ Select a cover to preview its tracks, choose a viewer and create a personal play
 
 Only catalogue references are saved; no audio is downloaded. Playback uses your configured audio sources. An album’s presence does not guarantee playback availability.
 
+## Artist pages in Plex
+
+In **Music**, popular tracks and artist radio each have their own play queue. Radio may include other artists. Recommendations update when you switch artists.
+
+For the Deezer catalogue, albums stay in the main list. Singles and EPs, live albums, compilations and remixes appear in separate rows on clients that display them. If there are no regular albums, all releases stay together. You can also search for releases on clients that do not show these rows.
+
+Deezer identifies singles and EPs. For albums, Remix looks up the exact Deezer artist link on MusicBrainz and caches the result for 24 hours. After six seconds or on error, Remix uses the Deezer type and title. It keeps that grouping for two minutes so the rows stay consistent.
+
+The **Playlists** row offers up to 20 public, read-only Deezer playlists. Opening a playlist loads up to its first 200 tracks. Remix skips unavailable tracks and caches the list in memory for one hour without importing it into your playlists. Playback depends on your configured audio sources.
+
 ## Artist playback in Feishin
 
 Playing an artist fetches album tracks before replacing the queue. Subsonic now reuses the artist/album cache shared with Plex and Jellyfin and coalesces identical concurrent requests. Complete embedded Deezer album tracks avoid a second request.

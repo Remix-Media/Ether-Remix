@@ -48,14 +48,15 @@ type artistInfo struct {
 const artistInfoUA = "Ether-Remix/1.0 (+https://github.com/Remix-Media/Ether-Remix)"
 
 type artistInfoClient struct {
-	http        *http.Client
-	wikidataAPI string // https://www.wikidata.org/w/api.php
-	wikipedia   string // https://%s.wikipedia.org (langue)
-	mb          string // https://musicbrainz.org/ws/2
-	deezerGW    string // https://www.deezer.com/ajax/gw-light.php
-	arl         string
-	lang        func() string
-	cache       *memo
+	http         *http.Client
+	wikidataAPI  string // https://www.wikidata.org/w/api.php
+	wikipedia    string // https://%s.wikipedia.org (langue)
+	mb           string // https://musicbrainz.org/ws/2
+	deezerGW     string // https://www.deezer.com/ajax/gw-light.php
+	arl          string
+	lang         func() string
+	cache        *memo
+	releaseViews *memo
 
 	dzMu    sync.Mutex
 	dzHTTP  *http.Client
@@ -74,14 +75,15 @@ func newArtistInfoClient(arl string, lang func() string) *artistInfoClient {
 		return http.ErrUseLastResponse
 	}
 	return &artistInfoClient{
-		http:        httpClient,
-		wikidataAPI: "https://www.wikidata.org/w/api.php",
-		wikipedia:   "https://%s.wikipedia.org",
-		mb:          "https://musicbrainz.org/ws/2",
-		deezerGW:    "https://www.deezer.com/ajax/gw-light.php",
-		arl:         strings.TrimSpace(arl),
-		lang:        lang,
-		cache:       newMemo(24*time.Hour, 2000),
+		http:         httpClient,
+		wikidataAPI:  "https://www.wikidata.org/w/api.php",
+		wikipedia:    "https://%s.wikipedia.org",
+		mb:           "https://musicbrainz.org/ws/2",
+		deezerGW:     "https://www.deezer.com/ajax/gw-light.php",
+		arl:          strings.TrimSpace(arl),
+		lang:         lang,
+		cache:        newMemo(24*time.Hour, 2000),
+		releaseViews: newMemo(2*time.Minute, 2000),
 	}
 }
 
@@ -168,6 +170,8 @@ func (c *artistInfoClient) load(ctx context.Context, id int64, lang string) (art
 	return info, nil
 }
 
+var errArtistBusy = errors.New("music: service de métadonnées occupé (503)")
+
 func (c *artistInfoClient) getJSON(ctx context.Context, u string, into any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -182,6 +186,12 @@ func (c *artistInfoClient) getJSON(ctx context.Context, u string, into any) erro
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusNotFound {
 		return ErrNotFound
+	}
+	if res.StatusCode == http.StatusServiceUnavailable {
+		switch res.Header.Get("Retry-After") {
+		case "", "0", "1":
+			return errArtistBusy
+		}
 	}
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("music: %s a répondu %d", req.URL.Host, res.StatusCode)
@@ -499,11 +509,12 @@ var musicBrainzRequests = struct {
 	last time.Time
 }{gate: make(chan struct{}, 1)}
 
-func (c *artistInfoClient) mbGenres(ctx context.Context, mbid string) ([]string, error) {
+// Fiches et discographies partagent la même limite d'une requête par seconde.
+func (c *artistInfoClient) mbGet(ctx context.Context, path string, into any) error {
 	select {
 	case musicBrainzRequests.gate <- struct{}{}:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
 	defer func() { <-musicBrainzRequests.gate }()
 	if wait := time.Second - time.Since(musicBrainzRequests.last); wait > 0 {
@@ -511,22 +522,25 @@ func (c *artistInfoClient) mbGenres(ctx context.Context, mbid string) ([]string,
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return ctx.Err()
 		case <-timer.C:
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 	musicBrainzRequests.last = time.Now()
+	return c.getJSON(ctx, c.mb+path, into)
+}
 
+func (c *artistInfoClient) mbGenres(ctx context.Context, mbid string) ([]string, error) {
 	var r struct {
 		Genres []struct {
 			Name  string `json:"name"`
 			Count int    `json:"count"`
 		} `json:"genres"`
 	}
-	if err := c.getJSON(ctx, c.mb+"/artist/"+mbid+"?inc=genres&fmt=json", &r); err != nil {
+	if err := c.mbGet(ctx, "/artist/"+mbid+"?inc=genres&fmt=json", &r); err != nil {
 		return nil, err
 	}
 	sort.SliceStable(r.Genres, func(i, j int) bool { return r.Genres[i].Count > r.Genres[j].Count })

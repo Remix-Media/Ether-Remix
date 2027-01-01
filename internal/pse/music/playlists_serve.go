@@ -74,6 +74,8 @@ func playlistComment(pl Playlist) string {
 		return "Importée de Last.fm"
 	case SourceCharts:
 		return "Classement Deezer, mis à jour chaque jour"
+	case sourcePublic:
+		return "Playlist publique Deezer"
 	case SourceDiscover:
 		return "Artistes proches de vos écoutes et de vos playlists"
 	}
@@ -381,7 +383,10 @@ func (q *psemReq) playlistMD(pl Playlist) model.Metadata {
 		AddedAt:      pl.SyncedAt,
 		UpdatedAt:    pl.SyncedAt,
 	}
-	if c := pl.Cover(); c != "" {
+	if pl.Picture != "" {
+		md.Thumb = psemThumb(rk, 'l', pl.Picture)
+		md.Composite = "/playlists/" + rk + "/composite/l" + pl.Picture
+	} else if c := pl.Cover(); c != "" {
 		md.Thumb = psemThumb(rk, 'c', c)
 	}
 	return md
@@ -427,14 +432,22 @@ func (q *psemReq) playlistsRoute(p string, v url.Values) bool {
 		http.Error(q.w, "Playlist importée : lecture seule", http.StatusForbidden)
 		return true
 	}
-	pl, ok := q.m.playlist(q.ctx(), q.viewer, id)
-	if !ok {
-		http.NotFound(q.w, q.r)
-		return true
-	}
 	sub := ""
 	if len(segs) > 1 {
 		sub = segs[1]
+	}
+	if sub == "composite" {
+		tag := ""
+		if len(segs) > 2 && psemPictureTag(segs[2]) {
+			tag = segs[2]
+		}
+		q.image(kind, id, tag, q.num(v, "width"))
+		return true
+	}
+	pl, ok := q.playlist(id)
+	if !ok {
+		http.NotFound(q.w, q.r)
+		return true
 	}
 	switch sub {
 	case "":
@@ -442,32 +455,30 @@ func (q *psemReq) playlistsRoute(p string, v url.Values) bool {
 		mc.LibrarySectionID, mc.LibrarySectionTitle, mc.LibrarySectionUUID = nil, "", ""
 		q.p.Write(q.w, q.r, mc)
 	case "items":
-		out := make([]model.Metadata, 0, len(pl.Tracks))
-		for i, t := range pl.Tracks {
-			md := q.trackMD(t)
-			md.PlaylistItemID = int64(i + 1)
-			out = append(out, md)
-		}
-		mc := q.container(out, pl.Name)
-		mc.RatingKey = psemKey(psemPlaylist, pl.ID)
-		mc.Key = "/playlists/" + mc.RatingKey + "/items"
-		mc.Title1 = pl.Name
-		mc.PlaylistType = "audio"
-		mc.Smart = model.Ptr(false)
-		mc.LeafCount = model.Ptr(len(pl.Tracks))
-		mc.Duration = int64(pl.Duration()) * 1000
-		mc.Composite = q.playlistMD(pl).Composite
-		q.p.Write(q.w, q.r, mc)
-	case "composite":
-		if c := pl.Cover(); c != "" {
-			q.m.RelayImage(q.w, q.r, 'c', c, q.num(v, "width"))
-			return true
-		}
-		http.NotFound(q.w, q.r)
+		q.p.Write(q.w, q.r, q.playlistItems(pl))
 	default:
 		q.empty()
 	}
 	return true
+}
+
+func (q *psemReq) playlistItems(pl Playlist) *model.MediaContainer {
+	out := make([]model.Metadata, 0, len(pl.Tracks))
+	for i, t := range pl.Tracks {
+		md := q.trackMD(t)
+		md.PlaylistItemID = int64(i + 1)
+		out = append(out, md)
+	}
+	mc := q.container(out, pl.Name)
+	md := q.playlistMD(pl)
+	mc.RatingKey, mc.Key, mc.Title1 = md.RatingKey, md.Key, pl.Name
+	mc.PlaylistType, mc.Smart, mc.LeafCount = md.PlaylistType, md.Smart, md.LeafCount
+	mc.Duration, mc.Composite = md.Duration, md.Composite
+	return mc
+}
+
+func psemPictureTag(tag string) bool {
+	return len(tag) == 33 && tag[0] == 'l' && imageRefRe.MatchString(tag[1:])
 }
 
 func (q *psemReq) num(v url.Values, k string) int {
@@ -480,10 +491,7 @@ func (q *psemReq) num(v url.Values, k string) int {
 func (q *psemReq) playlistTracksFor(v url.Values) ([]Track, bool) {
 	key := v.Get("playlistID")
 	if key == "" {
-		uri := v.Get("uri")
-		if u, err := url.PathUnescape(uri); err == nil {
-			uri = u
-		}
+		uri := psemURI(v.Get("uri"))
 		// Une rangée de l'accueil Musique désigne sa playlist par music.pl.{ref}.
 		if m := psemHubPlaylistRe.FindStringSubmatch(uri); m != nil {
 			for _, pl := range q.m.playlistsOf(q.ctx(), q.viewer) {
@@ -500,6 +508,6 @@ func (q *psemReq) playlistTracksFor(v url.Values) ([]Track, bool) {
 	if !ok || kind != psemPlaylist {
 		return nil, false
 	}
-	pl, ok := q.m.playlist(q.ctx(), q.viewer, id)
+	pl, ok := q.playlist(id)
 	return pl.Tracks, ok
 }

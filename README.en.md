@@ -55,7 +55,7 @@ Build a documentary library, group your concerts or share family videos with sel
 
 ### Listen to music and audiobooks
 
-- **Music**. Browse the Deezer catalogue, local files and iBroadcast accounts. Play tracks in Plexamp or a Subsonic client, depending on your enabled sources.
+- **Music**. Browse the Deezer catalogue, local files and iBroadcast accounts. In Plex, the [artist page](docs/pse/MUSIC-EXPLORE.en.md#artist-pages-in-plex) groups releases by type and links to public Deezer playlists. Play tracks in Plexamp or a Subsonic client, depending on your enabled sources.
 - **Playlists and discovery**. Import lists from Deezer, Spotify or ListenBrainz, discover similar artists and track listening habits with Last.fm. AudioMuse and Digarr offer additional recommendations.
 - **Audiobooks**. The web player remembers your position and supports chapters, bookmarks, playback speed and a sleep timer. Books also appear in Jellyfin and as albums in Plex.
 - **Requests and conversion**. For [SeerrNG requests](docs/pse/REQUESTS.en.md#staged-discovery-and-playback), choose a streaming audiobook or an edition to download in Remix. For an ebook requested through SeerrNG, confirm the edition and local Piper voice. If you already have the EPUB, select the file and voice under **EPUB to audio conversion**. The limit is 25 MiB per EPUB. EbookRequest, ReadMeABook and Shelfmark remain available depending on your settings.

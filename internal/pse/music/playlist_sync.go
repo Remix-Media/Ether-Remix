@@ -308,6 +308,9 @@ type dzPlaylist struct {
 	Title       string `json:"title"`
 	NbTracks    int    `json:"nb_tracks"`
 	IsLovedList bool   `json:"is_loved_track"`
+	Public      *bool  `json:"public"`
+	MD5         string `json:"md5_image"`
+	PictureType string `json:"picture_type"`
 }
 
 func (s *PlaylistSync) deezerLists(ctx context.Context, account string) ([]Playlist, error) {

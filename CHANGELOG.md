@@ -1,5 +1,10 @@
 # Changelog
 
+## Ether-Remix - 2027-01-01
+
+- Dans Plex, les titres populaires et leur file de lecture correspondent à l’artiste affiché. Si le morceau choisi reste disponible, il démarre même quand il a quitté le classement. Les artistes similaires et la radio suivent le changement de fiche. ([#423](https://github.com/Remix-Media/Ether-Remix/issues/423), [#424](https://github.com/Remix-Media/Ether-Remix/issues/424))
+- Les [fiches artistes Deezer dans Plex](docs/pse/MUSIC-EXPLORE.fr.md#fiche-artiste-dans-plex) séparent les albums, singles et EP, albums live, compilations et remixes. Vous pouvez aussi ouvrir les playlists publiques de l’artiste sans les importer. Aucune action requise. ([#425](https://github.com/Remix-Media/Ether-Remix/issues/425), [#426](https://github.com/Remix-Media/Ether-Remix/issues/426))
+
 ## Ether-Remix - 2026-12-31
 
 - Dans le panneau Nuvio d’un profil, Ether se règle en parties indépendantes. « Lecture » permet à Nuvio de lire les fichiers d’Ether, avec n’importe quels catalogues. « Catalogues » ajoute les rangées et les fiches d’Ether. Chacune s’active ou se coupe seule, à côté de vos autres addons Nuvio (AIOStreams, par exemple). Une installation existante continue de fonctionner et se sépare au premier changement.

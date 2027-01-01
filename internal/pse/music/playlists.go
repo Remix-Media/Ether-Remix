@@ -68,6 +68,7 @@ type Playlist struct {
 	Name     string
 	Tracks   []Track
 	SyncedAt int64
+	Picture  string `json:"-"` // Jaquette propre à une playlist publique Deezer.
 }
 
 // Duration renvoie la durée totale en secondes.
