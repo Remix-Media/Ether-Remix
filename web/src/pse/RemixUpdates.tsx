@@ -36,8 +36,8 @@ export const REMIX_UPDATES = [
         "Popular tracks and their play queue now match the artist you’re viewing. Your selection starts even if it has dropped out of the chart, as long as it’s still available. Similar artists and radio update when you switch artists.",
       ],
       [
-        "Dans le catalogue Deezer, les singles et EP, albums live, compilations et remixes ont leurs propres rangées. Vous pouvez aussi ouvrir jusqu’à 20 playlists publiques par artiste et parcourir leurs 200 premiers titres sans les importer. Aucune action requise.",
-        "In the Deezer catalogue, singles and EPs, live albums, compilations and remixes have their own rows. You can also browse up to 20 public playlists per artist and their first 200 tracks without importing them. No action needed.",
+        "Dans le catalogue Deezer, les singles et EP, albums live, compilations et remixes ont leurs propres rangées. Si l’artiste n’a aucun album ordinaire, toutes ses sorties restent dans la liste principale. Vous pouvez aussi parcourir jusqu’à 20 playlists publiques par artiste et leurs 200 premiers titres sans les importer. Aucune action requise.",
+        "In the Deezer catalogue, singles and EPs, live albums, compilations and remixes have their own rows. If the artist has no regular albums, all releases stay in the main list. You can also browse up to 20 public playlists per artist and their first 200 tracks without importing them. No action needed.",
       ],
     ],
   },
