@@ -58,7 +58,15 @@ function Section({
   );
 }
 
-export function NuvioAddons({ viewerId, path }: { viewerId: number; path: string }) {
+export function NuvioAddons({
+  viewerId,
+  path,
+  profile,
+}: {
+  viewerId: number;
+  path: string;
+  profile: number;
+}) {
   const addons = useAsync((signal) => apiFetch<Addons>(`${path}/addons`, { signal }), [path]);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -107,13 +115,15 @@ export function NuvioAddons({ viewerId, path }: { viewerId: number; path: string
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           enabled,
+          profile,
           url,
           options: display ? (stremioOptionsSegment(display) ?? "") : undefined,
         }),
       });
       addons.setData(next);
       setConfirming(false);
-      if (part === "fichiers") setDraft(null);
+      // Un affichage choisi pendant l'envoi reste à appliquer.
+      if (part === "fichiers") setDraft((d) => (d === draft ? null : d));
       toast.success(L("Nuvio mis à jour.", "Nuvio updated."));
     } catch (e) {
       toast.error(L("Nuvio n'a pas été mis à jour", "Nuvio was not updated"), {

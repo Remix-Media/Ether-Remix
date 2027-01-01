@@ -84,6 +84,7 @@ func (s *Service) layout(ctx context.Context, user int64) ([]Row, map[string]str
 // SaveLayout retient les places choisies. Les autres catalogues gardent leur
 // choix précédent ou la proposition d'Ether.
 func (s *Service) SaveLayout(ctx context.Context, user int64, places []Row) error {
+	defer s.edit(user)()
 	rows, layout, err := s.layout(ctx, user)
 	if err != nil {
 		return err
@@ -114,6 +115,7 @@ type Published struct {
 // PublishCollections crée ou met à jour les collections Ether du profil relié.
 // L'addon Ether de ce spectateur doit déjà y être installé.
 func (s *Service) PublishCollections(ctx context.Context, user int64, requestHost string) (Published, error) {
+	defer s.edit(user)()
 	var res Published
 	l, ok, err := s.Store.Get(ctx, user)
 	if err != nil {

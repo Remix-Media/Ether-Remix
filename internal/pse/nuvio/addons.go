@@ -90,6 +90,7 @@ type AddonChange struct {
 	On      bool
 	URL     string  // lien du spectateur, si aucun n'est déjà installé
 	Options *string // nil : affichage inchangé
+	Profile int     // profil affiché lors du choix ; 0 : non vérifié
 }
 
 // profileAddons lit les addons qu'utilise vraiment le profil.
@@ -188,9 +189,13 @@ func (s *Service) SetAddon(ctx context.Context, user int64, c AddonChange, reqHo
 	if c.Part != PartFiles && c.Part != PartCatalogs {
 		return AddonState{}, userError{"Addon inconnu"}
 	}
+	defer s.edit(user)()
 	l, err := s.chosenLink(ctx, user)
 	if err != nil {
 		return AddonState{}, err
+	}
+	if c.Profile != 0 && c.Profile != l.ProfileIndex {
+		return AddonState{}, userError{"Le profil Nuvio a changé entre-temps : recommencez"}
 	}
 	var given *AddonLink
 	if c.URL != "" {
@@ -246,13 +251,14 @@ func (s *Service) givenLink(ctx context.Context, user int64, raw, reqHost string
 // place ; un lien complet laisse la sienne aux addons qui le remplacent.
 func (s *Service) changeAddons(ctx context.Context, list []map[string]any, given *AddonLink, user int64, c AddonChange, reqHost string) ([]map[string]any, error) {
 	base, own := given, false
-	options := ""
+	options, active := "", map[string]bool{} // active : addons séparés déjà actifs
 	for _, a := range list {
 		link, ok := s.ownLink(ctx, a, user, reqHost)
 		if !ok {
 			continue
 		}
 		own = true
+		active[link.Part] = active[link.Part] || a["enabled"] != false
 		if base == given && link.origin.Scheme == "https" {
 			base = &link // le lien déjà installé reste celui utilisé, jamais en clair
 		}
@@ -265,6 +271,9 @@ func (s *Service) changeAddons(ctx context.Context, list []map[string]any, given
 			return list, nil // rien d'Ether à couper
 		}
 		return nil, userError{"Lien Stremio du spectateur manquant"}
+	}
+	if !own {
+		options = given.Options
 	}
 	if c.Options != nil {
 		options = *c.Options
@@ -294,8 +303,11 @@ func (s *Service) changeAddons(ctx context.Context, list []map[string]any, given
 		link, own := s.ownLink(ctx, a, user, reqHost)
 		switch {
 		case own && link.Part == "":
-			place(PartCatalogs, entry(PartCatalogs, a["enabled"] != false))
-			place(PartFiles, entry(PartFiles, a["enabled"] != false))
+			for _, part := range []string{PartCatalogs, PartFiles} {
+				if !active[part] { // sinon l'addon séparé garde sa place et son état
+					place(part, entry(part, a["enabled"] != false))
+				}
+			}
 		case own && link.Part == c.Part:
 			changed := entry(c.Part, true)
 			a["url"], a["name"] = changed["url"], changed["name"]

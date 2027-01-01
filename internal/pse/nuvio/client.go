@@ -120,7 +120,7 @@ func (c *Client) do(ctx context.Context, method, path, bearer string, body, out 
 			lastErr = err
 			continue
 		}
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 		resp.Body.Close()
 		if retryable(resp.StatusCode) {
 			lastErr = &StatusError{Code: resp.StatusCode}
@@ -135,6 +135,11 @@ func (c *Client) do(ctx context.Context, method, path, bearer string, body, out 
 				msg = msg[:200]
 			}
 			return &StatusError{Code: resp.StatusCode, Body: msg}
+		}
+		if readErr != nil && out != nil {
+			// Une réponse coupée n'est pas une réponse vide : l'envoi qui suit
+			// effacerait les réglages non lus.
+			return fmt.Errorf("nuvio: réponse incomplète: %w", readErr)
 		}
 		if out == nil || len(bytes.TrimSpace(raw)) == 0 {
 			return nil

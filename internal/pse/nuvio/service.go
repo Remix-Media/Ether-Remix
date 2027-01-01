@@ -58,6 +58,7 @@ type Service struct {
 	mu     sync.Mutex
 	flows  map[int64]*flow
 	cycles sync.Map // int64 -> *sync.Mutex
+	edits  sync.Map // int64 -> *sync.Mutex, voir edit
 	queue  chan pushItem
 	qOnce  sync.Once
 	inMu   sync.Mutex
@@ -68,6 +69,15 @@ type flow struct {
 	login    TVLogin
 	nextPoll time.Time
 	busy     bool
+}
+
+// edit réserve les réglages Nuvio d'un spectateur : profil, addons et rangement se
+// lisent puis se remplacent en entier, deux changements simultanés se perdraient.
+func (s *Service) edit(user int64) (unlock func()) {
+	v, _ := s.edits.LoadOrStore(user, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 func (s *Service) now() time.Time {
@@ -247,6 +257,7 @@ func (s *Service) status(ctx context.Context, user int64, profiles bool) (Status
 
 // Choose enregistre le profil et les sens de synchronisation.
 func (s *Service) Choose(ctx context.Context, user int64, index int, pull, push bool) (Status, error) {
+	defer s.edit(user)()
 	l, ok, err := s.Store.Get(ctx, user)
 	if err != nil {
 		return Status{}, err

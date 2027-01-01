@@ -69,6 +69,19 @@ func pseParseLinkOptions(seg string) (pseLinkOptions, bool) {
 	return opts, true
 }
 
+// pseExtraSegment lit, sans le décoder, le dernier segment d'un catalogue
+// (…/catalog/{type}/{id}/{extra}) du lien complet, /catalogues/ ou /o/<options>/.
+func pseExtraSegment(r *http.Request) (string, bool) {
+	parts := strings.Split(strings.Trim(r.URL.EscapedPath(), "/"), "/")
+	prefix := 1 // jeton
+	if r.PathValue("opts") != "" {
+		prefix = 3
+	} else if len(parts) > 1 && parts[1] == pseCatalogsSegment {
+		prefix = 2
+	}
+	return parts[len(parts)-1], len(parts) == prefix+4
+}
+
 // PSEValidLinkOptions indique si le segment d'options d'un lien est servi.
 func PSEValidLinkOptions(seg string) bool {
 	_, ok := pseParseLinkOptions(seg)
@@ -111,7 +124,7 @@ func (i *instance) registerPSELinkOptionRoutes() error {
 	}{
 		{base + "/manifest.json", i.manifest},
 		{base + "/catalog/{type}/{id}", i.catalog},
-		{base + "/catalog/{type}/{id}/{extra}", i.catalog},
+		{base + "/catalog/{type}/{id}/{extra...}", i.catalog},
 		{base + "/meta/{type}/{id}", i.meta},
 		{base + "/stream/{type}/{id}", i.stream},
 		{"/{credential}/" + pseFilesSegment + "/" + pseLinkOptionsSegment + "/{opts}/manifest.json", i.pseFilesManifest},

@@ -530,7 +530,12 @@ export function ViewerNuvio({
               </div>
             </details>
           </section>
-          <NuvioAddons key={link.profileIndex} viewerId={viewerId} path={api(viewerId)} />
+          <NuvioAddons
+            key={link.profileIndex}
+            viewerId={viewerId}
+            path={api(viewerId)}
+            profile={link.profileIndex}
+          />
         </>
       ) : null}
     </div>

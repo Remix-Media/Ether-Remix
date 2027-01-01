@@ -93,12 +93,13 @@ func (s *Service) Handler(exists func(ctx context.Context, id int64) bool) http.
 			Enabled bool    `json:"enabled"`
 			URL     string  `json:"url"`
 			Options *string `json:"options"`
+			Profile int     `json:"profile"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Requête invalide"})
 			return
 		}
-		st, err := s.SetAddon(r.Context(), id, AddonChange{Part: r.PathValue("part"), On: body.Enabled, URL: body.URL, Options: body.Options}, r.Host)
+		st, err := s.SetAddon(r.Context(), id, AddonChange{Part: r.PathValue("part"), On: body.Enabled, URL: body.URL, Options: body.Options, Profile: body.Profile}, r.Host)
 		if err != nil {
 			fail(w, err)
 			return

@@ -6,7 +6,7 @@
 
 - « Rangement » liste tous les catalogues envoyés par Ether. Laissez-les en rangées ou placez-les dans des collections aux noms de votre choix ; un rangement est proposé (services, genres, bibliothèques, dossiers). « Enregistrer et envoyer à Nuvio » crée les collections et masque les rangées déplacées. Vos collections personnelles sont conservées. Couper « Catalogues » retire de Nuvio les collections créées par Ether. Le QR code et le lien à copier restent disponibles sur la ligne Stremio de « Connecter des applications ».
 
-- Derrière Cloudflare puis un proxy comme Traefik, Silo, Jellyfin et d’autres applications pouvaient refuser des identifiants corrects. La connexion fonctionne de nouveau. Aucune action requise.
+- Derrière Cloudflare puis un proxy comme Traefik, Silo, Jellyfin et d’autres applications pouvaient refuser des identifiants corrects. La connexion fonctionne de nouveau si les adresses de Cloudflare et du proxy figurent dans les proxys de confiance d’Ether (Applications, Accès hors de chez vous, Proxy inverse).
 
 - Vela peut lire les MKV contenant des sous-titres WebVTT au format `S_TEXT/WEBVTT`. La piste incompatible avec FFmpeg est ignorée. Les autres sous-titres restent disponibles. Aucune action requise. ([#417](https://github.com/Remix-Media/Ether-Remix/issues/417))
 

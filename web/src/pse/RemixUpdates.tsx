@@ -43,8 +43,8 @@ export const REMIX_UPDATES = [
         "“Layout” lists every catalogue Ether sends. Keep them as rows or put them in collections you name; a layout is suggested (services, genres, libraries, folders). “Save and send to Nuvio” creates the collections and hides the rows you moved. Your own collections are kept. Turning “Catalogues” off removes the collections Ether created from Nuvio. The QR code and the link to copy remain available on the Stremio row of “Connect apps”.",
       ],
       [
-        "Derrière Cloudflare puis un proxy comme Traefik, Silo, Jellyfin et d’autres applications pouvaient refuser des identifiants corrects. La connexion fonctionne de nouveau. Aucune action requise.",
-        "Behind Cloudflare followed by a proxy such as Traefik, Silo, Jellyfin and other apps could reject correct credentials. Sign-in works again. No action needed.",
+        "Derrière Cloudflare puis un proxy comme Traefik, Silo, Jellyfin et d’autres applications pouvaient refuser des identifiants corrects. La connexion fonctionne de nouveau si les adresses de Cloudflare et du proxy figurent dans les proxys de confiance d’Ether (Applications, Accès hors de chez vous, Proxy inverse).",
+        "Behind Cloudflare followed by a proxy such as Traefik, Silo, Jellyfin and other apps could reject correct credentials. Sign-in works again when the addresses of both Cloudflare and the proxy are in Ether’s trusted proxies (Apps, Away from home, Reverse proxy).",
       ],
     ],
   },

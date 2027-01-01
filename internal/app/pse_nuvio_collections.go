@@ -29,8 +29,11 @@ func (a *App) pseKeepStremio(id core.Protocol, exp frontend.Experience, images f
 // chacun avec la collection proposée par défaut (vide : rangée de l'accueil).
 func (a *App) nuvioRows(ctx context.Context, user int64) ([]nuvio.Row, error) {
 	surface := pseRuntimeOf(a).stremio.Load()
-	if surface == nil {
+	if surface == nil || a.frontends == nil {
 		return nil, nuvio.ErrStremioOff
+	}
+	if _, mounted := a.frontends.registry.Instance("stremio"); !mounted {
+		return nil, nuvio.ErrStremioOff // coupé depuis
 	}
 	viewer, err := a.users.PolicyUser(ctx, user)
 	if err != nil {

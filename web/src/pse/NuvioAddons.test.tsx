@@ -27,7 +27,7 @@ function mount(initial: typeof off) {
     }
     return state;
   });
-  render(<NuvioAddons viewerId={7} path="/n" />);
+  render(<NuvioAddons viewerId={7} path="/n" profile={4} />);
 }
 
 const puts = () =>
@@ -44,14 +44,16 @@ it("turns each part on by itself and issues a single link", async () => {
   fireEvent.click(screen.getByRole("switch", { name: "Playback" }));
   await waitFor(() =>
     expect(puts()).toEqual([
-      ["/n/addons/fichiers", { enabled: true, url: "https://ether.example/stremio/s" }],
+      ["/n/addons/fichiers", { enabled: true, profile: 4, url: "https://ether.example/stremio/s" }],
     ]),
   );
   expect(await screen.findByRole("radio", { name: "Compact" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Save and send to Nuvio" })).toBeNull();
   await waitFor(() => expect(catalogs).toHaveProperty("disabled", false));
   fireEvent.click(catalogs);
-  await waitFor(() => expect(puts()[1]).toEqual(["/n/addons/catalogues", { enabled: true }]));
+  await waitFor(() =>
+    expect(puts()[1]).toEqual(["/n/addons/catalogues", { enabled: true, profile: 4 }]),
+  );
   expect(await screen.findByRole("button", { name: "Save and send to Nuvio" })).toBeTruthy();
   expect(issued()).toBe(1);
 });
@@ -62,7 +64,7 @@ it("applies the display to the files only", async () => {
   fireEvent.click(screen.getByRole("radio", { name: "Direct" }));
   fireEvent.click(screen.getByRole("button", { name: "Apply the display" }));
   await waitFor(() =>
-    expect(puts()).toEqual([["/n/addons/fichiers", { enabled: true, options: "" }]]),
+    expect(puts()).toEqual([["/n/addons/fichiers", { enabled: true, profile: 4, options: "" }]]),
   );
 });
 
@@ -73,7 +75,9 @@ it("turns catalogues off only after the in-panel confirmation", async () => {
   expect(puts()).toHaveLength(0);
   fireEvent.click(screen.getByRole("switch", { name: "Catalogues" }));
   fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
-  await waitFor(() => expect(puts()).toEqual([["/n/addons/catalogues", { enabled: false }]]));
+  await waitFor(() =>
+    expect(puts()).toEqual([["/n/addons/catalogues", { enabled: false, profile: 4 }]]),
+  );
 });
 
 it("explains a profile that borrows the main profile's add-ons", async () => {
