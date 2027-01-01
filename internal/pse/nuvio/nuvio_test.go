@@ -28,8 +28,14 @@ type fakeNuvio struct {
 	progress  []map[string]any
 	watched   []map[string]any
 	addons    []map[string]any
-	status    string
-	srv       *httptest.Server
+	// collections et réglages d'accueil (collections_test.go).
+	collections []any
+	home        map[string]any
+	// failCollections refuse l'envoi des collections.
+	failCollections bool
+	shared          bool // le profil 4 reprend les addons du profil 1
+	status          string
+	srv             *httptest.Server
 }
 
 func newFake(t *testing.T) *fakeNuvio {
@@ -65,7 +71,7 @@ func (f *fakeNuvio) serve(w http.ResponseWriter, r *http.Request) {
 		f.validRef = "r" + string(rune('0'+n))
 		out(map[string]any{"access_token": "a" + string(rune('0'+n)), "refresh_token": f.validRef, "expires_in": 604800})
 	case strings.HasSuffix(r.URL.Path, "sync_pull_profiles"):
-		out([]map[string]any{{"id": "u1", "profile_index": 1, "name": "Parents"}, {"id": "u2", "profile_index": 4, "name": "Enfants"}})
+		out([]map[string]any{{"id": "u1", "profile_index": 1, "name": "Parents"}, {"id": "u2", "profile_index": 4, "name": "Enfants", "uses_primary_addons": f.shared}})
 	case strings.HasSuffix(r.URL.Path, "sync_pull_watch_progress"):
 		out(f.progress)
 	case strings.HasSuffix(r.URL.Path, "sync_pull_watched_items"):
@@ -79,6 +85,20 @@ func (f *fakeNuvio) serve(w http.ResponseWriter, r *http.Request) {
 		for _, a := range body["p_addons"].([]any) {
 			f.addons = append(f.addons, a.(map[string]any))
 		}
+		out(nil)
+	case strings.HasSuffix(r.URL.Path, "sync_pull_collections"):
+		out([]map[string]any{{"collections_json": f.collections}})
+	case strings.HasSuffix(r.URL.Path, "sync_push_collections"):
+		if f.failCollections {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		f.collections = body["p_collections_json"].([]any)
+		out(nil)
+	case strings.HasSuffix(r.URL.Path, "sync_pull_home_catalog_settings"):
+		out([]map[string]any{{"settings_json": f.home}})
+	case strings.HasSuffix(r.URL.Path, "sync_push_home_catalog_settings"):
+		f.home = body["p_settings_json"].(map[string]any)
 		out(nil)
 	case strings.HasSuffix(r.URL.Path, "/rest/v1/addons"):
 		out(f.addons)
@@ -384,46 +404,6 @@ func TestPushNoEcho(t *testing.T) {
 	s.push(context.Background(), pushItem{user: 7, key: core.MovieKey(1), watched: true, at: at})
 	if f.count("sync_push_watched_items") != 1 {
 		t.Fatal("envoi malgré push désactivé")
-	}
-}
-
-func TestInstallAddonKeepsOthers(t *testing.T) {
-	f := newFake(t)
-	s, _ := newService(t, f)
-	link(t, s, f)
-	f.addons = []map[string]any{
-		{"url": "https://cinemeta.example/manifest.json", "name": "Cinemeta", "enabled": true, "sort_order": 0.0, "profile_id": 4.0},
-		{"url": "https://ether.example/stremio/grant7/old/manifest.json", "name": "Vieux", "enabled": false, "sort_order": 1.0},
-		{"url": "https://ether.example/stremio/grant8/manifest.json", "name": "Ether Remix", "enabled": true, "sort_order": 2.0},  // un autre spectateur
-		{"url": "https://ether.example/stremio/revoque/manifest.json", "name": "Ether Remix", "enabled": true, "sort_order": 3.0}, // ancien jeton révoqué
-		{"url": "https://other.example/x/manifest.json", "name": "Autre", "enabled": true, "sort_order": 4.0},
-	}
-	ctx := context.Background()
-	for _, bad := range []string{
-		"http://ether.example/stremio/grant7/manifest.json",   // pas https
-		"https://ether.example/stremio/grant8/manifest.json",  // lien d'un autre spectateur
-		"https://evil.example/stremio/grant7/manifest.json",   // hôte tiers
-		"https://ether.example/stremio/inconnu/manifest.json", // jeton inconnu
-	} {
-		if err := s.InstallAddon(ctx, 7, bad, "console.lan"); err == nil || !isUserError(err) {
-			t.Fatalf("accepté : %s (%v)", bad, err)
-		}
-	}
-	if err := s.InstallAddon(ctx, 7, "https://ether.example/stremio/grant7/fichiers/manifest.json", "console.lan"); err != nil {
-		t.Fatal(err)
-	}
-	// l'entrée du spectateur 7 est remplacée, l'ancienne installation révoquée aussi (doublon retiré),
-	// l'addon de l'autre spectateur et les addons tiers restent
-	var urls []string
-	for _, a := range f.addons {
-		urls = append(urls, a["url"].(string))
-	}
-	want := []string{"https://cinemeta.example/manifest.json", "https://ether.example/stremio/grant7/fichiers/manifest.json", "https://ether.example/stremio/grant8/manifest.json", "https://other.example/x/manifest.json"}
-	if strings.Join(urls, "|") != strings.Join(want, "|") {
-		t.Fatalf("liste : %v", urls)
-	}
-	if f.addons[1]["name"] != "Ether Remix" || f.addons[1]["enabled"] != true || f.addons[0]["profile_id"] == nil {
-		t.Fatalf("champs : %v", f.addons)
 	}
 }
 

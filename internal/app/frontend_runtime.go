@@ -414,6 +414,7 @@ func newFrontendRuntime(a *App, cfg config.Config) (*frontendRuntime, error) {
 					return gen
 				})
 				imageGrants = svc
+				a.pseKeepStremio(id, experience, svc) // PSE-HOOK: collections Nuvio (catalogues et visuels Stremio) — voir docs/pse/FORK.fr.md
 				imageRevision = svc.Generation
 			}
 		}

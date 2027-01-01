@@ -22,6 +22,9 @@ func (i *instance) registerPSEFilesOnlyRoutes() error {
 			return err
 		}
 	}
+	if err := i.registerPSECatalogsOnlyRoutes(); err != nil {
+		return err
+	}
 	return i.registerPSELinkOptionRoutes() // options d'affichage et de nombre de flux, dans l'URL
 }
 
@@ -39,8 +42,10 @@ func (i *instance) pseFilesManifest(w http.ResponseWriter, r *http.Request) {
 func pseFilesManifestBody() map[string]any {
 	return map[string]any{
 		"id": "org.ether.viewer.files", "version": "1.0.0", "name": "Ether (fichiers)",
-		"types": []string{"movie", "series"}, "resources": pseManifestResources([]string{"stream"}),
-		"idPrefixes": []string{"tt", "tmdb:"},
+		"types": []string{"movie", "series", "channel", "tv"}, "resources": pseManifestResources([]string{"stream"}),
+		// Les mêmes identifiants que le lien avec catalogues : un titre d'Ether sans
+		// identifiant IMDb ou TMDB reste lisible.
+		"idPrefixes": []string{"tt", "tmdb:", "pk:", catalogKeyPrefix},
 		"catalogs":   []any{},
 	}
 }

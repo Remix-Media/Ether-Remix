@@ -163,13 +163,12 @@ func (i *instance) catalog(w http.ResponseWriter, r *http.Request) {
 	}
 	extra := r.URL.Query()
 	if r.PathValue("extra") != "" {
-		parts := strings.SplitN(strings.Trim(r.URL.EscapedPath(), "/"), "/", 5)
-		if len(parts) != 5 || strings.Contains(parts[4], "/") || !strings.HasSuffix(strings.TrimSuffix(r.PathValue("extra"), "/"), ".json") {
+		raw, ok := pseExtraSegment(r) // PSE-HOOK: liens /catalogues/ et /o/<options>/ — voir docs/pse/FORK.fr.md
+		if !ok || !strings.HasSuffix(strings.TrimSuffix(r.PathValue("extra"), "/"), ".json") {
 			http.NotFound(w, r)
 			return
 		}
 		// Parse the escaped query segment, including literal punctuation in values.
-		raw := parts[4]
 		// Drop the five decoded suffix bytes without decoding any value.
 		for range ".json" {
 			if len(raw) >= 3 && raw[len(raw)-3] == '%' {

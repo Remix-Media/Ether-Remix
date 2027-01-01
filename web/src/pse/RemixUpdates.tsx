@@ -26,8 +26,31 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2026-12-31-mkv-webvtt",
+    id: "2026-12-31-nuvio-collections",
     version: "current",
+    date: "2026-12-31",
+    title: [
+      "Nuvio : lecture, catalogues et collections séparés",
+      "Nuvio: separate playback, catalogues and collections",
+    ],
+    items: [
+      [
+        "Dans le panneau Nuvio d’un profil, Ether se règle en parties indépendantes. « Lecture » permet à Nuvio de lire les fichiers d’Ether, avec n’importe quels catalogues. « Catalogues » ajoute les rangées et les fiches d’Ether. Chacune s’active ou se coupe seule, à côté de vos autres addons Nuvio (AIOStreams, par exemple). Une installation existante continue de fonctionner et se sépare au premier changement.",
+        "In a profile’s Nuvio panel, Ether is now set up in independent parts. “Playback” lets Nuvio play Ether’s files with any catalogues. “Catalogues” adds Ether’s rows and title pages. Each one turns on or off by itself, next to your other Nuvio add-ons (AIOStreams, for example). An existing install keeps working and is split at the first change.",
+      ],
+      [
+        "« Rangement » liste tous les catalogues envoyés par Ether. Laissez-les en rangées ou placez-les dans des collections aux noms de votre choix ; un rangement est proposé (services, genres, bibliothèques, dossiers). « Enregistrer et envoyer à Nuvio » crée les collections et masque les rangées déplacées. Vos collections personnelles sont conservées. Couper « Catalogues » retire de Nuvio les collections créées par Ether. Le QR code et le lien à copier restent disponibles sur la ligne Stremio de « Connecter des applications ».",
+        "“Layout” lists every catalogue Ether sends. Keep them as rows or put them in collections you name; a layout is suggested (services, genres, libraries, folders). “Save and send to Nuvio” creates the collections and hides the rows you moved. Your own collections are kept. Turning “Catalogues” off removes the collections Ether created from Nuvio. The QR code and the link to copy remain available on the Stremio row of “Connect apps”.",
+      ],
+      [
+        "Derrière Cloudflare puis un proxy comme Traefik, Silo, Jellyfin et d’autres applications pouvaient refuser des identifiants corrects. La connexion fonctionne de nouveau si les adresses de Cloudflare et du proxy figurent dans les proxys de confiance d’Ether (Applications, Accès hors de chez vous, Proxy inverse).",
+        "Behind Cloudflare followed by a proxy such as Traefik, Silo, Jellyfin and other apps could reject correct credentials. Sign-in works again when the addresses of both Cloudflare and the proxy are in Ether’s trusted proxies (Apps, Away from home, Reverse proxy).",
+      ],
+    ],
+  },
+  {
+    id: "2026-12-31-mkv-webvtt",
+    version: "0.2.37-remix.291.1",
     date: "2026-12-31",
     title: ["Lecture des MKV avec sous-titres WebVTT", "MKV playback with WebVTT subtitles"],
     items: [

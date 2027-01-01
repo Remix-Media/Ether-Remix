@@ -11,6 +11,7 @@ import (
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
+	"github.com/braedonsaunders/ether/internal/frontends/stremio"
 	"github.com/braedonsaunders/ether/internal/identity"
 	"github.com/braedonsaunders/ether/internal/pse/nuvio"
 	"github.com/braedonsaunders/ether/internal/remote"
@@ -79,6 +80,8 @@ func (a *App) pseNuvio() *nuvio.Service {
 			Catalog: nuvioCatalog{a},
 			Applier: nuvioWriter{a},
 			Verify:  a.nuvioVerify,
+			Rows:    a.nuvioRows,
+			Covers:  a.nuvioCovers,
 			Log:     a.log.With("component", "pse-nuvio"),
 		}
 	})
@@ -166,7 +169,7 @@ func hostOnly(h string) string {
 	return strings.ToLower(strings.Trim(h, "[]"))
 }
 
-// nuvioVerify accepte un lien …/stremio/<jeton>[/fichiers][/o/<options>]/manifest.json
+// nuvioVerify accepte un lien …/stremio/<jeton>[/fichiers|/catalogues][/o/<options>][/manifest.json]
 // publié sur un hôte d'Ether (celui de la requête de la console ou une adresse
 // publiée de Stremio) et renvoie le spectateur du jeton.
 func (a *App) nuvioVerify(ctx context.Context, u *url.URL, requestHost string) (int64, error) {
@@ -182,29 +185,24 @@ func (a *App) nuvioVerify(ctx context.Context, u *url.URL, requestHost string) (
 	if !allowed[hostOnly(u.Host)] {
 		return 0, errors.New("hôte étranger")
 	}
-	seg := strings.Split(strings.Trim(u.Path, "/"), "/")
-	at := -1
-	for i, s := range seg {
-		if core.IsGrantCredential(s) {
-			at = i
-			break
-		}
-	}
-	if at < 1 || seg[at-1] != "stremio" {
-		return 0, errors.New("lien Stremio d'Ether attendu")
-	}
-	rest := strings.Join(seg[at+1:], "/")
-	if rest != "manifest.json" && rest != "fichiers/manifest.json" &&
-		!(len(seg[at+1:]) >= 3 && (seg[at+1] == "o" || seg[at+1] == "fichiers") && seg[len(seg)-1] == "manifest.json" && len(seg[at+1:]) <= 5) {
+	credential, ok := nuvioLinkCredential(u)
+	if !ok {
 		return 0, errors.New("lien Stremio d'Ether attendu")
 	}
 	grants, err := identity.NewGrants(a.db, a.users, 30*24*time.Hour, nil, a.cfg)
 	if err != nil {
 		return 0, err
 	}
-	viewer, err := grants.Resolve(ctx, "stremio", seg[at])
+	viewer, err := grants.Resolve(ctx, "stremio", credential)
 	if err != nil || viewer == nil {
 		return 0, errors.New("jeton refusé")
 	}
 	return viewer.ID, nil
+}
+
+// nuvioLinkCredential lit le jeton d'un lien d'addon d'Ether ; ses options
+// doivent être servies.
+func nuvioLinkCredential(u *url.URL) (string, bool) {
+	link, ok := nuvio.ParseAddonLink(u)
+	return link.Credential, ok && core.IsGrantCredential(link.Credential) && (link.Options == "" || stremio.PSEValidLinkOptions(link.Options))
 }

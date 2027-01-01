@@ -7,4 +7,9 @@ type PSEThemeCatalog struct {
 	ID   string
 	Name string
 	Type string
+	// Library et Row séparent Name ; Row est vide pour la bibliothèque entière.
+	// Key est la collection de la rangée (0 si inconnue).
+	Library string
+	Row     string
+	Key     RatingKey
 }

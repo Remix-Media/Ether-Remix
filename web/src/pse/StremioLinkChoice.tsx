@@ -30,6 +30,18 @@ export function stremioOptionsSegment(options: StremioOptions): string | null {
   return `${options.format}-2160.${clampQuota(options.q2160)}-1080.${clampQuota(options.q1080)}-720.${clampQuota(options.q720)}`;
 }
 
+// Inverse de stremioOptionsSegment ; un ancien lien (« detaille-7 ») garde son
+// format avec les quantités par défaut.
+export function stremioOptionsFromSegment(segment: string): StremioOptions {
+  const format = segment.split("-")[0];
+  if (format !== "compact" && format !== "detaille") return DEFAULT_STREMIO_OPTIONS;
+  const quotas = [...segment.matchAll(/(2160|1080|720)\.(\d+)/g)].map(
+    ([, height, count]) => [`q${height}`, clampQuota(Number(count))] as const,
+  );
+  if (!quotas.length) return { ...DEFAULT_STREMIO_OPTIONS, format };
+  return { format, q2160: 0, q1080: 0, q720: 0, ...Object.fromEntries(quotas) };
+}
+
 const DEFAULT_SEGMENT = (format: string) =>
   `${format}-2160.${DEFAULT_STREMIO_QUOTAS.q2160}-1080.${DEFAULT_STREMIO_QUOTAS.q1080}-720.${DEFAULT_STREMIO_QUOTAS.q720}`;
 
@@ -116,46 +128,8 @@ function QuotaFields({
   );
 }
 
-// Deux liens Stremio pour un même profil : avec les catalogues de ses
-// bibliothèques, ou uniquement les fichiers (flux de lecture).
-export function StremioLinkChoice({
-  connection,
-  filesOnly,
-  onChange,
-  options = DEFAULT_STREMIO_OPTIONS,
-  onOptionsChange,
-  compact = false,
-}: {
-  connection: StremioLinks;
-  filesOnly: boolean;
-  onChange: (filesOnly: boolean) => void;
-  options?: StremioOptions;
-  onOptionsChange?: (options: StremioOptions) => void;
-  /** Sélecteurs segmentés et un seul aperçu (panneau Nuvio) au lieu des boutons radio décrits. */
-  compact?: boolean;
-}) {
-  const name = useId();
-  const formatName = useId();
-  if (connection.surface !== "stremio" || !connection.filesUrl) return null;
-  const linkTypes: [boolean, string, string][] = [
-    [
-      false,
-      L("Avec les catalogues du profil", "With the profile's catalogues"),
-      L(
-        "Films, séries et rangées des bibliothèques de ce profil, en plus de la lecture.",
-        "Movies, series and rows from this profile's libraries, plus playback.",
-      ),
-    ],
-    [
-      true,
-      L("Uniquement les fichiers", "Files only"),
-      L(
-        "Aucun catalogue : Ether répond seulement à « Lire » depuis vos autres catalogues.",
-        "No catalogue: Ether only answers “Play” from your other catalogues.",
-      ),
-    ],
-  ];
-  const formats: [StremioFormat, string, string, string][] = [
+function stremioFormats(): [StremioFormat, string, string, string][] {
+  return [
     [
       "direct",
       L("Direct", "Direct"),
@@ -178,57 +152,78 @@ export function StremioLinkChoice({
       SAMPLE_DETAILED,
     ],
   ];
-  if (compact) {
-    const current = formats.find(([value]) => value === options.format) ?? formats[0]!;
-    return (
-      <div className="min-w-0 space-y-3">
-        <div className="space-y-1">
-          <Segmented<"catalogue" | "files">
-            ariaLabel={L("Type de lien", "Link type")}
-            size="sm"
-            value={filesOnly ? "files" : "catalogue"}
-            onChange={(v) => onChange(v === "files")}
-            options={[
-              { value: "catalogue", label: L("Catalogues et lecture", "Catalogues and playback") },
-              { value: "files", label: L("Fichiers seuls", "Files only") },
-            ]}
-          />
-          <p className="text-xs text-fg-muted">
-            {filesOnly
-              ? L(
-                  "Aucun catalogue : Ether répond seulement à « Lire ».",
-                  "No catalogue: Ether only answers “Play”.",
-                )
-              : L(
-                  "Films, séries et rangées de ce profil, plus la lecture.",
-                  "This profile's movies, series and rows, plus playback.",
-                )}
-          </p>
-        </div>
-        {onOptionsChange && (
-          <div className="space-y-2">
-            <Segmented<StremioFormat>
-              ariaLabel={L("Affichage", "Display")}
-              size="sm"
-              value={options.format}
-              onChange={(format) => onOptionsChange({ ...options, format })}
-              options={formats.map(([value, label]) => ({ value, label }))}
-            />
-            <div className="rounded-md border border-border bg-surface-muted p-2 text-xs">
-              {current[3] ? (
-                <pre className="overflow-x-auto whitespace-pre-wrap">{current[3]}</pre>
-              ) : (
-                <p className="text-fg-muted">{current[2]}</p>
-              )}
-            </div>
-            {options.format !== "direct" && (
-              <QuotaFields options={options} onOptionsChange={onOptionsChange} />
-            )}
-          </div>
+}
+
+// Affichage en sélecteur segmenté avec un seul aperçu (panneau Nuvio).
+export function StremioFormatChoice({
+  options,
+  onOptionsChange,
+}: {
+  options: StremioOptions;
+  onOptionsChange: (options: StremioOptions) => void;
+}) {
+  const formats = stremioFormats();
+  const current = formats.find(([value]) => value === options.format) ?? formats[0]!;
+  return (
+    <div className="space-y-2">
+      <Segmented<StremioFormat>
+        ariaLabel={L("Affichage", "Display")}
+        size="sm"
+        value={options.format}
+        onChange={(format) => onOptionsChange({ ...options, format })}
+        options={formats.map(([value, label]) => ({ value, label }))}
+      />
+      <div className="rounded-md border border-border bg-surface-muted p-2 text-xs">
+        {current[3] ? (
+          <pre className="overflow-x-auto whitespace-pre-wrap">{current[3]}</pre>
+        ) : (
+          <p className="text-fg-muted">{current[2]}</p>
         )}
       </div>
-    );
-  }
+      {options.format !== "direct" && (
+        <QuotaFields options={options} onOptionsChange={onOptionsChange} />
+      )}
+    </div>
+  );
+}
+
+// Deux liens Stremio pour un même profil : avec les catalogues de ses
+// bibliothèques, ou uniquement les fichiers (flux de lecture).
+export function StremioLinkChoice({
+  connection,
+  filesOnly,
+  onChange,
+  options = DEFAULT_STREMIO_OPTIONS,
+  onOptionsChange,
+}: {
+  connection: StremioLinks;
+  filesOnly: boolean;
+  onChange: (filesOnly: boolean) => void;
+  options?: StremioOptions;
+  onOptionsChange?: (options: StremioOptions) => void;
+}) {
+  const name = useId();
+  const formatName = useId();
+  if (connection.surface !== "stremio" || !connection.filesUrl) return null;
+  const linkTypes: [boolean, string, string][] = [
+    [
+      false,
+      L("Avec les catalogues du profil", "With the profile's catalogues"),
+      L(
+        "Films, séries et rangées des bibliothèques de ce profil, en plus de la lecture.",
+        "Movies, series and rows from this profile's libraries, plus playback.",
+      ),
+    ],
+    [
+      true,
+      L("Uniquement les fichiers", "Files only"),
+      L(
+        "Aucun catalogue : Ether répond seulement à « Lire » depuis vos autres catalogues.",
+        "No catalogue: Ether only answers “Play” from your other catalogues.",
+      ),
+    ],
+  ];
+  const formats = stremioFormats();
   return (
     <div className="min-w-0 space-y-4">
       <fieldset className="min-w-0 space-y-2">

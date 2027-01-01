@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -60,6 +61,10 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string { return fmt.Sprintf("nuvio: HTTP %d %s", e.Code, e.Body) }
+
+// addressRe : une erreur de Nuvio peut recopier l'adresse d'un addon, qui porte un
+// jeton ; elle ne doit pas finir dans les journaux.
+var addressRe = regexp.MustCompile(`(?i)https?:[^\s"',)]*`)
 
 // Client appelle l'API Nuvio (Supabase) avec un hôte de repli.
 type Client struct {
@@ -115,7 +120,7 @@ func (c *Client) do(ctx context.Context, method, path, bearer string, body, out 
 			lastErr = err
 			continue
 		}
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 		resp.Body.Close()
 		if retryable(resp.StatusCode) {
 			lastErr = &StatusError{Code: resp.StatusCode}
@@ -125,11 +130,16 @@ func (c *Client) do(ctx context.Context, method, path, bearer string, body, out 
 			return ErrUnauthorized
 		}
 		if resp.StatusCode/100 != 2 {
-			msg := string(raw)
+			msg := addressRe.ReplaceAllString(string(raw), "[adresse]")
 			if len(msg) > 200 {
 				msg = msg[:200]
 			}
 			return &StatusError{Code: resp.StatusCode, Body: msg}
+		}
+		if readErr != nil && out != nil {
+			// Une réponse coupée n'est pas une réponse vide : l'envoi qui suit
+			// effacerait les réglages non lus.
+			return fmt.Errorf("nuvio: réponse incomplète: %w", readErr)
 		}
 		if out == nil || len(bytes.TrimSpace(raw)) == 0 {
 			return nil
@@ -266,21 +276,24 @@ type Profile struct {
 	ID    string `json:"id"`
 	Index int    `json:"profileIndex"`
 	Name  string `json:"name"`
+	// Shared : le profil utilise les addons du profil principal.
+	Shared bool `json:"-"`
 }
 
 // Profiles liste les profils du compte.
 func (c *Client) Profiles(ctx context.Context, token string) ([]Profile, error) {
 	var rows []struct {
-		ID    string `json:"id"`
-		Index int    `json:"profile_index"`
-		Name  string `json:"name"`
+		ID     string `json:"id"`
+		Index  int    `json:"profile_index"`
+		Name   string `json:"name"`
+		Shared bool   `json:"uses_primary_addons"`
 	}
 	if err := c.rpc(ctx, token, "sync_pull_profiles", nil, &rows); err != nil {
 		return nil, err
 	}
 	out := make([]Profile, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Profile{ID: r.ID, Index: r.Index, Name: r.Name})
+		out = append(out, Profile{ID: r.ID, Index: r.Index, Name: r.Name, Shared: r.Shared && r.Index != primaryProfile})
 	}
 	return out, nil
 }
