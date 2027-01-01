@@ -18,7 +18,7 @@ it("lists every catalogue and sends only the places the owner chose, home rows i
   vi.mocked(apiFetch).mockImplementation(async (_path: string, init?: RequestInit) =>
     init?.method === "POST" ? { collections: 1, folders: 2 } : { rows },
   );
-  render(<NuvioCollections path="/x" />);
+  render(<NuvioCollections path="/x" profile={4} />);
   for (const r of rows) expect(await screen.findByText(r.name)).toBeTruthy();
 
   fireEvent.click(screen.getByLabelText(/Ether Movies/)); // déjà en rangée : choix explicite
@@ -35,7 +35,8 @@ it("lists every catalogue and sends only the places the owner chose, home rows i
 
   await waitFor(() => {
     const post = vi.mocked(apiFetch).mock.calls.find((c) => c[1]?.method === "POST");
-    const sent = JSON.parse(String(post?.[1]?.body)) as { rows: typeof rows };
+    const sent = JSON.parse(String(post?.[1]?.body)) as { profile: number; rows: typeof rows };
+    expect(sent.profile).toBe(4);
     expect(sent.rows.map((r) => [r.id, r.collection])).toEqual([
       ["ether-movies", ""],
       ["c1", ""],

@@ -23,6 +23,8 @@ const (
 	primaryProfile = 1
 )
 
+var errProfileChanged error = userError{"Le profil Nuvio a changé entre-temps : recommencez"}
+
 // AddonLink est un lien d'addon d'Ether décomposé.
 type AddonLink struct {
 	origin     url.URL // https://hôte/…/stremio
@@ -195,7 +197,7 @@ func (s *Service) SetAddon(ctx context.Context, user int64, c AddonChange, reqHo
 		return AddonState{}, err
 	}
 	if c.Profile != 0 && c.Profile != l.ProfileIndex {
-		return AddonState{}, userError{"Le profil Nuvio a changé entre-temps : recommencez"}
+		return AddonState{}, errProfileChanged
 	}
 	var given *AddonLink
 	if c.URL != "" {

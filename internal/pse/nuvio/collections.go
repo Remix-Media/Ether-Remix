@@ -81,10 +81,27 @@ func (s *Service) layout(ctx context.Context, user int64) ([]Row, map[string]str
 	return rows, chosen, nil
 }
 
+// Arrange retient les places choisies puis les envoie, d'un seul tenant : ni le
+// profil ni le rangement ne changent entre les deux. profile est le profil
+// affiché lors du choix (0 : non vérifié).
+func (s *Service) Arrange(ctx context.Context, user int64, profile int, places []Row, requestHost string) (Published, error) {
+	defer s.edit(user)()
+	l, err := s.chosenLink(ctx, user)
+	if err != nil {
+		return Published{}, err
+	}
+	if profile != 0 && profile != l.ProfileIndex {
+		return Published{}, errProfileChanged
+	}
+	if err := s.SaveLayout(ctx, user, places); err != nil {
+		return Published{}, err
+	}
+	return s.PublishCollections(ctx, user, requestHost)
+}
+
 // SaveLayout retient les places choisies. Les autres catalogues gardent leur
 // choix précédent ou la proposition d'Ether.
 func (s *Service) SaveLayout(ctx context.Context, user int64, places []Row) error {
-	defer s.edit(user)()
 	rows, layout, err := s.layout(ctx, user)
 	if err != nil {
 		return err
@@ -115,7 +132,6 @@ type Published struct {
 // PublishCollections crée ou met à jour les collections Ether du profil relié.
 // L'addon Ether de ce spectateur doit déjà y être installé.
 func (s *Service) PublishCollections(ctx context.Context, user int64, requestHost string) (Published, error) {
-	defer s.edit(user)()
 	var res Published
 	l, ok, err := s.Store.Get(ctx, user)
 	if err != nil {

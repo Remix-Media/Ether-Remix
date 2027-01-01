@@ -223,7 +223,9 @@ export function NuvioAddons({
               )
         }
       >
-        {state.catalogs ? <NuvioCollections path={`${path}/collections`} /> : null}
+        {state.catalogs ? (
+          <NuvioCollections path={`${path}/collections`} profile={profile} />
+        ) : null}
       </Section>
     </>
   );

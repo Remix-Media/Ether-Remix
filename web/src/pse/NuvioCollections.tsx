@@ -25,7 +25,7 @@ function typeLabel(type: string): string {
   return L("Chaînes", "Channels");
 }
 
-export function NuvioCollections({ path }: { path: string }) {
+export function NuvioCollections({ path, profile }: { path: string; profile: number }) {
   const rows = useAsync((signal) => apiFetch<{ rows: NuvioRow[] }>(path, { signal }), [path]);
   // Places changées ici, pas encore envoyées.
   const [moved, setMoved] = useState<Record<string, string>>({});
@@ -74,7 +74,7 @@ export function NuvioCollections({ path }: { path: string }) {
       const res = await apiFetch<{ collections: number; folders: number }>(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows: list.filter((r) => refOf(r) in moved) }),
+        body: JSON.stringify({ profile, rows: list.filter((r) => refOf(r) in moved) }),
       });
       rows.setData({ rows: list });
       setMoved({});

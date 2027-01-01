@@ -241,3 +241,39 @@ func TestTruncatedReadNeverReplacesCollections(t *testing.T) {
 		}
 	}
 }
+
+// Enregistrer et envoyer se font d'un seul tenant : un changement de profil
+// demandé pendant l'envoi attend, et un autre profil que celui affiché est refusé.
+func TestArrangeKeepsItsProfile(t *testing.T) {
+	f := newFake(t)
+	s, _ := newService(t, f)
+	link(t, s, f)
+	ctx := context.Background()
+	f.addons = []map[string]any{{"url": testBase + "grant7/catalogues", "enabled": true}}
+	chosen := make(chan error, 1)
+	var once sync.Once
+	s.Rows = func(context.Context, int64) ([]Row, error) {
+		once.Do(func() { // l'enregistrement a commencé
+			go func() { _, err := s.Choose(ctx, 7, 1, true, true); chosen <- err }()
+			time.Sleep(100 * time.Millisecond)
+		})
+		return []Row{{Type: "movie", ID: "a", Tile: "A"}}, nil
+	}
+	places := []Row{{Type: "movie", ID: "a", Collection: "Genres"}}
+	if _, err := s.Arrange(ctx, 7, 4, places, "console.lan"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-chosen; err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	for path, calls := range f.calls {
+		if strings.HasSuffix(path, "sync_push_collections") && calls[0]["p_profile_id"] != float64(4) {
+			t.Errorf("envoyé au profil %v", calls[0]["p_profile_id"])
+		}
+	}
+	f.mu.Unlock()
+	if _, err := s.Arrange(ctx, 7, 4, places, "console.lan"); !errors.Is(err, errProfileChanged) || f.count("sync_push_collections") != 1 {
+		t.Fatal(err, f.count("sync_push_collections"))
+	}
+}
