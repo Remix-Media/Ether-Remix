@@ -1,8 +1,9 @@
 package releaseparse
 
 import (
-	"github.com/braedonsaunders/ether/internal/core"
 	"testing"
+
+	"github.com/braedonsaunders/ether/internal/core"
 )
 
 func TestAssociationRealSourceAnswers(t *testing.T) {
@@ -109,5 +110,30 @@ func TestAssociationYearlessEpisodesNeedCatalogueCheck(t *testing.T) {
 	r.TitleIDs = core.IDs{}
 	if AssociationReason(q, r) == "" {
 		t.Fatal("unknown catalogue year accepted")
+	}
+}
+
+func TestAssociationEnglishTitle(t *testing.T) {
+	movie := core.SearchRequest{Type: core.TypeMovie, Title: "Le Voyage de Chihiro", OriginalTitle: "千と千尋の神隠し", EnglishTitle: "Spirited Away", Year: 2001, IDs: core.IDs{TMDB: 129}}
+	episode := core.SearchRequest{Type: core.TypeEpisode, Title: "Bron", OriginalTitle: "Bron/Broen", EnglishTitle: "The Bridge", Year: 2011, Season: 1, Episode: 1, IDs: core.IDs{TMDB: 45016}}
+	for _, tc := range []struct {
+		q    core.SearchRequest
+		r    core.Release
+		want string
+	}{
+		{movie, core.Release{Name: "Spirited.Away.2001.REMASTERED.MULTi.VFi.1080p", TitleIDs: movie.IDs}, ""},
+		{movie, core.Release{Name: "Spirited.Away.2001.1080p"}, ""},
+		{movie, core.Release{Name: "Spirited.Away.2.2001.1080p", TitleIDs: movie.IDs}, "unconfirmed_title"},
+		{movie, core.Release{Name: "Spirited.Away.2002.1080p", TitleIDs: movie.IDs}, "year_conflict"},
+		{movie, core.Release{Name: "Spirited.Away.1080p", TitleIDs: movie.IDs}, "unconfirmed_year"},
+		{movie, core.Release{Name: "Spirited.Away.2001.1080p", TitleIDs: core.IDs{TMDB: 8392}}, "identifier_conflict"},
+		{episode, core.Release{Name: "The.Bridge.S01E01.FRENCH.1080p", TitleIDs: episode.IDs}, ""},
+		{episode, core.Release{Name: "The.Bridge.S01E01.FRENCH.1080p", TitleIDs: episode.IDs, TitleIDsEchoed: true}, "unconfirmed_series_year"},
+		{episode, core.Release{Name: "The.Bridge.S01E02.1080p", TitleIDs: episode.IDs}, "episode_conflict"},
+		{episode, core.Release{Name: "The.Bridge.2013.S01E01.1080p", TitleIDs: episode.IDs}, "year_conflict"},
+	} {
+		if got := AssociationReason(tc.q, tc.r); got != tc.want {
+			t.Errorf("%s (echoed=%t): got %q, want %q", tc.r.Name, tc.r.TitleIDsEchoed, got, tc.want)
+		}
 	}
 }

@@ -1,1 +1,0 @@
-import{Bf as e,Dc as t,Tf as n,Wf as r}from"./index-CXUlxQGm.js";var i=r(e(),1),a=n();function o({src:e,fallback:n,size:r,className:o}){let s=e&&/^(https?:|data:image\/|\/)/i.test(e)?e:void 0,[c,l]=i.useState(),u=t(s);return!u||c===s?n:a.jsx(`img`,{src:u,alt:``,"aria-hidden":!0,width:r,height:r,className:o,onError:()=>l(s)})}export{o as t};

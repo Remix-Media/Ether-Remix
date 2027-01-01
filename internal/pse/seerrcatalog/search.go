@@ -114,13 +114,7 @@ func (s *Service) Discover(parent context.Context, in SearchInput, strict bool) 
 		}
 	}
 	ctx, coverage := core.WithSearchCoverage(ctx)
-	req := core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{IMDB: in.Media.IMDB, TMDB: in.Media.TMDB}, Title: in.Media.Title, Year: in.Media.Year, Season: in.Season, Episode: in.Episode}
-	if in.Media.Type == "series" {
-		req.Type = core.TypeEpisode
-	}
-	if s.Enrich != nil {
-		req = s.Enrich(ctx, req)
-	}
+	req := s.searchRequest(ctx, in)
 	releases, err := s.Search(ctx, req)
 	if errors.Is(err, core.ErrBudgetExhausted) {
 		return Result{}, http.StatusTooManyRequests
@@ -131,24 +125,35 @@ func (s *Service) Discover(parent context.Context, in SearchInput, strict bool) 
 	return s.project(ctx, in, req, releases, strict, !coverage.Incomplete())
 }
 
+func (s *Service) searchRequest(ctx context.Context, in SearchInput) core.SearchRequest {
+	req := core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{IMDB: in.Media.IMDB, TMDB: in.Media.TMDB}, Title: in.Media.Title, Year: in.Media.Year, Season: in.Season, Episode: in.Episode}
+	if in.Media.Type == "series" {
+		req.Type = core.TypeEpisode
+	}
+	if s.Enrich != nil {
+		req = s.Enrich(ctx, req)
+	}
+	return req
+}
+
 // Cached performs no provider calls and never consults imported snapshots.
 func (s *Service) Cached(ctx context.Context, in SearchInput) Result {
 	if s.CachedReferences == nil {
 		return Result{}
 	}
-	req := core.SearchRequest{Type: core.TypeMovie, IDs: core.IDs{IMDB: in.Media.IMDB, TMDB: in.Media.TMDB}, Title: in.Media.Title, Year: in.Media.Year, Season: in.Season, Episode: in.Episode}
-	if in.Media.Type == "series" {
-		req.Type = core.TypeEpisode
-	}
+	ctx = core.WithCachedIndexerSearch(ctx)
+	req := s.searchRequest(ctx, in)
 	in.ExternalSubtitles = false
 	out, _ := s.project(ctx, in, req, s.CachedReferences(ctx, req), true, true)
 	return out
 }
+
 func (s *Service) project(ctx context.Context, in SearchInput, req core.SearchRequest, releases []core.Release, strict, complete bool) (Result, int) {
 	out := []SearchStream{}
 	ignored := 0
 	pendingSubtitles := false
 	subtitleAttempts := 0
+	aliases := append([]string{req.OriginalTitle, req.EnglishTitle}, req.AlternativeTitles...)
 	for _, rel := range releases {
 		if !strict && len(out) >= 100 {
 			break
@@ -159,10 +164,10 @@ func (s *Service) project(ctx context.Context, in SearchInput, req core.SearchRe
 		if (rel.TitleIDs.IMDB != "" && rel.TitleIDs.IMDB != in.Media.IMDB) || (rel.TitleIDs.TMDB > 0 && rel.TitleIDs.TMDB != in.Media.TMDB) {
 			continue
 		}
-		if strict && (!identified || rel.TitleIDsEchoed && (req.Year == 0 || rel.Info.Year != req.Year || !releaseparse.TitleMatchesAny(rel.Info, req.Title, append(req.AlternativeTitles, req.OriginalTitle)))) {
+		if strict && (!identified || rel.TitleIDsEchoed && (req.Year == 0 || rel.Info.Year != req.Year || !releaseparse.TitleMatchesAny(rel.Info, req.Title, aliases))) {
 			continue
 		}
-		if !identified && (!releaseparse.TitleMatchesAny(rel.Info, req.Title, append(req.AlternativeTitles, req.OriginalTitle)) || !releaseparse.YearMatches(rel.Info.Year, req.Year)) {
+		if !identified && (!releaseparse.TitleMatchesAny(rel.Info, req.Title, aliases) || !releaseparse.YearMatches(rel.Info.Year, req.Year)) {
 			continue
 		}
 		if req.Type == core.TypeEpisode && !releaseparse.EpisodeMatches(rel.Info, in.Season, in.Episode) {

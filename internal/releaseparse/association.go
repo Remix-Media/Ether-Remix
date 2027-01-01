@@ -3,8 +3,9 @@ package releaseparse
 import (
 	"regexp"
 	"strings"
+
+	"github.com/braedonsaunders/ether/internal/core"
 )
-import "github.com/braedonsaunders/ether/internal/core"
 
 var associationYearRange = regexp.MustCompile(`(?:19|20)\d{2}[ ._-]*[-–][ ._-]*(?:19|20)\d{2}`)
 
@@ -15,8 +16,8 @@ func AssociationReason(req core.SearchRequest, r core.Release) string {
 	if IsPlaceholderResult(r.Name) {
 		return "placeholder"
 	}
-	info := Parse(r.Name)
-	info = PSETitleWithNumber(info, append([]string{req.Title, req.OriginalTitle, req.EnglishTitle}, req.AlternativeTitles...)...) // PSE-HOOK: nombre final du titre lu comme une année — voir docs/pse/FORK.fr.md
+	names := append([]string{req.Title, req.OriginalTitle, req.EnglishTitle}, req.AlternativeTitles...)
+	info := PSETitleWithNumber(Parse(r.Name), names...) // PSE-HOOK: nombre final du titre lu comme une année - voir docs/pse/FORK.fr.md
 	same, conflict := CompareTitleIDs(r.ReportedTitleIDs(), req.IDs)
 	if conflict {
 		return "identifier_conflict"
@@ -42,7 +43,6 @@ func AssociationReason(req core.SearchRequest, r core.Release) string {
 		}
 		return ""
 	}
-	names := append([]string{req.Title, req.OriginalTitle}, req.AlternativeTitles...)
 	titleOK := false
 	for _, name := range names {
 		if name != "" && associationTitleMatches(info.Title, name) {
@@ -71,12 +71,12 @@ func AssociationReason(req core.SearchRequest, r core.Release) string {
 			return "unconfirmed_year"
 		}
 	} else {
-		if !SeriesYearMatches(PSEEpisodeSeriesYear(r.Name, info), req.Year) { // PSE-HOOK: nombre final du titre lu comme une année — voir docs/pse/FORK.fr.md
+		if !SeriesYearMatches(PSEEpisodeSeriesYear(r.Name, info), req.Year) { // PSE-HOOK: nombre final du titre lu comme une année - voir docs/pse/FORK.fr.md
 			return "year_conflict"
 		}
 		// Yearless episode filenames need a successful local namesake check.
 		// A catalogue year alone is not evidence about the source answer.
-		if !same && (req.Year == 0 || (PSEEpisodeSeriesYear(r.Name, info) == 0 && (req.Type != core.TypeEpisode || !req.SeriesIdentityChecked))) { // PSE-HOOK: nombre final du titre lu comme une année — voir docs/pse/FORK.fr.md
+		if !same && (req.Year == 0 || (PSEEpisodeSeriesYear(r.Name, info) == 0 && (req.Type != core.TypeEpisode || !req.SeriesIdentityChecked))) { // PSE-HOOK: nombre final du titre lu comme une année - voir docs/pse/FORK.fr.md
 			return "unconfirmed_series_year"
 		}
 		if req.Type == core.TypeEpisode && (info.FullSeason || len(info.Episodes) != 1 || !EpisodeMatchesNumbering(info, req.Season, req.Episode, AnimeSearchEpisode(req))) {
@@ -86,12 +86,15 @@ func AssociationReason(req core.SearchRequest, r core.Release) string {
 	return ""
 }
 
-// Keep all title words: a matching ID cannot authorize a different subtitle,
-// territory, sequel or collection. Punctuation and spacing are not identity.
+// AssociationTitleKey keeps subtitles, territories and sequel numbers while
+// ignoring punctuation and spacing. Namesake checks must use the same key.
+func AssociationTitleKey(name string) string {
+	return strings.ReplaceAll(NormalizeTitle(name), " ", "")
+}
+
 func associationTitleMatches(a, b string) bool {
-	a = strings.ReplaceAll(NormalizeTitle(a), " ", "")
-	b = strings.ReplaceAll(NormalizeTitle(b), " ", "")
-	return a != "" && a == b
+	key := AssociationTitleKey(a)
+	return key != "" && key == AssociationTitleKey(b)
 }
 
 // TrustedAlkoAssociation is restricted to the built-in verified API source.

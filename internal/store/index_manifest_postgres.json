@@ -118,6 +118,7 @@
 {"name":"catalog_release_evidence_title","table":"catalog_release_evidence","def":"ON catalog_release_evidence USING btree (rating_key, policy, verified_until, height, hdr, dv, atmos)"},
 {"name":"catalog_release_evidence_title_cache","table":"catalog_release_evidence","def":"ON catalog_release_evidence USING btree (rating_key, policy, cache_until, cached)"},
 {"name":"catalog_release_names_key","table":"catalog_release_names","def":"ON catalog_release_names USING btree (key)"},
+{"name":"catalog_release_names_show_identity","table":"catalog_release_names","def":"ON catalog_release_names USING btree (replace(name, ' '::text, ''::text), key) WHERE ((key \u003e= '2000000000000000'::bigint) AND (key \u003c '3000000000000000'::bigint))"},
 {"name":"catalog_section_hub_pending_xid","table":"catalog_section_hub_pending","def":"ON catalog_section_hub_pending USING btree (xid)"},
 {"name":"catalog_show_aired_at","table":"catalog_show_aired","def":"ON catalog_show_aired USING btree (aired_at, key) WHERE (aired_at IS NOT NULL)"},
 {"name":"catalog_show_aired_never","table":"catalog_show_aired","def":"ON catalog_show_aired USING btree (key) WHERE (aired_at IS NULL)"},

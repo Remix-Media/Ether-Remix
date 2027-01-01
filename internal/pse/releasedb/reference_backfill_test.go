@@ -13,13 +13,16 @@ func TestReferenceBackfillRevisitsOldMetadataAndEpisodes(t *testing.T) {
 	movie, show, ep := core.MovieKey(42), core.ShowKey(9), core.EpisodeKey(9, 2, 3)
 	sfrCatalog(t, e, "movie", movie)
 	sfrCatalog(t, e, "show", show)
+	if _, err := e.s.st.db.Exec(`UPDATE catalog_titles SET english_title='The Show' WHERE key=?`, show); err != nil {
+		t.Fatal(err)
+	}
 	for _, key := range []core.RatingKey{movie, ep} {
 		if _, err := e.s.st.db.Exec(`INSERT INTO pse_reference_backfill(title_key) VALUES(?)`, key); err != nil {
 			t.Fatal(err)
 		}
 	}
 	q, ok, err := e.s.nextReferenceBackfill(e.ctx, core.TypeShow, e.now, nil)
-	if err != nil || !ok || q.Key != ep || q.Type != core.TypeEpisode || q.Season != 2 || q.Episode != 3 {
+	if err != nil || !ok || q.Key != ep || q.EnglishTitle != "The Show" || q.Type != core.TypeEpisode || q.Season != 2 || q.Episode != 3 {
 		t.Fatalf("episode %+v %v %v", q, ok, err)
 	}
 	var captured []core.Release

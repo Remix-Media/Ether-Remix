@@ -44,6 +44,17 @@ const Stale = 21 * 24 * time.Hour
 // les sources comptent alors.
 var activeSources atomic.Pointer[map[string]bool]
 
+// OverrideActiveSources isole les tests qui lancent une étape d'indexation
+// sans la maintenance de démarrage et rétablit ensuite les sources précédentes.
+func OverrideActiveSources(ids ...string) (restore func()) {
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
+	}
+	prev := activeSources.Swap(&set)
+	return func() { activeSources.Store(prev) }
+}
+
 func sourceActive(id string) bool {
 	m := activeSources.Load()
 	return m == nil || (*m)[id]

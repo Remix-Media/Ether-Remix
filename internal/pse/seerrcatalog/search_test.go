@@ -12,6 +12,29 @@ import (
 	"github.com/braedonsaunders/ether/internal/releaseparse"
 )
 
+func TestCachedSearchUsesLocalEnglishTitle(t *testing.T) {
+	s := &Service{}
+	s.Enrich = func(ctx context.Context, req core.SearchRequest) core.SearchRequest {
+		if !core.ExplicitCachedIndexerSearch(ctx) {
+			t.Fatal("cached metadata lookup must stay local")
+		}
+		req.EnglishTitle = "Spirited Away"
+		return req
+	}
+	s.CachedReferences = func(_ context.Context, req core.SearchRequest) []core.Release {
+		const name = "Spirited.Away.2001.MULTi.VFi.1080p"
+		r := core.Release{Name: name, Info: releaseparse.Parse(name), TitleIDs: req.IDs, InfoHash: strings.Repeat("a", 40)}
+		if reason := releaseparse.AssociationReason(req, r); reason != "" {
+			t.Fatalf("cached reference rejected: %s", reason)
+		}
+		return []core.Release{r}
+	}
+	in := SearchInput{Media: Media{Type: "movie", TMDB: 129, Title: "Le Voyage de Chihiro", Year: 2001}}
+	if got := s.Cached(t.Context(), in); len(got.Streams) != 1 {
+		t.Fatalf("got %d streams, want 1", len(got.Streams))
+	}
+}
+
 func TestDelegatedSearchAuthenticatedBoundedAndReusable(t *testing.T) {
 	s, _, _ := fixture(t)
 	cfg := Load()

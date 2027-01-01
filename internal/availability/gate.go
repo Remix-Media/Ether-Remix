@@ -842,6 +842,10 @@ func (s *Service) RetainedRSS(ctx context.Context, req core.SearchRequest) []cor
 			break
 		}
 	}
+	// Preserve the existing alias budget when the English title is distinct.
+	if n := releaseparse.NormalizeTitle(req.EnglishTitle); n != "" && !slices.Contains(names, n) {
+		names = append(names, n)
+	}
 	if len(names) == 0 {
 		return nil
 	}

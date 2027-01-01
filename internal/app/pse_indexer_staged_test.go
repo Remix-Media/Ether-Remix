@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 	"testing"
@@ -55,10 +56,13 @@ func TestStagedSeerrCatalogUsesEnabledCollectionRSS(t *testing.T) {
 	if ids, err := cols.RSSSourceIDs(ctx); err != nil || len(ids) != 1 || ids[0] != collections.RSSSourceID(feed) {
 		t.Fatal("only the enabled server feed should be available", err)
 	}
-	movie := core.Title{Type: core.TypeMovie, Key: core.MovieKey(123), Title: "Example Movie", Year: 2020, IDs: core.IDs{TMDB: 123, IMDB: "tt1234567"}}
+	movie := core.Title{Type: core.TypeMovie, Key: core.MovieKey(123), Title: "Aucun autre choix", OriginalTitle: "어쩔수가없다", EnglishTitle: "No Other Choice", Year: 2025, IDs: core.IDs{TMDB: 123, IMDB: "tt1234567"}}
 	for _, id := range []string{"a", "b"} {
-		name := "Example.Movie.2020.FRENCH.1080p.WEB-DL-" + id
-		r := core.Release{ID: id, Name: name, Info: releaseparse.Parse(name), TitleIDs: movie.IDs, Protocol: core.ProtocolTorrent, InfoHash: strings.Repeat(id, 40), IndexerID: collections.RSSSourceID(feed)}
+		name := "Aucun.Autre.Choix.2025.FRENCH.1080p.WEB-DL-" + id
+		if id == "b" {
+			name = "No.Other.Choice.2025.MULTi.VFi.1080p.WEB-DL-" + id
+		}
+		r := core.Release{ID: id, Name: name, Info: releaseparse.Parse(name), TitleIDs: movie.IDs, TitleIDsEchoed: id == "b", Protocol: core.ProtocolTorrent, InfoHash: strings.Repeat(id, 40), IndexerID: collections.RSSSourceID(feed)}
 		if err := a.retainRSSReleases(ctx, movie, []core.Release{r}); err != nil {
 			t.Fatal(err)
 		}
@@ -72,6 +76,10 @@ func TestStagedSeerrCatalogUsesEnabledCollectionRSS(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := seerrcatalog.New(db, nil)
+	s.Enrich = func(_ context.Context, req core.SearchRequest) core.SearchRequest {
+		req.OriginalTitle, req.EnglishTitle = movie.OriginalTitle, movie.EnglishTitle
+		return req
+	}
 	s.Search = a.searchSeerrCatalog
 	indexer := a.newPSEIndexer()
 	s.RequestContext = indexer.RequestContext
