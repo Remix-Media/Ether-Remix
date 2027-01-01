@@ -2,6 +2,7 @@
 
 ## Ether-Remix - 2027-01-01
 
+- L’indexeur reconnaît désormais les films et séries dont les fichiers portent le titre anglais du catalogue. Par exemple, il peut retrouver "Le Voyage de Chihiro" sous le nom "Spirited Away". Les titres précédemment écartés seront réexaminés lors de leur prochaine recherche. Aucun réglage à modifier. ([#428](https://github.com/Remix-Media/Ether-Remix/issues/428))
 - Dans Plex, les titres populaires et leur file de lecture correspondent à l’artiste affiché. Si le morceau choisi reste disponible, il démarre même quand il a quitté le classement. Les artistes similaires et la radio suivent le changement de fiche. ([#423](https://github.com/Remix-Media/Ether-Remix/issues/423), [#424](https://github.com/Remix-Media/Ether-Remix/issues/424))
 - Les [fiches artistes Deezer dans Plex](docs/pse/MUSIC-EXPLORE.fr.md#fiche-artiste-dans-plex) séparent les albums, singles et EP, albums live, compilations et remixes. Vous pouvez aussi ouvrir les playlists publiques de l’artiste sans les importer. Aucune action requise. ([#425](https://github.com/Remix-Media/Ether-Remix/issues/425), [#426](https://github.com/Remix-Media/Ether-Remix/issues/426))
 

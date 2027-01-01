@@ -97,11 +97,12 @@ observations:
 		}
 		feed = append(preferred, other...)
 	}
+	aliases := append([]string{req.OriginalTitle, req.EnglishTitle}, req.AlternativeTitles...)
 	for _, r := range feed {
 		if r.IndexerID == "" || releaseparse.AssociationReason(req, r) != "" || releaseparse.ReferenceReason(r) != "" {
 			continue
 		}
-		if !releaseparse.TitleMatchesAny(r.Info, req.Title, append([]string{req.OriginalTitle}, req.AlternativeTitles...)) || !releaseparse.YearMatches(r.Info.Year, req.Year) {
+		if !releaseparse.TitleMatchesAny(r.Info, req.Title, aliases) || !releaseparse.YearMatches(r.Info.Year, req.Year) {
 			continue
 		}
 		if req.Type == core.TypeEpisode && !releaseparse.EpisodeMatches(r.Info, req.Season, req.Episode) {

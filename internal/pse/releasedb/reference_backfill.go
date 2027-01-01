@@ -59,7 +59,10 @@ func (s *Service) nextReferenceBackfill(ctx context.Context, typ core.MediaType,
 		if _, err = s.st.db.ExecContext(ctx, `UPDATE pse_reference_backfill SET next_due=?,attempts=attempts+1 WHERE title_key=?`, now.Add(24*time.Hour).Unix(), key); err != nil {
 			return core.Title{}, false, err
 		}
-		return core.Title{Key: key, Type: q.Type, IDs: q.IDs, Title: q.Title, OriginalTitle: q.OriginalTitle, Year: q.Year, Season: q.Season, Episode: q.Episode, AbsoluteEpisode: q.AbsoluteEpisode, AlternativeTitles: q.AlternativeTitles}, true, nil
+		return core.Title{
+			Key: key, Type: q.Type, IDs: q.IDs, Year: q.Year, Season: q.Season, Episode: q.Episode, AbsoluteEpisode: q.AbsoluteEpisode,
+			Title: q.Title, OriginalTitle: q.OriginalTitle, EnglishTitle: q.EnglishTitle, AlternativeTitles: q.AlternativeTitles,
+		}, true, nil
 	}
 	return core.Title{}, false, nil
 }

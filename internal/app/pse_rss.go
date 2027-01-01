@@ -27,7 +27,10 @@ func (a *App) retainRSSReleases(ctx context.Context, t core.Title, rs []core.Rel
 		return nil
 	}
 	for _, r := range rs {
-		req := core.SearchRequest{Type: core.TypeMovie, IDs: t.IDs, Title: t.Title, OriginalTitle: t.OriginalTitle, Year: t.Year, AlternativeTitles: t.AlternativeTitles}
+		req := core.SearchRequest{
+			Type: core.TypeMovie, IDs: t.IDs, Year: t.Year,
+			Title: t.Title, OriginalTitle: t.OriginalTitle, EnglishTitle: t.EnglishTitle, AlternativeTitles: t.AlternativeTitles,
+		}
 		keys := []core.RatingKey{t.Key}
 		if t.Type == core.TypeShow {
 			req.Type = core.TypeEpisode

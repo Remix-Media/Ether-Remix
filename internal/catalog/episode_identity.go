@@ -13,6 +13,7 @@ import (
 )
 
 func init() {
+	store.Register("catalog_episode_identity", 3, `CREATE INDEX IF NOT EXISTS catalog_titles_show_lower_english ON catalog_titles(LOWER(english_title), key) WHERE type='show' AND english_title<>'';`)
 	store.Register("catalog_episode_identity", 2, `CREATE INDEX IF NOT EXISTS catalog_alt_titles_lower_title ON catalog_alt_titles(LOWER(title), key);`)
 	store.Register("catalog_episode_identity", 1, `CREATE INDEX IF NOT EXISTS catalog_titles_type_lower_original ON catalog_titles(type, LOWER(original_title), year);`)
 }

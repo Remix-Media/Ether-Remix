@@ -38,7 +38,9 @@ Une erreur de rafraîchissement des compteurs conserve leurs dernières valeurs 
 
 ## Identité des médias et réparation de l’index
 
-Les épisodes sans année dans le nom sont admis après vérification du catalogue local : année de série connue, titre complet, épisode exact et absence d’homonyme connu. Une année contradictoire reste refusée ; une erreur de catalogue conserve le contrôle strict.
+L’indexeur compare le nom du fichier aux titres localisé, original, anglais et alternatifs du catalogue. Ainsi, `Spirited.Away.2001.MULTi.VFi.1080p` peut être associé au film "Le Voyage de Chihiro". Le titre anglais doit figurer dans la fiche du catalogue. La langue du nom de fichier ne change pas les filtres audio.
+
+Pour un épisode sans année et sans identifiant concordant fourni par la source, Remix vérifie le titre complet, l’année de la série dans le catalogue local et le numéro d’épisode. Si une autre série porte le même nom, y compris en anglais, ou si la vérification échoue, la release est écartée. Une année contradictoire reste refusée.
 
 Les liens précédemment rejetés ne sont pas restaurés depuis la quarantaine. Une nouvelle recherche ou un import doit les fournir ; les caches des addons et leurs budgets restent applicables. La recherche de secours existante contourne l’index retenu si aucun candidat ne convient, y compris lorsque les seules références dépassent la résolution du lecteur.
 

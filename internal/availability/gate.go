@@ -834,7 +834,7 @@ func observationKey(id string, key core.RatingKey, source string) string {
 // or scheduling cache probes. Reject changed or disabled sources.
 func (s *Service) RetainedRSS(ctx context.Context, req core.SearchRequest) []core.Release {
 	names := []string{}
-	for _, name := range append([]string{req.Title, req.OriginalTitle}, req.AlternativeTitles...) {
+	for _, name := range append([]string{req.Title, req.OriginalTitle, req.EnglishTitle}, req.AlternativeTitles...) {
 		if n := releaseparse.NormalizeTitle(name); n != "" && !slices.Contains(names, n) {
 			names = append(names, n)
 		}

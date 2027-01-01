@@ -221,7 +221,7 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	db := store.OpenTest(t)
-	if _, err := db.Exec(`CREATE TABLE catalog_titles(key INTEGER PRIMARY KEY,type TEXT,show_tmdb INTEGER,season INTEGER,child_count INTEGER NOT NULL DEFAULT 0,tmdb_id INTEGER,popularity REAL NOT NULL DEFAULT 0, imdb TEXT NOT NULL DEFAULT '',tvdb INTEGER NOT NULL DEFAULT 0,title TEXT NOT NULL DEFAULT 'Film',original_title TEXT NOT NULL DEFAULT '',year INTEGER NOT NULL DEFAULT 2020,language TEXT NOT NULL DEFAULT ''); CREATE TABLE catalog_alt_titles(key INTEGER,title TEXT)`); err != nil {
+	if _, err := db.Exec(`CREATE TABLE catalog_titles(key INTEGER PRIMARY KEY,type TEXT,show_tmdb INTEGER,season INTEGER,child_count INTEGER NOT NULL DEFAULT 0,tmdb_id INTEGER,popularity REAL NOT NULL DEFAULT 0, imdb TEXT NOT NULL DEFAULT '',tvdb INTEGER NOT NULL DEFAULT 0,title TEXT NOT NULL DEFAULT 'Film',original_title TEXT NOT NULL DEFAULT '',english_title TEXT NOT NULL DEFAULT '',year INTEGER NOT NULL DEFAULT 2020,language TEXT NOT NULL DEFAULT ''); CREATE TABLE catalog_alt_titles(key INTEGER,title TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 	e := &env{t: t, f: newFakeSFR(t), db: db, logs: &bytes.Buffer{}, now: time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)}

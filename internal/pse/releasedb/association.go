@@ -55,7 +55,7 @@ func associationRequestsBatch(ctx context.Context, db *sql.DB, keys []core.Ratin
 			args[i] = k
 		}
 	}
-	rows, err := db.QueryContext(ctx, `SELECT key,type,tmdb_id,imdb,tvdb,title,original_title,year,language FROM catalog_titles WHERE type IN ('movie','show')`+where, args...)
+	rows, err := db.QueryContext(ctx, `SELECT key,type,tmdb_id,imdb,tvdb,title,original_title,english_title,year,language FROM catalog_titles WHERE type IN ('movie','show')`+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +63,7 @@ func associationRequestsBatch(ctx context.Context, db *sql.DB, keys []core.Ratin
 		var k core.RatingKey
 		var q core.SearchRequest
 		var lang string
-		if err = rows.Scan(&k, &q.Type, &q.IDs.TMDB, &q.IDs.IMDB, &q.IDs.TVDB, &q.Title, &q.OriginalTitle, &q.Year, &lang); err != nil {
+		if err = rows.Scan(&k, &q.Type, &q.IDs.TMDB, &q.IDs.IMDB, &q.IDs.TVDB, &q.Title, &q.OriginalTitle, &q.EnglishTitle, &q.Year, &lang); err != nil {
 			break
 		}
 		q.Anime = lang == "ja"

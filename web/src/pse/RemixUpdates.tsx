@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2027-01-01-plex-music-artists",
+    id: "2027-01-01-index-english-titles",
     version: "current",
+    date: "2027-01-01",
+    title: ["Indexation des titres anglais", "Indexing English titles"],
+    items: [
+      [
+        "L’indexeur reconnaît aussi les fichiers nommés d’après le titre anglais d’un film ou d’une série. Par exemple, il peut retrouver Le Voyage de Chihiro sous le nom Spirited Away. Les titres écartés seront réexaminés lors de leur prochaine recherche. Aucun réglage à modifier.",
+        "The indexer now recognizes files named after the English title of a film or series. For example, it can find Le Voyage de Chihiro under Spirited Away. Previously skipped titles will be checked again on their next search. No settings need to change.",
+      ],
+    ],
+  },
+  {
+    id: "2027-01-01-plex-music-artists",
+    version: "0.2.37-remix.293.1",
     date: "2027-01-01",
     title: ["Fiches artistes dans Plex", "Artist pages in Plex"],
     items: [

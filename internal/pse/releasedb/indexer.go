@@ -553,7 +553,10 @@ func (s *Service) SearchRequest(ctx context.Context, req core.SearchRequest) ([]
 	if req.Type == core.TypeEpisode {
 		key = core.EpisodeKey(req.IDs.TMDB, req.Season, req.Episode)
 	}
-	t := core.Title{Key: key, Type: req.Type, IDs: req.IDs, Title: req.Title, OriginalTitle: req.OriginalTitle, AlternativeTitles: req.AlternativeTitles, Year: req.Year, Season: req.Season, Episode: req.Episode}
+	t := core.Title{
+		Key: key, Type: req.Type, IDs: req.IDs, Year: req.Year, Season: req.Season, Episode: req.Episode,
+		Title: req.Title, OriginalTitle: req.OriginalTitle, EnglishTitle: req.EnglishTitle, AlternativeTitles: req.AlternativeTitles,
+	}
 	var results []core.Release
 	err := s.indexTitle(ctx, t, s.sources(), &results)
 	return results, err
@@ -571,7 +574,10 @@ func (s *Service) indexTitle(ctx context.Context, t core.Title, sources []source
 	if !LibraryEnabled() && seerrcatalog.Trusted(ctx, s.st.db, t.Key) {
 		return nil
 	}
-	req := core.SearchRequest{Anime: t.IsAnime(), AbsoluteEpisode: t.AbsoluteEpisode, Type: t.Type, IDs: t.IDs, Title: t.Title, OriginalTitle: t.OriginalTitle, Year: t.Year, AlternativeTitles: t.AlternativeTitles, Released: t.Released}
+	req := core.SearchRequest{
+		Type: t.Type, IDs: t.IDs, Year: t.Year, Released: t.Released, Anime: t.IsAnime(), AbsoluteEpisode: t.AbsoluteEpisode,
+		Title: t.Title, OriginalTitle: t.OriginalTitle, EnglishTitle: t.EnglishTitle, AlternativeTitles: t.AlternativeTitles,
+	}
 	season, episode := 0, 0
 	if t.Type == core.TypeEpisode {
 		season, episode = t.Season, t.Episode

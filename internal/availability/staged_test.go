@@ -11,7 +11,7 @@ func TestStagedRetainedRSSRespectsCurrentSelection(t *testing.T) {
 	defer pseenv.Replace(map[string]string{"PSE_INDEXER_STAGED": "on"})()
 	x := setup(t)
 	ctx := t.Context()
-	req := core.SearchRequest{Type: core.TypeMovie, Title: "Film", Year: 2020}
+	req := core.SearchRequest{Type: core.TypeMovie, Title: "Le film", EnglishTitle: "Film", Year: 2020}
 	r := x.release("a")
 	r.Name = "Film.2020.FRENCH.1080p.WEB-DL"
 	if err := x.s.retainFeed(ctx, x.f.sources[0], []core.Release{r}); err != nil {

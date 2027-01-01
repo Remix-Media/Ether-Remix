@@ -19,12 +19,13 @@ func CheckSeriesIdentity(ctx context.Context, db *sql.DB, req core.SearchRequest
 	}
 	key := core.ShowKey(req.IDs.TMDB)
 	var year int
-	if err := db.QueryRowContext(ctx, `SELECT year FROM catalog_titles WHERE key=? AND type='show'`, key).Scan(&year); err != nil || year != req.Year {
+	var title, original, english string
+	if err := db.QueryRowContext(ctx, `SELECT year,title,original_title,english_title FROM catalog_titles WHERE key=? AND type='show'`, key).Scan(&year, &title, &original, &english); err != nil || year != req.Year {
 		return req
 	}
-	names := append([]string{req.Title, req.OriginalTitle}, req.AlternativeTitles...)
-	// Include the catalogue's own aliases even when a search omitted them.
-	rows, err := db.QueryContext(ctx, `SELECT title FROM catalog_titles WHERE key=? UNION SELECT original_title FROM catalog_titles WHERE key=? UNION SELECT title FROM catalog_alt_titles WHERE key=?`, key, key, key)
+	// Include the catalogue's own names even when a search omitted them.
+	names := append([]string{req.Title, req.OriginalTitle, req.EnglishTitle, title, original, english}, req.AlternativeTitles...)
+	rows, err := db.QueryContext(ctx, `SELECT title FROM catalog_alt_titles WHERE key=?`, key)
 	if err != nil {
 		return req
 	}
@@ -68,11 +69,11 @@ func CheckSeriesIdentity(ctx context.Context, db *sql.DB, req core.SearchRequest
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(variants)), ",")
 	// Check all years, including unknown and identical years: a second show is
-	// ambiguous regardless of its premiere date. Original and alternative titles
-	// matter as much as the localized display title.
-	for _, column := range []string{"title", "original_title"} {
+	// ambiguous regardless of its premiere date. Include the English name on
+	// both sides, even if only one show uses it as its display title.
+	for _, column := range []string{"title", "original_title", "english_title"} {
 		var found int
-		err = db.QueryRowContext(ctx, `SELECT 1 FROM catalog_titles WHERE type='show' AND key<>? AND LOWER(`+column+`) IN (`+placeholders+`) LIMIT 1`, args...).Scan(&found)
+		err = db.QueryRowContext(ctx, `SELECT 1 FROM catalog_titles WHERE type='show' AND key<>? AND `+column+`<>'' AND LOWER(`+column+`) IN (`+placeholders+`) LIMIT 1`, args...).Scan(&found)
 		if err != sql.ErrNoRows {
 			return req
 		}

@@ -72,7 +72,7 @@ func (a *App) startSeerrCatalog() {
 		}
 		if title, err := a.catalog.Get(ctx, key); err == nil && title != nil {
 			req.AlternativeTitles = append(append([]string{}, title.AlternativeTitles...), req.Title)
-			req.Title, req.OriginalTitle = title.Title, title.OriginalTitle
+			req.Title, req.OriginalTitle, req.EnglishTitle = title.Title, title.OriginalTitle, title.EnglishTitle
 			req.IDs.TVDB = title.IDs.TVDB
 			if title.Year > 0 {
 				req.Year = title.Year

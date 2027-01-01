@@ -149,6 +149,7 @@ func (s *Service) project(ctx context.Context, in SearchInput, req core.SearchRe
 	ignored := 0
 	pendingSubtitles := false
 	subtitleAttempts := 0
+	aliases := append([]string{req.OriginalTitle, req.EnglishTitle}, req.AlternativeTitles...)
 	for _, rel := range releases {
 		if !strict && len(out) >= 100 {
 			break
@@ -159,10 +160,10 @@ func (s *Service) project(ctx context.Context, in SearchInput, req core.SearchRe
 		if (rel.TitleIDs.IMDB != "" && rel.TitleIDs.IMDB != in.Media.IMDB) || (rel.TitleIDs.TMDB > 0 && rel.TitleIDs.TMDB != in.Media.TMDB) {
 			continue
 		}
-		if strict && (!identified || rel.TitleIDsEchoed && (req.Year == 0 || rel.Info.Year != req.Year || !releaseparse.TitleMatchesAny(rel.Info, req.Title, append(req.AlternativeTitles, req.OriginalTitle)))) {
+		if strict && (!identified || rel.TitleIDsEchoed && (req.Year == 0 || rel.Info.Year != req.Year || !releaseparse.TitleMatchesAny(rel.Info, req.Title, aliases))) {
 			continue
 		}
-		if !identified && (!releaseparse.TitleMatchesAny(rel.Info, req.Title, append(req.AlternativeTitles, req.OriginalTitle)) || !releaseparse.YearMatches(rel.Info.Year, req.Year)) {
+		if !identified && (!releaseparse.TitleMatchesAny(rel.Info, req.Title, aliases) || !releaseparse.YearMatches(rel.Info.Year, req.Year)) {
 			continue
 		}
 		if req.Type == core.TypeEpisode && !releaseparse.EpisodeMatches(rel.Info, in.Season, in.Episode) {
