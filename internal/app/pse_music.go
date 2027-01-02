@@ -79,6 +79,12 @@ func (a *App) newPSEMusic(cfg music.Settings) *music.Server {
 		LossyOnly: cfg.LossyOnly(),
 		Logger:    a.log.With("component", "pse-music"),
 		ArtistARL: artistARL,
+		FFmpeg: func() string {
+			if a.transcoder == nil {
+				return ""
+			}
+			return a.transcoder.FFmpegPath()
+		},
 		ArtistLanguage: func() string {
 			if a.cfg == nil {
 				return ""

@@ -164,6 +164,11 @@ func (r *DebridResolver) Resolve(ctx context.Context, t Track) (Stream, error) {
 	}
 	r.mu.Unlock()
 
+	// Une forme d'onde peut réutiliser un lien existant, mais ne doit
+	// jamais déclencher une recherche ou l'ajout d'un magnet.
+	if core.IsBackgroundAnalysis(ctx) {
+		return Stream{}, core.ErrForegroundOnly
+	}
 	f, err := r.findFile(ctx, t)
 	if err != nil {
 		return Stream{}, err

@@ -36,6 +36,12 @@ Pour les recommandations d’artistes et d’albums d’un service externe, cons
 
 ## Plexamp
 
-Les éléments de chaque file utilisent des identifiants signés sur 32 bits. La limite est d’un million de titres par file. Au-delà, le serveur renvoie HTTP 413. Pour les pistes musicales, `levels` fournit des niveaux constants de −20, sans analyse du signal. Le paramètre `subsample` vaut 128 par défaut et ne dépasse pas 4 096.
+Les éléments de chaque file utilisent des identifiants signés sur 32 bits. La limite est d’un million de titres par file. Au-delà, le serveur renvoie HTTP 413.
+
+Pour afficher la forme d’onde, Plexamp demande les niveaux du morceau à Remix. L’identifiant du flux audio reste exact sous Windows. Les identifiants de bibliothèque (`ratingKey`) ne changent pas.
+
+À la première demande, Remix relit le morceau via le relais audio et utilise FFmpeg pour mesurer son niveau toutes les 50 ms. Deux analyses peuvent tourner en parallèle. Remix garde les mesures en mémoire jusqu’à 24 heures par profil. Changer la taille de la forme d’onde ne nécessite donc pas de relire le morceau. Le paramètre `subsample` de `/library/streams/{id}/levels` vaut 128 par défaut et ne dépasse pas 4 096.
+
+L’analyse ne signale pas une seconde écoute à OpenDeezer et ne lance pas de téléchargement à la demande. Si la source ne permet pas cette lecture, si FFmpeg est absent ou si le morceau ne peut pas être décodé en flux, la demande de forme d’onde renvoie HTTP 404. Cela peut arriver avec un MP4 dont l’index se trouve en fin de fichier. La lecture audio reste indépendante de l’analyse.
 
 Avec OpenDeezer et/ou Audius comme seules sources, le format distant par défaut est MP3 (`audio/mpeg`), sauf si `PSE_MUSIC_OPENDEEZER_FLAC` est activé. Les fichiers locaux conservent leur format connu. Les configurations mixtes conservent le réglage de qualité.

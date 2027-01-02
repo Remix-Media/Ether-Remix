@@ -44,6 +44,8 @@ type Options struct {
 	// Une fonction nil désactive l'enrichissement. ArtistARL est facultatif.
 	ArtistLanguage func() string
 	ArtistARL      string
+	// FFmpeg donne le programme qui mesure les niveaux sonores (facultatif).
+	FFmpeg func() string
 }
 
 // Server sert l'API Subsonic sous /rest/.
@@ -64,6 +66,7 @@ type Server struct {
 	// fresh : « Nouveautés de vos artistes », par spectateur.
 	fresh      freshCache
 	artistMeta *artistInfoClient
+	levels     *memo // énergie mesurée par titre
 }
 
 // NewServer prépare le serveur Subsonic.
@@ -86,7 +89,8 @@ func NewServer(o Options) *Server {
 		o.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	s := &Server{lyrics: newLyricsClient(), o: o, auth: newAuthCache(), clock: time.Now,
-		cache: newMemo(10*time.Minute, 2000), charts: newMemo(time.Hour, 16), discover: newMemo(discoverTTL, 1000), searches: newMemo(2*time.Minute, 500)}
+		cache: newMemo(10*time.Minute, 2000), charts: newMemo(time.Hour, 16), discover: newMemo(discoverTTL, 1000),
+		searches: newMemo(2*time.Minute, 500), levels: newMemo(24*time.Hour, 500)}
 	if o.ArtistLanguage != nil {
 		s.artistMeta = newArtistInfoClient(o.ArtistARL, o.ArtistLanguage)
 	}
@@ -1004,11 +1008,12 @@ func (s *Server) stream(c *call) {
 // expiré ou refusé fait passer à la source suivante.
 const relayAttempts = 3
 
-// relayAudio relaie le flux audio d'un titre (Range compris). Une erreur
-// renvoyée signifie que rien n'a encore été écrit dans w.
+// relayAudio relaie le flux audio d'un titre (Range compris). Pour un client
+// HTTP, une erreur signifie que rien n'a encore été écrit. Une analyse interne
+// doit aussi connaître les interruptions en cours de transfert.
 func (s *Server) relayAudio(w http.ResponseWriter, r *http.Request, id int64) error {
 	ctx := r.Context()
-	if r.Method == http.MethodGet || r.Method == http.MethodPost {
+	if !core.IsBackgroundAnalysis(ctx) && (r.Method == http.MethodGet || r.Method == http.MethodPost) {
 		ctx = core.WithPlaybackDelivery(ctx)
 	}
 	var last error = ErrNotFound
@@ -1078,7 +1083,9 @@ func (s *Server) relayAudio(w http.ResponseWriter, r *http.Request, id int64) er
 		}
 		defer res.Body.Close()
 		s.rememberDelivery(ctx, id, st)
-		s.writeAudio(w, r, st, res)
+		if err := s.writeAudio(w, r, st, res); core.IsBackgroundAnalysis(ctx) {
+			return err
+		}
 		return nil
 	}
 	return last
@@ -1135,7 +1142,7 @@ func (s *Server) openAudio(ctx context.Context, r *http.Request, link string) (*
 }
 
 // writeAudio relaie la réponse d'un lien audio.
-func (s *Server) writeAudio(w http.ResponseWriter, r *http.Request, st Stream, res *http.Response) {
+func (s *Server) writeAudio(w http.ResponseWriter, r *http.Request, st Stream, res *http.Response) error {
 	h := w.Header()
 	if st.Provider != "" {
 		h.Set("X-Accent-Audio-Source", st.Provider)
@@ -1157,9 +1164,10 @@ func (s *Server) writeAudio(w http.ResponseWriter, r *http.Request, st Stream, r
 	}
 	w.WriteHeader(res.StatusCode)
 	if r.Method == http.MethodHead {
-		return
+		return nil
 	}
-	_, _ = io.Copy(w, res.Body)
+	_, err := io.Copy(w, res.Body)
+	return err
 }
 
 func (s *Server) cover(c *call) {

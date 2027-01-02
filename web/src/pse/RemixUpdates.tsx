@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2027-01-01-index-english-titles",
+    id: "2027-01-02-plexamp-waveform",
     version: "current",
+    date: "2027-01-02",
+    title: ["Forme d’onde dans Plexamp", "Waveforms in Plexamp"],
+    items: [
+      [
+        "Plexamp sous Windows retrouve le bon morceau et affiche les variations de volume mesurées par FFmpeg. La première analyse demande une lecture supplémentaire. Remix conserve les mesures en mémoire jusqu’à 24 heures par profil. Aucun réglage à modifier.",
+        "Plexamp on Windows now requests the right track and displays the volume changes measured by FFmpeg. The first analysis reads the track once more. Remix caches the measurements in memory per profile for up to 24 hours. No settings need to change.",
+      ],
+    ],
+  },
+  {
+    id: "2027-01-01-index-english-titles",
+    version: "0.2.37-remix.294.1",
     date: "2027-01-01",
     title: ["Indexation des titres anglais", "Indexing English titles"],
     items: [

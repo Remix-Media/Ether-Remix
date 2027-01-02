@@ -37,6 +37,18 @@ const (
 	psemBase   = 1_000_000_000_000_000
 )
 
+// Plexamp sous Windows lit le numéro du flux en double précision. Le garder
+// sous 2^53 pour que /levels vise le bon titre, sans changer les ratingKey.
+const psemStreamBase = 6 * psemBase
+
+func psemStreamID(track int64) int64 { return psemStreamBase + track }
+
+func psemParseStream(v string) (track int64, ok bool) {
+	n, err := strconv.ParseInt(v, 10, 64)
+	track = n - psemStreamBase
+	return track, err == nil && track > 0 && track < psemBase
+}
+
 func psemKey(kind int, id int64) string { return strconv.FormatInt(int64(kind)*psemBase+id, 10) }
 
 func psemParse(v string) (kind int, id int64, ok bool) {
@@ -208,7 +220,7 @@ func (q *psemReq) trackMD(t Track) model.Metadata {
 	md.Media = []model.Media{{ID: pid, Duration: dur, AudioChannels: trackChannels(t), AudioCodec: codec, Container: suffix,
 		Part: []model.Part{{ID: pid, Key: "/library/parts/" + rk + "/0/file." + suffix, Duration: dur, Container: suffix,
 			File:   "/ether/musique/" + strconv.FormatInt(t.ID, 10) + "." + suffix,
-			Stream: []model.Stream{{ID: pid, StreamType: 2, Selected: model.Ptr(true), Default: model.Ptr(true), Codec: codec, Index: model.Ptr(0), Channels: trackChannels(t), DisplayTitle: strings.ToUpper(codec)}}}}}}
+			Stream: []model.Stream{{ID: psemStreamID(t.ID), StreamType: 2, Selected: model.Ptr(true), Default: model.Ptr(true), Codec: codec, Index: model.Ptr(0), Channels: trackChannels(t), DisplayTitle: strings.ToUpper(codec)}}}}}}
 	md.SetElement("Track")
 	q.section(&md)
 	q.userState(&md, KindTrack, t.ID)
@@ -304,32 +316,11 @@ func (q *psemReq) serve() bool {
 	sec := "/library/sections/" + strconv.Itoa(pseMusicSection)
 	switch {
 	case strings.HasPrefix(p, "/library/streams/"):
-		key := strings.TrimSuffix(strings.TrimPrefix(p, "/library/streams/"), "/levels")
-		kind, _, ok := psemParse(key)
-		if !ok || kind != psemTrack {
+		id, ok := psemParseStream(strings.TrimSuffix(strings.TrimPrefix(p, "/library/streams/"), "/levels"))
+		if !ok {
 			return false
 		}
-		// Plexamp attend une enveloppe même en l’absence de mesures du fournisseur.
-		n, err := strconv.Atoi(v.Get("subsample"))
-		if err != nil || n <= 0 {
-			n = 128
-		}
-		n = min(n, 4096)
-		type level struct {
-			V any `plex:"v"`
-		}
-		levels := make([]level, n)
-		var value any = "-20.0"
-		if q.p.JSON {
-			value = -20.0
-		}
-		for i := range levels {
-			levels[i].V = value
-		}
-		q.p.Write(q.w, q.r, &struct {
-			Size   int     `plex:"size"`
-			Levels []level `plex:"Level"`
-		}{n, levels})
+		q.levels(id, v)
 		return true
 	case p == sec || p == sec+"/":
 		q.sectionRoot()
@@ -929,6 +920,37 @@ func (q *psemReq) audio(id int64) {
 	if err := q.m.RelayAudio(q.w, q.r, id); err != nil {
 		http.Error(q.w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
 	}
+}
+
+// levels répond avec les niveaux mesurés du titre. Sans mesure, la réponse est
+// 404 : une enveloppe inventée passerait pour une vraie analyse.
+func (q *psemReq) levels(id int64, v url.Values) {
+	n, err := strconv.Atoi(v.Get("subsample"))
+	if err != nil || n <= 0 {
+		n = 128
+	}
+	n = min(n, maxLevels)
+	values, err := q.m.trackLevels(q.ctx(), id, n)
+	if err != nil {
+		q.m.o.Logger.Debug("niveaux sonores indisponibles", "track", id, "err", redactErr(err))
+		http.Error(q.w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
+		return
+	}
+	type level struct {
+		V any `plex:"v"`
+	}
+	levels := make([]level, n)
+	for i, db := range values {
+		if q.p.JSON {
+			levels[i].V = db
+		} else {
+			levels[i].V = strconv.FormatFloat(db, 'f', 1, 64)
+		}
+	}
+	q.p.Write(q.w, q.r, &struct {
+		Size   int     `plex:"size"`
+		Levels []level `plex:"Level"`
+	}{n, levels})
 }
 
 // transcode répond à la décision de lecture (lecture directe) et relaie le
