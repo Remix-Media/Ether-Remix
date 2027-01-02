@@ -42,6 +42,8 @@ Plexamp requests audio levels from Remix to display a waveform. The audio stream
 
 On the first request, Remix reads the track again through the audio relay and uses FFmpeg to measure its level every 50 ms. Up to two analyses can run at once. Remix caches the measurements in memory per profile for up to 24 hours, so resizing the waveform can reuse them. The `subsample` parameter on `/library/streams/{id}/levels` defaults to 128 and is capped at 4,096.
 
-Analysis does not report a second play to OpenDeezer or start an on-demand download. If the source does not allow this read, FFmpeg is missing or the track cannot be decoded as a stream, the waveform request returns HTTP 404. This can happen with MP4 files that store the index at the end. Audio playback is independent of waveform analysis.
+Analysis does not report a second play to OpenDeezer or start an on-demand download. With AllDebrid, it can only reuse a valid playback link when the indexing mode allows it.
+
+The waveform request returns HTTP 404 if waiting for a slot and processing the track take more than 90 seconds in total, the source refuses this read, FFmpeg is missing or the track cannot be decoded as a stream. This can happen with MP4 files that store the index at the end. Audio playback is independent of waveform analysis.
 
 With only OpenDeezer and/or Audius enabled, remote tracks default to MP3 (`audio/mpeg`) unless `PSE_MUSIC_OPENDEEZER_FLAC` is on. Local files keep their known format. Mixed configurations retain the selected quality.

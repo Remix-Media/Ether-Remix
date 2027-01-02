@@ -14,11 +14,13 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/frontend"
 	"github.com/braedonsaunders/ether/internal/frontends/plex/model"
+	"github.com/braedonsaunders/ether/internal/pse/pseenv"
 )
 
 type levelsSource struct {
@@ -193,6 +195,77 @@ func TestPlexampAnalysisDoesNotAcquire(t *testing.T) {
 	if !errors.Is(err, core.ErrForegroundOnly) || finder.queries.Load() != 0 {
 		t.Fatalf("analyse : %v, %d recherches", err, finder.queries.Load())
 	}
+}
+
+func TestPlexampAnalysisReusesPlaybackLink(t *testing.T) {
+	now := time.Now()
+	finder := &fakeFinder{}
+	account := &fakeAccount{}
+	r := &DebridResolver{
+		PlaybackOnly: true, Finder: finder, Account: account, Now: func() time.Time { return now },
+		links: map[int64]cachedStream{1: {s: Stream{URL: "https://cdn.example/1"}, until: now.Add(time.Minute)}},
+	}
+	tr := track(1, 1, "Signal")
+	ctx := WithCachedOnly(core.WithBackgroundAnalysis(t.Context()))
+	denied := func(c context.Context) {
+		t.Helper()
+		if _, err := r.Resolve(c, tr); !errors.Is(err, core.ErrForegroundOnly) {
+			t.Fatalf("accès inattendu au lien de lecture, erreur %v", err)
+		}
+	}
+	denied(t.Context())
+	denied(core.WithBackgroundAnalysis(t.Context()))
+	for _, key := range []string{"PSE_INDEXER_PASSIVE", "PSE_INDEXER_STAGED"} {
+		t.Run(key, func(t *testing.T) {
+			defer pseenv.Replace(map[string]string{key: "on"})()
+			if _, err := r.Resolve(ctx, tr); !errors.Is(err, core.ErrForegroundOnly) {
+				t.Fatalf("mode protégé, erreur %v", err)
+			}
+		})
+	}
+	if _, err := r.Resolve(WithSkippedStreams(ctx, "https://cdn.example/1"), tr); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("lien écarté par le relais, erreur %v", err)
+	}
+	if s, err := r.Resolve(ctx, tr); err != nil || s.URL != "https://cdn.example/1" {
+		t.Fatalf("lien de lecture indisponible, erreur %v", err)
+	}
+	now = now.Add(time.Minute)
+	denied(ctx)
+	if finder.queries.Load() != 0 || len(account.opened) != 0 {
+		t.Fatal("acquisition pendant une analyse")
+	}
+}
+
+func TestPlexampLevelsQueuedDisconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		previous := levelSlots
+		defer func() { levelSlots = previous }()
+		levelSlots = make(chan struct{}, 1)
+		levelSlots <- struct{}{}
+		s := NewServer(Options{})
+		call := func(ctx context.Context) <-chan error {
+			done := make(chan error, 1)
+			go func() {
+				_, err := s.trackLevels(ctx, 1, 128)
+				done <- err
+			}()
+			synctest.Wait()
+			return done
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		first := call(ctx)
+		second := call(t.Context())
+		cancel()
+		synctest.Wait()
+		if err := <-first; !errors.Is(err, context.Canceled) {
+			t.Fatalf("premier client, erreur %v", err)
+		}
+		<-levelSlots
+		// Sans source, la mesure elle-même échoue une fois la place libérée.
+		if err := <-second; !errors.Is(err, errNoLevels) {
+			t.Fatalf("la déconnexion a annulé la mesure partagée, erreur %v", err)
+		}
+	})
 }
 
 func TestPlexampLevelsConcurrent(t *testing.T) {

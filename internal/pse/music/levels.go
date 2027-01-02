@@ -43,8 +43,6 @@ func (s *Server) trackLevels(ctx context.Context, id int64, n int) ([]float64, e
 		select {
 		case levelSlots <- struct{}{}:
 			defer func() { <-levelSlots }()
-		case <-ctx.Done():
-			return nil, ctx.Err()
 		case <-work.Done():
 			return nil, work.Err()
 		}
