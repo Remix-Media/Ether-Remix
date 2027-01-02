@@ -3,10 +3,48 @@ package releasedb
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/store"
 )
+
+func TestRiskySFRSelections(t *testing.T) {
+	ctx := t.Context()
+	st := newTitlesStore(t)
+	p := NewPlayable(2, "lang=fr;min=1080;cached=1", false)
+	p.Single = true
+	_, filter := sfrTitleSelection(p.Filter)
+	now := time.Now().Unix()
+	// Première ligne sans entrée locale. La deuxième dispose de deux versions
+	// locales, la troisième de deux versions chez StreamFusion.
+	for _, row := range []struct{ id, n int }{{2, 2}, {3, 1}, {6, 1}} {
+		if _, err := st.db.ExecContext(ctx, "INSERT INTO pse_playable(title_key,releases,any_lang) VALUES(?,?,?)",
+			int64(core.MovieKey(int64(row.id))), row.n, row.n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := []SourceTitle{}
+	for i := 1; i <= 6; i++ {
+		row := SourceTitle{Key: core.MovieKey(int64(i)), Releases: 3, FR: 3, SelectionFilter: filter, SelectionCount: 1, SelectionUntil: now + 600}
+		switch i {
+		case 3:
+			row.SelectionCount = 2
+		case 4:
+			row.SelectionUntil = now - 1
+		case 5:
+			row.SelectionFilter = "autre"
+		}
+		rows = append(rows, row)
+	}
+	if _, err := st.ReplaceSourceTitles(ctx, SFRAPISourceID, rows); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.riskKeys(ctx, p)
+	if err != nil || len(got) != 2 || got[core.MovieKey(1)] != 1 || got[core.MovieKey(6)] != 1 {
+		t.Fatalf("titres risqués %v, erreur %v", got, err)
+	}
+}
 
 // Avec PSE_PLAYABLE_SINGLE, les titres à 1 release (moins que le minimum)
 // sont affichés et signalés ; ceux qui atteignent le minimum ne le sont pas.
@@ -43,7 +81,7 @@ func TestRiskyTitles(t *testing.T) {
 	}
 
 	// Le catalogue affiche désormais les titres à 1 release.
-	clause, args := p.PlayableSQL("t.title_key", true)
+	clause, args := p.PlayableSQL(s.st.db, "t.title_key", true)
 	var n int
 	if err := s.st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pse_playable t WHERE `+clause, args...).Scan(&n); err != nil {
 		t.Fatal(err)

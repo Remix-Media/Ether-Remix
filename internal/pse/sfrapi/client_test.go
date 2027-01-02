@@ -97,6 +97,28 @@ func TestTitresPagination(t *testing.T) {
 	if _, ok := corps[0]["media_type"]; ok {
 		t.Error("media_type devrait être omis")
 	}
+	if _, ok := corps[0]["filtres"]; ok {
+		t.Error("filtres devrait être omis pour une API sans cette capacité")
+	}
+}
+
+func TestTitresFiltresRefuseSelectionInvalide(t *testing.T) {
+	for _, selection := range []string{
+		`null`,
+		`{"releases":-1}`,
+		`{"releases":3,"expiration_cache":1800000000}`,
+		`{"releases":1}`,
+	} {
+		t.Run(selection, func(t *testing.T) {
+			c := nouveau(t, func(w http.ResponseWriter, r *http.Request) {
+				io.WriteString(w, `{"elements":[{"releases":2,"selection":`+selection+`}]}`)
+			})
+			_, err := c.TitresFiltres(context.Background(), Perimetre{}, nil, 1, &FiltresTitres{EnCache: true})
+			if !errors.Is(err, ErrProtocole) {
+				t.Fatalf("sélection invalide, erreur %v", err)
+			}
+		})
+	}
 }
 
 func TestRecherche(t *testing.T) {

@@ -28,7 +28,7 @@ func TestPlayableSetMatchesCorrelatedPredicate(t *testing.T) {
 	}
 	for _, pending := range []bool{false, true} {
 		p := NewPlayable(2, "", pending)
-		fast, args := p.PlayableSQL("t.key", true)
+		fast, args := p.PlayableSQL(db, "t.key", true)
 		old := "(t.key IN (SELECT pp.title_key FROM pse_playable pp WHERE pp.releases>=? OR (pp.any_lang>=? AND " + LangExemptSQL("pp.title_key") + "))"
 		if pending {
 			old += " OR NOT EXISTS (SELECT 1 FROM pse_index_titles pi WHERE pi.title_key=t.key)"

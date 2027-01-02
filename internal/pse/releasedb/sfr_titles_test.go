@@ -164,7 +164,7 @@ func TestSourceTitlesPlayableSQL(t *testing.T) {
 	}
 	check := func(f Filter, min int, want map[core.RatingKey]bool) {
 		t.Helper()
-		clause, args := sourceTitlesPlayableSQL("t.key", f, min)
+		clause, args := sourceTitlesPlayableSQL(st.db, "t.key", f, min)
 		if clause == "" {
 			t.Fatalf("%+v : condition vide", f)
 		}
@@ -180,15 +180,19 @@ func TestSourceTitlesPlayableSQL(t *testing.T) {
 	check(Filter{Languages: []string{"vostfr"}}, 2, map[core.RatingKey]bool{vost: true})
 	check(Filter{}, 3, map[core.RatingKey]bool{onlyMulti: true})
 	check(Filter{}, 2, map[core.RatingKey]bool{onlyFR: true, onlyMulti: true, both: true, vost: true})
+	// Les lignes d'une ancienne API n'ont aucun compteur technique.
+	check(Filter{Languages: []string{"french"}, MinHeight: 1080}, 1, nil)
+	check(Filter{Languages: []string{"french"}, MaxHeight: 720}, 1, nil)
+	check(Filter{Languages: []string{"french"}, VideoCodecs: []string{"hevc"}}, 1, nil)
+	check(Filter{Languages: []string{"french"}, CachedOnly: true}, 1, nil)
+	check(Filter{CachedOnly: true}, 1, nil)
 	for _, f := range []Filter{
 		{Languages: []string{"vfq"}},
-		{Languages: []string{"french"}, MinHeight: 1080},
-		{Languages: []string{"french"}, MaxHeight: 720},
-		{Languages: []string{"french"}, VideoCodecs: []string{"hevc"}},
-		{Languages: []string{"french"}, CachedOnly: true},
-		{CachedOnly: true},
+		{Languages: []string{"vff"}, MinHeight: 1080},
+		{VideoCodecs: []string{"inconnu"}},
+		{MinHeight: 1080, MaxHeight: 720},
 	} {
-		if clause, args := sourceTitlesPlayableSQL("t.key", f, 1); clause != "" || args != nil {
+		if clause, args := sourceTitlesPlayableSQL(st.db, "t.key", f, 1); clause != "" || args != nil {
 			t.Fatalf("%+v : condition attendue vide, %q", f, clause)
 		}
 	}
@@ -201,7 +205,7 @@ func TestPlayableSQLSeesSourceTitles(t *testing.T) {
 	st := newTitlesStore(t)
 	key, other := core.MovieKey(10), core.MovieKey(11)
 	p := NewPlayable(2, "lang=fr", false)
-	clause, args := p.PlayableSQL("t.key", false)
+	clause, args := p.PlayableSQL(st.db, "t.key", false)
 	if visibleBy(t, st, clause, args, key) {
 		t.Fatal("visible sans résumé")
 	}
@@ -215,14 +219,14 @@ func TestPlayableSQLSeesSourceTitles(t *testing.T) {
 		t.Fatal("seuil min ignoré")
 	}
 	// Filtre que le résumé ne sait pas exprimer : il ne rend rien visible.
-	clause, args = NewPlayable(1, "lang=fr;cached=1", false).PlayableSQL("t.key", false)
+	clause, args = NewPlayable(1, "lang=fr;cached=1", false).PlayableSQL(st.db, "t.key", false)
 	if visibleBy(t, st, clause, args, key) {
 		t.Fatal("le résumé ne connaît pas le cache")
 	}
 	if err := st.ClearSourceTitles(ctx, "s"); err != nil {
 		t.Fatal(err)
 	}
-	clause, args = p.PlayableSQL("t.key", false)
+	clause, args = p.PlayableSQL(st.db, "t.key", false)
 	if visibleBy(t, st, clause, args, key) {
 		t.Fatal("encore visible après effacement")
 	}

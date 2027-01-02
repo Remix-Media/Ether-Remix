@@ -182,15 +182,21 @@ func (c *Client) Etat(ctx context.Context, p Perimetre) (Etat, error) {
 }
 
 type titresCorps struct {
-	Limite    int     `json:"limite"`
-	Apres     *string `json:"apres"`
-	MediaType string  `json:"media_type,omitempty"`
+	Filtres   *FiltresTitres `json:"filtres,omitempty"`
+	Limite    int            `json:"limite"`
+	Apres     *string        `json:"apres"`
+	MediaType string         `json:"media_type,omitempty"`
 }
 
 // Titres lit une page de POST /titres. apres nil : première page ; limite 0 :
 // valeur par défaut du serveur (2 000). Le parcours s'arrête quand Suivant est nil.
 func (c *Client) Titres(ctx context.Context, p Perimetre, apres *string, limite int) (PageTitres, error) {
-	return c.titres(ctx, p, titresCorps{Limite: limite, Apres: apres})
+	return c.TitresFiltres(ctx, p, apres, limite, nil)
+}
+
+// TitresFiltres conserve les compteurs généraux et ajoute la sélection si demandée.
+func (c *Client) TitresFiltres(ctx context.Context, p Perimetre, apres *string, limite int, filtres *FiltresTitres) (PageTitres, error) {
+	return c.titres(ctx, p, titresCorps{Limite: limite, Apres: apres, Filtres: filtres})
 }
 
 // TitresDuType est comme Titres, limité à "movie" ou "tv".
@@ -210,6 +216,13 @@ func (c *Client) titres(ctx context.Context, p Perimetre, corps titresCorps) (Pa
 		return PageTitres{}, err
 	}
 	for i := range w.Elements {
+		if f := corps.Filtres; f != nil {
+			s := w.Elements[i].Selection
+			if s == nil || s.Releases < 0 || s.Releases > w.Elements[i].Releases ||
+				(f.EnCache && s.Releases > 0 && s.ExpirationCache <= 0) {
+				return PageTitres{}, ErrProtocole
+			}
+		}
 		if w.Elements[i].Saisons == nil {
 			w.Elements[i].Saisons = []int{}
 		}

@@ -205,7 +205,7 @@ func OverridePlayable(p PlayableSettings) (restore func()) {
 // « toutes langues » (VOSTFR, concerts…) : les exceptions de langue et les
 // versions de secours trouvées par SeerrCatalog n'y comptent que là, jamais
 // dans Films, Séries ou l'accueil.
-func (p PlayableSettings) PlayableSQL(keyCol string, langFree bool) (string, []any) {
+func (p PlayableSettings) PlayableSQL(db *sql.DB, keyCol string, langFree bool) (string, []any) {
 	if !p.Enabled {
 		return "", nil
 	}
@@ -223,7 +223,7 @@ func (p PlayableSettings) PlayableSQL(keyCol string, langFree bool) (string, []a
 	}
 	// Une source qui ne copie pas ses releases (StreamFusion par son API)
 	// résume ses titres : ils comptent pour la visibilité.
-	if extra, eargs := sourceTitlesPlayableSQL(keyCol, p.Filter, p.ShowMin()); extra != "" {
+	if extra, eargs := sourceTitlesPlayableSQL(db, keyCol, p.Filter, p.ShowMin()); extra != "" {
 		clause += " OR " + extra
 		args = append(args, eargs...)
 	}
