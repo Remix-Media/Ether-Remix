@@ -26,9 +26,13 @@ Avec "Lisible uniquement", Remix détecte la prise en charge des compteurs filtr
 
 Par exemple, avec `lang=fr,multi;min=1080;cached=1` et un seuil de deux, il faut deux versions distinctes en français ou MULTi, chacune en 1080p ou plus et en cache. Une même version remontée par plusieurs indexeurs ne compte qu’une fois. Remix respecte aussi la résolution maximale et les codecs H.264, HEVC et AV1. Une caractéristique inconnue ne satisfait pas le critère correspondant.
 
+Même sans critère technique, `lang=fr,multi` peut nécessiter un décompte distinct. Une version FR et une autre MULTi atteignent ensemble le seuil de deux. Une seule version portant les deux étiquettes compte pour une. Avec une ancienne API, Remix garde le plus grand des deux compteurs pour éviter les doublons. Un titre disposant d’une version FR et d’une autre MULTi peut alors disparaître après la migration.
+
+Ces compteurs filtrés concernent le mode simple. Si vous activez les profils de qualité, Remix cesse de demander et d’utiliser les sélections du mode simple. Les seuls totaux par langue ne permettent pas de vérifier les règles d’un profil. En mode simple, si vous autorisez les titres sous le seuil, une version unique entraîne le même avertissement de lecture incertaine que pour les autres sources.
+
 Le critère `cached=1` repose sur des indications temporaires de StreamFusion. Remix les redemande à chaque cycle, même si la liste des titres n’a pas changé. À la première échéance, le compteur du titre cesse de servir jusqu’à son renouvellement. Le titre peut donc disparaître temporairement s’il ne dispose d’aucune autre source suffisante.
 
-**Avant de quitter PostgreSQL**, vérifiez que l’API annonce `filtres_titres: true` si vous utilisez la résolution, le codec ou le cache. Une API plus ancienne reste compatible avec le filtre de langue et la recherche en direct. Ses totaux ne prouvent pas le respect des autres critères. Un titre disponible uniquement sur cette source peut alors disparaître de "Lisible uniquement" après la migration.
+**Avant de quitter PostgreSQL**, vérifiez que l’API annonce `filtres_titres: true` si vous combinez plusieurs langues ou filtrez par résolution, codec ou cache. Une API plus ancienne reste compatible avec le filtre de langue et la recherche en direct. Ses totaux ne prouvent pas le respect des autres critères. Un titre disponible uniquement sur cette source peut alors disparaître de "Lisible uniquement" après la migration.
 
 ## Ancienne méthode : base PostgreSQL (obsolète)
 

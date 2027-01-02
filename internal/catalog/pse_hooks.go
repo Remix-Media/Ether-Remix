@@ -52,7 +52,7 @@ func (c *Catalog) pseCatalogWhere(conds []string, args []any, f core.Filter, now
 			conds = append(conds, "("+clause+" OR "+localmedia.KnownSQL(col, f.CatalogViewerID)+")")
 		}
 	}
-	if clause, values := releasedb.Playable().PlayableSQL(col, f.PSELangFree); clause != "" {
+	if clause, values := releasedb.Playable().PlayableSQL(c.db, col, f.PSELangFree); clause != "" {
 		conds, args = append(conds, "("+clause+" OR "+localmedia.KnownSQL(col, f.CatalogViewerID)+")"), append(args, values...)
 	}
 	if clause, values := frenchcat.Current().SQL(store.DialectOf(c.db), col, typeCol, f.Type, nowTS, f.PSELangFree); clause != "" {

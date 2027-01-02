@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/quality"
 	"github.com/braedonsaunders/ether/internal/pse/sfrapi"
 	"github.com/braedonsaunders/ether/internal/store"
 )
@@ -199,7 +200,7 @@ func (s *Service) sfrAPISync(ctx context.Context, cl *sfrapi.Client, cfg SFRSett
 	}
 	var filters *sfrapi.FiltresTitres
 	var filterKey string
-	if p := Playable(); etat.FiltresTitres && p.Enabled {
+	if p := Playable(); etat.FiltresTitres && p.Enabled && !quality.Active(s.st.db) {
 		filters, filterKey = sfrTitleSelection(p.Filter)
 	}
 	sum := sha256.Sum256([]byte(cfg.URL + filterKey))

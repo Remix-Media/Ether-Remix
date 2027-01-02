@@ -17,6 +17,7 @@ import (
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
 	"github.com/braedonsaunders/ether/internal/pse/pseenv"
+	"github.com/braedonsaunders/ether/internal/pse/quality"
 	"github.com/braedonsaunders/ether/internal/pse/sfrapi"
 )
 
@@ -299,7 +300,7 @@ func TestSFRAPITitleSelection(t *testing.T) {
 	}
 	check := func(p PlayableSettings, want bool) {
 		t.Helper()
-		clause, args := p.PlayableSQL("t.key", false)
+		clause, args := p.PlayableSQL(e.s.st.db, "t.key", false)
 		if got := visibleBy(t, e.s.st, clause, args, key); got != want {
 			t.Fatalf("filtre %q, visible %v, attendu %v", p.raw, got, want)
 		}
@@ -361,6 +362,83 @@ func TestSFRAPITitleSelection(t *testing.T) {
 	syncTitles()
 	check(strict, false)
 	check(NewPlayable(2, "lang=fr", false), true)
+}
+
+func TestSFRAPITitleSelectionWithQualityProfile(t *testing.T) {
+	e := newFreshEnv(t)
+	st := e.s.st
+	profiles, err := quality.New(e.ctx, st.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(profiles.Close)
+	p := NewPlayable(2, "min=1080", false)
+	t.Cleanup(OverridePlayable(p))
+	f := newFakeSFR(t)
+	f.filtres = true
+	f.titres = []sfrapi.Titre{apiTitre(42, "movie", 2)}
+	f.titres[0].Selection = &sfrapi.Selection{Releases: 2}
+	cl, cfg := f.client(t), f.cfg()
+	check := func(want bool) {
+		t.Helper()
+		clause, args := p.PlayableSQL(st.db, "t.key", false)
+		if got := visibleBy(t, st, clause, args, core.MovieKey(42)); got != want {
+			t.Fatalf("visible %t, attendu %t", got, want)
+		}
+	}
+	if err := e.s.sfrAPISync(e.ctx, cl, cfg); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	profile := quality.Profile{ID: "video", Name: "HEVC", Scope: "global", Rules: []core.ReleaseRule{{
+		ID: "r", Name: "HEVC", Action: "require", Match: "any",
+		Conditions: []core.ReleaseCondition{{Field: "video", Operator: "equals", Value: "hevc"}},
+	}}}
+	if err := profiles.Save(e.ctx, quality.Config{Mode: "profiles", Profiles: []quality.Profile{profile}}); err != nil {
+		t.Fatal(err)
+	}
+	check(false) // La sélection existante ne prouve pas le codec.
+	if err := e.s.sfrAPISync(e.ctx, cl, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.bodies) != 2 || f.bodies[0]["filtres"] == nil || f.bodies[1]["filtres"] != nil {
+		t.Fatalf("requêtes sous profil %v", f.bodies)
+	}
+	check(false)
+}
+
+func TestSFRAPITitleLanguageUnion(t *testing.T) {
+	e := newFreshEnv(t)
+	p := NewPlayable(2, "lang=fr,multi", false)
+	t.Cleanup(OverridePlayable(p))
+	f := newFakeSFR(t)
+	f.titres = []sfrapi.Titre{apiTitre(42, "movie", 2), apiTitre(43, "movie", 2)}
+	for i := range f.titres {
+		f.titres[i].Langues = sfrapi.Langues{FR: 1, Multi: 1}
+	}
+	cl, cfg := f.client(t), f.cfg()
+	check := func(distinct bool) {
+		t.Helper()
+		if err := e.s.sfrAPISync(e.ctx, cl, cfg); err != nil {
+			t.Fatal(err)
+		}
+		clause, args := p.PlayableSQL(e.s.st.db, "t.key", false)
+		if visibleBy(t, e.s.st, clause, args, core.MovieKey(42)) != distinct ||
+			visibleBy(t, e.s.st, clause, args, core.MovieKey(43)) {
+			t.Fatal("les compteurs FR et MULTi peuvent se recouper")
+		}
+	}
+	check(false)
+	f.mu.Lock()
+	f.filtres = true
+	f.titres[0].Selection = &sfrapi.Selection{Releases: 2}
+	f.titres[1].Selection = &sfrapi.Selection{Releases: 1}
+	f.mu.Unlock()
+	check(true)
+	got, _ := json.Marshal(f.bodies[1]["filtres"])
+	if string(got) != `{"langues":["fr","multi"]}` {
+		t.Fatalf("langues demandées %s", got)
+	}
 }
 
 func TestSFRAPITitleFilterChange(t *testing.T) {

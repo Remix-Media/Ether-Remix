@@ -81,13 +81,20 @@ func (s *Store) riskKeys(ctx context.Context, p PlayableSettings) (map[core.Rati
 		return out, nil
 	}
 	exempt := LangExemptSQL("pp.title_key")
-	trusted, targs := seerrcatalog.TrustedSQL("pp.title_key")
-	q := `SELECT pp.title_key, CASE WHEN ` + exempt + ` AND pp.any_lang>pp.releases THEN pp.any_lang ELSE pp.releases END
-FROM pse_playable pp
-WHERE (pp.releases>=1 OR (pp.any_lang>=1 AND ` + exempt + `))
-  AND NOT (pp.releases>=? OR (pp.any_lang>=? AND ` + exempt + `))
-  AND NOT ` + trusted
-	rows, err := s.db.QueryContext(ctx, q, append([]any{p.Min, p.Min}, targs...)...)
+	counts := `SELECT pp.title_key, CASE WHEN pp.any_lang>pp.releases AND ` + exempt + ` THEN pp.any_lang ELSE pp.releases END AS n
+FROM pse_playable pp`
+	// Les mêmes versions peuvent être présentes dans les deux index. Comme
+	// pour la visibilité, il suffit qu'une source atteigne seule le seuil.
+	count, args := sourceTitleCountSQL(s.db, p.Filter)
+	if count != "" {
+		counts += " UNION ALL SELECT st.title_key, " + count + " FROM pse_source_titles st"
+	}
+	trusted, targs := seerrcatalog.TrustedSQL("v.title_key")
+	q := `SELECT v.title_key, MAX(v.n) FROM (` + counts + `) v
+WHERE v.n>0 AND NOT ` + trusted + `
+GROUP BY v.title_key HAVING MAX(v.n)<?`
+	args = append(args, targs...)
+	rows, err := s.db.QueryContext(ctx, q, append(args, p.Min)...)
 	if err != nil {
 		return nil, err
 	}

@@ -366,7 +366,7 @@ func TestSFRPackOnlyMeetsCatalogueThresholdUntilCacheExpires(t *testing.T) {
 	if st := e.s.st.LoadSFRStatus(e.ctx); st.Titles != 1 || st.Releases != 2 {
 		t.Fatalf("série indexée uniquement par ses packs : %+v", st)
 	}
-	clause, args := Playable().PlayableSQL("key", false)
+	clause, args := Playable().PlayableSQL(e.s.st.db, "key", false)
 	for _, want := range []bool{true, false} {
 		var got bool
 		err := e.s.st.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM catalog_titles WHERE `+clause+`) `, args...).Scan(&got)

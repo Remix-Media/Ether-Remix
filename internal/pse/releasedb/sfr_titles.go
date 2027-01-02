@@ -2,12 +2,14 @@ package releasedb
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
+	"github.com/braedonsaunders/ether/internal/pse/quality"
 	"github.com/braedonsaunders/ether/internal/pse/sfrapi"
 	"github.com/braedonsaunders/ether/internal/store"
 )
@@ -157,16 +159,22 @@ func SourceTitlesLangSQL(keyCol string, langs []string) string {
 	return "EXISTS (SELECT 1 FROM pse_source_titles st WHERE st.title_key=" + keyCol + " AND (" + strings.Join(or, " OR ") + "))"
 }
 
+func (f Filter) technical() bool {
+	return f.MinHeight > 0 || f.MaxHeight > 0 || len(f.VideoCodecs) > 0 || f.CachedOnly
+}
+
 // Le même filtre canonique identifie le compteur à la synchronisation et
 // à la lecture. Le seuil varie indépendamment du nombre de versions.
 func sfrTitleSelection(f Filter) (*sfrapi.FiltresTitres, string) {
-	if f.MinHeight <= 0 && f.MaxHeight <= 0 && len(f.VideoCodecs) == 0 && !f.CachedOnly {
+	langs, ok := sourceTitleColumns(f.Languages)
+	// Plusieurs langues peuvent partager une même empreinte. Seul le serveur
+	// peut compter exactement leur union, même sans autre critère.
+	if !f.technical() && len(langs) < 2 {
 		return nil, ""
 	}
 	if f.MinHeight > 9999 || f.MaxHeight > 9999 || (f.MaxHeight > 0 && f.MinHeight > f.MaxHeight) {
 		return nil, ""
 	}
-	langs, ok := sourceTitleColumns(f.Languages)
 	if len(f.Languages) > 0 && !ok {
 		return nil, ""
 	}
@@ -190,36 +198,53 @@ func sfrTitleSelection(f Filter) (*sfrapi.FiltresTitres, string) {
 	return req, string(key)
 }
 
-// Les anciens résumés ne contiennent que les langues. Avec un filtre
-// technique, seul un compteur calculé pour ce filtre est recevable.
-func sourceTitlesPlayableSQL(keyCol string, f Filter, min int) (string, []any) {
-	if f.MinHeight > 0 || f.MaxHeight > 0 || len(f.VideoCodecs) > 0 || f.CachedOnly {
-		_, key := sfrTitleSelection(f)
-		if key == "" {
+// Le catalogue et le marquage des titres risqués doivent retenir le même
+// décompte. Sans sélection, les langues peuvent se recouper, donc on ne
+// retient que le plus grand compteur, jamais leur somme.
+func sourceTitleCountSQL(db *sql.DB, f Filter) (string, []any) {
+	fallback := ""
+	if !f.technical() {
+		if len(f.Languages) == 0 {
+			return "st.releases", nil
+		}
+		cols, ok := sourceTitleColumns(f.Languages)
+		if !ok {
 			return "", nil
 		}
-		cond := "st.selection_filter=? AND st.selection_count>=?"
-		args := []any{key, min}
-		if f.CachedOnly {
-			cond += " AND st.selection_until>?"
-			args = append(args, time.Now().Unix())
+		if len(cols) == 1 {
+			return "st." + cols[0], nil
 		}
-		return "EXISTS (SELECT 1 FROM pse_source_titles st WHERE st.title_key=" + keyCol + " AND " + cond + ")", args
+		fn := "MAX"
+		if store.DialectOf(db) == store.Postgres {
+			fn = "GREATEST"
+		}
+		fallback = fn + "(st." + strings.Join(cols, ",st.") + ")"
 	}
-	if len(f.Languages) == 0 {
-		return "EXISTS (SELECT 1 FROM pse_source_titles st WHERE st.title_key=" + keyCol + " AND st.releases>=?)", []any{min}
+	// Un profil de qualité peut être activé après la synchronisation. Les
+	// compteurs calculés pour le filtre simple ne prouvent rien sur ce profil.
+	if quality.Active(db) {
+		return fallback, nil
 	}
-	cols, ok := sourceTitleColumns(f.Languages)
-	if !ok {
+	_, key := sfrTitleSelection(f)
+	if key == "" {
+		return fallback, nil
+	}
+	if fallback == "" {
+		fallback = "0"
+	}
+	cond := "st.selection_filter=?"
+	args := []any{key}
+	if f.CachedOnly {
+		cond += " AND st.selection_until>?"
+		args = append(args, time.Now().Unix())
+	}
+	return "CASE WHEN " + cond + " THEN st.selection_count ELSE " + fallback + " END", args
+}
+
+func sourceTitlesPlayableSQL(db *sql.DB, keyCol string, f Filter, min int) (string, []any) {
+	count, args := sourceTitleCountSQL(db, f)
+	if count == "" {
 		return "", nil
 	}
-	// Un même hash peut compter dans plusieurs langues : un seuil par langue
-	// (« le plus grand compte atteint min »), jamais la somme.
-	var or []string
-	var args []any
-	for _, c := range cols {
-		or = append(or, "st."+c+">=?")
-		args = append(args, min)
-	}
-	return "EXISTS (SELECT 1 FROM pse_source_titles st WHERE st.title_key=" + keyCol + " AND (" + strings.Join(or, " OR ") + "))", args
+	return "EXISTS (SELECT 1 FROM pse_source_titles st WHERE st.title_key=" + keyCol + " AND " + count + ">=?)", append(args, min)
 }
