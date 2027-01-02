@@ -1,5 +1,9 @@
 # Changelog
 
+## Ether-Remix - 2027-01-02
+
+- Dans [Plexamp](docs/pse/MUSIC-FLOWS.fr.md#plexamp), la forme d’onde reflète le volume du morceau et l’identifiant du flux reste exact sous Windows. La première analyse par FFmpeg nécessite une lecture supplémentaire du morceau. Aucun réglage à modifier. Merci à [Haldir31](https://github.com/Haldir31) pour le diagnostic et le correctif proposé dans le [ticket #430](https://github.com/Remix-Media/Ether-Remix/issues/430).
+
 ## Ether-Remix - 2027-01-01
 
 - L’indexeur reconnaît désormais les films et séries dont les fichiers portent le titre anglais du catalogue. Par exemple, il peut retrouver "Le Voyage de Chihiro" sous le nom "Spirited Away". Les titres précédemment écartés seront réexaminés lors de leur prochaine recherche. Aucun réglage à modifier. ([#428](https://github.com/Remix-Media/Ether-Remix/issues/428))

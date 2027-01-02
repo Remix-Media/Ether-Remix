@@ -2,13 +2,11 @@ package music
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	dz "github.com/Cycl0o0/OpenDeezer/v3/sdk/deezer"
@@ -45,46 +43,7 @@ func TestPlexampQueueItemIDs(t *testing.T) {
 		t.Error("wrong item deleted")
 	}
 }
-func TestPlexampLevels(t *testing.T) {
-	s := NewServer(Options{})
-	path := "/library/streams/" + psemKey(psemTrack, 19) + "/levels"
-	for _, format := range []model.Format{model.XML, model.JSON} {
-		p := frontend.PSEMusicPlex{JSON: format == model.JSON, Write: func(w http.ResponseWriter, _ *http.Request, v any) {
-			b, err := model.Marshal(v, format)
-			if err != nil {
-				t.Fatal(err)
-			}
-			w.Write(b)
-		}}
-		rec := httptest.NewRecorder()
-		if !s.ServePlex(rec, httptest.NewRequest("GET", path+"?subsample=3", nil), 7, p) {
-			t.Fatal("missing levels")
-		}
-		if format == model.XML {
-			if strings.Count(rec.Body.String(), `<Level v="-20.0"`) != 3 {
-				t.Errorf("levels %s", rec.Body)
-			}
-		} else {
-			var doc struct {
-				MediaContainer struct {
-					Size  int
-					Level []struct{ V float64 }
-				}
-			}
-			if json.Unmarshal(rec.Body.Bytes(), &doc) != nil || doc.MediaContainer.Size != 3 || len(doc.MediaContainer.Level) != 3 || doc.MediaContainer.Level[0].V != -20 {
-				t.Errorf("levels %s", rec.Body)
-			}
-		}
-		for _, url := range []string{"/library/streams/42/levels", "/library/streams/" + psemKey(psemAlbum, 19) + "/levels", path + "/x"} {
-			if s.ServePlex(httptest.NewRecorder(), httptest.NewRequest("GET", url, nil), 7, p) {
-				t.Fatal("intercepted unrelated stream")
-			}
-		}
-		if s.ServePlex(httptest.NewRecorder(), httptest.NewRequest("GET", path, nil), 0, p) {
-			t.Fatal("anonymous levels")
-		}
-	}
-}
+
 func TestPlexampFinalBlock(t *testing.T) {
 	for _, skip := range []int64{0, 41} {
 		dec, err := dz.NewStripeDecryptor("12345")

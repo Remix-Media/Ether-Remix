@@ -140,7 +140,9 @@ func (r *DebridResolver) tries() int {
 
 // Resolve trouve le flux d'un titre.
 func (r *DebridResolver) Resolve(ctx context.Context, t Track) (Stream, error) {
-	if pseenv.ProtectedWork(ctx) || (r.PlaybackOnly && !core.IsPlaybackDelivery(ctx)) {
+	analysis := core.IsBackgroundAnalysis(ctx)
+	reuseOnly := analysis && CachedOnly(ctx)
+	if pseenv.ProtectedWork(ctx) || (r.PlaybackOnly && !core.IsPlaybackDelivery(ctx) && !reuseOnly) {
 		return Stream{}, core.ErrForegroundOnly
 	}
 	if r.Finder == nil || r.Account == nil {
@@ -152,8 +154,10 @@ func (r *DebridResolver) Resolve(ctx context.Context, t Track) (Stream, error) {
 	}
 	if c, ok := r.links[t.ID]; ok {
 		if skipped(ctx, c.s.URL) {
-			// Let another account serve this request; refresh on the next playback.
-			delete(r.links, t.ID)
+			// Une analyse ne doit pas invalider le lien de la lecture en cours.
+			if !analysis {
+				delete(r.links, t.ID)
+			}
 			r.mu.Unlock()
 			return Stream{}, ErrNotFound
 		}
@@ -164,6 +168,11 @@ func (r *DebridResolver) Resolve(ctx context.Context, t Track) (Stream, error) {
 	}
 	r.mu.Unlock()
 
+	// Une forme d'onde peut réutiliser un lien existant, mais ne doit
+	// jamais déclencher une recherche ou l'ajout d'un magnet.
+	if analysis {
+		return Stream{}, core.ErrForegroundOnly
+	}
 	f, err := r.findFile(ctx, t)
 	if err != nil {
 		return Stream{}, err
