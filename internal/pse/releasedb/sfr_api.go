@@ -112,9 +112,8 @@ func sfrJSONInts(ns []int) string {
 	return string(b)
 }
 
-// runSFRAPI relit les résumés par titre toutes les Every. Rien n'est écrit
-// tant que la révision publiée par StreamFusion et le périmètre ne changent
-// pas.
+// Les preuves de cache peuvent évoluer sans changement du catalogue.
+// Leur sélection est donc relue à chaque cycle, même à révision identique.
 func (s *Service) runSFRAPI(ctx context.Context, cfg SFRSettings) {
 	wait := sfrStartDelay
 	for sleepCtx(ctx, wait) {
@@ -198,10 +197,15 @@ func (s *Service) sfrAPISync(ctx context.Context, cl *sfrapi.Client, cfg SFRSett
 			return err
 		}
 	}
-	sum := sha256.Sum256([]byte(cfg.URL))
+	var filters *sfrapi.FiltresTitres
+	var filterKey string
+	if p := Playable(); etat.FiltresTitres && p.Enabled {
+		filters, filterKey = sfrTitleSelection(p.Filter)
+	}
+	sum := sha256.Sum256([]byte(cfg.URL + filterKey))
 	sig := fmt.Sprintf("%s|%t|%t|%s", etat.Revision, per.Prives, per.Inconnus, hex.EncodeToString(sum[:6]))
 	n, rel, _ := s.st.CountSourceTitles(ctx, SFRAPISourceID)
-	if old == sig && n > 0 {
+	if old == sig && n > 0 && (filters == nil || !filters.EnCache) {
 		// Rien à relire ; une purge de l'ancien import interrompue reprend ici.
 		if err := s.sfrPurgeLegacy(ctx); err != nil {
 			return err
@@ -210,12 +214,15 @@ func (s *Service) sfrAPISync(ctx context.Context, cl *sfrapi.Client, cfg SFRSett
 	}
 	var rows []SourceTitle
 	for attempt := 0; ; attempt++ {
-		if rows, err = s.sfrAPITitles(ctx, cl, per); err != nil {
+		if rows, err = s.sfrAPITitles(ctx, cl, per, filters, filterKey); err != nil {
 			return err
 		}
 		again, err := cl.Etat(ctx, per)
 		if err != nil {
 			return err
+		}
+		if again.FiltresTitres != etat.FiltresTitres {
+			return sfrapi.ErrProtocole
 		}
 		// Une révision qui bouge pendant le parcours : un second essai, puis
 		// on applique quand même (la révision lue au départ force une nouvelle passe).
@@ -245,14 +252,14 @@ func (s *Service) sfrAPISync(ctx context.Context, cl *sfrapi.Client, cfg SFRSett
 }
 
 // sfrAPITitles parcourt /titres en mémoire (une petite structure par titre).
-func (s *Service) sfrAPITitles(ctx context.Context, cl *sfrapi.Client, per sfrapi.Perimetre) ([]SourceTitle, error) {
+func (s *Service) sfrAPITitles(ctx context.Context, cl *sfrapi.Client, per sfrapi.Perimetre, filters *sfrapi.FiltresTitres, filterKey string) ([]SourceTitle, error) {
 	var out []SourceTitle
 	var after *string
 	for {
 		if err := s.sfrIdle(ctx); err != nil {
 			return nil, err
 		}
-		page, err := cl.Titres(ctx, per, after, sfrAPIPage)
+		page, err := cl.TitresFiltres(ctx, per, after, sfrAPIPage, filters)
 		if err != nil {
 			return nil, err
 		}
@@ -269,7 +276,13 @@ func (s *Service) sfrAPITitles(ctx context.Context, cl *sfrapi.Client, per sfrap
 			default:
 				continue
 			}
-			out = append(out, SourceTitle{Key: key, Releases: t.Releases, FR: t.Langues.FR, Multi: t.Langues.Multi, VOSTFR: t.Langues.VostFR})
+			row := SourceTitle{Key: key, Releases: t.Releases, FR: t.Langues.FR, Multi: t.Langues.Multi, VOSTFR: t.Langues.VostFR}
+			if filters != nil && t.Selection.Releases > 0 {
+				row.SelectionFilter = filterKey
+				row.SelectionCount = t.Selection.Releases
+				row.SelectionUntil = t.Selection.ExpirationCache
+			}
+			out = append(out, row)
 		}
 		if page.Suivant == nil {
 			return out, nil

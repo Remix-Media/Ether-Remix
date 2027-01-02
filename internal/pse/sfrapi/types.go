@@ -11,6 +11,7 @@ type Perimetre struct {
 
 // Etat est la réponse de GET /etat.
 type Etat struct {
+	FiltresTitres        bool     `json:"filtres_titres,omitempty"`
 	Version              int      `json:"version"`
 	Revision             string   `json:"revision"`
 	Maj                  int64    `json:"maj"`
@@ -27,14 +28,29 @@ type Langues struct {
 	VostFR int `json:"vostfr"`
 }
 
+// FiltresTitres demande un décompte supplémentaire sur les mêmes versions.
+type FiltresTitres struct {
+	HauteurMin int      `json:"hauteur_min,omitempty"`
+	HauteurMax int      `json:"hauteur_max,omitempty"`
+	Codecs     []string `json:"codecs_video,omitempty"`
+	Langues    []string `json:"langues,omitempty"`
+	EnCache    bool     `json:"en_cache,omitempty"`
+}
+
+type Selection struct {
+	Releases        int   `json:"releases"`
+	ExpirationCache int64 `json:"expiration_cache,omitempty"`
+}
+
 // Titre est une ligne de POST /titres.
 type Titre struct {
-	TMDBID    int     `json:"tmdb_id"`
-	MediaType string  `json:"media_type"`
-	Releases  int     `json:"releases"`
-	Langues   Langues `json:"langues"`
-	Saisons   []int   `json:"saisons"`
-	Maj       int64   `json:"maj"`
+	Selection *Selection `json:"selection,omitempty"`
+	TMDBID    int        `json:"tmdb_id"`
+	MediaType string     `json:"media_type"`
+	Releases  int        `json:"releases"`
+	Langues   Langues    `json:"langues"`
+	Saisons   []int      `json:"saisons"`
+	Maj       int64      `json:"maj"`
 }
 
 // PageTitres est une page de titres ; Suivant est nil à la fin du parcours.

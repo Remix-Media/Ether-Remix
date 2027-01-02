@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/braedonsaunders/ether/internal/config"
 	"github.com/braedonsaunders/ether/internal/core"
@@ -26,6 +27,7 @@ type fakeSFR struct {
 	mu          sync.Mutex
 	srv         *httptest.Server
 	revision    string
+	filtres     bool
 	cats        []string
 	etatStatus  int
 	etatPerFail bool // /etat avec périmètre (privés/inconnus) répond 503
@@ -100,7 +102,7 @@ func (f *fakeSFR) handle(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"detail":{"code":"indispo"}}`, http.StatusServiceUnavailable)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(sfrapi.Etat{Version: 1, Revision: f.revision, CategoriesAutorisees: f.cats})
+		_ = json.NewEncoder(w).Encode(sfrapi.Etat{Version: 1, Revision: f.revision, CategoriesAutorisees: f.cats, FiltresTitres: f.filtres})
 	case "/titres":
 		if f.titresFail > 0 && f.calls["/titres"] == f.titresFail {
 			http.Error(w, `{"detail":{"code":"indispo"}}`, http.StatusServiceUnavailable)
@@ -278,6 +280,107 @@ func TestSFRAPISyncFillsSkipsAndDiffs(t *testing.T) {
 	}
 	if _, ok := got[core.MovieKey(3)]; ok {
 		t.Fatal("titre retiré encore présent")
+	}
+}
+
+func TestSFRAPITitleSelection(t *testing.T) {
+	e := newFreshEnv(t)
+	f := newFakeSFR(t)
+	key := core.ShowKey(67915)
+	sfrCatalog(t, e, "show", key)
+	strict := NewPlayable(2, "lang=fr,vff,vfi,multi;min=1080;cached=1", false)
+	t.Cleanup(OverridePlayable(strict))
+	cl, cfg := f.client(t), f.cfg()
+	syncTitles := func() {
+		t.Helper()
+		if err := e.s.sfrAPISync(e.ctx, cl, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(p PlayableSettings, want bool) {
+		t.Helper()
+		clause, args := p.PlayableSQL("t.key", false)
+		if got := visibleBy(t, e.s.st, clause, args, key); got != want {
+			t.Fatalf("filtre %q, visible %v, attendu %v", p.raw, got, want)
+		}
+	}
+	f.titresPage = 1
+	f.titres = []sfrapi.Titre{apiTitre(1, "movie", 1), apiTitre(67915, "tv", 3)}
+	// Ancien serveur et anciennes lignes PostgreSQL après migration.
+	insertLegacy(t, e, SFRSourceID, 2)
+	syncTitles()
+	if f.bodies[0]["filtres"] != nil || countSource(t, e, SFRSourceID) != 0 {
+		t.Fatal("migration ou compatibilité avec l'API précédente")
+	}
+	check(strict, false)
+	check(NewPlayable(2, "lang=fr", false), true)
+	setSelection := func(n int, until int64) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.filtres = true
+		f.titres[0].Selection = &sfrapi.Selection{}
+		f.titres[1].Selection = &sfrapi.Selection{Releases: n, ExpirationCache: until}
+	}
+	until := time.Now().Add(time.Hour).Unix()
+	setSelection(2, until)
+	syncTitles()
+	if f.count("/titres") != 4 {
+		t.Fatal("la nouvelle capacité doit déclencher une synchronisation")
+	}
+	for _, body := range f.bodies[2:] {
+		got, _ := json.Marshal(body["filtres"])
+		if string(got) != `{"en_cache":true,"hauteur_min":1080,"langues":["fr","multi"]}` {
+			t.Fatalf("filtres envoyés sur chaque page %s", got)
+		}
+	}
+	check(strict, true)
+	check(NewPlayable(2, "lang=multi,fr;cached=1;min=1080", false), true)
+	check(NewPlayable(3, strict.raw, false), false)
+	check(NewPlayable(2, "lang=fr;min=2160;cached=1", false), false)
+	check(NewPlayable(3, "lang=fr", false), true)
+	// Même révision des torrents, mais moins de preuves valides.
+	setSelection(1, until)
+	syncTitles()
+	check(strict, false)
+	setSelection(2, time.Now().Add(-time.Minute).Unix())
+	syncTitles()
+	check(strict, false)
+	setSelection(2, until)
+	syncTitles()
+	check(strict, true)
+	// Une réponse incomplète ne doit pas remplacer l'index précédent.
+	setSelection(2, 0)
+	if err := e.s.sfrAPISync(e.ctx, cl, cfg); !errors.Is(err, sfrapi.ErrProtocole) {
+		t.Fatalf("preuve absente, erreur %v", err)
+	}
+	check(strict, true)
+	f.mu.Lock()
+	f.filtres = false
+	f.titres[1].Selection = nil
+	f.mu.Unlock()
+	syncTitles()
+	check(strict, false)
+	check(NewPlayable(2, "lang=fr", false), true)
+}
+
+func TestSFRAPITitleFilterChange(t *testing.T) {
+	e := newFreshEnv(t)
+	f := newFakeSFR(t)
+	f.filtres = true
+	f.titres = []sfrapi.Titre{apiTitre(42, "movie", 2)}
+	f.titres[0].Selection = &sfrapi.Selection{Releases: 1}
+	cl, cfg := f.client(t), f.cfg()
+	for i, filter := range []string{"min=720", "min=720", "min=720;max=1080;codec=hevc,h264"} {
+		restore := OverridePlayable(NewPlayable(1, filter, false))
+		err := e.s.sfrAPISync(e.ctx, cl, cfg)
+		restore()
+		if err != nil || f.count("/titres") != []int{1, 1, 2}[i] {
+			t.Fatalf("passe %d, appels %d, erreur %v", i, f.count("/titres"), err)
+		}
+	}
+	got, _ := json.Marshal(f.bodies[1]["filtres"])
+	if string(got) != `{"codecs_video":["h264","hevc"],"hauteur_max":1080,"hauteur_min":720}` {
+		t.Fatalf("filtres %s", got)
 	}
 }
 

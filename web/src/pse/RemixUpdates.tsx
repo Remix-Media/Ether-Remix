@@ -26,8 +26,20 @@ export function compareUpdateVersions(a: string, b: string): number | null {
 // Ajouter les nouveautés ici à chaque livraison, de la plus récente à la plus ancienne.
 export const REMIX_UPDATES = [
   {
-    id: "2027-01-02-plexamp-waveform",
+    id: "2027-01-02-streamfusion-filtres-titres",
     version: "current",
+    date: "2027-01-02",
+    title: ["Filtres du catalogue StreamFusion", "StreamFusion catalogue filters"],
+    items: [
+      [
+        "Avec une API StreamFusion compatible, le catalogue \"Lisible uniquement\" compte les versions qui respectent ensemble vos critères de langue, de résolution, de codec et de cache. Remix détecte cette option à la prochaine synchronisation.",
+        "With a compatible StreamFusion API, the playable catalogue counts versions that meet your language, resolution, codec and cache requirements together. Remix detects support at the next sync.",
+      ],
+    ],
+  },
+  {
+    id: "2027-01-02-plexamp-waveform",
+    version: "0.2.37-remix.295.1",
     date: "2027-01-02",
     title: ["Forme d’onde dans Plexamp", "Waveforms in Plexamp"],
     items: [

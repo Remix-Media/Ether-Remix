@@ -13,12 +13,22 @@ Remix interroge StreamFusion par son API au moment de lire, sans copier son cata
 Fonctionnement :
 
 - **À la lecture**, Remix demande les candidats d'un film ou d'un épisode à StreamFusion en direct, par pages, sans plafond de 200 : les filtres de saison et d'épisode sont appliqués par le serveur avant la limite. Les candidats passent par les vérifications habituelles de lecture. Au-delà de dix pages, le résultat est signalé comme incomplet.
-- **Pour les listes** (filtre français, catalogue lisible), Remix garde une seule ligne par titre : nombre de releases annoncées et répartition FR, MULTi, VOSTFR. Cette liste est relue toutes les 3 heures par défaut (minimum 30 minutes), et seulement si StreamFusion signale un changement. Aucune release n'est copiée dans Remix.
+- **Pour les listes**, Remix conserve une ligne par titre avec les totaux, les langues et, si nécessaire, le nombre de versions qui passent les [filtres du catalogue](#filtres-du-catalogue). La synchronisation a lieu toutes les 3 heures par défaut (minimum 30 minutes). Elle réutilise les résumés si la révision et les filtres sont inchangés, sauf avec le critère de cache.
 - Les langues de ces résumés sont FR, MULTi et VOSTFR. Un titre dont les seules langues demandées par vos filtres sont d'autres versions (VFQ, VFF, anglais…) n'est pas rendu visible par ce résumé.
 - Si l'accès est refusé (clé retirée, option privée ou inconnue révoquée), si l'API est coupée ou si la source est désactivée, le résumé de cette source est effacé ; les autres sources ne sont pas touchées.
-- La disponibilité debrid n'est pas fournie par l'API : elle est vérifiée par vos fournisseurs avant la lecture.
+- Vos fournisseurs vérifient la disponibilité du fichier avant la lecture, même si le résumé du titre indique une présence en cache.
 - Les fichiers Alkodiques ne passent pas par cette source : utilisez [Alkodiques par l'API](ALKODIQUES.fr.md).
 - En quittant la méthode PostgreSQL, les releases déjà importées de la source `sfr-db` ne comptent plus et sont retirées par petits lots après la première synchronisation réussie.
+
+### Filtres du catalogue
+
+Avec "Lisible uniquement", Remix détecte la prise en charge des compteurs filtrés grâce au champ `filtres_titres` de `GET /etat`. Aucune nouvelle clé ni connexion PostgreSQL n’est nécessaire. Attendez la prochaine synchronisation après une mise à jour ou un changement de filtre.
+
+Par exemple, avec `lang=fr,multi;min=1080;cached=1` et un seuil de deux, il faut deux versions distinctes en français ou MULTi, chacune en 1080p ou plus et en cache. Une même version remontée par plusieurs indexeurs ne compte qu’une fois. Remix respecte aussi la résolution maximale et les codecs H.264, HEVC et AV1. Une caractéristique inconnue ne satisfait pas le critère correspondant.
+
+Le critère `cached=1` repose sur des indications temporaires de StreamFusion. Remix les redemande à chaque cycle, même si la liste des titres n’a pas changé. À la première échéance, le compteur du titre cesse de servir jusqu’à son renouvellement. Le titre peut donc disparaître temporairement s’il ne dispose d’aucune autre source suffisante.
+
+**Avant de quitter PostgreSQL**, vérifiez que l’API annonce `filtres_titres: true` si vous utilisez la résolution, le codec ou le cache. Une API plus ancienne reste compatible avec le filtre de langue et la recherche en direct. Ses totaux ne prouvent pas le respect des autres critères. Un titre disponible uniquement sur cette source peut alors disparaître de "Lisible uniquement" après la migration.
 
 ## Ancienne méthode : base PostgreSQL (obsolète)
 

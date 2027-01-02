@@ -180,13 +180,17 @@ func TestSourceTitlesPlayableSQL(t *testing.T) {
 	check(Filter{Languages: []string{"vostfr"}}, 2, map[core.RatingKey]bool{vost: true})
 	check(Filter{}, 3, map[core.RatingKey]bool{onlyMulti: true})
 	check(Filter{}, 2, map[core.RatingKey]bool{onlyFR: true, onlyMulti: true, both: true, vost: true})
+	// Les lignes d'une ancienne API n'ont aucun compteur technique.
+	check(Filter{Languages: []string{"french"}, MinHeight: 1080}, 1, nil)
+	check(Filter{Languages: []string{"french"}, MaxHeight: 720}, 1, nil)
+	check(Filter{Languages: []string{"french"}, VideoCodecs: []string{"hevc"}}, 1, nil)
+	check(Filter{Languages: []string{"french"}, CachedOnly: true}, 1, nil)
+	check(Filter{CachedOnly: true}, 1, nil)
 	for _, f := range []Filter{
 		{Languages: []string{"vfq"}},
-		{Languages: []string{"french"}, MinHeight: 1080},
-		{Languages: []string{"french"}, MaxHeight: 720},
-		{Languages: []string{"french"}, VideoCodecs: []string{"hevc"}},
-		{Languages: []string{"french"}, CachedOnly: true},
-		{CachedOnly: true},
+		{Languages: []string{"vff"}, MinHeight: 1080},
+		{VideoCodecs: []string{"inconnu"}},
+		{MinHeight: 1080, MaxHeight: 720},
 	} {
 		if clause, args := sourceTitlesPlayableSQL("t.key", f, 1); clause != "" || args != nil {
 			t.Fatalf("%+v : condition attendue vide, %q", f, clause)
